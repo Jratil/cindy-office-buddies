@@ -1,0 +1,456 @@
+// Snapshot → office model. A snapshot is what the logic page (or the demo generator) sends:
+// raw host fields with light pre-processing. The model groups characters into teams (companion
+// rooms, project teams, conversations, other computers), normalizes status, and counts the
+// headline numbers for the status bar.
+
+import { hashStr, firstLine, truncateText, baseName } from './util.js';
+
+export const STATUSES = ['awaiting', 'error', 'running', 'done', 'idle', 'offline'];
+
+/** Lower = more urgent. Used for sorting and for picking which desks survive a cap. */
+export const STATUS_PRIORITY = { awaiting: 0, error: 1, running: 2, done: 3, idle: 4, offline: 5 };
+
+export const MODEL_DEFAULTS = {
+  recentIdleMs: 6 * 3600 * 1000, // after this long without activity a task's person goes home
+  recentDoneMs: 24 * 3600 * 1000, // "hide quiet projects": finished tasks older than this stay off the floor
+  recentProjectMs: 7 * 24 * 3600 * 1000, // projects keep their (empty) desks for tasks active this recently
+  maxDesksPerTeam: 12,
+  maxWorkersPerDesk: 2,
+  hideQuiet: false, // the old behaviour: no empty desks, projects without visible tasks are hidden
+};
+
+const SESSION_PHASE_TO_STATUS = {
+  provisioning: 'running',
+  running: 'running',
+  'waiting-permission': 'awaiting',
+  'waiting-answer': 'awaiting',
+  errored: 'error',
+  'usage-limit': 'error',
+  finished: 'done',
+  idle: 'idle',
+};
+
+/** A buddy's own workspace is registered as a project: `<data>/bots/<companionId>/workspace`. */
+export function companionOfWorkspace(path) {
+  const m = typeof path === 'string' && path.match(/[\\/]bots[\\/]([^\\/]+)[\\/]workspace[\\/]?$/);
+  return m ? m[1] : null;
+}
+
+/** Companion status → visual status + unread flag. */
+export function normalizeCompanionStatus(c) {
+  const raw = c && c.status;
+  const offline = raw === 'offline' || (c && c.home && c.home.online === false);
+  if (offline) return { status: 'offline', unread: false };
+  const unread = c.unread === true || raw === 'unread';
+  switch (raw) {
+    case 'awaiting':
+    case 'error':
+    case 'running':
+      return { status: raw, unread };
+    case 'done':
+    case 'unread':
+      return { status: 'done', unread };
+    case 'idle':
+      return unread ? { status: 'done', unread: true } : { status: 'idle', unread: false };
+    default:
+      return { status: 'idle', unread };
+  }
+}
+
+export function normalizeTaskStatus(s) {
+  return ['running', 'awaiting', 'error', 'done', 'idle'].includes(s) ? s : 'idle';
+}
+
+export function sessionStatus(item) {
+  if (item.status && STATUS_PRIORITY[item.status] != null) return item.status;
+  if (item.phase && SESSION_PHASE_TO_STATUS[item.phase]) return SESSION_PHASE_TO_STATUS[item.phase];
+  return 'idle';
+}
+
+/** A buddy's picture, only as an inline data: image (never an address the page would fetch). */
+export function safeAvatar(a) {
+  if (!a || typeof a !== 'object') return null;
+  const src = typeof a.src === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a.src) && a.src.length < 300000 ? a.src : null;
+  const fallback = typeof a.fallback === 'string' ? Array.from(a.fallback)[0] || '' : '';
+  return src || fallback ? { src, fallback } : null;
+}
+
+function replyInfo(reply) {
+  if (!reply || typeof reply.text !== 'string') return null;
+  return {
+    firstLine: firstLine(reply.text, 80),
+    text: truncateText(reply.text, 600),
+    createdAt: reply.createdAt || 0,
+    truncated: Boolean(reply.truncated),
+  };
+}
+
+function isVisibleTask(e, now, opts) {
+  if (e.archived) return false;
+  if (e.status === 'awaiting' || e.status === 'error' || e.status === 'running') return true;
+  const age = now - (e.lastActivityAt || 0);
+  if (e.status === 'done') return age <= opts.recentDoneMs;
+  return age <= opts.recentIdleMs;
+}
+
+/**
+ * Project tasks, default view: 'active' (someone is there: working, waiting, or idle / done for
+ * under 6 hours), 'quiet' (no activity for longer, but within 7 days: the desk stays, empty) or
+ * null (archived or older: off the floor).
+ */
+function projectTaskPresence(e, now, opts) {
+  if (e.archived) return null;
+  if (e.status === 'awaiting' || e.status === 'error' || e.status === 'running') return 'active';
+  const age = now - (e.lastActivityAt || 0);
+  if (age <= opts.recentIdleMs) return 'active';
+  return age <= opts.recentProjectMs ? 'quiet' : null;
+}
+
+function byUrgency(a, b) {
+  const pa = STATUS_PRIORITY[a.status] ?? 9;
+  const pb = STATUS_PRIORITY[b.status] ?? 9;
+  if (pa !== pb) return pa - pb;
+  return (b.lastActivityAt || 0) - (a.lastActivityAt || 0);
+}
+
+/**
+ * Build the model. Returns { teams, entities (Map), counts, hiddenTeams, staleTeams, problems }.
+ * Quiet project tasks are entities with `quiet: true`: they get a desk but no person.
+ * Team kinds: 'companion' | 'project' | 'standalone' | 'remote'.
+ */
+export function buildModel(snapshot, options = {}) {
+  const opts = { ...MODEL_DEFAULTS, ...options };
+  const now = options.now || (snapshot && snapshot.observedAt) || Date.now();
+  const entities = new Map();
+  const teams = [];
+  const teamById = new Map();
+  const problems = [];
+  const snap = snapshot || {};
+
+  const addTeam = (team) => {
+    if (teamById.has(team.id)) return teamById.get(team.id);
+    const t = { members: [], overflow: 0, ...team };
+    teams.push(t);
+    teamById.set(t.id, t);
+    return t;
+  };
+
+  // 1. Companions: one room each, in host order.
+  const comp = snap.companions || {};
+  if (comp.state && comp.state !== 'ok') problems.push({ source: 'companions', state: comp.state, message: comp.message });
+  for (const c of comp.items || []) {
+    if (!c || !c.id) continue;
+    const { status, unread } = normalizeCompanionStatus(c);
+    const act = c.activity || {};
+    const teamId = `companion:${c.id}`;
+    addTeam({ id: teamId, kind: 'companion', title: c.name || '?', companionId: c.id, seed: hashStr(c.id) });
+    const e = {
+      id: `companion:${c.id}`,
+      kind: 'companion',
+      teamId,
+      name: c.name || '?',
+      title: c.name || '?',
+      description: c.description || '',
+      status,
+      unread,
+      phase: status === 'running' ? act.workingPhase || null : null,
+      // The host's one-line summary: what they are doing, or why they stopped.
+      summary: status === 'error' ? '' : typeof act.summary === 'string' ? act.summary : '',
+      errorText: status === 'error' && typeof act.summary === 'string' ? act.summary : '',
+      startedAt: act.startedAt || 0,
+      lastActivityAt: act.lastActivityAt || c.lastReplyAt || 0,
+      interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8) : [],
+      sideChats: [],
+      reply: replyInfo(c.reply),
+      device: c.home ? { name: c.home.deviceName || '', isSelf: c.home.isSelf !== false, online: c.home.online !== false } : null,
+      avatar: safeAvatar(c.avatar),
+      open: { kind: 'companion', companionId: c.id },
+      seed: hashStr(c.id),
+      parentId: null,
+    };
+    entities.set(e.id, e);
+    teamById.get(teamId).members.push(e.id);
+  }
+
+  // 2. Project teams from observe.projectTasks.
+  const proj = snap.projects || {};
+  if (proj.state && proj.state !== 'ok') problems.push({ source: 'projects', state: proj.state, message: proj.message });
+  let hiddenTeams = 0; // projects hidden by "hide quiet projects"
+  let staleTeams = 0; // projects with nothing in the last 7 days (default view)
+  const projectTeams = [];
+  for (let p of proj.items || []) {
+    if (!p || !p.path) continue;
+    if (p.state && p.state !== 'ok') problems.push({ source: 'project', path: p.path, state: p.state, message: p.message });
+    const ownerId = companionOfWorkspace(p.path);
+    const ownerRoom = ownerId ? teamById.get(`companion:${ownerId}`) || null : null;
+    const visible = [];
+    const quiet = [];
+    let ownTasks = 0; // tasks that would sit in this project's own team (not in a buddy's room)
+    let present = false; // ...and at least one of them has been active in the last 7 days
+    for (const t of p.tasks || []) {
+      if (!t || !t.id) continue;
+      const status = normalizeTaskStatus(t.status);
+      const d = t.detail || {};
+      const e = {
+        id: `task:${t.id}`,
+        kind: 'task',
+        teamId: `project:${p.path}`,
+        projectName: p.name || baseName(p.path),
+        name: t.title || '',
+        title: t.title || '',
+        status,
+        unread: false,
+        phase: status === 'running' ? t.workingPhase || null : null,
+        phaseInferred: Boolean(t.workingPhase),
+        summary: '',
+        startedAt: d.startedAt || 0,
+        lastActivityAt: t.lastActivityAt || 0,
+        archived: Boolean(t.archived),
+        agentKind: t.agentKind || '',
+        interactions: status === 'awaiting' && (d.question || d.waitingKind) ? [{ ref: null, kind: d.waitingKind || 'question', title: d.question || null }] : [],
+        errorText: status === 'error' ? (d.usageLimit ? '' : d.errorText || '') : '',
+        usageLimit: status === 'error' && Boolean(d.usageLimit),
+        reply: status === 'done' && d.replyText ? replyInfo({ text: d.replyText }) : null,
+        device: null,
+        open: { kind: 'task', taskId: t.id },
+        seed: hashStr(t.id),
+        parentId: null,
+      };
+      // Tasks delegated by a buddy, and tasks running in a buddy's own workspace, sit in that
+      // buddy's room instead of a project team called "workspace". Rooms never keep empty desks.
+      const ownRoom = ownerRoom;
+      const room = (t.companionId && teamById.get(`companion:${t.companionId}`)) || ownRoom;
+      if (room) {
+        if (!isVisibleTask(e, now, opts)) continue;
+        e.teamId = room.id;
+        if (t.companionId && room === teamById.get(`companion:${t.companionId}`) && room !== ownRoom) e.delegatedBy = room.title;
+        if (room === ownRoom) e.inBuddyWorkspace = true;
+        entities.set(e.id, e);
+        room.members.push(e.id);
+        continue;
+      }
+      const presence = projectTaskPresence(e, now, opts);
+      if (!e.archived) ownTasks++;
+      if (presence) present = true;
+      if (opts.hideQuiet) {
+        if (isVisibleTask(e, now, opts)) visible.push(e);
+        continue;
+      }
+      if (presence === 'active') visible.push(e);
+      else if (presence === 'quiet') {
+        e.quiet = true; // keeps an empty desk with a dimmed name tag; nobody is drawn
+        quiet.push(e);
+      }
+    }
+    if (!visible.length && !quiet.length) {
+      // Only count teams the office would otherwise draw (a buddy's workspace never is one).
+      if (opts.hideQuiet && present) hiddenTeams++;
+      else if (!opts.hideQuiet && ownTasks) staleTeams++;
+      continue;
+    }
+    visible.sort(byUrgency);
+    quiet.sort((a, b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0));
+    if (ownerId && !ownerRoom) p = { ...p, name: p.name && p.name !== 'workspace' ? p.name : `Buddy ${ownerId}` };
+    projectTeams.push({ p, visible, quiet });
+  }
+  // Alphabetical, so the floor plan stays put; projects where nobody is around come last.
+  projectTeams.sort((a, b) => (a.p.name || baseName(a.p.path)).localeCompare(b.p.name || baseName(b.p.path)));
+  for (const { p, visible, quiet } of projectTeams) {
+    const team = addTeam({ id: `project:${p.path}`, kind: 'project', title: p.name || baseName(p.path), path: p.path, seed: hashStr(p.path), quietOnly: !visible.length });
+    const all = visible.concat(quiet); // people first, then the most recently used empty desks
+    const kept = all.slice(0, opts.maxDesksPerTeam);
+    team.overflow = all.length - kept.length;
+    for (const e of kept) {
+      entities.set(e.id, e);
+      team.members.push(e.id);
+    }
+  }
+
+  // 3. Sessions the observe API cannot see (from the history host tools), already classified by
+  //    the logic page: standalone conversations, other computers, delegated tasks, workers.
+  const sess = snap.sessions || {};
+  if (sess.state && sess.state !== 'ok' && sess.state !== 'off') problems.push({ source: 'sessions', state: sess.state, message: sess.message });
+  const workers = [];
+  for (const s of sess.items || []) {
+    if (!s || !s.id) continue;
+    if (entities.has(`task:${s.sessionId || s.id}`) && s.role !== 'worker') continue; // already a project desk
+    const status = s.deviceOnline === false ? 'offline' : sessionStatus(s);
+    const e = {
+      id: `session:${s.id}`,
+      kind: s.role === 'worker' ? 'worker' : 'session',
+      teamId: null,
+      name: s.title || '',
+      title: s.title || '',
+      status,
+      unread: false,
+      phase: s.workingPhase || null,
+      summary: s.summary || '',
+      startedAt: s.startedAt || 0,
+      lastActivityAt: s.lastActivityAt || 0,
+      archived: Boolean(s.archived),
+      agentKind: s.agentKind || '',
+      interactions: Array.isArray(s.interactions) ? s.interactions : [],
+      errorText: status === 'error' && !s.usageLimit ? s.errorText || '' : '',
+      usageLimit: status === 'error' && Boolean(s.usageLimit),
+      reply: s.replyText ? replyInfo({ text: s.replyText }) : null,
+      device: s.deviceName ? { name: s.deviceName, isSelf: !s.deviceId || s.deviceId === 'local', online: s.deviceOnline !== false } : null,
+      open: { kind: 'session', sessionId: s.sessionId || s.id, deviceId: s.deviceId && s.deviceId !== 'local' ? s.deviceId : undefined },
+      seed: hashStr(s.id),
+      parentId: null,
+      delegatedBy: null,
+      sessionKind: s.kind || 'dialogue',
+    };
+    if (s.role === 'worker' && (s.parentId || s.parentCompanionId)) {
+      e.parentRef = s.parentId || null; // raw session/task id of the desk owner
+      e.parentCompanion = s.parentCompanionId || null;
+      e.inferred = Boolean(s.inferred);
+      e.subagentType = s.subagentType || '';
+      workers.push(e);
+      continue;
+    }
+    if (!isVisibleTask(e, now, opts) && status !== 'offline') continue;
+    const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`companion:${s.companionId}`) : null;
+    if (buddy) {
+      // A buddy chatting in an IM group is still that buddy: list the chat on them instead of
+      // drawing a second person in their room.
+      buddy.sideChats.push({ id: e.id, title: e.title, status, lastActivityAt: e.lastActivityAt, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit });
+      continue;
+    }
+    if (s.companionId && teamById.has(`companion:${s.companionId}`)) {
+      e.teamId = `companion:${s.companionId}`;
+      if (s.kind !== 'companionSide') e.delegatedBy = teamById.get(e.teamId).title;
+      // Buddy conversations open through the buddy; delegated sessions fall back to the buddy.
+      if (s.kind === 'companionSide') e.open = { kind: 'companion', companionId: s.companionId };
+      else e.open = { ...e.open, fallbackCompanionId: s.companionId };
+    } else if (s.deviceId && s.deviceId !== 'local') {
+      const tid = `remote:${s.deviceId}`;
+      addTeam({ id: tid, kind: 'remote', title: s.deviceName || s.deviceId, deviceId: s.deviceId, seed: hashStr(tid) });
+      e.teamId = tid;
+    } else {
+      addTeam({ id: 'standalone', kind: 'standalone', title: '', seed: hashStr('standalone') });
+      e.teamId = 'standalone';
+    }
+    entities.set(e.id, e);
+    teamById.get(e.teamId).members.push(e.id);
+  }
+
+  // A chat that needs the owner, or a buddy busy only in a chat, shows on the buddy.
+  for (const c of entities.values()) {
+    if (c.kind !== 'companion' || !c.sideChats.length) continue;
+    c.sideChats.sort(byUrgency);
+    const top = c.sideChats[0];
+    if (c.status === 'offline') continue;
+    if ((top.status === 'awaiting' || top.status === 'error') && STATUS_PRIORITY[top.status] < STATUS_PRIORITY[c.status]) {
+      c.status = top.status;
+      c.via = top.title;
+      if (top.status === 'awaiting') c.interactions = top.interactions && top.interactions.length ? top.interactions : [{ ref: null, kind: 'other', title: null }];
+      else {
+        c.errorText = top.errorText || '';
+        c.usageLimit = Boolean(top.usageLimit);
+      }
+      c.lastActivityAt = Math.max(c.lastActivityAt || 0, top.lastActivityAt || 0);
+    } else if (top.status === 'running' && c.status === 'idle') {
+      c.status = 'running';
+      c.via = top.title;
+    }
+  }
+
+  // Cap teams that grew from sessions (companion rooms keep the companion first).
+  for (const team of teams) {
+    if (team.kind === 'project') continue;
+    const lead = team.kind === 'companion' ? team.members.slice(0, 1) : [];
+    const rest = (team.kind === 'companion' ? team.members.slice(1) : team.members).map((id) => entities.get(id)).sort(byUrgency);
+    const cap = team.kind === 'companion' ? Math.max(0, opts.maxDesksPerTeam - 1) : opts.maxDesksPerTeam;
+    const kept = rest.slice(0, cap);
+    for (const e of rest.slice(cap)) entities.delete(e.id);
+    team.overflow = rest.length - kept.length;
+    team.members = lead.concat(kept.map((e) => e.id));
+  }
+
+  // 4. Workers sit on stools beside their parent's desk when the parent is on the floor.
+  for (const w of workers) {
+    const parent = w.parentCompanion
+      ? entities.get(`companion:${w.parentCompanion}`)
+      : entities.get(`task:${w.parentRef}`) || entities.get(`session:${w.parentRef}`);
+    if (!parent || !parent.teamId) continue;
+    if (!(w.status === 'running' || w.status === 'awaiting' || w.status === 'error')) continue;
+    const siblings = [...entities.values()].filter((x) => x.parentId === parent.id).length;
+    if (siblings >= opts.maxWorkersPerDesk) {
+      parent.workerOverflow = (parent.workerOverflow || 0) + 1; // listed in the panel as "+N"
+      continue;
+    }
+    w.parentId = parent.id;
+    w.teamId = parent.teamId;
+    w.open = parent.open; // specialists open the conversation they are helping
+    entities.set(w.id, w);
+  }
+
+  // Order: companion rooms first, then project teams, conversations, other computers, and last
+  // the projects where nobody is around (only empty desks), so the first screen shows the work.
+  const order = { companion: 0, project: 1, standalone: 2, remote: 3 };
+  const rank = (t) => (t.quietOnly ? 4 : order[t.kind]);
+  teams.sort((a, b) => rank(a) - rank(b));
+  const shown = teams.filter((t) => t.kind === 'companion' || t.members.length);
+
+  markCoveredRequests(entities);
+  const counts = { teams: 0, companions: 0, busy: 0, waiting: 0, errors: 0, done: 0, doneAll: 0, idle: 0, offline: 0, quiet: 0 };
+  for (const t of shown) if (t.kind !== 'companion') counts.teams++;
+  for (const e of entities.values()) {
+    if (e.kind === 'companion') counts.companions++;
+    if (e.quiet) {
+      counts.quiet++; // empty desks: not "done" or "idle" people
+      continue;
+    }
+    if (e.status === 'running') {
+      if (e.kind !== 'worker') counts.busy++; // specialists help someone already counted
+    } else if (e.status === 'awaiting') {
+      if (needsOwner(e, entities)) counts.waiting++;
+    } else if (e.status === 'error') {
+      if (needsOwner(e, entities)) counts.errors++;
+    }
+    else if (e.status === 'done') {
+      counts.doneAll++;
+      // The "done" chip counts what still wears a check mark: unread, or finished in 30 min.
+      if (e.unread || now - (e.lastActivityAt || 0) < 30 * 60000) counts.done++;
+    }
+    else if (e.status === 'idle') counts.idle++;
+    else if (e.status === 'offline') counts.offline++;
+  }
+  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now };
+}
+
+const normTitle = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * The host lists a delegated task's request on the buddy too. When every request on a waiting
+ * buddy is one of the waiting delegated tasks in their room, mark the buddy as covered so the
+ * same request is not counted twice.
+ */
+function markCoveredRequests(entities) {
+  for (const c of entities.values()) {
+    if (c.kind !== 'companion' || c.status !== 'awaiting' || c.via) continue;
+    const tasks = [...entities.values()].filter((t) => t.teamId === c.teamId && t.kind !== 'companion' && t.kind !== 'worker' && t.status === 'awaiting');
+    if (!tasks.length) continue;
+    const titles = new Set(tasks.flatMap((t) => (t.interactions || []).map((i) => normTitle(i.title)).concat(normTitle(t.title))).filter(Boolean));
+    const reqs = c.interactions || [];
+    const untitled = reqs.filter((i) => !i.title);
+    const unmatched = reqs.filter((i) => i.title && !titles.has(normTitle(i.title)));
+    if (!unmatched.length && untitled.length <= tasks.length) c.coveredBy = tasks.map((t) => t.id);
+  }
+}
+
+/** Counts toward "waiting for you" / "errors": not a duplicate of someone already counted. */
+export function needsOwner(e, entities) {
+  if (e.status !== 'awaiting' && e.status !== 'error') return false;
+  if (e.coveredBy && e.coveredBy.length) return false;
+  if (e.kind === 'worker' && e.parentId) {
+    const p = entities.get(e.parentId);
+    if (p && p.status === e.status) return false; // the desk they help already shows it
+  }
+  return true;
+}
+
+/** Entities that need the owner, most urgent first (for the "need you" jump list). */
+export function attentionList(model) {
+  return [...model.entities.values()].filter((e) => needsOwner(e, model.entities)).sort(byUrgency);
+}

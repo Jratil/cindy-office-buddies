@@ -1,0 +1,12 @@
+{
+  "name": "cindy-office",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pixel office for Cindy: companions and working agent sessions as little pixel staff.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT"
+}

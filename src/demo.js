@@ -1,0 +1,199 @@
+// Demo data: fictional buddies, projects and conversations that cover every state, evolving on a
+// fixed schedule so screenshots and tests are reproducible. Same snapshot shape as live data.
+
+const MIN = 60000;
+const DAY = 24 * 60 * MIN;
+
+const PHASES = ['thinking', 'replying', 'reading-file', 'saving-file', 'searching', 'searching-files', 'reading-web', 'testing', 'checking', 'compacting', 'processing'];
+
+const BUDDIES = [
+  { id: 'demo-buddy-apricot', name: '阿杏', description: '前端与设计助理' },
+  { id: 'demo-buddy-xiaoman', name: '小满', description: '数据与调研助理' },
+  { id: 'demo-buddy-doudou', name: '豆豆', description: '日程和杂事管家' },
+  { id: 'demo-buddy-zhou', name: '老周', description: '在旧笔记本上跑长任务', remote: '旧笔记本' },
+];
+
+const REPLIES = {
+  'demo-buddy-xiaoman': '## 调研结论\n三款笔记应用里只有一款支持离线模式，建议先做只读缓存，细节见下方表格。',
+  'demo-buddy-doudou': '周六上午 10 点的羽毛球改到 3 号场，提醒也同步更新了。',
+  'demo-buddy-apricot': '首页改版的三套配色都放进设计稿了，第二套对比度最好。',
+};
+
+const PROJECTS = [
+  {
+    path: '/Users/demo/Code/cindy-office',
+    name: 'cindy-office',
+    tasks: [
+      { id: 'demo-t1', title: '像素小人走路动画', base: 'running' },
+      { id: 'demo-t2', title: '寻路分摊到多帧', base: 'running' },
+      { id: 'demo-t3', title: '暗色主题调色板', base: 'awaiting' },
+      { id: 'demo-t4', title: '圣诞装饰开关', base: 'done' },
+      { id: 'demo-t5', title: '验收说明初稿', base: 'idle' },
+      // Quiet for two days: the desk stays, empty, with a dimmed name tag.
+      { id: 'demo-t12', title: '像素字体调研', base: 'idle', quietAge: 2 * DAY },
+    ],
+  },
+  {
+    path: '/Users/demo/Code/weather-app',
+    name: 'weather-app',
+    tasks: [
+      { id: 'demo-t6', title: '解析天气预报接口', base: 'error' },
+      { id: 'demo-t7', title: '补充单元测试', base: 'running' },
+      { id: 'demo-t8', title: '整理构建日志', base: 'done' },
+      { id: 'demo-t13', title: '图标素材去重', base: 'done', quietAge: 26 * 60 * MIN },
+    ],
+  },
+  {
+    path: '/Users/demo/Code/design-tokens',
+    name: 'design-tokens',
+    tasks: [
+      { id: 'demo-t9', title: '同步 Figma 变量', base: 'idle' },
+      { id: 'demo-t10', title: '生成颜色对比报告', base: 'running' },
+      { id: 'demo-t11', title: '整理设计规范', base: 'running' },
+    ],
+  },
+  {
+    // Nobody around for days: only empty desks, drawn after the busy teams.
+    path: '/Users/demo/Code/docs-site',
+    name: 'docs-site',
+    tasks: [
+      { id: 'demo-t14', title: '更新安装说明', base: 'idle', quietAge: 3 * DAY },
+      { id: 'demo-t15', title: '截图换新', base: 'done', quietAge: 2 * DAY + 5 * 60 * MIN },
+    ],
+  },
+];
+
+/** What digests and tool rows would add for each demo task. */
+const TASK_EXTRA = {
+  'demo-t1': { phase: 'saving-file' },
+  'demo-t2': { phase: 'testing', done: { replyText: '## 寻路完成\n每帧最多展开 900 个节点，30 人同时走也不掉帧。' } },
+  'demo-t3': { awaiting: { question: '暗色下状态色用哪一套？', waitingKind: 'question' }, phase: 'reading-file' },
+  'demo-t4': { done: { replyText: '圣诞装饰开关加好了，选择会记在插件存储里。' } },
+  'demo-t5': { phase: 'replying' },
+  'demo-t6': { error: { errorText: 'TypeError: Cannot read properties of undefined (reading "forecast")' } },
+  'demo-t7': { phase: 'testing', awaiting: { question: null, waitingKind: 'permission' } },
+  'demo-t8': { done: { replyText: '## 日志整理完了\n这周共构建 128 次，失败 3 次，原因都列在表里。' } },
+  'demo-t10': { phase: 'reading-file' },
+  'demo-t11': { companionId: 'demo-buddy-apricot', phase: 'searching-files' },
+};
+
+/** Each entry: [status for phase A, status for phase B]; phases flip every `period`. */
+const SCHEDULE = {
+  'demo-t1': ['running', 'running'],
+  'demo-t2': ['running', 'done'],
+  'demo-t3': ['awaiting', 'running'],
+  'demo-t4': ['done', 'idle'],
+  'demo-t5': ['idle', 'running'],
+  'demo-t6': ['error', 'error'],
+  'demo-t7': ['running', 'awaiting'],
+  'demo-t8': ['done', 'done'],
+  'demo-t9': ['idle', 'idle'],
+  'demo-t10': ['running', 'running'],
+  'demo-t11': ['running', 'running'],
+  'demo-t12': ['idle', 'idle'],
+  'demo-t13': ['done', 'done'],
+  'demo-t14': ['idle', 'idle'],
+  'demo-t15': ['done', 'done'],
+};
+
+function flip(t, period, offset = 0) {
+  return Math.floor((t + offset) / period) % 2;
+}
+
+/**
+ * Snapshot at `t` ms after the demo started, anchored to wall-clock `now`.
+ * The first ~40 s show every state; later the office keeps changing gently.
+ */
+export function demoSnapshot(t, now) {
+  const period = 40000;
+  const phaseIdx = Math.floor(t / 9000);
+  const companions = BUDDIES.map((b, i) => {
+    const base = {
+      id: b.id,
+      name: b.name,
+      description: b.description,
+      home: b.remote ? { isSelf: false, online: false, deviceName: b.remote } : { isSelf: true, online: true, deviceName: '这台 Mac' },
+      interactions: [],
+      lastReplyAt: now - (i + 2) * 7 * MIN,
+    };
+    if (b.remote) return { ...base, status: 'offline', activity: { phase: 'unknown' } };
+    const f = flip(t, period, i * 13000);
+    if (i === 0) {
+      // 阿杏: works through every working phase, then asks a question.
+      if (f === 0) {
+        return {
+          ...base,
+          status: 'running',
+          activity: { phase: 'running', workingPhase: PHASES[phaseIdx % PHASES.length], summary: '改首页的配色和间距', startedAt: now - 14 * MIN, lastActivityAt: now - 4000 },
+          lastReplyAt: now - 40 * MIN,
+        };
+      }
+      return {
+        ...base,
+        status: 'awaiting',
+        activity: { phase: 'needs-interaction', summary: '等你选方案', startedAt: now - 15 * MIN, lastActivityAt: now - 20000 },
+        interactions: [{ ref: 'demo-r1', kind: 'question', title: '首页用哪一套配色？' }],
+      };
+    }
+    if (i === 1) {
+      // 小满: done with a fresh reply, later stuck on an error.
+      if (f === 0) {
+        return { ...base, status: 'unread', unread: true, activity: { phase: 'completed', lastActivityAt: now - 2 * MIN }, lastReplyAt: now - 2 * MIN, reply: { text: REPLIES[b.id], createdAt: now - 2 * MIN, truncated: false } };
+      }
+      return { ...base, status: 'error', activity: { phase: 'error', summary: '下载天气数据时超时', startedAt: now - 6 * MIN, lastActivityAt: now - 4 * MIN }, reply: { text: REPLIES[b.id], createdAt: now - 9 * MIN, truncated: false } };
+    }
+    // 豆豆: idle in the lounge, sometimes waiting for a plan review.
+    if (f === 0) return { ...base, status: 'idle', activity: { phase: 'idle', lastActivityAt: now - 30 * MIN }, reply: { text: REPLIES[b.id], createdAt: now - 30 * MIN, truncated: false } };
+    return {
+      ...base,
+      status: 'awaiting',
+      activity: { phase: 'needs-interaction', summary: '周末大扫除的计划写好了', startedAt: now - 3 * MIN, lastActivityAt: now - 2 * MIN },
+      interactions: [{ ref: 'demo-r2', kind: 'plan', title: null }],
+      reply: { text: REPLIES[b.id], createdAt: now - 30 * MIN, truncated: false },
+    };
+  });
+
+  const projects = PROJECTS.map((p, pi) => ({
+    path: p.path,
+    name: p.name,
+    state: 'ok',
+    tasks: p.tasks.map((task, ti) => {
+      const s = SCHEDULE[task.id][flip(t, period, (pi * 3 + ti) * 7000)];
+      const age = task.quietAge || (s === 'idle' ? (ti + 1) * 25 * MIN : s === 'done' ? (ti + 1) * 3 * MIN : s === 'awaiting' || s === 'error' ? (ti + 2) * MIN : (ti + 1) * 20000);
+      const out = { id: task.id, title: task.title, agentKind: ti % 2 ? 'codex' : 'cc', archived: false, status: s, lastActivityAt: now - age };
+      const extra = TASK_EXTRA[task.id] || {};
+      if (extra.companionId) out.companionId = extra.companionId;
+      if (s === 'running' && extra.phase) out.workingPhase = extra.phase;
+      const d = extra[s];
+      if (d) out.detail = { question: null, waitingKind: null, errorText: null, usageLimit: false, replyText: null, startedAt: s === 'running' ? now - 8 * MIN : null, ...d };
+      else if (s === 'running') out.detail = { startedAt: now - (ti + 3) * MIN };
+      return out;
+    }),
+  }));
+
+  const sessions = [
+    { id: 'demo-s1', title: '帮我写博客草稿', phase: flip(t, period, 5000) ? 'finished' : 'running', agentKind: 'cc', lastActivityAt: now - MIN, replyText: '博客草稿写好了：像素小人怎么走路，配了三张动图。' },
+    { id: 'demo-s2', title: '翻译产品说明', phase: 'idle', agentKind: 'codex', lastActivityAt: now - 50 * MIN },
+    { id: 'demo-s3', title: '整理读书笔记', phase: 'running', kind: 'dialogue', companionId: 'demo-buddy-apricot', lastActivityAt: now - 5000 },
+    { id: 'demo-s4', title: '照片按日期归档', phase: flip(t, period, 9000) ? 'running' : 'waiting-permission', kind: 'dialogue', companionId: 'demo-buddy-xiaoman', lastActivityAt: now - 3 * MIN, interactions: [{ ref: null, kind: 'permission', title: 'Write' }] },
+    // A buddy's IM group chat: listed on 豆豆 (not drawn as another person); finished, so 豆豆
+    // can still rest in the lounge.
+    { id: 'demo-s7', title: '家庭群：周末聚餐提醒', phase: 'finished', kind: 'companionSide', companionId: 'demo-buddy-doudou', lastActivityAt: now - 8 * MIN, replyText: '已在群里提醒大家周六中午聚餐。' },
+    { id: 'demo-dev2::s5', sessionId: 's5', deviceId: 'demo-dev2', deviceName: '工作室 Mac', title: '渲染宣传视频', phase: 'running', lastActivityAt: now - 2000 },
+    { id: 'demo-dev2::s8', sessionId: 's8', deviceId: 'demo-dev2', deviceName: '工作室 Mac', title: '批量转码', phase: 'usage-limit', usageLimit: true, lastActivityAt: now - 5 * MIN },
+    { id: 'demo-dev2::s6', sessionId: 's6', deviceId: 'demo-dev2', deviceName: '工作室 Mac', title: '备份照片库', phase: 'finished', lastActivityAt: now - 6 * MIN, replyText: '照片库已备份到外置硬盘，共 1.2 万张。' },
+    { id: 'demo-w1', role: 'worker', inferred: true, parentId: 'demo-t1', title: '检查动画帧', subagentType: 'Explore', phase: 'running', workingPhase: 'reading-file', lastActivityAt: now - 3000 },
+    { id: 'demo-w2', role: 'worker', inferred: true, parentId: 'demo-t1', title: '量一下帧率', subagentType: 'general-purpose', phase: 'running', workingPhase: 'checking', lastActivityAt: now - 3000 },
+    { id: 'demo-w3', role: 'worker', inferred: true, parentId: 'demo-t7', title: '补边界用例', subagentType: 'general-purpose', phase: 'running', workingPhase: 'saving-file', lastActivityAt: now - 3000 },
+    { id: 'demo-w4', role: 'worker', inferred: true, parentCompanionId: 'demo-buddy-apricot', title: '查配色规范', subagentType: 'Explore', phase: 'running', workingPhase: 'searching', lastActivityAt: now - 3000 },
+  ];
+
+  return {
+    v: 1,
+    demo: true,
+    observedAt: now,
+    companions: { state: 'ok', items: companions },
+    projects: { state: 'ok', items: projects },
+    sessions: { state: 'ok', items: sessions },
+  };
+}

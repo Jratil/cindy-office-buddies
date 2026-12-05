@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 3,
+  "id": "cindy-office",
+  "name": "Cindy Office",
+  "description": "A pixel office that shows your Cindy buddies and working agent sessions as little staff: who is working, who is waiting for you, who hit an error and who is done. Read-only; click anyone to open that conversation in Cindy.",
+  "whenToUse": "When the owner wants to see at a glance what their buddies and project tasks are doing, who is waiting for them, who failed or who just finished, as a pixel office view.",
+  "version": "0.1.0",
+  "minCindyVersion": "0.1.155",
+  "entry": "main.js",
+  "launch": "on-demand",
+  "icon": "assets/icon.png",
+  "agent": {
+    "companions": true,
+    "observe": true,
+    "hostTools": [
+      "history"
+    ]
+  },
+  "mainView": {
+    "title": "Office",
+    "icon": "chart-column",
+    "preferredIcon": "workflow",
+    "html": "main-view.html"
+  },
+  "readme": {
+    "en": "README.md",
+    "zh-CN": "README.zh-CN.md"
+  },
+  "locales": {
+    "en": "locales/en.json",
+    "zh-CN": "locales/zh-CN.json"
+  }
+}
