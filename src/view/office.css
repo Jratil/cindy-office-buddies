@@ -1,0 +1,265 @@
+/* Cindy Office — page chrome around the pixel canvas.
+   Colours come from the theme tokens Cindy injects; values after the comma are fallbacks only.
+   Shapes follow Cindy: pill buttons and chips, 12px overlays with the menu shadow, 500 weights. */
+:root {
+  --co-bg: var(--panel-bg, var(--surface, #f2f2ed));
+  --co-paper: var(--surface-elevated, #fdfdf8);
+  --co-chip: var(--surface-chip, rgba(0, 0, 0, 0.05));
+  --co-hover: color-mix(in srgb, var(--co-text) 6%, transparent);
+  --co-line: var(--border-default, rgba(0, 0, 0, 0.08));
+  --co-text: var(--text-primary, rgba(0, 0, 0, 0.88));
+  --co-text-2: var(--text-secondary, rgba(0, 0, 0, 0.56));
+  --co-text-3: var(--text-tertiary, rgba(0, 0, 0, 0.44));
+  --co-cta: var(--accent-cta-bg, #3c3f43);
+  --co-cta-fg: var(--accent-pure-cta-fg, #fcfcfc);
+  --co-focus: var(--focus-ring, #417cdd);
+  /* Status: amber waits (owner's choice), Cindy red errors, Cindy green done, Cindy blue runs. */
+  --co-wait: #d98a0b;
+  --co-error: var(--error-fg, #d91f37);
+  --co-done: var(--status-success, #1f9d55);
+  --co-run: var(--focus-ring, #417cdd);
+  --co-live: var(--status-bar-accent, #ea6b17); /* Cindy's running orange (sidebar) */
+  --co-shadow: var(--shadow-menu, 0 4px 16px rgba(0, 0, 0, 0.15));
+  --co-ease: var(--motion-ease-out, cubic-bezier(0.2, 0.8, 0.2, 1));
+  --co-fast: var(--motion-fast, 150ms);
+  --co-font: Inter, system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+/* Dark: driven by Cindy's injected color-scheme (JS sets .theme-dark), never by the OS setting. */
+:root.theme-dark {
+  --co-bg: var(--panel-bg, var(--surface, #181818));
+  --co-paper: var(--surface-elevated, #1f1f1f);
+  --co-chip: var(--surface-chip, rgba(255, 255, 255, 0.06));
+  --co-line: var(--border-default, rgba(255, 255, 255, 0.1));
+  --co-text: var(--text-primary, rgba(255, 255, 255, 0.82));
+  --co-text-2: var(--text-secondary, rgba(255, 255, 255, 0.55));
+  --co-text-3: var(--text-tertiary, rgba(255, 255, 255, 0.4));
+  --co-cta: var(--accent-cta-bg, #eeeeee);
+  --co-cta-fg: var(--accent-pure-cta-fg, #151515);
+  --co-wait: #f2b33d;
+  --co-error: var(--error-fg, #f87171);
+  --co-done: var(--status-success, #2aae5b);
+  --co-shadow: var(--shadow-menu, 0 4px 16px rgba(0, 0, 0, 0.5));
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+/* Same colour as Cindy's own body baseline; with a wallpaper Cindy forces it transparent. */
+html, body { background-color: var(--co-bg); }
+body {
+  color: var(--co-text);
+  font: 13px/1.5 var(--co-font);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--co-focus); outline-offset: 2px; border-radius: 8px; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Hidden element styled with host tokens; its transitions tell JS that Cindy's theme changed. */
+.theme-probe {
+  position: fixed; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none;
+  color: var(--text-primary, #000); background-color: var(--panel-bg, var(--surface, #fff));
+  border-top: 1px solid var(--border-default, #ddd);
+  transition: color 1ms, background-color 1ms, border-top-color 1ms;
+}
+
+.app { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+
+/* ── Top bar (transparent so a Cindy wallpaper shows through) ── */
+.topbar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--co-line);
+}
+.brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand-mark { width: 20px; height: 20px; image-rendering: pixelated; flex: none; }
+.brand-title { font-weight: 500; font-size: 16px; line-height: 1.25; white-space: nowrap; }
+.stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
+.stat {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px;
+  padding: 0 10px; border-radius: 9999px;
+  background: var(--co-chip); color: var(--co-text-2); white-space: nowrap;
+  transition: background var(--co-fast) var(--co-ease);
+}
+.stat:hover { background: color-mix(in srgb, var(--co-chip) 60%, var(--co-text) 8%); }
+.stat b { font-weight: 500; font-size: 13px; color: var(--co-text); font-variant-numeric: tabular-nums; }
+.stat .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+/* Status icons, same shapes as the canvas markers. */
+.sico { position: relative; flex: none; display: inline-grid; place-items: center; font: 700 9px/1 var(--co-font); }
+.sico-wait { width: 13px; height: 13px; border-radius: 4px; background: var(--co-wait); color: #2e1d00; }
+.sico-wait::after { content: "?"; }
+.sico-error { width: 10px; height: 10px; transform: rotate(45deg); background: var(--co-error); margin: 0 1px; }
+.sico-error::after { content: "!"; transform: rotate(-45deg); color: #fff; font-size: 8px; }
+.sico-done { width: 12px; height: 12px; }
+.sico-done::after { content: ""; width: 7px; height: 4px; border: solid var(--co-done); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.sico-live { width: 8px; height: 8px; border-radius: 50%; background: var(--co-live); animation: co-breathe 1.5s ease-in-out infinite; }
+@keyframes co-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.stat.is-quiet { background: transparent; }
+.tools { display: flex; gap: 6px; margin-left: auto; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px;
+  padding: 0 10px; border-radius: 9999px; border: 1px solid var(--co-line);
+  color: var(--co-text-2); white-space: nowrap;
+  transition: background var(--co-fast) var(--co-ease);
+}
+.chip:hover { background: var(--co-hover); color: var(--co-text); }
+.chip[aria-pressed="true"] { color: var(--co-text); background: var(--co-chip); }
+.chip-svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.chip[aria-pressed="false"] .chip-svg { opacity: 0.55; }
+.chip-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
+.chip-dot.is-on { background: currentColor; }
+/* Keep the top bar on one line: the long "hide quiet projects" label goes first, then all chip
+   labels (the label stays in the tooltip and for screen readers). */
+@media (max-width: 1199px) {
+  #quietToggle .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #quietToggle { padding: 0 8px; }
+}
+@media (max-width: 999px) {
+  .chip .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .chip { padding: 0 8px; }
+}
+
+.notice {
+  margin: 8px 16px 0; padding: 8px 12px; border-radius: 12px;
+  background: var(--co-paper); border: 1px solid var(--co-line);
+  color: var(--co-text); font-size: 12px;
+}
+.notice-btn {
+  margin-left: 8px; height: 24px; padding: 0 12px; border-radius: 9999px;
+  border: 1px solid var(--co-line); color: var(--co-text); font-size: 12px;
+}
+.notice-btn:hover { background: var(--co-hover); }
+/* Projects hidden by "hide quiet projects": said right under the top bar, with a way back. */
+.quiet-note {
+  margin: 8px 16px 0; padding: 6px 8px 6px 12px; border-radius: 12px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0;
+  background: var(--co-chip); border: 1px solid var(--co-line);
+  color: var(--co-text); font-size: 12px; font-weight: 500;
+}
+.quiet-note[hidden] { display: none; }
+
+/* ── Stage ── */
+.body { flex: 1 1 auto; display: flex; min-height: 0; position: relative; }
+.stage { flex: 1 1 auto; position: relative; min-width: 0; min-height: 0; }
+.scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+#office { display: block; image-rendering: pixelated; margin: 0 auto; }
+#office:focus-visible { outline: 2px solid var(--co-focus); outline-offset: -2px; border-radius: 0; }
+/* Room under the bottom sheet so the person you picked can scroll above it. */
+.sheet-spacer { height: 0; }
+.empty {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--co-text-3); font-size: 13px; pointer-events: none;
+}
+
+/* People who need you but are scrolled out of view. */
+.offscreen {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5;
+  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px;
+  border-radius: 9999px; background: var(--co-paper); border: 1px solid var(--co-line);
+  box-shadow: var(--co-shadow); color: var(--co-text); font-size: 12px; white-space: nowrap;
+}
+.offscreen:hover { background: color-mix(in srgb, var(--co-paper) 85%, var(--co-text) 6%); }
+.offscreen .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.offscreen.is-up { top: 12px; bottom: auto; }
+
+/* Hover card */
+.hovercard {
+  position: absolute; z-index: 5; pointer-events: none;
+  min-width: 190px; max-width: 290px;
+  padding: 10px 12px; border-radius: 12px;
+  background: var(--co-paper); border: 1px solid var(--co-line);
+  box-shadow: var(--co-shadow);
+  font-size: 12px; line-height: 1.45;
+}
+/* One line for the name (cut with an ellipsis), the kind beside it. */
+.hc-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.hc-name { flex: 1 1 auto; min-width: 0; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-kind { flex: none; color: var(--co-text-3); font-weight: 400; font-size: 11px; }
+.hc-pill { margin-top: 4px; }
+.hc-line { color: var(--co-text-2); margin-top: 4px; overflow-wrap: anywhere; }
+.hc-meta { color: var(--co-text-3); margin-top: 4px; font-size: 11px; }
+.hovercard.is-compact .hc-line, .hovercard.is-compact .hc-meta { display: none; }
+/* Pointer toward the person, on the edge that faces them. */
+.hovercard::before {
+  content: ''; position: absolute; width: 9px; height: 9px;
+  background: var(--co-paper); border: 1px solid var(--co-line); transform: rotate(45deg);
+}
+.hovercard[data-side="right"]::before { left: -6px; top: calc(var(--hc-arrow, 20px) - 5px); border-top: 0; border-right: 0; }
+.hovercard[data-side="left"]::before { right: -6px; top: calc(var(--hc-arrow, 20px) - 5px); border-bottom: 0; border-left: 0; }
+.hovercard[data-side="above"]::before, .hovercard[data-side="dockTop"]::before { bottom: -6px; left: calc(var(--hc-arrow, 20px) - 5px); border-top: 0; border-left: 0; }
+.hovercard[data-side="below"]::before, .hovercard[data-side="dockBottom"]::before { top: -6px; left: calc(var(--hc-arrow, 20px) - 5px); border-bottom: 0; border-right: 0; }
+/* Leader from a docked card to the person. */
+.hc-leader { position: absolute; z-index: 4; width: 0; border-left: 1.5px dashed var(--co-text-3); pointer-events: none; opacity: 0.8; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px;
+  border-radius: 9999px; font-size: 11px; font-weight: 500; white-space: nowrap;
+  background: var(--co-chip); color: var(--co-text-2);
+}
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--co-text-3); }
+.pill.running::before { background: var(--co-live); animation: co-breathe 1.5s ease-in-out infinite; }
+.pill.awaiting::before { background: var(--co-wait); }
+.pill.error::before { background: var(--co-error); }
+.pill.done::before { background: var(--co-done); }
+.pill.quiet::before { background: transparent; border: 1.5px solid var(--co-text-3); width: 7px; height: 7px; box-sizing: border-box; }
+
+/* ── Side panel (overlays the office so opening it never reflows the floor plan) ── */
+.sidepanel {
+  position: absolute; top: 10px; right: 10px; bottom: 10px; z-index: 6;
+  width: 320px; max-width: calc(100% - 20px);
+  border: 1px solid var(--co-line); border-radius: 12px;
+  background: var(--co-paper);
+  box-shadow: var(--co-shadow);
+  padding: 16px 16px 18px; overflow: auto;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.sp-head { display: flex; align-items: center; gap: 10px; }
+.sp-portrait { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 9999px; background: var(--co-chip); flex: none; }
+.sp-titles { min-width: 0; flex: 1; }
+.sp-title { font-weight: 500; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+.sp-sub { color: var(--co-text-3); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.icon-btn { width: 28px; height: 28px; border-radius: 9999px; color: var(--co-text-3); flex: none; display: grid; place-items: center; }
+.icon-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.icon-btn:hover { background: var(--co-hover); color: var(--co-text); }
+.sp-say {
+  margin: 0; padding: 10px 12px; border-radius: 12px;
+  background: var(--co-chip); color: var(--co-text); overflow-wrap: anywhere;
+}
+.sp-fields { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 12px; }
+.sp-fields dt { color: var(--co-text-3); white-space: nowrap; }
+.sp-fields dd { margin: 0; color: var(--co-text-2); overflow-wrap: anywhere; min-width: 0; }
+.sp-fields ul { margin: 0; padding-left: 16px; }
+.sp-reply { white-space: pre-wrap; max-height: 9em; overflow: auto; }
+.sp-error-text { color: var(--co-error); }
+.sp-actions { display: flex; gap: 8px; }
+.primary {
+  height: 32px; padding: 0 20px; border-radius: 9999px;
+  background: var(--co-cta); color: var(--co-cta-fg); font-weight: 500;
+  transition: background var(--co-fast) var(--co-ease);
+}
+.primary:hover { background: color-mix(in srgb, var(--co-cta) 88%, var(--co-cta-fg) 12%); }
+.primary:disabled { opacity: 0.6; cursor: default; }
+.sp-hint { margin: 0; color: var(--co-text-3); font-size: 11px; }
+.sp-error { margin: 0; color: var(--co-error); font-size: 12px; }
+
+/* Narrow (sidebar tab): two compact rows on top; the panel becomes a bottom sheet. */
+@media (max-width: 640px) {
+  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 8px 10px 8px; }
+  .brand-title { font-size: 15px; }
+  .stats { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; }
+  .stats::-webkit-scrollbar { display: none; }
+  .stats { -webkit-mask-image: linear-gradient(90deg, #000 86%, transparent); mask-image: linear-gradient(90deg, #000 86%, transparent); padding-right: 24px; }
+  .stat { height: 24px; padding: 0 8px; gap: 5px; font-size: 12px; flex: none; }
+  .tools { margin-left: 0; }
+  .chip { height: 24px; padding: 0 8px; font-size: 12px; }
+  /* Icon-only on narrow screens, but screen readers still hear the label. */
+  .chip .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .sidepanel {
+    top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none;
+    max-height: 62%; border-width: 1px 0 0; border-radius: 12px 12px 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The theme probe keeps its 1 ms transition: it is a signal, not motion. */
+  *:not(.theme-probe) { transition: none !important; animation: none !important; }
+}

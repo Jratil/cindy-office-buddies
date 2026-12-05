@@ -1,0 +1,6 @@
+{
+  "name": "Cindy Office",
+  "description": "A pixel office that shows your Cindy buddies and working agent sessions as little staff: who is working, who is waiting for you, who hit an error and who is done. Read-only; click anyone to open that conversation in Cindy.",
+  "whenToUse": "When the owner wants to see at a glance what their buddies and project tasks are doing, who is waiting for them, who failed or who just finished, as a pixel office view.",
+  "mainView": { "title": "Office" }
+}
