@@ -45,7 +45,7 @@ test('formatDuration and formatAgo', () => {
 });
 
 test('baseName handles trailing slashes', () => {
-  assert.equal(baseName('/Users/demo/Code/cindy-office/'), 'cindy-office');
+  assert.equal(baseName('/Users/demo/Code/office-buddies/'), 'office-buddies');
   assert.equal(baseName('C:\\work\\proj'), 'proj');
   assert.equal(baseName(''), '');
 });

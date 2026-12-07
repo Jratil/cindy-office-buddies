@@ -15,7 +15,6 @@ export const MODEL_DEFAULTS = {
   recentDoneMs: 24 * 3600 * 1000, // "hide quiet projects": finished tasks older than this stay off the floor
   recentProjectMs: 7 * 24 * 3600 * 1000, // projects keep their (empty) desks for tasks active this recently
   maxDesksPerTeam: 12,
-  maxWorkersPerDesk: 2,
   hideQuiet: false, // the old behaviour: no empty desks, projects without visible tasks are hidden
 };
 
@@ -216,17 +215,21 @@ export function buildModel(snapshot, options = {}) {
         seed: hashStr(t.id),
         parentId: null,
       };
-      // Tasks delegated by a buddy, and tasks running in a buddy's own workspace, sit in that
+      // Who handed the task out, when a buddy did (owner's rule, 2026-12-05): a task in a real
+      // project sits in that project's team whoever started it, with a tag naming the buddy.
+      const sender = t.companionId ? teamById.get(`companion:${t.companionId}`) : null;
+      if (sender) {
+        e.delegatedBy = sender.title;
+        e.delegatedById = t.companionId;
+      }
+      // Tasks in a buddy's own workspace (a folder of theirs, not a real project) sit in that
       // buddy's room instead of a project team called "workspace". Rooms never keep empty desks.
-      const ownRoom = ownerRoom;
-      const room = (t.companionId && teamById.get(`companion:${t.companionId}`)) || ownRoom;
-      if (room) {
+      if (ownerRoom) {
         if (!isVisibleTask(e, now, opts)) continue;
-        e.teamId = room.id;
-        if (t.companionId && room === teamById.get(`companion:${t.companionId}`) && room !== ownRoom) e.delegatedBy = room.title;
-        if (room === ownRoom) e.inBuddyWorkspace = true;
+        e.teamId = ownerRoom.id;
+        e.inBuddyWorkspace = true;
         entities.set(e.id, e);
-        room.members.push(e.id);
+        ownerRoom.members.push(e.id);
         continue;
       }
       const presence = projectTaskPresence(e, now, opts);
@@ -318,7 +321,11 @@ export function buildModel(snapshot, options = {}) {
     }
     if (s.companionId && teamById.has(`companion:${s.companionId}`)) {
       e.teamId = `companion:${s.companionId}`;
-      if (s.kind !== 'companionSide') e.delegatedBy = teamById.get(e.teamId).title;
+      if (s.kind !== 'companionSide') {
+        // Not in a project: a conversation or task a buddy started sits in that buddy's room.
+        e.delegatedBy = teamById.get(e.teamId).title;
+        e.delegatedById = s.companionId;
+      }
       // Buddy conversations open through the buddy; delegated sessions fall back to the buddy.
       if (s.kind === 'companionSide') e.open = { kind: 'companion', companionId: s.companionId };
       else e.open = { ...e.open, fallbackCompanionId: s.companionId };
@@ -367,18 +374,16 @@ export function buildModel(snapshot, options = {}) {
     team.members = lead.concat(kept.map((e) => e.id));
   }
 
-  // 4. Workers sit on stools beside their parent's desk when the parent is on the floor.
+  // 4. Workers (helpers) belong to their parent's desk when the parent is on the floor. All of
+  // them count: the page seats as many as there are stools and folds the rest into a "+N" badge
+  // (helpers.js). In order of arrival, so the same helpers keep the stools.
+  workers.sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0) || (a.id < b.id ? -1 : 1));
   for (const w of workers) {
     const parent = w.parentCompanion
       ? entities.get(`companion:${w.parentCompanion}`)
       : entities.get(`task:${w.parentRef}`) || entities.get(`session:${w.parentRef}`);
     if (!parent || !parent.teamId) continue;
     if (!(w.status === 'running' || w.status === 'awaiting' || w.status === 'error')) continue;
-    const siblings = [...entities.values()].filter((x) => x.parentId === parent.id).length;
-    if (siblings >= opts.maxWorkersPerDesk) {
-      parent.workerOverflow = (parent.workerOverflow || 0) + 1; // listed in the panel as "+N"
-      continue;
-    }
     w.parentId = parent.id;
     w.teamId = parent.teamId;
     w.open = parent.open; // specialists open the conversation they are helping
@@ -429,7 +434,9 @@ const normTitle = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase
 function markCoveredRequests(entities) {
   for (const c of entities.values()) {
     if (c.kind !== 'companion' || c.status !== 'awaiting' || c.via) continue;
-    const tasks = [...entities.values()].filter((t) => t.teamId === c.teamId && t.kind !== 'companion' && t.kind !== 'worker' && t.status === 'awaiting');
+    // The buddy's delegated tasks: in their room, or (with a project) in the project's team.
+    const cid = c.open && c.open.companionId;
+    const tasks = [...entities.values()].filter((t) => (t.teamId === c.teamId || (cid && t.delegatedById === cid)) && t.kind !== 'companion' && t.kind !== 'worker' && t.status === 'awaiting');
     if (!tasks.length) continue;
     const titles = new Set(tasks.flatMap((t) => (t.interactions || []).map((i) => normTitle(i.title)).concat(normTitle(t.title))).filter(Boolean));
     const reqs = c.interactions || [];

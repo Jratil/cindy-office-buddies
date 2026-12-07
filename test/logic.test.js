@@ -19,7 +19,7 @@ function fakeHost(overrides = {}) {
     companions: {
       list: async () => ({ companions: [{ id: 'bot1', name: '阿杏', home: { isSelf: true, online: true, deviceName: 'Mac' }, status: 'running', activity: { phase: 'running', workingPhase: 'thinking' }, interactions: [], lastReplyAt: NOW - 100 }], observedAt: NOW }),
       reply: async () => ({ reply: { text: '好的，已经改完。\n细节如下', createdAt: NOW - 100, truncated: false } }),
-      avatar: async () => ({ src: null, fallback: '俊' }),
+      avatar: async () => ({ src: null, fallback: '杏' }),
       watch: async () => ({ subscriptionId: 'sub1' }),
       unwatch: async () => ({}),
       open: async (a) => { calls.push(['companions.open', a]); return { opened: true }; },
@@ -94,7 +94,7 @@ test('full refresh builds a snapshot: companions with replies, verified projects
   const s = p.snapshot();
   assert.equal(s.companions.state, 'ok');
   assert.equal(s.companions.items[0].reply.text.startsWith('好的'), true);
-  assert.equal(s.companions.items[0].avatar.fallback, '俊');
+  assert.equal(s.companions.items[0].avatar.fallback, '杏');
   assert.deepEqual(s.projects.items.map((x) => x.path), ['/p/app']);
   const t2 = s.projects.items[0].tasks.find((t) => t.id === 'task2');
   assert.equal(t2.companionId, 'bot1', 'delegated task attributed to the companion');
@@ -490,4 +490,129 @@ test('security: only the four read-only history tools reach the host; view messa
   assert.equal(p.views.size, 0);
   assert.deepEqual(await p.open({ kind: 'task', taskId: '' }), { ok: false, error: 'INVALID_PARAMS' });
   assert.deepEqual(await p.open({ kind: 'nope', taskId: 'x' }), { ok: false, error: 'UNSUPPORTED_CAPABILITY' });
+});
+
+// 2026-12-05: "像素办公室插件" was started by a buddy (agentMeta.origin.senderBotId on its first
+// message) but the owner had typed in it, and only tasks without userSendAt were checked.
+test('who sent a task: every drawn task is checked, owner-typed ones too, a few per round, never twice', async () => {
+  const many = Array.from({ length: 6 }, (_, i) => ({ id: `t${i}`, title: `任务${i}`, status: i < 2 ? 'running' : 'done', lastActivityAt: NOW - (i + 1) * 60000 }));
+  const sessions = many.map((t) => ({ id: t.id, status: 'active', workspaceKind: 'project', workingDir: '/p/app', userSendAt: iso(NOW - 100), messageCount: 9, lastActivityAt: iso(t.lastActivityAt), title: t.title }));
+  const asked = [];
+  const { host, calls } = fakeHost({
+    observe: {
+      projectTasks: async () => ({ tasks: many }),
+      openTask: async () => ({ opened: true }),
+      openSession: async () => ({ opened: true }),
+    },
+    host: {
+      call: async (server, name, args) => {
+        calls.push(['host.call', name, args]);
+        if (name === 'list_sessions') return tool({ ok: true, sessions, hasMore: false });
+        if (name === 'get_task_digest') return tool({ ok: true, phase: 'finished', idle_minutes: 1 });
+        if (name === 'get_chat_history' && args.roles && args.roles[0] === 'user') {
+          asked.push(args.session_ids[0]);
+          // t3 was sent by the buddy although the owner typed in it later.
+          return tool({ ok: true, messages: [{ role: 'user', agentMeta: args.session_ids[0] === 't3' ? { origin: { senderBotId: 'bot1' } } : {} }] });
+        }
+        if (name === 'get_chat_history') return tool({ ok: true, messages: [] });
+        return tool({ ok: false, errorCode: 'NOT_FOUND' });
+      },
+    },
+  });
+  const { p } = page(host);
+  p.onMessage({ type: 'hello', viewId: 'v1', visible: true });
+  await p.startCompanions();
+  await p.refreshCompanions();
+  await p.pollSessions(true);
+  await p.pollTasks();
+  asked.length = 0;
+  await p.pollSessions();
+  assert.equal(asked.length, 4, 'at most four lookups a round');
+  assert.deepEqual(asked.slice(0, 2).sort(), ['t0', 't1'], 'working tasks first');
+  await p.pollSessions();
+  await p.pollSessions();
+  const all = new Set(asked);
+  assert.equal(all.size, asked.length, 'nobody is asked twice');
+  for (const t of many) assert.ok(all.has(t.id) || p.tracker.origins.has(t.id), `${t.id} checked`);
+  const s = p.snapshot();
+  const tasks = s.projects.items.find((x) => x.path === '/p/app').tasks;
+  assert.equal(tasks.find((t) => t.id === 't3').companionId, 'bot1', 'attributed even though the owner typed in it');
+  assert.equal(tasks.find((t) => t.id === 't0').companionId, undefined, "the owner's own task");
+  // Only the read-only history tools.
+  for (const c of calls) if (c[0] === 'host.call') assert.ok(['list_sessions', 'get_task_digest', 'get_chat_history', 'list_history_devices'].includes(c[1]), c[1]);
+});
+
+// 2026-12-07: the answers are kept in /kv, so a reopened office shows the tags at once.
+test('who sent a task survives a reopen: tags at once, nothing stored is asked again, saves throttled and merged', async () => {
+  const { OriginStore, originKey } = await import('../src/origins.js');
+  const tasks = [
+    { id: 't1', title: '派的', status: 'running', lastActivityAt: NOW - 60000 },
+    { id: 't2', title: '自己的', status: 'running', lastActivityAt: NOW - 120000 },
+    { id: 't3', title: '新的', status: 'done', lastActivityAt: NOW - 180000 },
+  ];
+  const sessions = tasks.map((t) => ({ id: t.id, status: 'active', workspaceKind: 'project', workingDir: '/p/app', userSendAt: iso(NOW), messageCount: 9, lastActivityAt: iso(t.lastActivityAt), title: t.title }));
+  // An earlier run found: t1 sent by bot1, t2 the owner's own. t3 is new.
+  const kept = new OriginStore();
+  kept.set('t1', 'bot1', NOW - 3600000);
+  kept.set('t2', null, NOW - 3600000);
+  let kvObj = { xmas: false, demo: false, hideQuiet: true, order: ['lounge', 'c:abc'], origins: kept.toJSON() };
+  const kvLog = [];
+  const fetchFn = async (url, init = {}) => {
+    kvLog.push(init.method || 'GET');
+    if (init.method === 'PUT') { kvObj = JSON.parse(init.body); return { ok: true, status: 204, json: async () => ({}) }; }
+    return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(kvObj)) };
+  };
+  const asked = [];
+  const { host } = fakeHost({
+    observe: { projectTasks: async () => ({ tasks }), openTask: async () => ({ opened: true }), openSession: async () => ({ opened: true }) },
+    host: {
+      call: async (server, name, args) => {
+        if (name === 'list_sessions') return tool({ ok: true, sessions, hasMore: false });
+        if (name === 'get_task_digest') return tool({ ok: true, phase: 'finished', idle_minutes: 1 });
+        if (name === 'get_chat_history' && args.roles && args.roles[0] === 'user') {
+          asked.push(args.session_ids[0]);
+          return tool({ ok: true, messages: [{ role: 'user', agentMeta: { origin: { senderBotId: 'bot1' } } }] });
+        }
+        if (name === 'get_chat_history') return tool({ ok: true, messages: [] });
+        return tool({ ok: false, errorCode: 'NOT_FOUND' });
+      },
+    },
+  });
+  let clock = NOW;
+  const p = new LogicPage(host, { postMessage: () => {} }, { now: () => clock, setTimeout: () => 0, clearTimeout: () => {}, fetch: fetchFn, locks: null });
+  await p.loadOrigins();
+  await p.refreshCompanions();
+  await p.pollSessions(true);
+  await p.pollTasks();
+  // Before any lookup ran for t1, the snapshot already says who sent it.
+  let snap = p.snapshot();
+  const find = (id) => snap.projects.items.find((x) => x.path === '/p/app').tasks.find((t) => t.id === id);
+  assert.equal(find('t1').companionId, 'bot1', 'tag at once, from the stored answer');
+  assert.equal(find('t2').companionId, undefined);
+  await p.pollSessions();
+  assert.ok(!asked.includes('t1') && !asked.includes('t2'), 'stored answers are not asked again');
+  assert.ok(asked.includes('t3'), 'the new one is looked up');
+  // Saved, merged: switches and order intact.
+  await p.saveOrigins(true);
+  assert.deepEqual(kvObj.order, ['lounge', 'c:abc']);
+  assert.equal(kvObj.hideQuiet, true);
+  const back = new OriginStore();
+  back.load(kvObj.origins, clock);
+  assert.deepEqual(back.get('t3'), { known: true, companionId: 'bot1' });
+  assert.ok(!JSON.stringify(kvObj.origins).includes('t3'), 'stored under a hashed key');
+  assert.ok(kvObj.origins.items[originKey('t3')]);
+  // Throttled: a new answer right away is not written at once, but within 30 s it is.
+  const puts = () => kvLog.filter((m) => m === 'PUT').length;
+  const before = puts();
+  p.tracker.setOrigin('t9', null, clock);
+  await p.saveOrigins();
+  assert.equal(puts(), before, 'not every answer is a write');
+  clock += 31000;
+  await p.saveOrigins();
+  assert.equal(puts(), before + 1, 'written once the 30 s are up');
+  // A failed lookup is never stored.
+  p.tracker.originFailed('tx', clock);
+  p.tracker.originFailed('tx', clock);
+  p.tracker.originFailed('tx', clock);
+  assert.equal(p.tracker.store.get('tx').known, false);
 });

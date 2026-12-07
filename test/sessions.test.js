@@ -95,13 +95,13 @@ test('tracker waits for the project list before placing local tasks; failed orig
   assert.equal(tr.visibleItems(NOW).length, 0);
   tr.ingest([{ id: 't', status: 'active', workspaceKind: 'project', workingDir: '/p', messageCount: 1, lastActivityAt: iso(NOW) }], { projectPaths: new Set(['/p']), discoveryReady: true }, NOW);
   assert.equal(tr.rows.get('t').kind, 'observed');
-  assert.deepEqual(tr.delegationCandidates(5, new Set(), NOW), ['t']);
+  assert.deepEqual(tr.originCandidates(['t'], 5, NOW), ['t']);
   tr.originFailed('t', NOW);
-  assert.deepEqual(tr.delegationCandidates(5, new Set(), NOW + 1000), [], 'not again right away');
-  assert.deepEqual(tr.delegationCandidates(5, new Set(), NOW + 6 * 60000), ['t'], 'but later');
+  assert.deepEqual(tr.originCandidates(['t'], 5, NOW + 1000), [], 'not again right away');
+  assert.deepEqual(tr.originCandidates(['t'], 5, NOW + 6 * 60000), ['t'], 'but later');
   tr.originFailed('t', NOW + 6 * 60000);
   tr.originFailed('t', NOW + 12 * 60000);
-  assert.deepEqual(tr.delegationCandidates(5, new Set(), NOW + 20 * 60000), [], 'gives up after three tries');
+  assert.deepEqual(tr.originCandidates(['t'], 5, NOW + 20 * 60000), [], 'gives up after three tries');
 });
 
 test('tracker hides idle sessions and keeps remote ids', () => {
@@ -118,20 +118,28 @@ test('tracker hides idle sessions and keeps remote ids', () => {
   assert.equal(items[0].deviceId, 'd2');
 });
 
-test('delegation candidates and origins', () => {
+// 2026-12-05: only tasks the owner had never typed in were checked, so a task a buddy started and
+// the owner later answered was missed. Every task the office may draw is checked now.
+test('origin candidates: every task, owner-typed ones too, within a budget; answers kept for good', () => {
   const tr = new SessionTracker();
   tr.ingest([
     { id: 'main', status: 'active', companion: { id: 'bot1', role: 'canonical' }, messageCount: 5, lastActivityAt: iso(NOW) },
     { id: 't1', status: 'active', workspaceKind: 'project', workingDir: '/p', messageCount: 5, lastActivityAt: iso(NOW) }, // no userSendAt
-    { id: 't2', status: 'active', workspaceKind: 'project', workingDir: '/p', userSendAt: iso(NOW), messageCount: 5, lastActivityAt: iso(NOW) },
-    { id: 't3', status: 'active', workspaceKind: 'project', workingDir: '/p', userSendAt: iso(NOW), parentSessionId: 'main', messageCount: 5, lastActivityAt: iso(NOW) },
+    { id: 't2', status: 'active', workspaceKind: 'project', workingDir: '/p', userSendAt: iso(NOW), messageCount: 5, lastActivityAt: iso(NOW) }, // the owner typed in it
+    { id: 'd1', status: 'active', workspaceKind: 'dialogue', messageCount: 2, lastActivityAt: iso(NOW - 60000) },
+    { id: 'r9', deviceId: 'dev2', status: 'active', workspaceKind: 'dialogue', messageCount: 2, lastActivityAt: iso(NOW) },
   ], { projectPaths: new Set(['/p']) }, NOW);
-  const mains = tr.companionMains();
-  assert.equal(mains.get('bot1'), 'main');
-  assert.deepEqual(tr.delegationCandidates(5, new Set(mains.values())), ['t1', 't3']);
-  tr.setOrigin('t1', 'bot1');
-  assert.equal(tr.originOf('t1'), 'bot1');
-  assert.deepEqual(tr.delegationCandidates(5, new Set(mains.values())), ['t3']);
+  assert.equal(tr.companionMains().get('bot1'), 'main');
+  // Local conversations outside projects are candidates too; other computers are not.
+  assert.deepEqual(tr.originSessionIds().map((s) => s.id), ['d1']);
+  const queue = ['t1', 't2', 'd1', 't1'];
+  assert.deepEqual(tr.originCandidates(queue, 2, NOW), ['t1', 't2'], 'a budget per round, no repeats');
+  assert.deepEqual(tr.originCandidates(queue, 9, NOW), ['t1', 't2', 'd1']);
+  tr.setOrigin('t2', 'bot1'); // a buddy started it, even though the owner typed in it later
+  tr.setOrigin('t1', null); // the owner's own
+  assert.equal(tr.originOf('t2'), 'bot1');
+  assert.equal(tr.originOf('t1'), null);
+  assert.deepEqual(tr.originCandidates(queue, 9, NOW), ['d1'], 'known answers are never asked again');
   assert.equal(originFromHistory({ messages: [{ agentMeta: { origin: { senderBotId: 'bot1' } } }] }), 'bot1');
   assert.equal(originFromHistory({ messages: [{ agentMeta: {} }] }), null);
 });

@@ -1,0 +1,120 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TIP_FOR, chipTip, statTip, placeTip } from '../src/tips.js';
+import { makeT, hasString, LANGS } from '../src/i18n.js';
+
+const base = { hideQuiet: false, hidden: 0, xmas: true, demo: false, arranging: false, arranged: false };
+
+test('every top-bar switch has a tip with its name, what it does, how it is set now and what a click does', () => {
+  for (const lang of LANGS) {
+    const t = makeT(lang);
+    for (const id of Object.keys(TIP_FOR)) {
+      const tip = chipTip(id, base, t);
+      assert.ok(tip, `${lang} ${id}`);
+      for (const part of ['title', 'body', 'now', 'click']) {
+        assert.equal(typeof tip[part], 'string', `${lang} ${id} ${part}`);
+        assert.ok(tip[part].length > 1, `${lang} ${id} ${part}`);
+        assert.ok(!/^tip_|^arrange|^hideQuiet$/.test(tip[part]), `${lang} ${id} ${part} is a missing string: ${tip[part]}`);
+      }
+    }
+  }
+  assert.equal(chipTip('nope', base, makeT('en')), null);
+});
+
+test('tip strings exist in both Chinese and English', () => {
+  const keys = ['arrange', 'arrangeBar', 'arrangeKeys', 'arrangeDone', 'arrangeReset', 'arrangeOn', 'arrangeOff', 'arrangeSelected', 'arrangeMoved', 'arrangeResetDone',
+    'tip_hideQuiet', 'tip_now_allShown', 'tip_now_hidden', 'tip_now_hiddenNone', 'tip_click_hideQuiet', 'tip_click_showQuiet',
+    'tip_xmas', 'tip_now_on', 'tip_now_off', 'tip_click_off', 'tip_click_on',
+    'tip_demo', 'tip_now_live', 'tip_now_demo', 'tip_click_demo', 'tip_click_live',
+    'tip_arrange', 'tip_now_autoOrder', 'tip_now_ownOrder', 'tip_now_arranging', 'tip_click_arrange', 'tip_click_arrangeDone'];
+  for (const lang of ['zh-CN', 'en']) for (const k of keys) assert.ok(hasString(lang, k), `${lang} ${k}`);
+});
+
+test('the tip follows the current state', () => {
+  const zh = makeT('zh-CN');
+  assert.match(chipTip('quietToggle', base, zh).now, /全部显示/);
+  assert.match(chipTip('quietToggle', { ...base, hideQuiet: true, hidden: 3 }, zh).now, /已隐藏 3 个/);
+  assert.match(chipTip('quietToggle', { ...base, hideQuiet: true, hidden: 0 }, zh).now, /没有要隐藏/);
+  assert.match(chipTip('quietToggle', { ...base, hideQuiet: true }, zh).click, /全部显示/);
+  assert.match(chipTip('xmasToggle', base, zh).now, /开/);
+  assert.match(chipTip('xmasToggle', { ...base, xmas: false }, zh).now, /关/);
+  assert.match(chipTip('xmasToggle', base, zh).body, /12 月/);
+  assert.match(chipTip('demoToggle', base, zh).now, /真实数据/);
+  assert.match(chipTip('demoToggle', base, zh).body, /不影响真实任务/);
+  assert.match(chipTip('demoToggle', { ...base, demo: true }, zh).now, /演示数据/);
+  assert.match(chipTip('demoToggle', { ...base, demo: true }, zh).click, /切回真实数据/);
+  assert.match(chipTip('arrangeToggle', base, zh).body, /位置会记住/);
+  assert.match(chipTip('arrangeToggle', base, zh).now, /自动排列/);
+  assert.match(chipTip('arrangeToggle', { ...base, arranged: true }, zh).now, /你排的顺序/);
+  assert.match(chipTip('arrangeToggle', { ...base, arranging: true }, zh).click, /完成/);
+  const en = makeT('en');
+  assert.match(chipTip('quietToggle', { ...base, hideQuiet: true, hidden: 2 }, en).now, /2 projects hidden/);
+  assert.match(chipTip('demoToggle', base, en).body, /not affected/);
+});
+
+test('a tip stays inside the window and never covers its switch', () => {
+  const cases = [
+    // Wide window, switch in the top-right corner.
+    { anchor: { x: 1380, y: 12, w: 52, h: 26 }, tip: { w: 280, h: 110 }, view: { w: 1440, h: 900 } },
+    // Wide window, switch further left.
+    { anchor: { x: 1100, y: 12, w: 120, h: 26 }, tip: { w: 280, h: 110 }, view: { w: 1440, h: 900 } },
+    // Cindy sidebar, icon-only switches at the right edge.
+    { anchor: { x: 352, y: 8, w: 26, h: 24 }, tip: { w: 280, h: 130 }, view: { w: 385, h: 800 } },
+    { anchor: { x: 290, y: 8, w: 26, h: 24 }, tip: { w: 280, h: 130 }, view: { w: 400, h: 800 } },
+    // A pane so narrow the tip fills it (max-width keeps it 16 px narrower than the window).
+    { anchor: { x: 250, y: 8, w: 26, h: 24 }, tip: { w: 264, h: 160 }, view: { w: 280, h: 600 } },
+    // A switch near the bottom of a short window: the tip goes above.
+    { anchor: { x: 600, y: 560, w: 80, h: 26 }, tip: { w: 280, h: 110 }, view: { w: 1200, h: 620 } },
+  ];
+  for (const c of cases) {
+    const p = placeTip(c);
+    const where = JSON.stringify(c.anchor) + ' in ' + JSON.stringify(c.view);
+    assert.ok(p.x >= 8 && p.x + c.tip.w <= c.view.w - 8 + 1e-9, `x out of the window: ${where} → ${p.x}`);
+    assert.ok(p.y >= 0 && p.y + c.tip.h <= c.view.h, `y out of the window: ${where} → ${p.y}`);
+    const overlaps = p.x < c.anchor.x + c.anchor.w && c.anchor.x < p.x + c.tip.w && p.y < c.anchor.y + c.anchor.h && c.anchor.y < p.y + c.tip.h;
+    assert.ok(!overlaps, `covers the switch: ${where}`);
+    // The pointer sits over the switch (within the tip).
+    const ax = p.x + p.arrow;
+    assert.ok(ax >= c.anchor.x - 1 && ax <= c.anchor.x + c.anchor.w + 1, `pointer misses the switch: ${where}`);
+    assert.ok(p.arrow >= 12 && p.arrow <= c.tip.w - 12, `pointer off the tip's edge: ${where}`);
+  }
+  assert.equal(placeTip(cases[0]).side, 'below');
+  assert.equal(placeTip(cases[5]).side, 'above');
+});
+
+test('every counter in the top bar has a tip: what the number is, and what a click does where a click does something', () => {
+  for (const lang of ['zh-CN', 'en']) {
+    const t = makeT(lang);
+    for (const key of ['waiting', 'errors', 'busy', 'done', 'teams', 'companions']) {
+      const tip = statTip(key, 2, t);
+      assert.ok(tip && tip.title && tip.body && tip.now, `${lang} ${key}`);
+      for (const part of ['title', 'body', 'now']) assert.ok(!/^tip|^tipb_/.test(tip[part]), `${lang} ${key} ${part}: ${tip[part]}`);
+      assert.match(tip.now, /2/);
+      if (['waiting', 'errors', 'busy', 'done'].includes(key)) {
+        assert.ok(tip.click && !/^tip_/.test(tip.click), `${lang} ${key} click`);
+        assert.notEqual(statTip(key, 0, t).click, tip.click, `${lang} ${key}: nobody to jump to`);
+      } else assert.equal(tip.click, null, `${lang} ${key} is not clickable`);
+    }
+    assert.equal(statTip('nope', 1, t), null);
+  }
+  const zh = makeT('zh-CN');
+  assert.match(statTip('waiting', 1, zh).click, /依次跳到在等你的人/);
+  assert.match(statTip('waiting', 0, zh).click, /不会跳转/);
+  assert.match(statTip('teams', 3, zh).now, /3 个/);
+  assert.match(statTip('companions', 5, zh).body, /伙伴/);
+  for (const k of ['tipb_waiting', 'tipb_errors', 'tipb_busy', 'tipb_done', 'tipb_teams', 'tipb_companions', 'tip_now_people', 'tip_now_teams', 'tip_click_waiting', 'tip_click_errors', 'tip_click_busy', 'tip_click_done', 'tip_click_nobody', 'arrangeSameRow', 'arrangeRowAbove', 'arrangeRowBelow', 'arrangeRowMates']) {
+    for (const lang of ['zh-CN', 'en']) assert.ok(hasString(lang, k), `${lang} ${k}`);
+  }
+});
+
+test('counter tips in the sidebar (counters on the second row) stay inside the window and off the counter', () => {
+  for (const anchor of [{ x: 10, y: 40, w: 96, h: 24 }, { x: 300, y: 40, w: 70, h: 24 }, { x: 360, y: 40, w: 70, h: 24 }]) {
+    const c = { anchor, tip: { w: 280, h: 104 }, view: { w: 400, h: 800 } };
+    const p = placeTip(c);
+    assert.ok(p.x >= 8 && p.x + 280 <= 392, JSON.stringify(anchor));
+    assert.ok(p.y >= anchor.y + anchor.h, 'below the counter');
+  }
+  // A name tip prefers to sit above its name chip, and drops below when there is no room above.
+  assert.equal(placeTip({ anchor: { x: 100, y: 300, w: 120, h: 20 }, tip: { w: 160, h: 30 }, view: { w: 800, h: 900 }, prefer: 'above' }).side, 'above');
+  assert.equal(placeTip({ anchor: { x: 100, y: 10, w: 120, h: 20 }, tip: { w: 160, h: 30 }, view: { w: 800, h: 900 }, prefer: 'above' }).side, 'below');
+});

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLayout, assignSeats, layoutSignature } from '../src/layout.js';
+import { buildLayout, assignSeats, layoutSignature, loungeSplit, loungeStations, LOUNGE_H, LOUNGE_MAX_W, OUTER_WALL, WALL_FACE } from '../src/layout.js';
+import { LEISURE } from '../src/sprites.js';
+import { hasString } from '../src/i18n.js';
 import { TILE_BLOCKED, findPath } from '../src/path.js';
 
 const team = (id, kind, members, extra = {}) => ({ id, kind, title: id, members, seed: id.length * 7, ...extra });
@@ -47,7 +49,8 @@ test('zones never overlap and stay inside the outer walls', () => {
     const L = buildLayout(sampleTeams(), width, new Map());
     for (const z of L.zones) {
       assert.ok(z.x >= 1 && z.x + z.w <= L.w - 1, `zone ${z.teamId || z.kind} x-range in bounds at width ${width}`);
-      assert.ok(z.y >= 2 && z.y + z.h <= L.h - 1, `zone y-range in bounds`);
+      // Under the outer north wall, one tile tall since the windows went (2026-12-07).
+      assert.ok(z.y >= OUTER_WALL && z.y + z.h <= L.h - 1, `zone y-range in bounds`);
     }
     for (let i = 0; i < L.zones.length; i++) for (let j = i + 1; j < L.zones.length; j++) {
       const a = L.zones[i], b = L.zones[j];
@@ -138,39 +141,254 @@ test('the building is as tall as what is in it: no lobby in tall windows, just a
     assert.equal(tall.lobby, null);
     assert.ok(!tall.zones.some((z) => z.kind === 'lobby'));
     assert.ok(!tall.furniture.some((f) => f.type === 'bench' || f.runner), 'no benches or runner');
-    // By the door: a plant either side, one row in from the open row in front of the door.
-    const plants = tall.furniture.filter((f) => f.entrancePlant);
+    // By the door (two tiles in the middle of the south wall): a plant either side, one row in
+    // from the open row in front of the door, mirrored around the middle of the building.
+    const plants = tall.furniture.filter((f) => f.entrancePlant).sort((a, b) => a.x - b.x);
     assert.equal(plants.length, 2, `two entrance plants (width ${width})`);
-    for (const f of plants) {
-      assert.equal(f.y, tall.h - 3);
-      assert.equal(Math.abs(f.x - tall.entrance.x), 2);
-    }
+    for (const f of plants) assert.equal(f.y, tall.h - 3);
+    assert.equal(tall.door.w, 2);
+    assert.equal(tall.door.x * 2 + 2, tall.w, `door in the middle (width ${width})`);
+    assert.equal(plants[0].x + plants[1].x + 1, tall.w, `plants mirrored (width ${width})`);
+    assert.equal(plants[0].x, tall.door.x - 2);
     reachableAll(tall);
   }
 });
 
-test('narrower windows: the lounge has a row to itself under the rooms, then one team per row', () => {
+// 2026-12-05, owner's request: in the sidebar two one-desk projects could only be stacked, never
+// put side by side, because narrow windows gave every block other than a room a row of its own.
+// That rule (tested here before) is gone: blocks share a row whenever they fit, at every width.
+// Owner's layout (2026-12-07): buddy rooms on top, the lounge in the middle, project areas below.
+// Rewritten from the earlier "narrow windows" test, where the lounge was one block among the
+// others and could share a row with project areas: now it has a row of its own.
+test('three tiers: rooms on top, the lounge in the middle, project areas below; blocks share a row within a tier whenever they fit', () => {
   const room = (id, seed) => ({ id: `companion:${id}`, kind: 'companion', title: id, companionId: id, seed, members: [`companion:${id}`], overflow: 0 });
   const team = (id, seed, members, quietOnly = false) => ({ id: `project:/${id}`, kind: 'project', title: id, seed, members, overflow: 0, quietOnly });
-  const teams = [room('a', 1), room('b', 2), room('c', 3), team('p', 4, ['task:1']), team('q', 5, ['task:2', 'task:3']), team('z', 6, ['task:4'], true)];
-  for (const width of [16, 17, 25, 26, 33, 39]) {
+  const teams = [room('a', 1), room('b', 2), room('c', 3), team('p', 4, ['task:1']), team('r', 5, ['task:5']), team('q', 6, ['task:2', 'task:3']), team('z', 7, ['task:4'], true)];
+  const rowsOf = (L) => {
+    const byY = new Map();
+    for (const z of L.zones.filter((q) => q.key || q.kind === 'lounge')) byY.set(z.y, (byY.get(z.y) || []).concat([z]));
+    return [...byY.entries()].sort((a, b) => a[0] - b[0]).map(([, zs]) => zs.sort((a, b) => a.x - b.x).map((z) => (z.team ? z.team.id : 'lounge')));
+  };
+  for (const width of [16, 17, 25, 26, 33, 39, 48, 60, 74, 100, 130]) {
     const L = buildLayout(teams, width, new Map());
-    const lounge = L.zones.find((z) => z.kind === 'lounge');
-    const rooms = L.zones.filter((z) => z.kind === 'room');
-    const tz = L.zones.filter((z) => z.kind === 'team');
-    for (const r of rooms) assert.ok(r.y + r.h <= lounge.y, `rooms above the lounge (width ${width})`);
-    for (const z of tz) assert.ok(z.y >= lounge.y + lounge.h, `teams below the lounge (width ${width})`);
-    // One team per row, in model order (people first, empty-desk projects last).
-    assert.deepEqual(tz.map((z) => z.team.id), ['project:/p', 'project:/q', 'project:/z']);
-    for (let i = 1; i < tz.length; i++) assert.ok(tz[i].y >= tz[i - 1].y + tz[i - 1].h, `stacked (width ${width})`);
+    const rows = rowsOf(L);
+    const li = rows.findIndex((r) => r.includes('lounge'));
+    assert.ok(li > 0, `the lounge row comes after the rooms (width ${width})`);
+    assert.ok(rows[li].every((k) => k === 'lounge'), `the lounge row holds only lounges (width ${width})`);
+    assert.ok(rows.slice(0, li).flat().every((k) => k.startsWith('companion:')), `only rooms above the lounge (width ${width})`);
+    assert.ok(rows.slice(li + 1).flat().every((k) => k.startsWith('project:')), `only project areas below the lounge (width ${width})`);
+    assert.equal(rows.filter((r) => r.includes('lounge')).length, 1, 'one lounge row');
+    // Reading order within each tier is the automatic order.
+    assert.deepEqual(rows.flat().filter((k) => k !== 'lounge'), ['companion:a', 'companion:b', 'companion:c', 'project:/p', 'project:/r', 'project:/q', 'project:/z'], `order (width ${width})`);
+    // Every zone says which tier it is in.
+    for (const z of L.zones.filter((q) => q.key || q.kind === 'lounge')) assert.equal(z.tier, z.kind === 'room' ? 'rooms' : z.kind === 'lounge' ? 'lounge' : 'teams');
     reachableAll(L);
   }
-  // Wide: teams with people come first and share rows; the lounge comes before empty-desk projects.
-  const wide = buildLayout(teams, 60, new Map());
-  const lz = wide.zones.find((z) => z.kind === 'lounge');
-  const zq = wide.zones.find((z) => z.team && z.team.id === 'project:/z');
-  const zp = wide.zones.find((z) => z.team && z.team.id === 'project:/p');
-  assert.ok(zp.y <= lz.y);
-  assert.ok(zq.y >= lz.y || zq.x > lz.x);
-  reachableAll(wide);
+  // The sidebar (16 tiles): the two one-desk projects side by side; the wider project on its own.
+  assert.deepEqual(rowsOf(buildLayout(teams, 17, new Map())), [['companion:a', 'companion:b'], ['companion:c'], ['lounge'], ['project:/p', 'project:/r'], ['project:/q'], ['project:/z']]);
+  // A bit wider (26 tiles): the rooms in one row, the lounge alone, the projects two by two.
+  assert.deepEqual(rowsOf(buildLayout(teams, 26, new Map())), [['companion:a', 'companion:b', 'companion:c'], ['lounge'], ['project:/p', 'project:/r'], ['project:/q', 'project:/z']]);
+});
+
+// Owner, 2026-12-07: "平台太宽的话休息区可以分为两块甚至 3 块".
+test('the lounge tier: one lounge in narrow windows, two side by side in wide ones, three in very wide ones', () => {
+  assert.deepEqual(loungeSplit(14).themes, ['mixed']);
+  assert.deepEqual(loungeSplit(32).themes, ['mixed']);
+  assert.deepEqual(loungeSplit(34).themes, ['main', 'games']);
+  assert.deepEqual(loungeSplit(56).themes, ['main', 'games']);
+  assert.deepEqual(loungeSplit(60).themes, ['games', 'main', 'tea']);
+  for (let inner = 14; inner <= 160; inner += 2) {
+    const sp = loungeSplit(inner);
+    assert.equal(sp.w % 2, 0, `even lounge width at ${inner}`);
+    assert.ok(sp.w * sp.k + (sp.k - 1) <= inner, `lounges fit at ${inner}`);
+    if (sp.k > 1) assert.ok(sp.w <= LOUNGE_MAX_W && sp.w >= 16, `lounge width ${sp.w} at ${inner}`);
+  }
+  const teams = sampleTeams();
+  for (const width of [16, 26, 40, 60, 80, 100, 140]) {
+    const L = buildLayout(teams, width, new Map());
+    const lounges = L.zones.filter((z) => z.kind === 'lounge');
+    assert.ok(lounges.length >= 1 && lounges.length <= 3);
+    assert.deepEqual(L.lounges.map((z) => z.y), lounges.map(() => lounges[0].y), 'side by side, in one row');
+    for (const z of lounges) {
+      assert.equal(z.h, LOUNGE_H);
+      assert.equal(z.key, null, 'a lounge is not a block the owner can move');
+      // Its own back wall, with the end columns left open to walk past.
+      const wall = L.walls.find((w) => w.lounge && w.y === z.y && w.x === z.x + 1);
+      assert.ok(wall && wall.w === z.w - 2 && wall.face, `back wall (width ${width})`);
+      assert.notEqual(L.grid.get(z.x, z.y), 1, 'left end open');
+      assert.notEqual(L.grid.get(z.x + z.w - 1, z.y), 1, 'right end open');
+    }
+    // The main lounge (the one with the cat bed and the tree corner) is always there, once.
+    const main = lounges.filter((z) => z.theme === 'main' || z.theme === 'mixed');
+    assert.equal(main.length, 1);
+    assert.equal(L.lounge, main[0]);
+    assert.ok(L.catHome && L.catHome.x >= main[0].x && L.catHome.x < main[0].x + main[0].w, 'the cat lives in the main lounge');
+    assert.equal(L.furniture.filter((f) => f.type === 'catBed').length, 1, 'one cat bed');
+    assert.equal(L.furniture.filter((f) => f.type === 'treeSpot').length, 1, 'one tree corner');
+    reachableAll(L);
+  }
+  // Narrow: one lounge across the inside; 60 tiles: two; 100 tiles: three, the main one in the middle.
+  assert.equal(buildLayout(teams, 16, new Map()).lounges.length, 1);
+  assert.equal(buildLayout(teams, 60, new Map()).lounges.length, 2);
+  const wide = buildLayout(teams, 100, new Map());
+  assert.deepEqual(wide.lounges.slice().sort((a, b) => a.x - b.x).map((z) => z.theme), ['games', 'main', 'tea']);
+});
+
+test('lounge spots: every activity has an icon and words in Chinese and English; sofa seats are seats', () => {
+  const seen = new Set();
+  for (const theme of ['mixed', 'main', 'games', 'tea']) {
+    for (const w of [14, 16, 22, 26, 32]) {
+      const plan = loungeStations(w, theme);
+      for (const st of plan.stations) {
+        assert.ok(!st.type || st.x >= 1 && st.x + st.w <= w - 1, `${theme} ${w}: ${st.type} inside the free end columns`);
+        for (const sp of st.spots) {
+          seen.add(sp.activity);
+          assert.ok(LEISURE.includes(sp.activity), `${sp.activity} has an icon`);
+          assert.ok(sp.x >= 1 && sp.x <= w - 2, `${theme} ${w}: spot inside`);
+        }
+      }
+      if (theme === 'main' || theme === 'mixed') assert.ok(plan.catHome, `${theme} ${w}: cat corner`);
+      else assert.equal(plan.catHome, null);
+    }
+  }
+  for (const a of LEISURE) for (const lang of ['zh-CN', 'en']) assert.ok(hasString(lang, 'activity_' + a), `${lang} activity_${a}`);
+  for (const k of ['on_break', 'lounge_games', 'lounge_tea', 'cat_meow', 'tier_rooms', 'tier_teams', 'arrangeBlocked_rooms', 'arrangeBlocked_teams']) for (const lang of ['zh-CN', 'en']) assert.ok(hasString(lang, k), `${lang} ${k}`);
+  for (const a of ['coffee', 'fire', 'books', 'arcade', 'chat', 'daydream', 'cat', 'chess', 'nap', 'guitar', 'foosball']) assert.ok(seen.has(a), `some lounge has ${a}`);
+  const L = buildLayout(sampleTeams(), 26, new Map());
+  const sofas = L.furniture.filter((f) => f.type === 'sofa');
+  assert.ok(sofas.length >= 1);
+  for (const f of sofas) {
+    const seats = L.restSpots.filter((r) => r.y === f.y && r.x >= f.x && r.x < f.x + f.w);
+    assert.equal(seats.length, f.w, 'one seat per sofa tile');
+    assert.ok(seats.every((r) => r.sit), 'sofa spots are seats');
+  }
+  assert.ok(L.restSpots.filter((r) => !r.sit).every((r) => !L.furniture.some((f) => f.type === 'sofa' && r.y === f.y && r.x >= f.x && r.x < f.x + f.w)));
+});
+
+test('wider windows give the lounge tier more spots (never fewer for the same split)', () => {
+  const teams = sampleTeams();
+  let prev = null;
+  for (let width = 16; width <= 140; width += 2) {
+    const L = buildLayout(teams, width, new Map());
+    const n = L.restSpots.length;
+    const k = L.lounges.length;
+    if (prev && prev.k === k) assert.ok(n >= prev.n, `width ${width}: ${n} spots < ${prev.n}`);
+    // Splitting into two or three lounges costs a few spots right at the switch (each lounge keeps
+    // its end columns open), never more than a handful.
+    if (prev && k > prev.k) assert.ok(n >= prev.n - 4, `width ${width}: splitting the lounge keeps about as many spots (${n} vs ${prev.n})`);
+    prev = { n, k };
+  }
+  const spots = (w) => buildLayout(teams, w, new Map()).restSpots.length;
+  assert.ok(spots(60) > spots(36) && spots(100) > spots(60), 'much wider windows have many more places to take a break');
+});
+
+test('rows that hold only rooms share them out evenly (no room left alone under a full row)', () => {
+  const rooms = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((n) => team('companion:' + n, 'companion', ['companion:' + n], { companionId: n }));
+  for (const W of [16, 18, 22, 30, 37, 39, 48]) {
+    const L = buildLayout([...rooms, team('project:/p', 'project', ['task:1'])], W, new Map());
+    const rows = new Map();
+    for (const z of L.zones.filter((q) => q.key)) rows.set(z.y, (rows.get(z.y) || []).concat([z.kind]));
+    const counts = [...rows.values()].filter((kinds) => kinds.every((k) => k === 'room')).map((kinds) => kinds.length);
+    assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, `W ${W}: rooms per room-only row ${counts}`);
+  }
+});
+
+// 2026-12-05, owner's request: "these two offices' backgrounds are not centred, and the desk in the
+// middle is not centred either". Desks are 2 tiles wide, so areas, rooms and the building are an
+// even number of tiles wide; desks then sit exactly in the middle of their carpet or room, and each
+// row exactly in the middle of the building.
+test('desks sit in the middle of their area or room, and every row in the middle of the building', async () => {
+  const { buildModel } = await import('../src/model.js');
+  const { demoSnapshot } = await import('../src/demo.js');
+  const now = Date.parse('2026-12-05T15:00:00+08:00');
+  const demo = buildModel(demoSnapshot(60000, now), { now });
+  const delegated = [
+    team('companion:x', 'companion', ['companion:x', 'session:x1'], { companionId: 'x' }),
+    team('companion:y', 'companion', ['companion:y', 'session:y1', 'session:y2', 'session:y3'], { companionId: 'y' }),
+    team('project:/one', 'project', ['task:o1']),
+    team('project:/two', 'project', ['task:t1', 'task:t2']),
+    team('project:/many', 'project', ['task:m1', 'task:m2', 'task:m3', 'task:m4', 'task:m5', 'task:m6']),
+  ];
+  for (const [name, teams, entities] of [['demo', demo.teams, demo.entities], ['sample', sampleTeams(), null], ['delegated', delegated, null]]) {
+    for (let W = 16; W <= 100; W += 1) {
+      const L = buildLayout(teams, W, new Map(), entities ? { entities } : {});
+      const at = `${name}, width ${W}`;
+      assert.equal(L.w % 2, 0, `even building: ${at}`);
+      // Rows: equal space between the outer walls and the first / last block.
+      const rows = new Map();
+      for (const z of L.zones.filter((q) => q.key)) rows.set(z.y, (rows.get(z.y) || []).concat([z]));
+      for (const zs of rows.values()) {
+        const lo = Math.min(...zs.map((z) => z.x));
+        const hi = Math.max(...zs.map((z) => z.x + z.w));
+        assert.equal(lo - 1, L.w - 1 - hi, `row centred: ${at} (${zs.map((z) => z.kind).join(',')})`);
+      }
+      for (const z of L.zones.filter((q) => q.teamId)) {
+        const desks = [...L.desks.values()].filter((d) => d.teamId === z.teamId);
+        if (z.kind === 'room') {
+          const boss = desks.find((d) => d.facing === 'down');
+          const inner = z.inner;
+          if (boss) assert.equal(boss.desk.x - inner.x, inner.x + inner.w - boss.desk.x - boss.desk.w, `buddy desk centred: ${at} ${z.teamId}`);
+          const small = desks.filter((d) => d.facing === 'up');
+          if (small.length) {
+            const a = Math.min(...small.map((d) => d.desk.x));
+            const b = Math.max(...small.map((d) => d.desk.x + 2));
+            const fullRow = small.filter((d) => d.desk.y === small[0].desk.y);
+            if (fullRow.length === small.length || fullRow.length > 1) assert.equal(a - inner.x, inner.x + inner.w - b, `delegated desks centred: ${at} ${z.teamId}`);
+          }
+          // The doorway is in the middle of the south wall.
+          const doors = L.furniture.filter((f) => f.type === 'roomDoor' && f.teamId === z.teamId).map((f) => f.x);
+          assert.equal(Math.min(...doors) - z.x, z.x + z.w - Math.max(...doors) - 1, `door centred: ${at} ${z.teamId}`);
+        } else if (desks.length) {
+          // Open areas: the first desk row is full (later rows fill from the left).
+          const top = Math.min(...desks.map((d) => d.desk.y));
+          const first = desks.filter((d) => d.desk.y === top);
+          const a = Math.min(...first.map((d) => d.desk.x));
+          const b = Math.max(...first.map((d) => d.desk.x + 2));
+          assert.equal(a - z.x, z.x + z.w - b, `desks centred on the carpet: ${at} ${z.teamId}`);
+        }
+      }
+    }
+  }
+});
+
+test('lounge spot ids are unique across all lounges', () => {
+  for (const width of [16, 40, 60, 100]) {
+    const L = buildLayout(sampleTeams(), width, new Map());
+    const ids = L.restSpots.map((s) => s.id);
+    assert.equal(new Set(ids).size, ids.length, `width ${width}`);
+  }
+});
+
+// Owner, 2026-12-07: "把办公室的窗户去了吧，不需要做一个这个窗户".
+test('no windows: the outer north wall is one tile, so everything below moves up a tile', () => {
+  assert.equal(OUTER_WALL, 1);
+  for (const width of [16, 18, 26, 40, 60, 100]) {
+    const L = buildLayout(sampleTeams(), width, new Map());
+    assert.deepEqual(L.windows, [], 'no windows');
+    const outer = L.walls.find((w) => w.outer && w.face);
+    assert.equal(outer.h, OUTER_WALL, `outer wall height (width ${width})`);
+    for (let x = 0; x < L.w; x++) assert.equal(L.grid.get(x, 0), 1, 'the wall row is solid');
+    // The first row starts right under it (or one corridor row lower, when a corridor runs along
+    // the outer walls); in the sidebar there is no corridor.
+    const top = Math.min(...L.zones.map((z) => z.y));
+    assert.ok(top === OUTER_WALL || top === OUTER_WALL + 1, `first row (width ${width})`);
+    if (L.narrow) assert.equal(top, OUTER_WALL);
+    reachableAll(L);
+  }
+});
+
+test('rooms keep their two-tile wall: a waiting buddy in the first row still has room for the marker and the name tag', () => {
+  // The buddy sits right under the room's wall; their marker (about 20 px) and name tag (18 px +
+  // gaps) go above the head. With a one-tile room wall they would be pushed off the top of the page.
+  for (const width of [16, 18, 26, 40, 60]) {
+    const L = buildLayout(sampleTeams(), width, new Map());
+    const rooms = L.zones.filter((z) => z.kind === 'room');
+    const firstRow = Math.min(...rooms.map((z) => z.y));
+    for (const z of rooms.filter((r) => r.y === firstRow)) {
+      assert.equal(z.inner.y - z.y, WALL_FACE, 'room wall height');
+      const d = L.desks.get(z.team.members[0]);
+      const head = d.seat.y * 24 - 12; // top of the head, as drawn
+      assert.ok(head - 3 - 20 - 26 >= 0, `marker and tag fit above ${z.team.id} at width ${width}`);
+    }
+  }
 });

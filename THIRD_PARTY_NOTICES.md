@@ -1,6 +1,6 @@
 # Third-party notices
 
-Cindy Office does not bundle or adapt third-party source code. All sprites, furniture, rooms,
+Cindy Office Buddies does not bundle or adapt third-party source code. All sprites, furniture, rooms,
 palettes, layouts and algorithms (incremental A* path planning, floor-plan packing, seat memory,
 behaviour and rendering) were written for this project.
 

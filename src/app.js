@@ -2,18 +2,22 @@
 // card, click → one-sentence bubble, side panel with "open in Cindy", theme and preferences,
 // and the 8 fps loop. Rendering itself lives in render.js.
 
-import { truncateText, formatDuration, formatAgo } from './util.js';
-import { makeT, resolveLang } from './i18n.js';
+import { truncateText, formatDuration, formatAgo, isDecember, xmasOn } from './util.js';
+import { makeT, resolveLang, hasString } from './i18n.js';
 import { buildModel, attentionList, STATUSES } from './model.js';
 import { describeEntity, friendlyRequestTitle } from './oneliner.js';
-import { buildLayout, layoutSignature, chooseWideScale } from './layout.js';
+import { buildLayout, layoutSignature } from './layout.js';
 import { THEMES, themeWithTokens } from './palette.js';
 import { Office, TICK_MS, TILE } from './behavior.js';
 import { demoSnapshot } from './demo.js';
-import { Renderer, pickScale, crispScales } from './render.js';
+import { Renderer, pickScale, blockName } from './render.js';
 import { placeCard } from './placement.js';
+import { validateOrder, rememberOrder, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './arrange.js';
+import { TIP_FOR, chipTip, statTip, placeTip } from './tips.js';
+import { planHelpers } from './helpers.js';
+import { updateKv, pageLocks } from './kvstore.js';
 
-export const CHANNEL_NAME = 'cindy-office-v1';
+export const CHANNEL_NAME = 'cindy-office-buddies-v1';
 
 /** Light Markdown cleanup for showing a reply as plain text (no HTML is ever rendered). */
 export function plainReply(text) {
@@ -50,10 +54,6 @@ function setHtml(el, html) {
   el.__html = html;
   el.innerHTML = html;
   return true;
-}
-
-function isDecember(d) {
-  return d.getMonth() === 11;
 }
 
 /**
@@ -195,7 +195,13 @@ export class App {
     this.fixedSnapshot = opts.snapshot || null; // standalone: render a given snapshot instead of demo
     this.lang = 'zh-CN';
     this.t = makeT(this.lang);
-    this.prefs = { xmas: true, demo: this.mode === 'standalone', hideQuiet: false };
+    // Three switches, the owner's order of blocks (arrange.js) and the interface language the
+    // owner picked (null: follow Cindy); nothing else is saved.
+    this.prefs = { xmas: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null };
+    // Arrange mode: picked block, the drag in progress and where it would land.
+    this.arrange = { on: false, sel: null, drag: null, drop: null };
+    this.tipId = null; // the top-bar switch whose tip is showing
+    this.tipTimer = 0;
     this.seatMemory = new Map();
     this.model = null;
     this.layout = null;
@@ -221,11 +227,12 @@ export class App {
     this.canvas = $('office');
     this.reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.renderer = new Renderer(this.canvas);
-    await this._loadLang();
     await this._loadPrefs();
+    await this._loadLang();
     this._applyTheme();
     this._bindUi();
     this._renderBrand();
+    this._renderStatic();
     this._renderChrome();
     if (this.mode === 'plugin') {
       this.bridge = new Bridge((s) => this._onLive(s), (st) => this._onBridgeState(st));
@@ -241,15 +248,64 @@ export class App {
     this._loop();
   }
 
+  /**
+   * The interface language: the one the owner picked with the language switch, else Cindy's
+   * (the standalone preview: `?lang=en`, else Chinese).
+   */
   async _loadLang() {
-    if (this.mode !== 'plugin') return;
-    try {
-      const r = await (await fetch('/app-context')).json();
-      const ctx = (r && r.context) || {};
-      this.lang = resolveLang(ctx.uiLocale || ctx.locale);
-      this.t = makeT(this.lang);
-      document.documentElement.lang = this.lang;
-    } catch (_) { /* keep default */ }
+    let auto = 'zh-CN';
+    if (this.mode === 'plugin') {
+      try {
+        const r = await (await fetch('/app-context')).json();
+        const ctx = (r && r.context) || {};
+        auto = resolveLang(ctx.uiLocale || ctx.locale);
+      } catch (_) { /* keep the default */ }
+    } else {
+      const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('lang') : null;
+      if (q) auto = resolveLang(q);
+    }
+    this.autoLang = auto;
+    this.lang = this.prefs.lang || auto;
+    this._applyLang();
+  }
+
+  _applyLang() {
+    this.t = makeT(this.lang);
+    document.documentElement.lang = this.lang;
+  }
+
+  /** The language switch: everything on screen changes at once, and the choice is remembered. */
+  _setLang(lang) {
+    if (lang !== 'zh-CN' && lang !== 'en') return;
+    this.prefs.lang = lang;
+    this._savePrefs();
+    if (lang === this.lang) return;
+    this.lang = lang;
+    this._applyLang();
+    // Bubbles were written in the old language; cards and tips are rebuilt when next shown.
+    this.bubbles.clear();
+    this._setHover(null);
+    if (this.tipId) this._hideTip(this.tipId);
+    this._renderBrand();
+    this._renderStatic();
+    const now = Date.now();
+    if (this.prefs.demo && !this.fixedSnapshot) this._ingest(demoSnapshot(now - this.demoStart, now, this._l()));
+    else if (this.snapshot) this._ingest(this.snapshot);
+    this._renderChrome();
+    this._paint();
+    this._say(this.t('langChanged', { name: this.t('langName') }));
+  }
+
+  /** Labels written in the page's markup (for screen readers), in the interface language. */
+  _renderStatic() {
+    const set = (id, attr, v) => {
+      const el = $(id);
+      if (el && el.getAttribute(attr) !== v) el.setAttribute(attr, v);
+    };
+    set('office', 'aria-label', this.t('a11y_canvas'));
+    set('srList', 'aria-label', this.t('a11y_staff'));
+    set('stats', 'aria-label', this.t('a11y_summary'));
+    set('spClose', 'aria-label', this.t('a11y_close'));
   }
 
   async _loadPrefs() {
@@ -260,23 +316,30 @@ export class App {
       } catch (_) { stored = {}; }
     } else {
       try {
-        stored = JSON.parse(localStorage.getItem('cindy-office-prefs') || '{}');
+        stored = JSON.parse(localStorage.getItem('cindy-office-buddies-prefs') || '{}');
       } catch (_) { stored = {}; }
     }
     for (const k of PREF_KEYS) if (typeof stored[k] === 'boolean') this.prefs[k] = stored[k];
+    // Only well-formed block keys (short hashes, no paths), at most 100 of them.
+    this.prefs.order = validateOrder(stored.order);
+    this.prefs.lang = stored.lang === 'zh-CN' || stored.lang === 'en' ? stored.lang : null;
     if (this.mode === 'standalone') this.prefs.demo = true;
   }
 
   async _savePrefs() {
     const data = {};
     for (const k of PREF_KEYS) data[k] = this.prefs[k];
+    data.order = validateOrder(this.prefs.order);
+    data.lang = this.prefs.lang || undefined; // not picked yet: follow Cindy
     if (this.mode === 'plugin') {
+      // The same /kv object also keeps the logic page's "who sent this task" results: change only
+      // these fields, under the lock the plugin's pages share.
       try {
-        await fetch('/kv', { method: 'PUT', body: JSON.stringify(data) });
+        await updateKv(data, { fetchFn: (...a) => fetch(...a), locks: pageLocks() });
       } catch (_) { /* best effort */ }
     } else {
       try {
-        localStorage.setItem('cindy-office-prefs', JSON.stringify(data));
+        localStorage.setItem('cindy-office-buddies-prefs', JSON.stringify(data));
       } catch (_) { /* ignore */ }
     }
   }
@@ -311,7 +374,11 @@ export class App {
       probe.addEventListener('transitionrun', () => this._applyTheme());
       probe.addEventListener('transitionend', () => this._applyTheme());
     }
-    window.addEventListener('resize', () => this._resize());
+    window.addEventListener('resize', () => {
+      this._resize();
+      this._fitTopbar();
+      if (this.tipId) this._placeTip();
+    });
     if (window.ResizeObserver) new ResizeObserver(() => this._resize()).observe($('stage'));
     document.addEventListener('visibilitychange', () => {
       this.visible = document.visibilityState !== 'hidden';
@@ -319,9 +386,23 @@ export class App {
     });
     const c = this.canvas;
     c.addEventListener('mousemove', (ev) => this._onHover(ev));
-    c.addEventListener('mouseleave', () => this._setHover(null));
+    c.addEventListener('mouseleave', () => {
+      this._setHover(null);
+      this._hideLabelTip();
+    });
+    $('scroller').addEventListener('scroll', () => this._hideLabelTip(), { passive: true });
     c.addEventListener('click', (ev) => this._onClick(ev));
     c.addEventListener('keydown', (ev) => this._onKey(ev));
+    // Dragging only happens in arrange mode; outside it these do nothing.
+    c.addEventListener('pointerdown', (ev) => this._onPointerDown(ev));
+    c.addEventListener('pointermove', (ev) => this._onPointerMove(ev));
+    c.addEventListener('pointerup', (ev) => this._onPointerUp(ev));
+    c.addEventListener('pointercancel', (ev) => this._onPointerCancel(ev));
+    c.addEventListener('lostpointercapture', (ev) => this._onPointerCancel(ev));
+    $('arrangeToggle').addEventListener('click', () => this._setArrange(!this.arrange.on));
+    $('arrangeDone').addEventListener('click', () => this._setArrange(false));
+    $('arrangeReset').addEventListener('click', () => this._resetOrder());
+    this._bindTips();
     $('spClose').addEventListener('click', () => this._select(null));
     $('offscreen').addEventListener('click', () => {
       const id = $('offscreen').dataset.target;
@@ -332,6 +413,9 @@ export class App {
       if (this.mode === 'standalone') return;
       this.prefs.demo = !this.prefs.demo;
       this._savePrefs();
+      // Another set of people, not people arriving: start a fresh office so everyone is already
+      // at their desk or in the lounge (as on first open), instead of all walking in at the door.
+      this._freshOffice();
       if (this.prefs.demo) this._useDemo();
       else this._useLive();
       this._renderChrome();
@@ -349,6 +433,7 @@ export class App {
       this._renderChrome();
     };
     $('quietToggle').addEventListener('click', () => setHideQuiet(!this.prefs.hideQuiet));
+    $('langToggle').addEventListener('click', () => this._setLang(this.lang === 'en' ? 'zh-CN' : 'en'));
     $('quietShow').addEventListener('click', () => setHideQuiet(false));
     $('stats').addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-stat]');
@@ -360,9 +445,22 @@ export class App {
     });
   }
 
+  /** Forget who is where (switching between real and demo data): the next snapshot places everyone. */
+  _freshOffice() {
+    this.office = null;
+    this.layout = null;
+    this.seatMemory = new Map();
+    this.helpers = null;
+    this.bubbles.clear();
+    this.lastStatus.clear();
+    this.primed = false; // no "just finished" bubbles for the whole new cast
+    this._select(null);
+    this._setHover(null);
+  }
+
   _useDemo() {
     this.demoStart = Date.now();
-    this._ingest(demoSnapshot(0, Date.now()));
+    this._ingest(demoSnapshot(0, Date.now(), this._l()));
   }
 
   _useLive() {
@@ -383,7 +481,7 @@ export class App {
   }
 
   _xmasOn() {
-    return this.prefs.xmas && isDecember(new Date());
+    return xmasOn(this.prefs.xmas, new Date());
   }
 
   /** New data: rebuild the model, re-layout when the team set changed, fire bubbles. */
@@ -393,17 +491,16 @@ export class App {
     const model = buildModel(snapshot, { now, hideQuiet: this.prefs.hideQuiet });
     this.model = model;
     this._resize(true);
-    // Rebuild the floor plan only when the teams or the window changed. A small office is drawn
-    // bigger when it fits (see _chooseScale); otherwise the building is as tall as what is in it
-    // and a taller window simply shows the page below it.
+    // Rebuild the floor plan only when the teams, the window or the owner's order changed. The
+    // building is as tall as what is in it; a taller window simply shows the page below it.
     const v = this.viewport;
-    const teamsSig = layoutSignature(model.teams, 0);
+    const teamsSig = layoutSignature(model.teams, 0, this.prefs.order);
     const viewKey = `${v.cw}x${v.ch}@${v.dpr}`;
     if (!this.layout || teamsSig !== this.teamsSig || viewKey !== this.viewKey) {
       this.teamsSig = teamsSig;
       this.viewKey = viewKey;
-      const pick = this._chooseScale(model);
-      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities });
+      const pick = this._chooseScale();
+      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this.prefs.order });
       if (!this.layout || next.signature !== this.layout.signature || pick.scale !== this.scale) {
         this.scale = pick.scale;
         this.widthTiles = pick.widthTiles;
@@ -417,8 +514,20 @@ export class App {
         this.renderer.resize(this.layout, this.scale, this.dpr); // canvas size follows the new floor plan
       }
     }
+    // The floor plan is rebuilt only when the people change, so its areas still hold the teams of
+    // that moment: give them the latest ones (a renamed buddy or project, or the language switch
+    // changing the demo's names, shows at once on plaques and name chips).
+    if (this.layout) {
+      const byId = new Map(model.teams.map((tm) => [tm.id, tm]));
+      for (const z of this.layout.zones) if (z.teamId && byId.has(z.teamId)) z.team = byId.get(z.teamId);
+    }
+    if (this.arrange.sel && !this.layout.order.includes(this.arrange.sel)) this.arrange.sel = null;
+    // Helpers: as many sit as there are stools beside the desk they help; the rest fold into a
+    // "+N" badge and get no character (they never wait at the door).
+    this.helpers = planHelpers(model.entities, this.layout.desks, this.helpers ? this.helpers.seated : new Set());
+    const folded = new Set([...this.helpers.folded.values()].flat().map((w) => w.id));
     // Quiet tasks keep their desk but nobody sits there: they get no character at all.
-    const present = new Map([...model.entities].filter(([, e]) => !e.quiet));
+    const present = new Map([...model.entities].filter(([id, e]) => !e.quiet && !folded.has(id)));
     this.office.sync(present, now);
     this._noteChanges(model, now);
     this._renderChrome();
@@ -494,30 +603,15 @@ export class App {
   }
 
   /**
-   * Pixel scale and width in tiles. By default they follow the window width (pickScale). A small
-   * office that fits the window at a larger scale is drawn at that scale instead (bigger, easier
-   * to read, no empty half page); large offices keep the default and scroll as before.
+   * Pixel scale and width in tiles: the tile size is fixed for the screen and only the number of
+   * tiles across follows the window, so widening the window re-wraps the plan instead of
+   * zooming it (owner's request, 2026-12-05; the earlier "draw a small office bigger" rule made
+   * wider windows look like a zoom with fewer rooms per row).
    */
-  _chooseScale(model) {
-    const { cw, ch, dpr } = this.viewport;
-    const base = pickScale(cw, dpr);
-    const narrow = base.widthTiles < 26;
-    if (!ch) return base;
-    const trialAt = (w) => buildLayout(model.teams, w, new Map(this.seatMemory), { entities: model.entities });
-    if (narrow) {
-      // Sidebar: bigger only when the whole office fits.
-      for (const s of crispScales(dpr)) {
-        if (s <= base.scale) continue;
-        const w = Math.floor(cw / (TILE * s));
-        if (w < 17 || w >= 26) continue; // keep the sidebar arrangement
-        if (trialAt(w).h * TILE * s <= ch) return { scale: s, widthTiles: w };
-      }
-      return base;
-    }
-    // Wide: the biggest crisp scale whose first screen shows everyone who is around (rooms, teams
-    // with people, the lounge); projects with only empty desks may sit below the fold. When even
-    // that does not fit, people are drawn as big as in the sidebar (24 px tiles), no smaller.
-    return chooseWideScale(crispScales(dpr), cw, ch, trialAt, TILE) || base;
+  _chooseScale() {
+    // One tile size per screen (see pickScale): a wider window only gets more tiles across.
+    const { cw, dpr } = this.viewport;
+    return pickScale(cw, dpr);
   }
 
   _loop() {
@@ -529,12 +623,20 @@ export class App {
     if (!this.visible || !this.office) return;
     const now = Date.now();
     this.tick++;
-    if (this.prefs.demo && !this.fixedSnapshot && this.tick % 8 === 0) this._ingest(demoSnapshot(now - this.demoStart, now));
+    if (this.prefs.demo && !this.fixedSnapshot && this.tick % 8 === 0) this._ingest(demoSnapshot(now - this.demoStart, now, this._l()));
     else if (this.fixedSnapshot && this.tick % 8 === 0) this._ingest({ ...this.fixedSnapshot, observedAt: now });
     if (this.tick % 16 === 0) this._applyTheme(); // fallback: re-check every 2 s
     this.office.tick(now);
     for (const [id, b] of this.bubbles) if (b.until < now) this.bubbles.delete(id);
     if (this.tick % 80 === 40) this._rotateDoneBubble(now);
+    this._paint(now);
+    if (this.hoverId) this._positionHover();
+    if (this.tick % 4 === 0) this._updateOffscreen();
+  }
+
+  /** Draw the current state (every frame, and right away while dragging in arrange mode). */
+  _paint(now = Date.now()) {
+    if (!this.office || !this.renderer) return;
     this.renderer.draw({
       reduced: this.reducedMotion,
       office: this.office,
@@ -547,9 +649,18 @@ export class App {
       xmas: this._xmasOn(),
       t: this.t,
       lang: this._l(),
+      arrange: this.arrange,
+      helpers: this.helpers,
     });
-    if (this.hoverId) this._positionHover();
-    if (this.tick % 4 === 0) this._updateOffscreen();
+  }
+
+  _paintSoon() {
+    if (this.paintQueued) return;
+    this.paintQueued = true;
+    requestAnimationFrame(() => {
+      this.paintQueued = false;
+      this._paint();
+    });
   }
 
   /** "↓ 1 出错 · 2 等你" when people who need you are scrolled out of view; click to jump. */
@@ -578,8 +689,9 @@ export class App {
     }
     const st = this.theme.status;
     const parts = [];
-    if (pick.b.error) parts.push(`<span class="dot" style="background:${safeColor(st.error)}"></span>${Number(pick.b.error)} ${this._esc(this.t('errors'))}`);
-    if (pick.b.awaiting) parts.push(`<span class="dot" style="background:${safeColor(st.awaiting)}"></span>${Number(pick.b.awaiting)} ${this._esc(this.t('waiting'))}`);
+    const count = (key, n) => this._esc(this.t(n === 1 ? key + '_one' : key, { n: Number(n) }));
+    if (pick.b.error) parts.push(`<span class="dot" style="background:${safeColor(st.error)}"></span>${count('off_errors', pick.b.error)}`);
+    if (pick.b.awaiting) parts.push(`<span class="dot" style="background:${safeColor(st.awaiting)}"></span>${count('off_waiting', pick.b.awaiting)}`);
     const html = `${pick.dir} ${parts.join(' · ')}`;
     setHtml(el, html);
     el.classList.toggle('is-up', pick.dir === '↑');
@@ -608,12 +720,12 @@ export class App {
     const st = (this.theme && this.theme.status) || {};
     // Attention first (waiting, errors), then work in progress, then the headcount.
     const items = [
-      { key: 'waiting', label: t('waiting'), n: counts.waiting, ico: 'wait', tip: t('tip_waiting') },
-      counts.errors ? { key: 'errors', label: t('errors'), n: counts.errors, ico: 'error', tip: t('tip_errors') } : null,
-      { key: 'busy', label: t('busy'), n: counts.busy, ico: 'live', tip: t('tip_busy') },
-      counts.done ? { key: 'done', label: t('done'), n: counts.done, ico: 'done', tip: t('tip_done') } : null,
-      { key: 'teams', label: t('teams'), n: counts.teams, quiet: true, tip: t('tip_teams') },
-      { key: 'companions', label: t('companions'), n: counts.companions, quiet: true, tip: t('tip_companions') },
+      { key: 'waiting', label: t('waiting'), n: counts.waiting, ico: 'wait' },
+      counts.errors ? { key: 'errors', label: t('errors'), n: counts.errors, ico: 'error' } : null,
+      { key: 'busy', label: t('busy'), n: counts.busy, ico: 'live' },
+      counts.done ? { key: 'done', label: t('done'), n: counts.done, ico: 'done' } : null,
+      { key: 'teams', label: t('teams'), n: counts.teams, quiet: true },
+      { key: 'companions', label: t('companions'), n: counts.companions, quiet: true },
     ].filter(Boolean);
     const stats = $('stats');
     const sig = items.map((it) => it.key).join(',') + '|' + this._l();
@@ -626,7 +738,7 @@ export class App {
         .map((it) => {
           // Same shapes as on the canvas: ? badge, ! diamond, check, and Cindy's breathing dot.
           const ico = it.ico ? `<span class="sico sico-${it.ico}" aria-hidden="true"></span>` : '';
-          return `<button type="button" class="stat${it.quiet ? ' is-quiet' : ''}" data-stat="${it.key}">${ico}<span class="stat-label"></span><b></b></button>`;
+          return `<button type="button" class="stat${it.quiet ? ' is-quiet' : ''}" data-stat="${it.key}" data-tip="tip-stat-${it.key}" aria-describedby="tip-stat-${it.key}">${ico}<span class="stat-label"></span><b></b></button>`;
         })
         .join('');
       if (focused) {
@@ -641,24 +753,41 @@ export class App {
       const num = b.querySelector('b');
       if (label.textContent !== it.label) label.textContent = it.label;
       if (num.textContent !== String(it.n)) num.textContent = String(it.n);
-      if (b.title !== it.tip) b.title = it.tip;
       const aria = `${it.label} ${it.n}`;
       if (b.getAttribute('aria-label') !== aria) b.setAttribute('aria-label', aria);
     }
+    // Top-bar switches. No native `title` (Cindy does not always show it, and it would sit on
+    // top of the page's own tip): each one has a drawn tip (tips.js) that says what it does.
     const demo = $('demoToggle');
     const demoHtml = `<span class="chip-dot${this.prefs.demo ? ' is-on' : ''}" aria-hidden="true"></span><span class="chip-label">${this._esc(this.prefs.demo ? t('demoOn') : t('demo'))}</span>`;
     setHtml(demo, demoHtml);
-    demo.title = this.prefs.demo ? t('demoOn') : t('demo');
-    demo.setAttribute('aria-label', demo.title);
+    demo.setAttribute('aria-label', t('demo'));
     demo.setAttribute('aria-pressed', String(this.prefs.demo));
     demo.hidden = this.mode === 'standalone';
+    // Arrange: four arrows, the usual "move" sign.
+    const ar = $('arrangeToggle');
+    const move = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75v12.5M1.75 8h12.5M6.1 3.65 8 1.75l1.9 1.9M6.1 12.35 8 14.25l1.9-1.9M3.65 6.1 1.75 8l1.9 1.9M12.35 6.1 14.25 8l-1.9 1.9"/></svg>';
+    setHtml(ar, `${move}<span class="chip-label">${this._esc(t('arrange'))}</span>`);
+    ar.setAttribute('aria-pressed', String(this.arrange.on));
+    ar.setAttribute('aria-label', t('arrange'));
+    const bar = $('arrangeBar');
+    bar.hidden = !this.arrange.on;
+    if (this.arrange.on) {
+      const setText = (id, s) => {
+        if ($(id).textContent !== s) $(id).textContent = s;
+      };
+      setText('arrangeText', t('arrangeBar'));
+      setText('arrangeKeys', t('arrangeKeys'));
+      setText('arrangeReset', t('arrangeReset'));
+      setText('arrangeDone', t('arrangeDone'));
+      $('arrangeReset').disabled = !this.prefs.order.length;
+    }
     // "Hide quiet projects": off by default; when on, say how many projects it hides.
     const q = $('quietToggle');
     // An eye (icon-only in the sidebar), struck through while quiet projects are hidden.
     const eye = `<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/>${this.prefs.hideQuiet ? '<path d="M2.5 2.5l11 11"/>' : ''}</svg>`;
     setHtml(q, `${eye}<span class="chip-label">${this._esc(t('hideQuiet'))}</span>`);
     q.setAttribute('aria-pressed', String(this.prefs.hideQuiet));
-    q.title = t('hideQuietHint');
     q.setAttribute('aria-label', t('hideQuiet'));
     const hidden = this.prefs.hideQuiet && this.model ? this.model.hiddenTeams : 0;
     const note = $('quietNote');
@@ -674,8 +803,187 @@ export class App {
     const xHtml = `${flake}<span class="chip-label">${this._esc(t('xmas'))}</span>`;
     setHtml(x, xHtml);
     x.setAttribute('aria-pressed', String(this.prefs.xmas));
-    x.title = `${t('xmas')} · ${t('xmasHint')}`;
     x.setAttribute('aria-label', t('xmas'));
+    // Language: a globe with the current language (just "中" / "EN" in narrow windows).
+    const lg = $('langToggle');
+    const globe = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>';
+    setHtml(lg, `${globe}<span class="chip-code" aria-hidden="true">${this._esc(t('langShort'))}</span><span class="chip-label">${this._esc(t('langName'))}</span>`);
+    lg.setAttribute('aria-label', `${t('lang')}: ${t('langName')}`);
+    this._renderTips(hidden);
+    this._fitTopbar();
+  }
+
+  /**
+   * When the counters and the switches do not fit on one line, the counters get a line of their
+   * own under the title and the switches (instead of the switches wrapping alone to the right).
+   * Narrow windows (sidebar) always use that layout, from the stylesheet.
+   */
+  _fitTopbar() {
+    const tb = $('topbar');
+    const brand = tb && tb.querySelector('.brand');
+    if (!brand) return;
+    tb.classList.remove('is-split');
+    if (window.innerWidth <= 640) return;
+    if ($('tools').getBoundingClientRect().top > brand.getBoundingClientRect().top + 8) tb.classList.add('is-split');
+  }
+
+  // ── Tips for the top bar (switches and counters) ───────────────────────────────────────────
+  // Every switch and counter carries data-tip / aria-describedby naming its tip element; the tip
+  // is drawn by the page (no native title), shown after 0.3 s on hover or at once on keyboard
+  // focus, and hidden on leave, blur or Esc.
+  _tipState(hidden) {
+    return {
+      hideQuiet: this.prefs.hideQuiet,
+      hidden: hidden ?? (this.prefs.hideQuiet && this.model ? this.model.hiddenTeams : 0),
+      xmas: this.prefs.xmas,
+      demo: this.prefs.demo,
+      arranging: this.arrange.on,
+      arranged: this.prefs.order.length > 0,
+    };
+  }
+
+  _tipHtml(tip) {
+    return (
+      `<div class="tip-title">${this._esc(tip.title)}</div>` +
+      (tip.body ? `<div class="tip-body">${this._esc(tip.body)}</div>` : '') +
+      (tip.now ? `<div class="tip-now">${this._esc(tip.now)}</div>` : '') +
+      (tip.click ? `<div class="tip-click">${this._esc(tip.click)}</div>` : '')
+    );
+  }
+
+  /** The tip element with this id, created (for counters) on first use. */
+  _tipEl(id) {
+    let el = $(id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'tip';
+      el.id = id;
+      el.setAttribute('role', 'tooltip');
+      el.hidden = true;
+      $('app').appendChild(el);
+    }
+    return el;
+  }
+
+  /** Keep every tip's words current (screen readers read them through aria-describedby). */
+  _renderTips(hidden) {
+    const st = this._tipState(hidden);
+    for (const [id, tipId] of Object.entries(TIP_FOR)) {
+      const tip = chipTip(id, st, this.t);
+      const btn = $(id);
+      if (!tip || !btn) continue;
+      btn.removeAttribute('title');
+      setHtml(this._tipEl(tipId), this._tipHtml(tip));
+    }
+    const counts = (this.model && this.model.counts) || {};
+    for (const btn of $('stats').querySelectorAll('[data-stat]')) {
+      const key = btn.getAttribute('data-stat');
+      const tip = statTip(key, Number(counts[key]) || 0, this.t);
+      if (!tip) continue;
+      btn.removeAttribute('title');
+      setHtml(this._tipEl(btn.getAttribute('data-tip')), this._tipHtml(tip));
+    }
+    if (this.tipId) this._placeTip();
+  }
+
+  _bindTips() {
+    const tb = $('topbar');
+    const target = (ev) => {
+      const b = ev.target && ev.target.closest ? ev.target.closest('[data-tip]') : null;
+      return b && tb.contains(b) ? b : null;
+    };
+    tb.addEventListener('mouseover', (ev) => {
+      const b = target(ev);
+      if (!b || (ev.relatedTarget && b.contains(ev.relatedTarget))) return;
+      clearTimeout(this.tipTimer);
+      const id = b.getAttribute('data-tip');
+      this.tipTimer = setTimeout(() => this._showTip(id), 300);
+    });
+    tb.addEventListener('mouseout', (ev) => {
+      const b = target(ev);
+      if (!b || (ev.relatedTarget && b.contains(ev.relatedTarget))) return;
+      if (document.activeElement === b && b.matches(':focus-visible')) return; // keyboard focus keeps it
+      this._hideTip(b.getAttribute('data-tip'));
+    });
+    tb.addEventListener('focusin', (ev) => {
+      const b = target(ev);
+      if (b && b.matches(':focus-visible')) this._showTip(b.getAttribute('data-tip'));
+    });
+    tb.addEventListener('focusout', (ev) => {
+      const b = target(ev);
+      if (b) this._hideTip(b.getAttribute('data-tip'));
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && (this.tipId || this.labelTipKey)) {
+        this._hideTip();
+        this._hideLabelTip();
+        ev.stopPropagation();
+      }
+    }, true);
+    window.addEventListener('blur', () => {
+      this._hideTip();
+      this._hideLabelTip();
+    });
+  }
+
+  _tipButton(id) {
+    return id ? document.querySelector(`#topbar [data-tip="${id}"]`) : null;
+  }
+
+  _showTip(id) {
+    clearTimeout(this.tipTimer);
+    const btn = this._tipButton(id);
+    if (!btn || btn.hidden) return;
+    if (this.tipId && this.tipId !== id) this._hideTip();
+    this.tipId = id;
+    this._tipEl(id).hidden = false;
+    this._placeTip();
+  }
+
+  _hideTip(id) {
+    clearTimeout(this.tipTimer);
+    if (!this.tipId || (id && id !== this.tipId)) return;
+    const el = $(this.tipId);
+    if (el) el.hidden = true;
+    this.tipId = null;
+  }
+
+  /** Under the switch or counter (or above it), slid sideways to stay inside the window. */
+  _placeTip() {
+    const btn = this._tipButton(this.tipId);
+    const el = $(this.tipId);
+    if (!btn || !el || btn.hidden) return this._hideTip();
+    const a = btn.getBoundingClientRect();
+    const view = { w: document.documentElement.clientWidth || window.innerWidth, h: window.innerHeight };
+    const place = placeTip({ anchor: { x: a.left, y: a.top, w: a.width, h: a.height }, tip: { w: el.offsetWidth, h: el.offsetHeight }, view });
+    el.dataset.side = place.side;
+    el.style.setProperty('--tip-arrow', place.arrow + 'px');
+    el.style.left = place.x + 'px';
+    el.style.top = place.y + 'px';
+  }
+
+  /** A cut area name on the canvas: show the full name above it (below when there is no room). */
+  _showLabelTip(r) {
+    const el = $('labelTip');
+    if (!el || !r) return this._hideLabelTip();
+    if (this.labelTipKey !== r.full) {
+      el.textContent = r.full;
+      this.labelTipKey = r.full;
+    }
+    el.hidden = false;
+    const c = this.canvas.getBoundingClientRect();
+    const view = { w: document.documentElement.clientWidth || window.innerWidth, h: window.innerHeight };
+    const place = placeTip({ anchor: { x: c.left + r.x, y: c.top + r.y, w: r.w, h: r.h }, tip: { w: el.offsetWidth, h: el.offsetHeight }, view, prefer: 'above' });
+    el.dataset.side = place.side;
+    el.style.setProperty('--tip-arrow', place.arrow + 'px');
+    el.style.left = place.x + 'px';
+    el.style.top = place.y + 'px';
+  }
+
+  _hideLabelTip() {
+    const el = $('labelTip');
+    if (el) el.hidden = true;
+    this.labelTipKey = null;
   }
 
   _renderProblems(model) {
@@ -708,7 +1016,11 @@ export class App {
     const order = ['awaiting', 'error', 'running', 'done', 'idle', 'offline'];
     const rows = [...model.entities.values()]
       .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
-      .map((e) => `<li>${this._esc((e.kind === 'companion' ? e.name : e.title || t('untitled')) + ' — ' + describeEntity(e, { lang: this._l(), now }))}</li>`)
+      .map((e) => {
+        const n = this.helpers && this.helpers.byParent.get(e.id) ? this.helpers.byParent.get(e.id).length : 0;
+        const desc = describeEntity(e, { lang: this._l(), now });
+        return `<li>${this._esc((e.kind === 'companion' ? e.name : e.title || t('untitled')) + ' — ' + this._withHelpers(desc, n, e))}</li>`;
+      })
       .join('');
     setHtml(el, rows);
   }
@@ -750,25 +1062,63 @@ export class App {
 
   _onHover(ev) {
     const p = this._eventPos(ev);
+    this._labelHover(p);
+    if (this.arrange.on) return; // arrange mode: no cards; the pointer handlers set the cursor
     const hit = this.renderer.hitTest(p.x, p.y, this.office);
     this._setHover(hit ? hit.id : null);
-    this.canvas.style.cursor = hit ? 'pointer' : 'default';
+    // The cat answers a click with a meow (no card: it is not someone at work).
+    const cat = !hit && this.office && this.office.cat && this.renderer.catAt(p.x / this.scale, p.y / this.scale);
+    this.canvas.style.cursor = hit || cat ? 'pointer' : 'default';
+  }
+
+  /** Over an area name cut short: its full name in a tip (not while dragging). */
+  _labelHover(p) {
+    const r = this.arrange.drag ? null : this.renderer.labelAt(p.x, p.y);
+    if (r && r.cut) this._showLabelTip(r);
+    else if (this.labelTipKey) this._hideLabelTip();
   }
 
   _setHover(id) {
     if (id === this.hoverId && !(id && id === this.selectedId)) return;
     this.hoverId = id;
     const card = $('hovercard');
+    const fold = this._foldParent(id);
     // The selected person already has the side panel; no need for a card on top of it.
-    if (!id || id === this.selectedId || !this.model || !this.model.entities.get(id)) {
+    if (!id || id === this.selectedId || !this.model || (!fold && !this.model.entities.get(id))) {
       card.hidden = true;
       const leader = $('hcLeader');
       if (leader) leader.hidden = true;
       return;
     }
-    card.innerHTML = this._cardHtml(this.model.entities.get(id));
+    card.innerHTML = fold ? this._helpersCardHtml(fold, null) : this._cardHtml(this.model.entities.get(id));
     card.hidden = false;
     this._positionHover();
+  }
+
+  /**
+   * A description for screen readers, plus "Sent by X." when a buddy sent the task and "3
+   * specialists helping." when someone is helping.
+   */
+  _withHelpers(desc, n, e = null) {
+    const zh = this._l() === 'zh';
+    const more = [];
+    if (e && e.delegatedBy) more.push(this.t('via', { name: e.delegatedBy }));
+    if (n) more.push(this.t('helpers_sr', { n }));
+    if (!more.length) return desc;
+    const end = /[。.!！?？]$/.test(desc) ? '' : zh ? '。' : '.';
+    return desc + end + more.map((m) => (zh ? '' : ' ') + m + (zh ? '。' : '.')).join('');
+  }
+
+  /** "fold:<parent id>" (the +N badge) → the parent entity id. */
+  _foldParent(id) {
+    return typeof id === 'string' && id.startsWith('fold:') ? id.slice(5) : null;
+  }
+
+  /** The parent whose badge holds this helper, when the helper has no stool. */
+  _foldedUnder(id) {
+    if (!this.helpers) return null;
+    for (const [pid, list] of this.helpers.folded) if (list.some((w) => w.id === id)) return pid;
+    return null;
   }
 
   /**
@@ -818,6 +1168,12 @@ export class App {
 
   /** Where the canvas shows someone (canvas CSS px): their character, or their empty desk. */
   _focusOf(id) {
+    // The +N badge, or a helper folded into one: the badge by the desk they help.
+    const fold = this._foldParent(id) || this._foldedUnder(id);
+    if (fold) {
+      const box = this.renderer.foldBox(fold);
+      return box ? { box, anchor: this.renderer.foldAnchor(fold) } : null;
+    }
     const a = this.office && this.office.actors.get(id);
     if (a) {
       const box = this.renderer.personRect(a);
@@ -830,7 +1186,16 @@ export class App {
     return box && anchor ? { box, anchor } : null;
   }
 
+  /** What someone in the lounge is doing (an activity key), or null when they are not on a break. */
+  _breakActivity(e) {
+    const a = this.office && e && this.office.actors.get(e.id);
+    if (!a || a.mode !== 'activity' || !a.activity || e.status === 'running' || e.status === 'awaiting' || e.status === 'error') return null;
+    const act = this.office.shownActivity(a);
+    return act && hasString(this.lang, 'activity_' + act) ? act : null;
+  }
+
   _cardHtml(e) {
+    if (e.kind === 'worker' && e.parentId) return this._helpersCardHtml(e.parentId, e.id);
     const t = this.t;
     const now = Date.now();
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -840,8 +1205,9 @@ export class App {
     // Tasks and sessions are named by their title, cut short when long (the full title is in
     // the side panel).
     const name = e.kind === 'companion' ? e.name : truncateText(e.title || t('untitled'), 24);
-    const doing = e.status === 'running' && e.phase ? t(`phase_${e.phase}`) : '';
-    const line = describeEntity(e, { lang: this._l(), now });
+    const breakAct = this._breakActivity(e);
+    const doing = e.status === 'running' && e.phase ? t(`phase_${e.phase}`) : breakAct ? t('on_break', { what: t('activity_' + breakAct) }) : '';
+    const line = describeEntity(e, { lang: this._l(), now, activityLabel: breakAct ? t('activity_' + breakAct) : '' });
     const meta = [];
     if (e.delegatedBy) meta.push(t('via', { name: e.delegatedBy }));
     if (e.inBuddyWorkspace && team) meta.push(t('in_workspace', { name: team.title }));
@@ -858,6 +1224,41 @@ export class App {
     );
   }
 
+  /**
+   * Everyone helping one desk (for a helper or the "+N" badge): what each is doing and whether
+   * they are working, waiting for the owner or stuck on an error. Long lists stop at five.
+   */
+  _helpersCardHtml(parentId, current) {
+    const t = this.t;
+    const esc = (v) => this._esc(v);
+    const parent = this.model.entities.get(parentId);
+    const list = (this.helpers && this.helpers.byParent.get(parentId)) || [];
+    const name = parent ? (parent.kind === 'companion' ? parent.name : truncateText(parent.title || t('untitled'), 24)) : '';
+    const shown = list.slice(0, 5);
+    const rows = shown
+      .map((w) => {
+        const title = truncateText(w.title || w.subagentType || t('kind_worker'), 22);
+        // What they are doing; for one waiting or stuck, what they wait for or what went wrong.
+        const req = w.status === 'awaiting' && w.interactions && w.interactions[0];
+        const reqTitle = req ? friendlyRequestTitle(req, this._l()) : '';
+        let doing = '';
+        if (req) doing = t('req_' + (req.kind || 'other')) + (reqTitle ? '：' + truncateText(reqTitle, 16) : '');
+        else if (w.status === 'error') doing = w.usageLimit ? t('usage_limit') : truncateText(w.errorText || '', 20);
+        else if (w.status === 'running' && w.phase && hasString(this.lang, `phase_${w.phase}`)) doing = t(`phase_${w.phase}`);
+        else if (w.summary) doing = truncateText(w.summary, 24);
+        if (doing === title) doing = '';
+        return `<li class="hc-helper${w.id === current ? ' is-current' : ''}"><span class="pill ${pillClass(w)}">${esc(t('status_' + w.status))}</span><span class="hc-helper-text">${esc(title)}${doing ? ` · ${esc(doing)}` : ''}</span></li>`;
+      })
+      .join('');
+    const more = list.length - shown.length;
+    return (
+      `<div class="hc-head"><span class="hc-name">${esc(t('helpers_of', { name }))}</span><span class="hc-kind">${esc(t('helpers_n', { n: list.length }))}</span></div>` +
+      `<ul class="hc-helpers">${rows}</ul>` +
+      (more > 0 ? `<div class="hc-meta">${esc(t('more_n', { n: more }))}</div>` : '') +
+      `<div class="hc-meta">${esc(t('helpers_click'))}</div>`
+    );
+  }
+
   _teamTitle(team) {
     const t = this.t;
     if (team.kind === 'companion') return t('team_companion', { name: team.title });
@@ -867,16 +1268,28 @@ export class App {
   }
 
   _onClick(ev) {
+    if (this.arrange.on) return; // picking and dragging blocks is handled by the pointer events
     const p = this._eventPos(ev);
     const hit = this.renderer.hitTest(p.x, p.y, this.office);
+    if (!hit && this.office && this.office.cat && this.renderer.catAt(p.x / this.scale, p.y / this.scale)) {
+      // Decorative: a meow, nothing selected and nothing announced.
+      this.office.catMeow(Date.now());
+      this._paintSoon();
+      return;
+    }
     if (!hit) {
       this._select(null);
       return;
     }
+    if (hit.fold) {
+      // The +N badge: the desk they help, whose panel lists every helper.
+      this._select(hit.fold);
+      return;
+    }
     const e = this.model.entities.get(hit.id);
     if (!e) return;
-    const a = this.office.actors.get(hit.id);
-    const label = a && a.activity ? this.t('activity_' + a.activity) : '';
+    const act = this._breakActivity(e);
+    const label = act ? this.t('activity_' + act) : '';
     if (!e.quiet) this._bubble(e, describeEntity(e, { lang: this._l(), now: Date.now(), activityLabel: label }), 'say', 6000);
     this._select(hit.id);
   }
@@ -898,6 +1311,7 @@ export class App {
 
   _onKey(ev) {
     if (!this.model) return;
+    if (this.arrange.on) return this._arrangeKey(ev);
     const ids = this._navOrder();
     if (!ids.length) return;
     if (ev.key === 'Tab' && !ev.shiftKey && this.selectedId !== ids[ids.length - 1]) {
@@ -921,16 +1335,19 @@ export class App {
     const key = e ? `${e.id}|${e.status}` : '';
     if (el.__key === key) return;
     el.__key = key;
-    el.textContent = e ? `${e.kind === 'companion' ? e.name : e.title || this.t('untitled')}：${describeEntity(e, { lang: this._l(), now: Date.now() })}` : '';
+    const n = e && this.helpers && this.helpers.byParent.get(e.id) ? this.helpers.byParent.get(e.id).length : 0;
+    el.textContent = e ? `${e.kind === 'companion' ? e.name : e.title || this.t('untitled')}：${this._withHelpers(describeEntity(e, { lang: this._l(), now: Date.now() }), n, e)}` : '';
   }
 
   _select(id, scroll) {
+    // Jumping to someone (status chips, the off-screen hint) ends arrange mode.
+    if (id && this.arrange.on) this._setArrange(false);
     this.selectedId = id;
     if (id && id === this.hoverId) $('hovercard').hidden = true;
     if (id && this.model && this.model.entities.get(id)) {
       const e = this.model.entities.get(id);
-      const a = this.office && this.office.actors.get(id);
-      const label = a && a.activity ? this.t('activity_' + a.activity) : '';
+      const act = this._breakActivity(e);
+      const label = act ? this.t('activity_' + act) : '';
       if (scroll && !e.quiet) this._bubble(e, describeEntity(e, { lang: this._l(), now: Date.now(), activityLabel: label }), 'say', 6000);
       const focus = scroll ? this._focusOf(id) : null;
       if (focus) this._scrollTo(focus.anchor);
@@ -948,6 +1365,245 @@ export class App {
       const left = p.x - sc.clientWidth / 2;
       sc.scrollTo({ top: Math.max(0, top), left: Math.max(0, left), behavior: this.reducedMotion ? 'auto' : 'smooth' });
     });
+  }
+
+  // ── Arrange mode ────────────────────────────────────────────────────────────────────────
+  // Drag a whole block (a buddy's room, a project area, the lounge, the conversations area, another
+  // computer) before or after another one. The plan still wraps by window width; only the order
+  // is the owner's, saved with the switches (arrange.js). Keyboard: Tab picks a block, arrow keys
+  // move it, Enter or Esc finishes.
+  _setArrange(on) {
+    on = Boolean(on);
+    if (on === this.arrange.on) return;
+    this._stopEdgeScroll();
+    this.arrange = { on, sel: null, drag: null, drop: null };
+    if (on) {
+      this._select(null);
+      this._setHover(null);
+      this._say(this.t('arrangeOn'));
+    } else this._say(this.t('arrangeOff'));
+    this.canvas.classList.toggle('is-arranging', on);
+    this.canvas.style.cursor = 'default';
+    this._renderChrome();
+    this._paint();
+  }
+
+  _blockZone(key) {
+    return this.layout ? this.layout.zones.find((z) => z.key === key) : null;
+  }
+
+  _onPointerDown(ev) {
+    if (!this.arrange.on || ev.button !== 0 || !this.layout) return;
+    const p = this._eventPos(ev);
+    const key = this.renderer.blockAt(p.x, p.y);
+    this.arrange.sel = key;
+    this.arrange.drop = null;
+    if (!key) {
+      this._paint();
+      return;
+    }
+    ev.preventDefault();
+    this.canvas.focus({ preventScroll: true });
+    try {
+      this.canvas.setPointerCapture(ev.pointerId);
+    } catch (_) { /* not capturable: drag still works while over the canvas */ }
+    this.arrange.drag = { key, id: ev.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, moved: false };
+    this._paint();
+  }
+
+  _onPointerMove(ev) {
+    if (!this.arrange.on || !this.layout) return;
+    const p = this._eventPos(ev);
+    const d = this.arrange.drag;
+    if (!d || d.id !== ev.pointerId) {
+      this.canvas.style.cursor = this.renderer.blockAt(p.x, p.y) ? 'grab' : 'default';
+      return;
+    }
+    d.x = p.x;
+    d.y = p.y;
+    if (!d.moved && Math.hypot(p.x - d.x0, p.y - d.y0) < 5) return; // a click, not a drag
+    d.moved = true;
+    this.canvas.style.cursor = 'grabbing';
+    this.arrange.drop = this._dropFor(d.key, p);
+    this._edgeScroll(ev.clientY);
+    this._paintSoon();
+  }
+
+  /**
+   * The drop under a point, with the order it would make and where that puts the block: in the
+   * same row as the one it is dropped next to (blocks share a row when they fit), or the row
+   * above / below. Null when nothing would change.
+   */
+  _dropFor(key, p) {
+    const drop = this.renderer.dropAt(p.x, p.y, key);
+    if (!drop) return null;
+    if (drop.blocked) return { blocked: true, tier: tierOfKey(key), over: drop.tier }; // another tier: nothing moves
+    const order = this.layout.order;
+    const next = moveNextTo(order, key, drop.key, drop.after);
+    if (next.join(',') === order.join(',')) return null;
+    const row = this._rowAfter(next, key, drop.key);
+    return { ...drop, order: next, row, axis: row === 'same' || !row ? 'x' : 'y' };
+  }
+
+  /** Lay the floor out with a trial order (cached while dragging) and see where `key` lands. */
+  _rowAfter(order, key, target) {
+    const sig = order.join(',') + '|' + this.widthTiles;
+    if (!this.trialRows || this.trialRows.sig !== this.layout.signature) this.trialRows = { sig: this.layout.signature, map: new Map() };
+    const cache = this.trialRows.map;
+    if (!cache.has(sig)) {
+      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order });
+      cache.set(sig, rowOutcome(L.zones, key, target));
+    }
+    return cache.get(sig);
+  }
+
+  _onPointerUp(ev) {
+    const d = this.arrange.drag;
+    if (!this.arrange.on || !d || d.id !== ev.pointerId) return;
+    this.arrange.drag = null;
+    const drop = d.moved ? this.arrange.drop : null;
+    this.arrange.drop = null;
+    this._stopEdgeScroll();
+    this.canvas.style.cursor = 'grab';
+    if (drop && drop.blocked) this._say(this.t('arrangeBlocked_' + drop.tier));
+    else if (drop) this._applyOrder(drop.order, d.key);
+    else if (!d.moved) this._sayBlock('arrangeSelected', d.key);
+    this._paint();
+  }
+
+  _onPointerCancel(ev) {
+    const d = this.arrange.drag;
+    if (!d || d.id !== ev.pointerId) return;
+    this.arrange.drag = null;
+    this.arrange.drop = null;
+    this._stopEdgeScroll();
+    this._paint();
+  }
+
+  /** While dragging near the top or bottom edge of the visible area, scroll that way. */
+  _edgeScroll(clientY) {
+    const sc = $('scroller');
+    const r = sc.getBoundingClientRect();
+    const edge = 36;
+    const dir = clientY < r.top + edge ? -1 : clientY > r.bottom - edge ? 1 : 0;
+    this.edgeDir = dir;
+    if (!dir || this.edgeTimer) return;
+    const step = () => {
+      const d = this.arrange.drag;
+      if (!this.edgeDir || !d || !d.moved) return this._stopEdgeScroll();
+      const before = sc.scrollTop;
+      sc.scrollTop += this.edgeDir * 14;
+      const moved = sc.scrollTop - before;
+      if (moved) {
+        d.y += moved; // the pointer stays put while the canvas slides under it
+        this.arrange.drop = this._dropFor(d.key, { x: d.x, y: d.y });
+        this._paint();
+      }
+      this.edgeTimer = requestAnimationFrame(step);
+    };
+    this.edgeTimer = requestAnimationFrame(step);
+  }
+
+  _stopEdgeScroll() {
+    if (this.edgeTimer) cancelAnimationFrame(this.edgeTimer);
+    this.edgeTimer = 0;
+    this.edgeDir = 0;
+  }
+
+  /** Save a new order of the blocks on the floor (blocks away for now keep their place). */
+  _applyOrder(next, key) {
+    this.prefs.order = rememberOrder(next, this.prefs.order);
+    this._savePrefs();
+    if (this.snapshot) this._ingest(this.snapshot);
+    if (key && this.layout.order.includes(key)) {
+      this.arrange.sel = key;
+      this._sayBlock('arrangeMoved', key);
+      this._revealBlock(key);
+    }
+    this._renderChrome();
+  }
+
+  _resetOrder() {
+    if (!this.prefs.order.length) return;
+    this.prefs.order = [];
+    this._savePrefs();
+    if (this.snapshot) this._ingest(this.snapshot);
+    this._say(this.t('arrangeResetDone'));
+    this._renderChrome();
+    this._paint();
+  }
+
+  _arrangeKey(ev) {
+    const order = this.layout ? this.layout.order : [];
+    if (!order.length) return;
+    const sel = this.arrange.sel;
+    const i = order.indexOf(sel);
+    if (ev.key === 'Tab') {
+      // Tab walks the blocks; past the last (or before the first) it leaves the canvas.
+      const j = ev.shiftKey ? (i < 0 ? -1 : i - 1) : i + 1;
+      if (j < 0 || j >= order.length) {
+        this.arrange.sel = null;
+        this._paint();
+        return;
+      }
+      ev.preventDefault();
+      this.arrange.sel = order[j];
+      this._sayBlock('arrangeSelected', order[j]);
+      this._revealBlock(order[j]);
+      this._paint();
+    } else if (['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Home', 'End'].includes(ev.key)) {
+      ev.preventDefault();
+      if (i < 0) {
+        this.arrange.sel = order[0];
+        this._sayBlock('arrangeSelected', order[0]);
+        this._paint();
+        return;
+      }
+      const delta = ev.key === 'Home' ? -order.length : ev.key === 'End' ? order.length : ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' ? -1 : 1;
+      const next = moveInTier(order, sel, delta); // only among the blocks of its own tier
+      if (next.join(',') === order.join(',')) return this._sayBlock('arrangeMoved', sel);
+      this._applyOrder(next, sel);
+      this._paint();
+    } else if (ev.key === 'Enter' || ev.key === 'Escape') {
+      ev.preventDefault();
+      if (this.arrange.drag) return this._onPointerCancel({ pointerId: this.arrange.drag.id });
+      this._setArrange(false);
+    }
+  }
+
+  /** "Project X moved to 3 of 12, in a row with Y" and the like, for screen readers. */
+  _sayBlock(key, blockKey) {
+    const z = this._blockZone(blockKey);
+    if (!z) return;
+    const order = this.layout.order;
+    const where = tierPosition(order, blockKey);
+    let text = this.t(key, { name: blockName(z, this.t), pos: where.pos, n: where.n, tier: this.t('tier_' + where.tier) });
+    if (key === 'arrangeMoved') {
+      // Its neighbours in the row (left, right), if it shares the row with anything.
+      const row = this.layout.zones.filter((q) => q.key && q.y === z.y).sort((a, b) => a.x - b.x);
+      const i = row.indexOf(z);
+      const mates = [row[i - 1], row[i + 1]].filter(Boolean).map((q) => blockName(q, this.t));
+      if (mates.length) text += this.t('arrangeRowMates', { names: mates.join(this._l() === 'zh' ? '、' : ', ') });
+    }
+    this._say(text);
+  }
+
+  _say(text) {
+    const el = $('srLive');
+    if (!el) return;
+    el.__key = ''; // so the person announcer does not clear it on the next snapshot
+    el.textContent = el.textContent === text ? text + '\u00a0' : text;
+  }
+
+  /** Scroll a block into view when it is not (after a keyboard move or pick). */
+  _revealBlock(key) {
+    const z = this._blockZone(key);
+    if (!z) return;
+    const r = this.renderer.blockRect(z);
+    const sc = $('scroller');
+    const top = r.y + this.canvas.offsetTop;
+    if (top >= sc.scrollTop && top + Math.min(r.h, sc.clientHeight) <= sc.scrollTop + sc.clientHeight) return;
+    sc.scrollTo({ top: Math.max(0, top - 24), behavior: this.reducedMotion ? 'auto' : 'smooth' });
   }
 
   // ── Side panel ──────────────────────────────────────────────────────────────────────────
@@ -977,11 +1633,11 @@ export class App {
     if (e.delegatedBy) sub.push(t('via', { name: e.delegatedBy }));
     setText('spSub', sub.join(' · '));
     const statusKey = e.quiet ? 'status_quiet' : e.unread && e.status === 'done' ? 'status_unread' : `status_${e.status}`;
-    const doing = e.status === 'running' && e.phase ? ' · ' + t(`phase_${e.phase}`) : '';
+    const breakAct = this._breakActivity(e);
+    const doing = e.status === 'running' && e.phase ? ' · ' + t(`phase_${e.phase}`) : breakAct ? ' · ' + t('on_break', { what: t('activity_' + breakAct) }) : '';
     const stHtml = `<span class="pill ${pillClass(e)}">${this._esc(t(statusKey) + doing)}</span>`;
     setHtml($('spStatus'), stHtml);
-    const a = this.office && this.office.actors.get(e.id);
-    const label = a && a.activity ? t('activity_' + a.activity) : '';
+    const label = breakAct ? t('activity_' + breakAct) : '';
     setText('spSay', describeEntity(e, { lang: this._l(), now, activityLabel: label }));
     const rows = [];
     if (e.status === 'running' && e.summary) rows.push([t('field_doing'), this._esc(e.summary)]);
@@ -999,12 +1655,14 @@ export class App {
       if (parent) rows.push([t('field_helping'), this._esc(parent.kind === 'companion' ? parent.name : truncateText(parent.title || t('untitled'), 30))]);
     }
     if (e.kind === 'companion') {
-      const delegated = [...this.model.entities.values()].filter((x) => x.teamId === e.teamId && x.id !== e.id && x.delegatedBy);
+      const delegated = [...this.model.entities.values()].filter((x) => x.id !== e.id && x.delegatedById && x.delegatedById === (e.open && e.open.companionId));
       if (delegated.length) rows.push([t('field_delegated'), '<ul>' + delegated.map((x) => `<li>${this._esc(truncateText(x.title || t('untitled'), 28))} · ${this._esc(t('status_' + x.status))}</li>`).join('') + '</ul>']);
     }
     if (e.reply && e.reply.text && (e.status === 'done' || e.kind === 'companion')) rows.push([t('field_reply'), `<div class="sp-reply">${this._esc(plainReply(e.reply.text))}</div>`]);
     const workers = [...this.model.entities.values()].filter((x) => x.parentId === e.id);
-    if (workers.length) rows.push([t('field_specialists'), '<ul>' + workers.map((w) => `<li>${this._esc(truncateText(w.title || t('kind_worker'), 30))} · ${this._esc(t('status_' + w.status))}</li>`).join('') + (e.workerOverflow ? `<li>${this._esc(t('more_n', { n: e.workerOverflow }))}</li>` : '') + '</ul>']);
+    // Every helper, seated or folded into the "+N" badge, with what they are doing.
+    const helpers = (this.helpers && this.helpers.byParent.get(e.id)) || workers;
+    if (helpers.length) rows.push([t('field_specialists'), '<ul>' + helpers.map((w) => { const doing = w.status === 'running' && w.phase && hasString(this.lang, `phase_${w.phase}`) ? ' · ' + t(`phase_${w.phase}`) : ''; return `<li>${this._esc(truncateText(w.title || w.subagentType || t('kind_worker'), 30))} · ${this._esc(t('status_' + w.status) + doing)}</li>`; }).join('') + '</ul>']);
     // A buddy's IM / group chats are listed here instead of being drawn as more people.
     if (e.kind === 'companion' && e.sideChats && e.sideChats.length) {
       const chats = e.sideChats.slice(0, 4);

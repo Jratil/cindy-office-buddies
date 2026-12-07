@@ -41,7 +41,7 @@
       capabilities: async () => ({ version: 1 }),
       list: async () => ({ companions: companions(), observedAt: Date.now() }),
       reply: async ({ companionId }) => ({ reply: { text: companionId === 'bot_1_aaaaaa' ? '## 已完成\n博客草稿写好了，放在共享文件夹。' : '好的，我先查一下。', createdAt: t0 - 50000, truncated: false } }),
-      avatar: async () => ({ src: null, fallback: '俊' }),
+      avatar: async () => ({ src: null, fallback: '杏' }),
       watch: async () => { setInterval(() => listeners.forEach((f) => f({ type: 'companions-changed', subscriptionId: 'sub-1', seq: 1 })), 5000); return { subscriptionId: 'sub-1' }; },
       unwatch: async () => ({}),
       open: async (a) => { calls.push(['companions.open', a]); return { opened: true }; },

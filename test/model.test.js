@@ -152,24 +152,44 @@ test('problems are surfaced but do not break the model', () => {
   assert.equal(m.teams.length, 0);
 });
 
-test('delegated project tasks move into the companion room; companion specialists sit by the companion', () => {
+// 2026-12-05, owner's rule: "a task with a project sits in the project's area, tagged with who sent
+// it". Delegated project tasks used to move into the buddy's room (tested here before); now only
+// conversations and tasks without a project, and tasks in a buddy's own workspace, sit there.
+test('a buddy-sent task with a project stays in the project, tagged; one without a project sits in the buddy room', () => {
   const m = buildModel({
     observedAt: NOW,
     companions: { state: 'ok', items: [comp('big', 'running')] },
-    projects: { state: 'ok', items: [{ path: '/p', name: 'p', tasks: [
-      { id: 'd1', title: '委派', status: 'running', lastActivityAt: NOW, companionId: 'big' },
-      { id: 'own', title: '自己的', status: 'running', lastActivityAt: NOW },
-      { id: 'lost', title: '找不到伙伴', status: 'running', lastActivityAt: NOW, companionId: 'gone' },
-    ] }] },
+    projects: { state: 'ok', items: [
+      { path: '/p', name: 'p', tasks: [
+        { id: 'd1', title: '委派', status: 'running', lastActivityAt: NOW, companionId: 'big' },
+        { id: 'own', title: '自己的', status: 'running', lastActivityAt: NOW },
+        { id: 'lost', title: '找不到伙伴', status: 'running', lastActivityAt: NOW, companionId: 'gone' },
+      ] },
+      { path: '/Users/demo/x/bots/big/workspace', name: 'workspace', tasks: [{ id: 'ws1', title: '整理记忆', status: 'running', lastActivityAt: NOW, companionId: 'big' }] },
+    ] },
     sessions: { state: 'ok', items: [
       { id: 'sub:x:1', role: 'worker', inferred: true, parentCompanionId: 'big', phase: 'running', title: '查资料', lastActivityAt: NOW },
       { id: 'im1', kind: 'companionSide', companionId: 'big', phase: 'running', title: '飞书群', lastActivityAt: NOW },
+      { id: 'dlg1', kind: 'dialogue', companionId: 'big', phase: 'running', title: '读书笔记', lastActivityAt: NOW },
     ] },
   });
-  assert.equal(m.entities.get('task:d1').teamId, 'companion:big');
-  assert.equal(m.entities.get('task:d1').delegatedBy, 'BIG');
-  assert.equal(m.entities.get('task:own').teamId, 'project:/p');
+  const d1 = m.entities.get('task:d1');
+  assert.equal(d1.teamId, 'project:/p', 'stays in its project');
+  assert.equal(d1.delegatedBy, 'BIG');
+  assert.equal(d1.delegatedById, 'big');
+  const own = m.entities.get('task:own');
+  assert.equal(own.teamId, 'project:/p');
+  assert.equal(own.delegatedBy, undefined, "the owner's own task carries no tag");
   assert.equal(m.entities.get('task:lost').teamId, 'project:/p');
+  assert.equal(m.entities.get('task:lost').delegatedBy, undefined, 'a buddy that is not in the list tags nothing');
+  // A buddy's own workspace is not a project: its tasks sit in the buddy's room, no "workspace" team.
+  assert.equal(m.entities.get('task:ws1').teamId, 'companion:big');
+  assert.ok(m.entities.get('task:ws1').inBuddyWorkspace);
+  assert.ok(!m.teams.some((t) => t.title === 'workspace'));
+  // No project: a conversation the buddy started sits in the buddy's room, tagged too.
+  const dlg = m.entities.get('session:dlg1');
+  assert.equal(dlg.teamId, 'companion:big');
+  assert.equal(dlg.delegatedById, 'big');
   const sub = m.entities.get('session:sub:x:1');
   assert.equal(sub.parentId, 'companion:big');
   assert.ok(sub.inferred);
@@ -284,20 +304,48 @@ test('a buddy request that is not a delegated task still counts', () => {
   assert.equal(m.counts.waiting, 2);
 });
 
-test('a third specialist is not drawn; the desk remembers how many were left out', () => {
+// 2026-12-05, owner's request: "if you hand three of them work, they still cannot sit". The model
+// used to keep two specialists per desk and drop the rest; now every helper counts, and the page
+// seats as many as there are stools and folds the others into a "+N" badge (helpers.js).
+test('every specialist of a desk counts, in order of arrival (none dropped)', () => {
   const m = buildModel({
     observedAt: NOW,
     projects: { state: 'ok', items: [{ path: '/p', name: 'p', tasks: [{ id: 'r1', title: '跑测试', status: 'running', lastActivityAt: NOW }] }] },
-    sessions: { state: 'ok', items: [1, 2, 3].map((n) => ({ id: `w${n}`, role: 'worker', parentId: 'r1', phase: 'running', title: `h${n}`, lastActivityAt: NOW })) },
+    sessions: { state: 'ok', items: [3, 1, 2, 4, 5, 6].map((n) => ({ id: `w${n}`, role: 'worker', parentId: 'r1', phase: 'running', title: `h${n}`, startedAt: NOW - (10 - n) * 1000, lastActivityAt: NOW })) },
   });
-  assert.equal([...m.entities.values()].filter((e) => e.parentId === 'task:r1').length, 2);
-  assert.equal(m.entities.get('task:r1').workerOverflow, 1);
+  const helpers = [...m.entities.values()].filter((e) => e.parentId === 'task:r1');
+  assert.equal(helpers.length, 6);
+  assert.deepEqual(helpers.map((e) => e.title), ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+  assert.equal(m.entities.get('task:r1').workerOverflow, undefined);
+  assert.equal(m.counts.busy, 1, 'helpers do not inflate busy');
 });
 
 test('security: avatars are only inline data: images', () => {
   const { safeAvatar } = MODEL;
   assert.equal(safeAvatar({ src: 'https://example.com/a.png' }), null);
   assert.equal(safeAvatar({ src: 'data:image/svg+xml;base64,PHN2Zz4=' }), null);
-  assert.deepEqual(safeAvatar({ src: 'data:image/png;base64,iVBORw0KGgo=', fallback: '俊x' }), { src: 'data:image/png;base64,iVBORw0KGgo=', fallback: '俊' });
+  assert.deepEqual(safeAvatar({ src: 'data:image/png;base64,iVBORw0KGgo=', fallback: '杏x' }), { src: 'data:image/png;base64,iVBORw0KGgo=', fallback: '杏' });
   assert.deepEqual(safeAvatar({ src: 'javascript:alert(1)', fallback: 'A' }), { src: null, fallback: 'A' });
+});
+
+test('the "X派" tag: buddy-sent tasks in project areas only; never the owner\'s own, never in a room', async () => {
+  const { showsSentTag } = await import('../src/render.js');
+  const { buildLayout } = await import('../src/layout.js');
+  const m = buildModel({
+    observedAt: NOW,
+    companions: { state: 'ok', items: [comp('big', 'running')] },
+    projects: { state: 'ok', items: [{ path: '/p', name: 'p', tasks: [
+      { id: 'sent', title: '派的', status: 'running', lastActivityAt: NOW, companionId: 'big' },
+      { id: 'mine', title: '自己的', status: 'running', lastActivityAt: NOW },
+      { id: 'old', title: '安静的', status: 'done', lastActivityAt: NOW - 30 * 3600_000, companionId: 'big' },
+    ] }] },
+    sessions: { state: 'ok', items: [{ id: 'chat', kind: 'dialogue', companionId: 'big', phase: 'running', title: '没有项目的对话', lastActivityAt: NOW }] },
+  });
+  const L = buildLayout(m.teams, 40, new Map(), { entities: m.entities });
+  const zoneOf = (id) => L.zones.find((z) => z.teamId === m.entities.get(id).teamId);
+  assert.ok(showsSentTag(m.entities.get('task:sent'), zoneOf('task:sent')));
+  assert.ok(showsSentTag(m.entities.get('task:old'), zoneOf('task:old')), 'an empty desk keeps its tag (dimmed)');
+  assert.ok(!showsSentTag(m.entities.get('task:mine'), zoneOf('task:mine')), "the owner's own task");
+  assert.ok(!showsSentTag(m.entities.get('session:chat'), zoneOf('session:chat')), 'in the buddy room it is plain whose it is');
+  assert.ok(!showsSentTag(m.entities.get('companion:big'), zoneOf('companion:big')));
 });

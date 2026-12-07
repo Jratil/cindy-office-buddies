@@ -20,7 +20,9 @@ export const VIEW_MODULES = [
   'i18n',
   'model',
   'oneliner',
+  'arrange',
   'layout',
+  'helpers',
   'palette',
   'sprites',
   'furniture',
@@ -28,9 +30,11 @@ export const VIEW_MODULES = [
   'render',
   'demo',
   'placement',
+  'tips',
+  'kvstore',
   'app',
 ];
-export const LOGIC_MODULES = ['util', 'sessions', 'logic'];
+export const LOGIC_MODULES = ['util', 'origins', 'sessions', 'kvstore', 'logic'];
 
 function transform(name, MODULES) {
   const file = path.join(src, `${name}.js`);
@@ -100,8 +104,8 @@ function write(p, content) {
 }
 
 export function build() {
-  const bundle = buildBundle(VIEW_MODULES, 'CindyOffice', 'Cindy Office view bundle.');
-  const logic = buildBundle(LOGIC_MODULES, null, 'Cindy Office logic page (main.js).', 'startLogicPage();');
+  const bundle = buildBundle(VIEW_MODULES, 'CindyOffice', 'Cindy Office Buddies view bundle.');
+  const logic = buildBundle(LOGIC_MODULES, null, 'Cindy Office Buddies logic page (main.js).', 'startLogicPage();');
   const css = read(path.join(src, 'view', 'office.css'));
   const template = read(path.join(src, 'view', 'office.html'));
   const out = [];

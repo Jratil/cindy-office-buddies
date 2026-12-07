@@ -296,22 +296,38 @@ function accessoryFront(b, look, dy) {
 }
 
 function santaHat(b, dy, facing, grey) {
-  // Deep green with a white trim: festive without borrowing the red that means "error".
-  const G = grey ? '#9a9894' : '#2f6b45';
-  const Gl = grey ? '#b0aea9' : '#3f8458';
-  const W = grey ? '#d6d4cf' : '#f7f4ee';
-  b.rect(8, 3 + dy, 8, 3, G);
-  b.rect(9, 2 + dy, 6, 1, G);
-  b.rect(10, 3 + dy, 2, 1, Gl);
+  // Classic Santa red with white fur trim and a white pompom (owner, 2026-12-07: "圣诞帽不是红色的
+  // 吗"). A deeper red than the "!" badge, always with its white trim and pompom, and the head icons
+  // sit above it, so a hat never reads as an error.
+  const R = grey ? '#9a9894' : '#a3242c';
+  const Rhi = grey ? '#b0aea9' : '#c4434b';
+  const Rsh = grey ? '#85837f' : '#771a20';
+  const W = grey ? '#d6d4cf' : '#fbf8f2';
+  const Wsh = grey ? '#c4c2bd' : '#e2dbcf';
+  b.rect(9, 2 + dy, 6, 1, R);
+  b.rect(8, 3 + dy, 8, 3, R);
+  b.rect(10, 3 + dy, 2, 1, Rhi);
+  b.rect(9, 4 + dy, 1, 1, Rhi);
   if (facing === 'left') {
-    b.rect(6, 1 + dy, 4, 2, G);
-    b.rect(3, 0 + dy, 3, 3, W);
+    b.rect(8, 3 + dy, 1, 3, Rsh);
+    b.rect(6, 1 + dy, 4, 2, R);
+    b.rect(7, 1 + dy, 2, 1, Rhi);
+    b.rect(5, 2 + dy, 1, 2, Rsh);
+    b.rect(2, 2 + dy, 3, 3, W);
+    b.px(2, 4 + dy, Wsh);
+    b.px(4, 4 + dy, Wsh);
   } else {
-    b.rect(14, 1 + dy, 4, 2, G);
-    b.rect(18, 0 + dy, 3, 3, W);
+    b.rect(15, 3 + dy, 1, 3, Rsh);
+    b.rect(14, 1 + dy, 4, 2, R);
+    b.rect(15, 1 + dy, 2, 1, Rhi);
+    b.rect(18, 2 + dy, 1, 2, Rsh);
+    b.rect(19, 2 + dy, 3, 3, W);
+    b.px(19, 4 + dy, Wsh);
+    b.px(21, 4 + dy, Wsh);
   }
   b.rect(6, 6 + dy, 12, 2, W);
-  b.rect(6, 7 + dy, 12, 1, grey ? '#c4c2bd' : '#e6e1d6');
+  b.rect(6, 7 + dy, 12, 1, Wsh);
+  b.px(7, 6 + dy, '#ffffff');
 }
 
 /**
@@ -321,6 +337,9 @@ function santaHat(b, dy, facing, grey) {
 export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
   if (facing === 'right') {
     return paintCharacter(look, pose, 'left', frame, opts).flipX();
+  }
+  if (opts.hat && (look.style === 'cap' || look.accessory === 'visor')) {
+    look = { ...look, style: look.style === 'cap' ? 'short' : look.style, accessory: look.accessory === 'visor' ? 'none' : look.accessory };
   }
   const b = new PixelBuffer(CHAR_W, CHAR_H);
   const S = look.skin;
@@ -337,6 +356,8 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
   let dy = 0;
   if (pose === 'nap') dy = 4;
   if (pose === 'sitBack' || pose === 'sitFront') dy = 1;
+  if (pose === 'sitSofa') dy = 2;
+  if (pose === 'kneel') dy = 3;
   if ((pose === 'walk' && (f === 1 || f === 3)) || (pose === 'stretch' && f >= 2)) dy -= 1;
   const swing = pose === 'walk' ? [0, 1, 0, -1][f] : 0;
 
@@ -352,6 +373,12 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(6, 28 + dy, 8, 1, Ps);
       b.rect(5, 29 + dy, 3, 3, P); // shins
       shoes(3, 32 + dy, 5);
+    } else if (pose === 'kneel') {
+      // Kneeling: the knee down in front, the lower leg along the floor behind.
+      b.rect(7, 27 + dy, 6, 2, P);
+      b.rect(6, 29 + dy, 10, 2, P);
+      b.rect(6, 30 + dy, 10, 1, Ps);
+      shoes(15, 29 + dy, 3);
     } else {
       const a = swing;
       b.rect(12 - a, 27 + dy, 3, 5, Ps); // back leg
@@ -365,11 +392,13 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
     b.rect(10, 20 + dy, 1, 5, bodyHi);
     if (collar) b.rect(9, 19 + dy, 6, 1, collar);
     if (coat) b.rect(9, 21 + dy, 1, 5, shade(C, 0.05));
-    if (pose === 'sitSide' || pose === 'chat') {
-      const lift = pose === 'chat' && f >= 2 ? -1 : 0;
-      b.rect(6, 21 + dy + lift, 5, 2, body);
-      b.rect(6, 22 + dy + lift, 5, 1, bodyShade);
-      b.rect(4, 21 + dy + lift, 2, 2, S);
+    if (pose === 'sitSide' || pose === 'chat' || pose === 'kneel') {
+      // Kneeling by the cat, the hand reaches down to it and strokes (frames 2–3 lift it a little).
+      const lift = (pose === 'chat' || pose === 'kneel') && f >= 2 ? -1 : 0;
+      const reach = pose === 'kneel' ? 2 : 0;
+      b.rect(6, 21 + dy + lift + reach, 5, 2, body);
+      b.rect(6, 22 + dy + lift + reach, 5, 1, bodyShade);
+      b.rect(4, 21 + dy + lift + reach, 2, 2, S);
     } else {
       b.rect(11 + swing, 19 + dy, 3, 6, bodyShade);
       b.rect(11 + swing, 25 + dy, 3, 2, S);
@@ -396,7 +425,7 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(9, 18 + dy, 7, 3, T);
       b.rect(8, 21 + dy, 2, 3, T);
     }
-    if (opts.hat) santaHat(b, dy, 'left', opts.greyHat);
+    if (opts.hat) santaHat(b, dy + 1, 'left', opts.greyHat);
   } else if (facing === 'up') {
     // ── Back view ──
     if (pose !== 'sitBack') {
@@ -451,10 +480,19 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
     }
     if (look.accessory === 'visor') b.rect(6, 10 + dy, 12, 1, '#2a9a80');
     if (look.accessory === 'scarf' && T) b.rect(7, 17 + dy, 10, 3, T);
-    if (opts.hat) santaHat(b, dy, 'up', opts.greyHat);
+    if (opts.hat) santaHat(b, dy + 1, 'up', opts.greyHat);
   } else {
     // ── Front view ──
-    if (pose !== 'sitFront') {
+    if (pose === 'sitSofa') {
+      // On a sofa, seen from the front: knees forward (thighs foreshortened), shins down.
+      b.rect(7, 26 + dy, 10, 2, P);
+      b.rect(7, 27 + dy, 10, 1, Ps);
+      b.rect(8, 28 + dy, 3, 3, P);
+      b.rect(13, 28 + dy, 3, 3, P);
+      b.rect(10, 28 + dy, 1, 3, Ps);
+      shoes(7, 31 + dy, 4);
+      shoes(13, 31 + dy, 4);
+    } else if (pose !== 'sitFront') {
       const liftL = pose === 'walk' && f === 1 ? 1 : 0;
       const liftR = pose === 'walk' && f === 3 ? 1 : 0;
       b.rect(8, 27 + dy, 8, 1, P);
@@ -486,6 +524,18 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(rx, 10 + dy, 2, 10, body);
       b.rect(lx, 8 + dy, 2, 2, S);
       b.rect(rx, 8 + dy, 2, 2, S);
+    } else if (pose === 'sitSofa') {
+      // Hands on the knees; when chatting, one hand comes up now and then.
+      const talk = opts.gesture && f >= 2;
+      b.rect(17, 19 + dy, 2, 6, body);
+      b.rect(16, 25 + dy, 2, 2, S);
+      if (talk) {
+        b.rect(4, 17 + dy, 2, 5, body);
+        b.rect(4, 15 + dy, 2, 2, S);
+      } else {
+        b.rect(5, 19 + dy, 2, 6, body);
+        b.rect(6, 25 + dy, 2, 2, S);
+      }
     } else if (pose === 'sitFront') {
       // Forearms on the desk; one hand taps on frames 1 and 3.
       b.rect(5, 19 + dy, 2, 5, body);
@@ -504,7 +554,7 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
     headFront(b, S, dy);
     hairFront(b, look, dy);
     let eyes = 'open';
-    if (pose === 'nap') eyes = 'closed';
+    if (pose === 'nap' || opts.eyes === 'closed') eyes = 'closed';
     else if (opts.blink && f === 2) eyes = 'blink';
     else if (opts.mood === 'worried') eyes = 'worried';
     face(b, S, dy, eyes, look);
@@ -514,7 +564,7 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(14, 21 + dy, 2, 4, T);
       b.rect(8, 20 + dy, 8, 1, shade(T, 0.15));
     }
-    if (opts.hat) santaHat(b, dy, 'down', opts.greyHat);
+    if (opts.hat) santaHat(b, dy + 1, 'down', opts.greyHat);
   }
   return b;
 }
@@ -540,6 +590,21 @@ const GLYPHS = {
   '!': ['..##..', '..##..', '..##..', '..##..', '..##..', '..##..', '......', '..##..', '..##..', '......'],
 };
 
+// 6×9 digits and plus for the "+N" helper badge, same two-pixel strokes.
+const DIGITS = {
+  '+': ['......', '......', '..##..', '..##..', '######', '######', '..##..', '..##..', '......'],
+  0: ['.####.', '##..##', '##..##', '##..##', '##..##', '##..##', '##..##', '##..##', '.####.'],
+  1: ['..##..', '.###..', '####..', '..##..', '..##..', '..##..', '..##..', '..##..', '######'],
+  2: ['.####.', '##..##', '....##', '....##', '...##.', '..##..', '.##...', '##....', '######'],
+  3: ['.####.', '##..##', '....##', '....##', '..###.', '....##', '....##', '##..##', '.####.'],
+  4: ['...##.', '..###.', '.####.', '##.##.', '##.##.', '######', '...##.', '...##.', '...##.'],
+  5: ['######', '##....', '##....', '#####.', '....##', '....##', '....##', '##..##', '.####.'],
+  6: ['..###.', '.##...', '##....', '#####.', '##..##', '##..##', '##..##', '##..##', '.####.'],
+  7: ['######', '....##', '....##', '...##.', '...##.', '..##..', '..##..', '.##...', '.##...'],
+  8: ['.####.', '##..##', '##..##', '##..##', '.####.', '##..##', '##..##', '##..##', '.####.'],
+  9: ['.####.', '##..##', '##..##', '##..##', '.#####', '....##', '....##', '...##.', '.###..'],
+};
+
 function glyph(b, name, x, y, color) {
   const g = GLYPHS[name];
   g.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '#') b.px(x + i, y + j, color); }));
@@ -555,6 +620,32 @@ function sticker(buf, color) {
     for (let k = 0; k < 4; k++) out.data[j + k] = buf.data[i + k];
   }
   return out.outline(color);
+}
+
+/**
+ * The "+N" badge for helpers who did not get a stool: a small pill in the status-icon style
+ * (outline and light sticker ring). Neutral, or amber / red when a folded helper is waiting for
+ * the owner or hit an error, so they are never hidden. N is capped at 99.
+ */
+export function paintFoldBadge(n, status, theme) {
+  const st = theme.status;
+  const ink = theme.statusInk;
+  const chars = ['+', ...String(Math.max(1, Math.min(99, Math.floor(n) || 1)))];
+  const w = chars.length * 6 + (chars.length - 1) + 6;
+  const h = 13;
+  const fill = status === 'awaiting' ? st.awaiting : status === 'error' ? st.error : theme.night ? '#3b3b44' : '#fdfdf8';
+  const fg = status === 'awaiting' ? ink.awaiting : status === 'error' ? ink.error : theme.night ? '#ececf1' : '#3b3a42';
+  const edge = status === 'awaiting' ? (theme.night ? theme.outline : '#7a4e00') : status === 'error' ? theme.outline : theme.night ? '#0c0c10' : '#8f8b84';
+  const b = new PixelBuffer(w, h);
+  b.rect(1, 0, w - 2, h, fill);
+  b.rect(0, 1, w, h - 2, fill);
+  b.rect(1, 1, w - 2, 1, tint(fill, status ? 0.25 : 0)); // top shine
+  chars.forEach((ch, i) => {
+    const g = DIGITS[ch];
+    g.forEach((row, j) => [...row].forEach((c, k) => { if (c === '#') b.px(3 + i * 7 + k, 2 + j, fg); }));
+  });
+  b.outline(edge);
+  return sticker(b, theme.night ? '#d9d9de' : '#fdfdf8');
 }
 
 export function paintStatusIcon(kind, theme) {
@@ -698,6 +789,277 @@ export function paintPhaseIcon(phase, theme) {
   }
   b.outline(theme.outline);
   return b;
+}
+
+// ── Leisure icons (what someone in the lounge is doing) ──────────────────────────────────────
+
+/**
+ * 16×16 pictograms above people in the lounge, in the same style as the work icons (outline, ink,
+ * one or two accent colours). Each has its own silhouette, and none uses a status colour's shape:
+ * no amber bubble, no red diamond, no green check.
+ */
+export const LEISURE = ['coffee', 'tea', 'fire', 'books', 'arcade', 'music', 'fish', 'snack', 'chat', 'daydream', 'cat', 'foosball', 'chess', 'nap', 'guitar'];
+
+export function paintLeisureIcon(activity, theme) {
+  const b = new PixelBuffer(16, 16);
+  const night = theme.night;
+  // A calm, muted set (reviewers, 2026-12-07): no amber, red, green or blue, which mean waiting,
+  // error, done and working; dimmer in the dark theme so white shapes do not glare.
+  const ink = night ? '#3a3842' : '#5a5862'; // marks drawn on the light fills: dark in both themes
+  const paper = night ? '#cfcbc2' : '#fbfaf6';
+  const soft = night ? '#8e8b98' : '#b4b1bb';
+  const brown = night ? '#8c6c52' : '#9c7656';
+  const mauve = night ? '#8a7aa6' : '#9a86b4';
+  const teal = night ? '#64898a' : '#6f9a98';
+  const rose = night ? '#ad8090' : '#c48e9e';
+  const slate = night ? '#727a89' : '#7d8696';
+  const sand = night ? '#bba27c' : '#d6bd8f';
+  const P = (x, y, c = ink) => b.px(x, y, c);
+  const R = (x, y, w, h, c = ink) => b.rect(x, y, w, h, c);
+  const disc = (cx, cy, r, c) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) P(x, y, c);
+  };
+  switch (activity) {
+    case 'coffee': { // a white mug of coffee with steam
+      P(6, 1, soft); P(5, 2, soft); P(6, 3, soft); P(9, 1, soft); P(8, 2, soft); P(9, 3, soft);
+      R(2, 5, 9, 9, paper); R(3, 6, 7, 2, brown); R(3, 6, 2, 1, tint(brown, 0.25));
+      R(2, 13, 9, 1, shade(paper, 0.14)); R(9, 8, 1, 5, shade(paper, 0.08));
+      R(11, 7, 2, 1, paper); R(13, 8, 1, 3, paper); R(11, 11, 2, 1, paper);
+      break;
+    }
+    case 'tea': { // a round teapot
+      P(7, 0, soft); P(8, 1, soft); P(7, 2, soft);
+      R(6, 3, 4, 1, teal); R(7, 2, 2, 1, shade(teal, 0.2));
+      disc(8, 9, 5.2, teal);
+      R(5, 6, 3, 1, tint(teal, 0.35));
+      R(13, 6, 1, 2, teal); R(14, 5, 1, 2, teal); R(12, 8, 1, 2, teal);
+      R(1, 7, 2, 1, teal); R(1, 8, 1, 3, teal); R(2, 11, 1, 1, teal);
+      R(4, 14, 8, 1, shade(teal, 0.25));
+      break;
+    }
+    case 'fire': { // a flame with a second tongue over two crossed logs (peach, not the waiting amber)
+      const flame = night ? '#bf9a84' : '#efbfa0';
+      const core = night ? '#e2d6c4' : '#fdf4e6';
+      R(7, 1, 1, 1, flame); R(6, 2, 2, 1, flame); R(6, 3, 3, 1, flame); R(11, 3, 1, 1, flame);
+      R(5, 4, 4, 1, flame); R(10, 4, 2, 1, flame); R(5, 5, 7, 1, flame); R(4, 6, 8, 1, flame);
+      R(3, 7, 10, 4, flame); R(4, 11, 8, 1, flame);
+      R(6, 7, 4, 4, core); R(7, 6, 2, 1, core); R(6, 5, 1, 1, core);
+      R(2, 12, 12, 1, brown); R(3, 13, 10, 1, shade(brown, 0.2)); R(2, 14, 3, 1, shade(brown, 0.3)); R(11, 14, 3, 1, shade(brown, 0.3));
+      R(5, 12, 1, 2, tint(brown, 0.3)); R(10, 12, 1, 2, tint(brown, 0.3));
+      break;
+    }
+    case 'books': { // a closed book with a coloured cover
+      R(2, 2, 11, 12, mauve); R(2, 2, 11, 1, tint(mauve, 0.3));
+      R(13, 3, 1, 11, paper); R(3, 14, 11, 1, paper); R(13, 14, 1, 1, shade(paper, 0.15));
+      R(2, 2, 2, 12, shade(mauve, 0.25));
+      R(6, 5, 5, 1, tint(mauve, 0.5)); R(6, 7, 4, 1, tint(mauve, 0.5));
+      break;
+    }
+    case 'arcade': { // a game pad
+      R(2, 5, 12, 6, slate); R(1, 6, 14, 5, slate); R(1, 10, 4, 3, slate); R(11, 10, 4, 3, slate);
+      R(2, 5, 12, 1, tint(slate, 0.3));
+      R(4, 7, 1, 3, paper); R(3, 8, 3, 1, paper);
+      P(11, 7, paper); P(12, 8, paper); P(10, 8, paper); P(11, 9, paper);
+      break;
+    }
+    case 'music': { // two beamed notes
+      R(6, 2, 7, 2, mauve); R(6, 4, 1, 7, mauve); R(12, 4, 1, 6, mauve);
+      R(3, 10, 4, 3, mauve); R(2, 11, 1, 1, mauve); R(9, 9, 4, 3, mauve); R(8, 10, 1, 1, mauve);
+      R(7, 2, 5, 1, tint(mauve, 0.35));
+      break;
+    }
+    case 'fish': { // a fish and a bubble
+      R(3, 6, 8, 5, rose); R(4, 5, 6, 7, rose); R(2, 7, 1, 3, rose);
+      R(11, 7, 1, 3, rose); R(12, 6, 1, 5, rose); R(13, 5, 1, 7, rose);
+      R(5, 10, 4, 1, tint(rose, 0.45)); R(7, 7, 1, 3, shade(rose, 0.18));
+      P(4, 7, ink);
+      R(2, 1, 2, 2, paper); P(5, 3, paper);
+      break;
+    }
+    case 'snack': { // a doughnut
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+        const d = Math.hypot(x + 0.5 - 8, y + 0.5 - 8.5);
+        if (d > 6.4 || d < 2.3) continue;
+        P(x, y, y < 9 || (x % 4 === 1 && y < 11) ? rose : sand);
+      }
+      P(5, 5, paper); P(9, 4, mauve); P(11, 7, paper); P(4, 8, mauve);
+      break;
+    }
+    case 'chat': { // two speech bubbles facing each other (no dots: that is the thinking sign)
+      const back = night ? '#a7a29a' : '#ddd8ce';
+      R(6, 1, 9, 6, back); R(7, 0, 7, 1, back); R(7, 7, 7, 0, back); P(12, 7, back); P(13, 8, back);
+      R(1, 6, 10, 6, paper); R(2, 5, 8, 1, paper); R(2, 12, 8, 1, paper); P(3, 13, paper); P(2, 14, paper);
+      break;
+    }
+    case 'daydream': { // a blank face: miles away
+      disc(8, 8, 6.4, paper);
+      P(5, 7, ink); P(10, 7, ink);
+      R(6, 11, 4, 1, ink);
+      R(3, 5, 3, 1, soft); R(10, 5, 3, 1, soft);
+      break;
+    }
+    case 'cat': { // a happy cat face (eyes shut)
+      R(3, 6, 10, 7, sand); R(4, 5, 8, 9, sand); R(2, 7, 12, 5, sand);
+      R(3, 2, 2, 4, sand); R(11, 2, 2, 4, sand); P(4, 3, rose); P(11, 3, rose);
+      R(6, 10, 4, 3, paper);
+      P(5, 8, ink); P(6, 7, ink); P(7, 8, ink); P(9, 8, ink); P(10, 7, ink); P(11, 8, ink);
+      P(8, 10, rose);
+      break;
+    }
+    case 'foosball': { // a football
+      disc(8, 8, 6.6, paper);
+      R(7, 6, 3, 3, ink); P(8, 5, ink); P(6, 7, ink); P(10, 7, ink);
+      R(2, 5, 2, 2, ink); R(12, 5, 2, 2, ink); R(3, 11, 2, 2, ink); R(11, 11, 2, 2, ink); R(7, 13, 2, 1, ink); R(7, 2, 2, 1, ink);
+      break;
+    }
+    case 'chess': { // a go board seen from above with a black and a white stone on it
+      R(1, 3, 14, 11, sand); R(1, 3, 14, 1, tint(sand, 0.35)); R(1, 13, 14, 1, shade(sand, 0.2));
+      for (const y of [5, 8, 11]) R(2, y, 12, 1, shade(sand, 0.32));
+      for (const x of [4, 8, 12]) R(x, 4, 1, 9, shade(sand, 0.32));
+      R(3, 4, 3, 3, ink); R(7, 7, 3, 3, paper); R(11, 10, 3, 3, ink);
+      break;
+    }
+    case 'nap': { // Zz
+      const z = night ? '#8484a6' : '#8f8fb3';
+      R(2, 7, 7, 2, z); R(6, 9, 2, 1, z); R(5, 10, 2, 1, z); R(4, 11, 2, 1, z); R(3, 12, 2, 1, z); R(2, 13, 7, 2, z);
+      R(10, 1, 5, 1, z); P(13, 2, z); P(12, 3, z); P(11, 4, z); R(10, 5, 5, 1, z);
+      break;
+    }
+    case 'guitar':
+    default: { // a guitar
+      R(2, 9, 6, 5, brown); R(3, 8, 4, 7, brown); R(1, 10, 8, 3, brown); R(4, 7, 3, 1, brown);
+      P(4, 11, shade(brown, 0.5)); P(5, 11, shade(brown, 0.5)); P(4, 10, shade(brown, 0.5));
+      for (let i = 0; i < 6; i++) { P(7 + i, 8 - i, shade(brown, 0.3)); P(8 + i, 8 - i, shade(brown, 0.3)); }
+      R(13, 1, 2, 2, shade(brown, 0.45));
+      R(2, 9, 2, 1, tint(brown, 0.3));
+    }
+  }
+  b.outline(theme.outline);
+  // A soft halo, so an icon over a busy background (the fire, a shelf) still reads.
+  return sticker(b, night ? '#34343b' : '#fdfdf8');
+}
+
+// ── The office cat (original design: a ginger-and-white cat) ───────────────────────────────
+
+const CAT_FRAMES = {
+  // f fur, s stripe, w white, e eye, k closed eye, n nose, p inner ear, . clear. Facing left; 18×13.
+  walk0: [
+    '...............f..',
+    '.f...f.........f..',
+    '.pf.fp.........f..',
+    '.fffff........f...',
+    'feffefsfsfs..ff...',
+    'fwwnwffsfsfsfff...',
+    '.wwwffffffffff....',
+    '..wffffffffffw....',
+    '...ff.ff..ff.ff...',
+    '...ff.ff..ff.ff...',
+    '...ww.ww..ww.ww...',
+    '..................',
+    '..................',
+  ],
+  walk1: [
+    '................f.',
+    '.f...f.........f..',
+    '.pf.fp.........f..',
+    '.fffff........f...',
+    'feffefsfsfs..ff...',
+    'fwwnwffsfsfsfff...',
+    '.wwwffffffffff....',
+    '..wffffffffffw....',
+    '....fff....fff....',
+    '....fff....fff....',
+    '....ww......ww....',
+    '..................',
+    '..................',
+  ],
+  sit0: [
+    '..................',
+    '....f...f.........',
+    '....pf.fp.........',
+    '....fffff.........',
+    '...fefffef........',
+    '...ffwnwff........',
+    '....fwwwf.........',
+    '....fwwwfs........',
+    '...ffwwwffs.......',
+    '...ffwwwfff...ff..',
+    '...fffffffffffff..',
+    '...wwfffffww......',
+    '..................',
+  ],
+  sit1: [
+    '..................',
+    '....f...f.........',
+    '....pf.fp.........',
+    '....fffff.........',
+    '...fefffef........',
+    '...ffwnwff........',
+    '....fwwwf.........',
+    '....fwwwfs........',
+    '...ffwwwffs...f...',
+    '...ffwwwfff...f...',
+    '...ffffffffffff...',
+    '...wwfffffww......',
+    '..................',
+  ],
+  // Curled up asleep: head tucked on the left (ears, shut eyes), tail wrapped round the front.
+  sleep0: [
+    '..................',
+    '..................',
+    '..................',
+    '.f...f............',
+    '.pf.fp..sfsfs.....',
+    '.fffffsfsfsfsff...',
+    'fkffkffffffffff...',
+    'fwwnwfffffffffff..',
+    '.wwwffffffffffff..',
+    '..fffffffffffff...',
+    '..wwsfsfsfsfsff...',
+    '...ffffffffff.....',
+    '..................',
+  ],
+  sleep1: [
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '.f...f..sfsfs.....',
+    '.pf.fpsfsfsfsff...',
+    'fkffkffffffffff...',
+    'fwwnwfffffffffff..',
+    '.wwwffffffffffff..',
+    '..fffffffffffff...',
+    '..wwsfsfsfsfsff...',
+    '...ffffffffff.....',
+    '..................',
+  ],
+};
+
+/** The cat: pose 'walk' | 'sit' | 'sleep', facing 'left' | 'right', frame 0/1, opts { scarf, happy }. */
+export function paintCat(pose, facing, frame, theme, opts = {}) {
+  const art = CAT_FRAMES[(pose === 'walk' ? 'walk' : pose === 'sleep' ? 'sleep' : 'sit') + (frame & 1)];
+  const night = theme.night;
+  const C = {
+    f: night ? '#d8924f' : '#e8a35a',
+    s: night ? '#b06d33' : '#c97c3a',
+    w: night ? '#e9e2d6' : '#fbf4e8',
+    e: '#2b2525',
+    k: '#6b4a3a', // closed eye
+    n: '#e07a9a',
+    p: '#f2a7b5',
+  };
+  const b = new PixelBuffer(18, 13);
+  art.forEach((row, y) => [...row].forEach((ch, x) => { if (C[ch]) b.px(x, y, opts.happy && ch === 'e' ? C.k : C[ch]); }));
+  if (opts.scarf) {
+    // A red Christmas scarf with a white stripe: a band at the neck and a short dangling end.
+    const red = '#a3242c';
+    if (pose === 'walk') { b.rect(1, 6, 5, 2, red); b.rect(3, 8, 2, 2, red); b.px(4, 9, '#fbf8f2'); }
+    else if (pose === 'sit') { b.rect(4, 6, 6, 2, red); b.rect(8, 8, 2, 2, red); b.px(8, 9, '#fbf8f2'); }
+    else { b.rect(2, 9, 4, 2, red); b.px(5, 10, '#fbf8f2'); }
+  }
+  b.outline(theme.outline);
+  return facing === 'right' ? b.flipX() : b;
 }
 
 // ── Canvas conversion + cache (browser only) ──────────────────────────────────────────────

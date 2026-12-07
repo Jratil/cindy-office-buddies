@@ -1,4 +1,4 @@
-# Cindy Office
+# Cindy Office Buddies
 
 A pixel office for [Cindy](https://github.com/makecindy/cindy): your buddies and working agent
 sessions as little pixel staff. Who is working, who is waiting for you, who hit an error and who
@@ -8,9 +8,9 @@ is done, at a glance. Read-only: click anyone to open that conversation in Cindy
 
 ![Wide window, demo data](docs/screenshots/demo-wide-light.png)
 
-| Sidebar, light | Sidebar, dark | Click someone |
-| --- | --- | --- |
-| ![](docs/screenshots/demo-narrow-light.png) | ![](docs/screenshots/demo-narrow-dark.png) | ![](docs/screenshots/demo-click-error.png) |
+| Sidebar, light | Sidebar, dark | In December | Click someone |
+| --- | --- | --- | --- |
+| ![Sidebar, light](docs/screenshots/demo-narrow-light.png) | ![Sidebar, dark](docs/screenshots/demo-narrow-dark.png) | ![Christmas decorations in December](docs/screenshots/demo-narrow-xmas.png) | ![Details of a task with an error](docs/screenshots/demo-click-error.png) |
 
 ## Features
 
@@ -22,18 +22,38 @@ is done, at a glance. Read-only: click anyone to open that conversation in Cindy
   lamp show its status. A task with no activity for over 6 hours keeps an empty desk with a dimmed
   name tag. **Hide quiet projects** (the eye in the top bar) leaves those out.
 - **Conversations** projects don't cover: standalone chats get hot desks, tasks on other computers
-  are grouped by computer, tasks a buddy delegated sit in that buddy's room, specialists
-  (sub-agents) perch on stools next to the desk they help.
-- Idle staff wander to the lounge; new work sends them back to their desks.
+  are grouped by computer, conversations a buddy started sit in that buddy's room (a task a buddy
+  sent in a project sits in the project's area, tagged with the buddy's name), specialists
+  (sub-agents) perch on stools next to the desk they help; when the stools are full, the others
+  show as a "+N" badge (amber or red if one of them needs you), and hovering lists them all.
+- Three bands: buddies' rooms on top, the lounge in the middle, project areas below. A wide
+  window splits the lounge into two or three side by side (the main lounge with the fireplace,
+  sofas, the cat and the Christmas tree; a game corner; a tea room).
+- Idle staff go to the lounge and show what they are doing with a small icon over the head
+  (coffee, the fire, books, video games, Go, foosball, guitar, a nap, daydreaming, chatting,
+  petting the cat…); the hover card says it in words. A waiting **?** or an error **!** always
+  shows first. New work sends them back to their desks.
+- A ginger-and-white office cat naps, wanders, rubs against people on a break and meows when
+  clicked. It is never counted.
 - Hover for a card, click for a one-line "what I'm doing" and a details panel with **Open in
-  Cindy**. Follows Cindy's light and dark themes; optional December decorations.
+  Cindy**. Follows Cindy's light and dark themes. December decorations (optional): red Santa
+  hats for everyone, garlands with lights, wreaths, a big tree with presents, stockings, snow on
+  the outer walls.
+- **Arrange** (the four arrows in the top bar): drag rooms and areas to change their order, each
+  within its own band, or use the keyboard (Tab to pick, arrow keys to move). The order is
+  remembered; the floor plan still wraps to the window, so a wider window fits more rooms side
+  by side instead of zooming.
+- Every top-bar switch explains itself on hover or keyboard focus: what it does, how it is set
+  now and what a click will do.
+- English or Chinese: the globe in the top bar switches the whole interface (demo data too). It
+  follows Cindy's language until you choose, and remembers your choice.
 - Crisp pixel art at any size (whole device pixels only), from a narrow sidebar to a full screen.
 
 ## Install
 
-1. Download `cindy-office-<version>.cindy` from
+1. Download `cindy-office-buddies-<version>.cindy` from
    [Releases](../../releases) and open it with Cindy (or install it from Cindy's plugin page).
-2. Open **Office** from Cindy's left navigation. Drag the tab to a side panel or a separate window
+2. Open **Office Buddies** from Cindy's left navigation. Drag the tab to a side panel or a separate window
    if you like.
 
 Build it yourself (Node 18+, no dependencies):
@@ -54,8 +74,11 @@ Then install the `plugin/` folder with Cindy's plugin tools, or open
 | `agent.observe` | Read-only task list per project; opening a task or session |
 | `agent.hostTools: ["history"]` | Only `list_history_devices`, `list_sessions`, `get_task_digest`, `get_chat_history` (hard-coded): finding projects from recent sessions, standalone chats, other computers, task status and last line, who delegated a task, specialists |
 
-No network, no model calls, no messages sent. Replies and titles stay in the page's memory; only
-three UI switches are saved. See [SECURITY.md](SECURITY.md).
+No network, no model calls, no messages sent. Replies and titles stay in the page's memory. Saved
+in the plugin's own storage on this computer: three UI switches, your order of rooms and areas (as
+short hashes), and which buddy sent each task (a hashed task key and the buddy's id, at most 500,
+dropped after 30 days unseen) so the "sent by" tags show as soon as the office opens. See
+[SECURITY.md](SECURITY.md).
 
 ## Known limitations
 
@@ -71,7 +94,7 @@ three UI switches are saved. See [SECURITY.md](SECURITY.md).
 
 The gameplay idea — agents as office staff at desks, specialists on stools, idle staff taking
 breaks, status markers and speech bubbles — was inspired by
-[Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon) (MIT, Palú Labs). Cindy Office
+[Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon) (MIT, Palú Labs). Cindy Office Buddies
 uses none of its code or art, and is not an official project of it. See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
@@ -81,10 +104,16 @@ uses none of its code or art, and is not an official project of it. See
 
 ---
 
-# Cindy 办公室
+# Cindy 伙伴办公室
 
 把你的 [Cindy](https://github.com/makecindy/cindy) 伙伴和正在工作的 agent 会话画成像素办公室里的小人。
 谁在干活、谁在等你、谁出错了、谁做完了，一眼看清。只读：点谁就在 Cindy 里打开那段对话。
+
+![宽窗口，演示数据](docs/screenshots/demo-wide-light-zh.png)
+
+| 侧栏，浅色 | 侧栏，深色 | 12 月 | 点一个人 |
+| --- | --- | --- | --- |
+| ![侧栏，浅色](docs/screenshots/demo-narrow-light-zh.png) | ![侧栏，深色](docs/screenshots/demo-narrow-dark-zh.png) | ![12 月的圣诞装饰](docs/screenshots/demo-narrow-xmas-zh.png) | ![出错任务的详情](docs/screenshots/demo-click-error-zh.png) |
 
 ## 功能
 
@@ -92,17 +121,27 @@ uses none of its code or art, and is not an official project of it. See
   头顶琥珀色 **?** 表示在等你处理，红色 **!** 表示出错了，绿色 **✓** 加气泡说出最近一条回复的首句。
 - **项目**是团队：最近 7 天的每个任务一张工位，显示器和桌灯显示状态。超过 6 小时没动静的任务留一张
   空工位，名牌变暗。顶部的眼睛图标「隐藏安静的项目」可以把它们收起来。
-- 项目覆盖不到的**会话**：独立对话坐自由工位，其他电脑上的任务按电脑分组，伙伴委派的任务坐进那位伙伴
-  的房间，**专家**（子 agent）坐在所帮工位旁的凳子上。
-- 空闲的人去休息区，有新工作就回工位。
+- 项目覆盖不到的**会话**：独立对话坐自由工位，其他电脑上的任务按电脑分组，伙伴开的没有项目的对话坐进
+  那位伙伴的房间（伙伴派的有项目的任务坐在项目工区，桌下挂着「X派」的小牌子），**专家**（子 agent）坐在所帮工位旁的凳子上；凳子坐满时，其余的显示成「+N」角标（有人等你或
+  出错时变成琥珀色或红色），鼠标停上去列出全部专家。
+- 分三段：上面是伙伴的房间，中间是休息区，下面是项目工区。窗口很宽时休息区分成两到三间并排
+  （有壁炉、沙发、猫和圣诞树的休息区，游戏角，茶室）。
+- 空闲的人去休息区，头顶的小图标说明在干嘛（喝咖啡、烤火、看书、打电玩、下棋、踢桌上足球、弹吉他、
+  打盹、发呆、聊天、撸猫……），悬停卡片里写成文字；等你处理的 **?** 和出错的 **!** 永远优先显示。
+  有新工作就回工位。
+- 休息区有一只橘白猫：睡觉、溜达、蹭休息的人，点它会「喵」一声。它不算进任何人数里。
 - 悬停看卡片；点一下，小人用一句话说在干嘛，并打开详情侧栏，带「在 Cindy 里打开」。跟随 Cindy 明暗
-  主题；12 月有可关的圣诞装饰。
+  主题；12 月有可关的圣诞装饰：人人一顶红色圣诞帽、花环彩灯、房门花环、大圣诞树和礼物、壁炉袜子、外墙积雪。
+- **整理布局**（顶部的四个箭头）：拖动房间和区域调整先后顺序，各在自己那一段里调，也能用键盘（Tab
+  选中，方向键移动）。顺序会记住；楼层仍按窗口宽度自动换行，窗口拉宽时并排多放几间，不会放大。
+- 顶部每个按钮，鼠标停一下或用键盘移上去都会弹出说明：是什么、现在的状态、点了会怎样。
+- 中英文切换：顶部的地球图标切换整个界面（演示数据也跟着换），没选过时跟随 Cindy 的语言，选过会记住。
 - 任何尺寸都锐利（只用整数倍像素），从窄侧栏到全屏。
 
 ## 安装
 
-1. 从 [Releases](../../releases) 下载 `cindy-office-<版本>.cindy`，用 Cindy 打开（或在 Cindy 的插件页安装）。
-2. 从 Cindy 左侧导航打开「办公室」。页签可以拖成侧栏或独立窗口。
+1. 从 [Releases](../../releases) 下载 `cindy-office-buddies-<版本>.cindy`，用 Cindy 打开（或在 Cindy 的插件页安装）。
+2. 从 Cindy 左侧导航打开「伙伴办公室」。页签可以拖成侧栏或独立窗口。
 
 自己构建（Node 18+，没有依赖）：
 
@@ -122,7 +161,9 @@ npm test        # 单元测试
 | `agent.observe` | 按项目只读列任务；打开任务或会话 |
 | `agent.hostTools: ["history"]` | 只调用 `list_history_devices`、`list_sessions`、`get_task_digest`、`get_chat_history`（代码里写死）：从最近的会话推出项目、独立对话、其他电脑、任务状态和最后一句、委派来源、专家 |
 
-不联网、不调模型、不发消息。回复和标题只在页面内存里；只保存三个界面开关。详见 [SECURITY.md](SECURITY.md)。
+不联网、不调模型、不发消息。回复和标题只在页面内存里。存在这台电脑的插件存储里的只有：三个界面开关、你排的房间和区域
+顺序（存成短哈希），以及每个任务是哪位伙伴派的（任务编号的哈希短键加伙伴编号，最多 500 条，30 天没出现就清掉），这样重开
+办公室时「X派」牌子立刻就有。详见 [SECURITY.md](SECURITY.md)。
 
 ## 已知限制
 
@@ -136,7 +177,7 @@ npm test        # 单元测试
 ## 致谢
 
 玩法灵感——agent 是坐在工位上的员工、专家坐在凳子上、空闲的人去休息、状态标记和对话气泡——来自
-[Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon)（MIT，Palú Labs）。Cindy 办公室没有使用它的
+[Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon)（MIT，Palú Labs）。Cindy 伙伴办公室没有使用它的
 任何代码或美术素材，也不是它的官方项目。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 许可

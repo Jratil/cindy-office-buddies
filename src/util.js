@@ -73,7 +73,8 @@ export function firstLine(text, max = 60) {
       heading = clean.replace(/[：:]$/, '');
       continue;
     }
-    if (heading) clean = `${heading}：${clean}`;
+    // A Chinese heading takes a full-width colon, any other an ASCII one ("Findings: Only one…").
+    if (heading) clean = /[\u3000-\u9fff\uff00-\uffef]$/.test(heading) ? `${heading}：${clean}` : `${heading}: ${clean}`;
     return truncateText(clean, max);
   }
   return heading ? truncateText(heading, max) : '';
@@ -111,4 +112,12 @@ export function baseName(path) {
   if (typeof path !== 'string' || !path) return '';
   const parts = path.replace(/[\\/]+$/, '').split(/[\\/]/);
   return parts[parts.length - 1] || path;
+}
+
+/** December decorations: only in December (local time) and only while the owner's switch is on. */
+export function isDecember(d) {
+  return d.getMonth() === 11;
+}
+export function xmasOn(pref, date = new Date()) {
+  return Boolean(pref) && isDecember(date);
 }

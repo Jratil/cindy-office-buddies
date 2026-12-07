@@ -1,4 +1,4 @@
-/* Cindy Office — page chrome around the pixel canvas.
+/* Cindy Office Buddies — page chrome around the pixel canvas.
    Colours come from the theme tokens Cindy injects; values after the comma are fallbacks only.
    Shapes follow Cindy: pill buttons and chips, 12px overlays with the menu shadow, 500 weights. */
 :root {
@@ -107,7 +107,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .chip-svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .chip[aria-pressed="false"] .chip-svg { opacity: 0.55; }
 .chip-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
+.chip-code { display: none; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
+#langToggle .chip-svg { opacity: 0.75; }
 .chip-dot.is-on { background: currentColor; }
+/* Counters and switches that do not fit on one line: counters on a line of their own (app.js). */
+.topbar.is-split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+.topbar.is-split .stats { grid-column: 1 / -1; grid-row: 2; }
+.topbar.is-split .tools { margin-left: 0; }
 /* Keep the top bar on one line: the long "hide quiet projects" label goes first, then all chip
    labels (the label stays in the tooltip and for screen readers). */
 @media (max-width: 1199px) {
@@ -117,6 +123,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 @media (max-width: 999px) {
   .chip .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .chip { padding: 0 8px; }
+  #langToggle .chip-code { display: inline; }
 }
 
 .notice {
@@ -137,6 +144,44 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   color: var(--co-text); font-size: 12px; font-weight: 500;
 }
 .quiet-note[hidden] { display: none; }
+/* Arrange mode: what to do, and the two ways out. */
+.arrange-bar {
+  margin: 8px 16px 0; padding: 6px 6px 6px 12px; border-radius: 12px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  background: var(--co-paper); border: 1.5px solid var(--co-run);
+  color: var(--co-text); font-size: 12px;
+}
+.arrange-ico { width: 14px; height: 14px; fill: none; stroke: var(--co-run); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.arrange-text { font-weight: 500; font-size: 13px; }
+.arrange-keys { color: var(--co-text-3); }
+.arrange-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.arrange-actions .notice-btn { margin-left: 0; height: 26px; }
+.notice-btn:disabled { opacity: 0.45; cursor: default; background: none; }
+.primary.is-small { height: 26px; padding: 0 16px; font-size: 12px; }
+#office.is-arranging { touch-action: none; }
+#arrangeToggle[aria-pressed="true"] { color: var(--co-run); border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 10%, transparent); }
+
+/* Tips for the top-bar switches: drawn by the page (native title tips do not always show in
+   Cindy), placed by script so they stay inside the window and never cover their switch. */
+.tip {
+  position: fixed; z-index: 30; left: 0; top: 0; pointer-events: none;
+  width: max-content; max-width: min(280px, calc(100vw - 16px));
+  padding: 9px 12px 10px; border-radius: 12px;
+  background: var(--co-paper); border: 1px solid var(--co-line); box-shadow: var(--co-shadow);
+  color: var(--co-text); font-size: 12px; line-height: 1.5; white-space: normal; text-align: left;
+}
+.tip-title { font-weight: 500; font-size: 13px; }
+.tip-body { color: var(--co-text-2); margin-top: 2px; }
+.tip-now { margin-top: 6px; font-weight: 500; }
+.tip-click { color: var(--co-text-3); }
+.tip::before {
+  content: ''; position: absolute; width: 9px; height: 9px; left: calc(var(--tip-arrow, 20px) - 5px);
+  background: var(--co-paper); border: 1px solid var(--co-line); transform: rotate(45deg);
+}
+.tip[data-side="below"]::before { top: -6px; border-bottom: 0; border-right: 0; }
+.tip[data-side="above"]::before { bottom: -6px; border-top: 0; border-left: 0; }
+/* The full name of an area whose name chip is cut short on the canvas. */
+.tip.tip-name { padding: 6px 10px; font-weight: 500; max-width: min(360px, calc(100vw - 16px)); overflow-wrap: anywhere; }
 
 /* ── Stage ── */
 .body { flex: 1 1 auto; display: flex; min-height: 0; position: relative; }
@@ -179,6 +224,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hc-line { color: var(--co-text-2); margin-top: 4px; overflow-wrap: anywhere; }
 .hc-meta { color: var(--co-text-3); margin-top: 4px; font-size: 11px; }
 .hovercard.is-compact .hc-line, .hovercard.is-compact .hc-meta { display: none; }
+/* Everyone helping a desk: status pill, then what they are doing. */
+.hc-helpers { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.hc-helper { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hc-helper .pill { flex: none; height: 20px; padding: 0 7px; }
+.hc-helper-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--co-text-2); }
+.hc-helper.is-current .hc-helper-text { color: var(--co-text); font-weight: 500; }
 /* Pointer toward the person, on the edge that faces them. */
 .hovercard::before {
   content: ''; position: absolute; width: 9px; height: 9px;
@@ -252,8 +303,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   .stat { height: 24px; padding: 0 8px; gap: 5px; font-size: 12px; flex: none; }
   .tools { margin-left: 0; }
   .chip { height: 24px; padding: 0 8px; font-size: 12px; }
+  .arrange-bar { margin: 6px 10px 0; padding: 6px 6px 6px 10px; }
+  .arrange-keys { display: none; }
   /* Icon-only on narrow screens, but screen readers still hear the label. */
   .chip .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #langToggle .chip-code { display: inline; }
   .sidepanel {
     top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none;
     max-height: 62%; border-width: 1px 0 0; border-radius: 12px 12px 0 0;

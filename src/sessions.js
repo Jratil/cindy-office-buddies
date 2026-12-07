@@ -4,6 +4,8 @@
 // Also: project roots derived from session working dirs, delegation attribution from the first
 // user message, and specialists (sub-agents) inferred from a parent's tool_use rows.
 
+import { OriginStore } from './origins.js';
+
 const WORKTREE_SUFFIX = /[\\/]\.(?:cindy-)?worktrees[\\/][^\\/]+[\\/]?$/;
 const SESSION_WINDOW_MS = 48 * 3600 * 1000;
 const DONE_VISIBLE_MS = 60 * 60 * 1000;
@@ -106,8 +108,9 @@ export function digestToSession(d, now = Date.now()) {
 export class SessionTracker {
   constructor() {
     this.rows = new Map(); // id → { row, kind, mc, la, moved, digest, digestAt, quiet }
-    this.origins = new Map(); // task/session id → companion id | null (delegation attribution)
+    this.origins = new Map(); // task/session id → companion id | null (looked up this run)
     this.originFails = new Map(); // id → { n, at }
+    this.store = new OriginStore(); // answers kept in the plugin's /kv (see origins.js)
   }
 
   ingest(rows, ctx, now) {
@@ -178,37 +181,63 @@ export class SessionTracker {
     e.quiet = settled && prevPhase === digest.phase ? e.quiet + 1 : settled ? 1 : 0;
   }
 
-  /** Observed project tasks that may have been delegated by a companion. */
-  delegationCandidates(budget, companionMainIds, now = Date.now()) {
+  /**
+   * Of `ids` (every task the office may draw, most important first), the ones whose origin is
+   * still unknown and due for a lookup, at most `budget`. Every task is checked, the ones the
+   * owner typed in too: a buddy may have started it. A known origin never changes (kept for good);
+   * a failed lookup waits a while and is retried a few times.
+   */
+  originCandidates(ids, budget, now = Date.now()) {
     const out = [];
-    for (const [id, e] of this.rows) {
-      if (e.kind !== 'observed' || this.origins.has(id)) continue;
+    const seen = new Set();
+    for (const id of ids) {
+      if (seen.has(id) || this.originKnown(id)) continue;
+      seen.add(id);
       const fail = this.originFails.get(id);
       if (fail && now - fail.at < ORIGIN_RETRY_MS) continue;
-      const r = e.row;
-      const hint = !r.userSendAt || (r.parentSessionId && companionMainIds.has(r.parentSessionId));
-      if (hint) out.push(id);
+      out.push(id);
       if (out.length >= budget) break;
     }
     return out;
   }
 
-  setOrigin(id, companionId) {
-    this.origins.set(id, companionId || null);
-    this.originFails.delete(id);
+  /** Local conversations outside projects that may be drawn (a buddy may have started them). */
+  originSessionIds() {
+    const out = [];
+    for (const [id, e] of this.rows) {
+      if (!['dialogue', 'scheduled', 'unregistered'].includes(e.kind)) continue;
+      if (e.row.deviceId && e.row.deviceId !== 'local') continue;
+      const d = e.digest;
+      const active = d && !d.error && ['running', 'provisioning', 'waiting-permission', 'waiting-answer', 'errored', 'usage-limit'].includes(d.phase);
+      out.push({ id, active, at: Date.parse(e.la) || 0 });
+    }
+    return out;
   }
 
-  /** A failed lookup is retried later (a few times), not remembered as "nobody". */
+  /** A lookup that worked (a buddy's id, or null for "no buddy sent it"); kept for good. */
+  setOrigin(id, companionId, now = Date.now(), keep = true) {
+    this.origins.set(id, companionId || null);
+    this.originFails.delete(id);
+    if (keep) this.store.set(id, companionId || null, now);
+  }
+
+  /** A failed lookup is retried later (a few times), never stored as "nobody". */
   originFailed(id, now) {
     const f = this.originFails.get(id) || { n: 0, at: 0 };
     f.n++;
     f.at = now;
     this.originFails.set(id, f);
-    if (f.n >= ORIGIN_MAX_TRIES) this.setOrigin(id, null);
+    if (f.n >= ORIGIN_MAX_TRIES) this.setOrigin(id, null, now, false); // stop asking this run only
+  }
+
+  /** Known already: looked up this run, or kept from an earlier one. */
+  originKnown(id) {
+    return this.origins.has(id) || this.store.get(id).known;
   }
 
   originOf(id) {
-    return this.origins.get(id) || null;
+    if (this.origins.has(id)) return this.origins.get(id) || null;
+    return this.store.get(id).companionId;
   }
 
   /** Canonical (main) conversation id per companion id. */
