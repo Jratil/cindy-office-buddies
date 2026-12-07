@@ -1,8 +1,8 @@
 {
-  "name": "cindy-office",
+  "name": "cindy-office-buddies",
   "private": true,
-  "version": "0.1.0",
-  "description": "Pixel office for Cindy: companions and working agent sessions as little pixel staff.",
+  "version": "0.1.1",
+  "description": "Cindy Office Buddies (Cindy 伙伴办公室): your Cindy buddies and working agent sessions as little pixel staff.",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

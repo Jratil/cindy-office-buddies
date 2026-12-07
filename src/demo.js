@@ -21,8 +21,8 @@ const REPLIES = {
 
 const PROJECTS = [
   {
-    path: '/Users/demo/Code/cindy-office',
-    name: 'cindy-office',
+    path: '/Users/demo/Code/office-buddies',
+    name: 'office-buddies',
     tasks: [
       { id: 'demo-t1', title: '像素小人走路动画', base: 'running' },
       { id: 'demo-t2', title: '寻路分摊到多帧', base: 'running' },
@@ -77,6 +77,61 @@ const TASK_EXTRA = {
   'demo-t11': { companionId: 'demo-buddy-apricot', phase: 'searching-files' },
 };
 
+/**
+ * The demo in English (the language switch): the same people, ids and schedule, every text
+ * translated, so an English office never shows Chinese demo titles.
+ */
+const EN = {
+  阿杏: 'Apricot', 前端与设计助理: 'Front-end and design helper',
+  小满: 'Mandy', 数据与调研助理: 'Data and research helper',
+  豆豆: 'Bean', 日程和杂事管家: 'Calendar and errands',
+  老周: 'Joe', 在旧笔记本上跑长任务: 'Runs long jobs on the old laptop', 旧笔记本: 'Old laptop',
+  '## 调研结论\n三款笔记应用里只有一款支持离线模式，建议先做只读缓存，细节见下方表格。': '## Findings\nOnly one of the three note apps works offline; a read-only cache first would be my pick. Details in the table below.',
+  '周六上午 10 点的羽毛球改到 3 号场，提醒也同步更新了。': 'Saturday 10 am badminton moved to court 3, and the reminder is updated too.',
+  '首页改版的三套配色都放进设计稿了，第二套对比度最好。': 'All three colour schemes for the new home page are in the mock-up; the second has the best contrast.',
+  像素小人走路动画: 'Pixel walk animation',
+  寻路分摊到多帧: 'Spread pathfinding over frames',
+  暗色主题调色板: 'Dark theme palette',
+  圣诞装饰开关: 'Holiday decor switch',
+  验收说明初稿: 'Draft acceptance notes',
+  像素字体调研: 'Pixel font research',
+  解析天气预报接口: 'Parse the forecast API',
+  补充单元测试: 'Add unit tests',
+  整理构建日志: 'Tidy the build logs',
+  图标素材去重: 'Dedupe icon assets',
+  '同步 Figma 变量': 'Sync Figma variables',
+  生成颜色对比报告: 'Colour contrast report',
+  整理设计规范: 'Tidy the design guide',
+  更新安装说明: 'Update the install guide',
+  截图换新: 'Refresh screenshots',
+  '## 寻路完成\n每帧最多展开 900 个节点，30 人同时走也不掉帧。': '## Pathfinding done\nAt most 900 nodes per frame; 30 people walking at once keep the frame rate.',
+  '暗色下状态色用哪一套？': 'Which status colours for the dark theme?',
+  '圣诞装饰开关加好了，选择会记在插件存储里。': 'The holiday decor switch is in; the choice is kept in plugin storage.',
+  '## 日志整理完了\n这周共构建 128 次，失败 3 次，原因都列在表里。': '## Logs tidied\n128 builds this week, 3 failed; the reasons are in the table.',
+  '这台 Mac': 'This Mac',
+  改首页的配色和间距: 'Reworking the home page colours and spacing',
+  等你选方案: 'Waiting for you to pick an option',
+  '首页用哪一套配色？': 'Which colour scheme for the home page?',
+  下载天气数据时超时: 'Timed out downloading weather data',
+  周末大扫除的计划写好了: 'The weekend clean-up plan is ready',
+  帮我写博客草稿: 'Draft a blog post',
+  '博客草稿写好了：像素小人怎么走路，配了三张动图。': 'Blog draft done: how the pixel people walk, with three GIFs.',
+  翻译产品说明: 'Translate the product notes',
+  整理读书笔记: 'Tidy my reading notes',
+  照片按日期归档: 'File photos by date',
+  '家庭群：周末聚餐提醒': 'Family chat: weekend dinner reminder',
+  '已在群里提醒大家周六中午聚餐。': 'Reminded everyone in the chat about Saturday lunch.',
+  '工作室 Mac': 'Studio Mac',
+  渲染宣传视频: 'Render the promo video',
+  批量转码: 'Batch transcode',
+  备份照片库: 'Back up the photo library',
+  '照片库已备份到外置硬盘，共 1.2 万张。': 'Photo library backed up to the external drive: 12,000 photos.',
+  检查动画帧: 'Check animation frames',
+  量一下帧率: 'Measure the frame rate',
+  补边界用例: 'Add edge cases',
+  查配色规范: 'Look up the colour guide',
+};
+
 /** Each entry: [status for phase A, status for phase B]; phases flip every `period`. */
 const SCHEDULE = {
   'demo-t1': ['running', 'running'],
@@ -101,10 +156,30 @@ function flip(t, period, offset = 0) {
 }
 
 /**
- * Snapshot at `t` ms after the demo started, anchored to wall-clock `now`.
- * The first ~40 s show every state; later the office keeps changing gently.
+ * Snapshot at `t` ms after the demo started, anchored to wall-clock `now`, in `lang` ('zh' or
+ * 'en'). The first ~40 s show every state; later the office keeps changing gently.
  */
-export function demoSnapshot(t, now) {
+export function demoSnapshot(t, now, lang = 'zh') {
+  const tr = (text) => (lang === 'en' && text != null && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text);
+  return translate(rawSnapshot(t, now), tr);
+}
+
+/** Every user-facing text field of a snapshot through `tr` (names, titles, replies, questions). */
+function translate(snap, tr) {
+  const TEXT = new Set(['name', 'description', 'deviceName', 'title', 'summary', 'question', 'replyText', 'text']);
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') {
+      const out = {};
+      for (const [k, x] of Object.entries(v)) out[k] = TEXT.has(k) && typeof x === 'string' ? tr(x) : walk(x);
+      return out;
+    }
+    return v;
+  };
+  return walk(snap);
+}
+
+function rawSnapshot(t, now) {
   const period = 40000;
   const phaseIdx = Math.floor(t / 9000);
   const companions = BUDDIES.map((b, i) => {

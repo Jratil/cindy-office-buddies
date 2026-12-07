@@ -15,8 +15,9 @@ import {
   SessionTracker,
   SpecialistTracker,
 } from './sessions.js';
+import { readKv, updateKv, pageLocks } from './kvstore.js';
 
-export const LOGIC_CHANNEL = 'cindy-office-v1';
+export const LOGIC_CHANNEL = 'cindy-office-buddies-v1';
 
 /**
  * The only host tools the plugin may call: read-only history lookups. Anything else is refused
@@ -38,7 +39,8 @@ const CALL_TIMEOUT_MS = 20000;
 const REMOTE_TIMEOUT_MS = 10000;
 const REPLY_CHARS = 600;
 const DIGEST_BUDGET = 5;
-const ORIGIN_BUDGET = 2;
+const ORIGIN_BUDGET = 4; // "who sent this task" lookups per round (one first user message each)
+const ORIGIN_SAVE_MS = 30000; // new answers are written to /kv at most this often (and on stop)
 const SPECIALIST_BUDGET = 2;
 const SPECIALIST_ROWS = 40;
 const TASK_DETAIL_BUDGET = 3;
@@ -136,6 +138,11 @@ export class LogicPage {
     this.observeState = 'ok'; // 'ok' | 'denied' — kept apart from discovery so it survives it
     this.sessions = { state: this.hasHostCall() ? 'loading' : 'off', items: [] };
     this.tracker = new SessionTracker();
+    // The plugin's /kv (shared with the view's switches): read and written only in a browser page.
+    this.fetch = opts.fetch !== undefined ? opts.fetch : typeof location !== 'undefined' && typeof fetch === 'function' ? fetch.bind(globalThis) : null;
+    this.locks = opts.locks !== undefined ? opts.locks : pageLocks();
+    this.originsLoaded = false;
+    this.originsSavedAt = 0;
     this.specialists = new SpecialistTracker();
     this.taskDetails = new Map(); // task id → digest pieces for waiting / failed / finished tasks
     this.queue = new CallQueue();
@@ -247,6 +254,8 @@ export class LogicPage {
     // first companions.list() attaches the change source before we subscribe. If the view goes
     // away meanwhile, the rest of the boot is skipped.
     this.booting = (async () => {
+      await this.loadOrigins(); // who sent which task, from earlier runs: tags show at once
+      if (!live()) return;
       await this.refreshCompanions();
       if (!live()) return;
       await this.startCompanions();
@@ -291,6 +300,7 @@ export class LogicPage {
   maybeStop() {
     this.pruneViews();
     if (this.views.size || !this.running) return;
+    this.saveOrigins(true); // keep what was learned this run
     this.running = false;
     this.gen++;
     this.booting = null;
@@ -470,6 +480,7 @@ export class LogicPage {
         }
       }
       await this.attributeDelegations();
+      await this.saveOrigins();
       await this.readSpecialists();
       await this.readTaskDetails();
       this.sessions = { state: 'ok', items: this.sessionItems() };
@@ -520,11 +531,58 @@ export class LogicPage {
     this.discovery = { state: 'ok', at: now, fails: 0, retryAt: 0, paths: roots.map((r) => r.path) };
   }
 
+  /**
+   * Every task the office may draw, most important first: project tasks and local conversations
+   * that are working, waiting or failed, then the rest by latest activity.
+   */
+  originQueue() {
+    const items = [];
+    const live = new Set(['running', 'awaiting', 'error']);
+    for (const p of this.projects.values()) for (const t of p.tasks || []) items.push({ id: String(t.id), active: live.has(t.status), at: t.lastActivityAt || 0 });
+    for (const s of this.tracker.originSessionIds()) items.push(s);
+    items.sort((a, b) => Number(b.active) - Number(a.active) || b.at - a.at);
+    return items.map((i) => i.id);
+  }
+
+  /** Who sent which task, as kept in /kv by earlier runs (a wrong shape is dropped and re-asked). */
+  async loadOrigins() {
+    if (this.originsLoaded || !this.fetch) return;
+    try {
+      const kv = await readKv(this.fetch);
+      this.tracker.store.load(kv.origins, this.now());
+    } catch (_) { /* nothing kept, or unreadable: look everything up again */ }
+    this.originsLoaded = true;
+  }
+
+  /**
+   * New answers go to /kv at most every 30 s (and when the office closes), merged into the stored
+   * object under the shared lock so the view's switches and order are never lost.
+   */
+  async saveOrigins(force = false) {
+    const st = this.tracker.store;
+    if (!this.fetch || !this.originsLoaded || !st.dirty || this.savingOrigins) return;
+    const now = this.now();
+    if (!force && now - this.originsSavedAt < ORIGIN_SAVE_MS) return;
+    this.savingOrigins = true;
+    st.dirty = false; // answers that arrive while writing set it again
+    try {
+      await updateKv({ origins: st.toJSON() }, { fetchFn: this.fetch, locks: this.locks });
+      this.originsSavedAt = this.now();
+    } catch (_) {
+      st.dirty = true; // try again next time
+    } finally {
+      this.savingOrigins = false;
+    }
+  }
+
   async attributeDelegations() {
     const mains = this.tracker.companionMains();
-    const mainIds = new Set(mains.values());
     const byMain = new Map([...mains.entries()].map(([cid, sid]) => [sid, cid]));
-    for (const id of this.tracker.delegationCandidates(ORIGIN_BUDGET, mainIds, this.now())) {
+    const queue = this.originQueue();
+    this.tracker.store.touch(queue, this.now()); // still on the floor: keep their answers fresh
+    // Who sent each task: the first user message's agentMeta.origin.senderBotId (the text itself is
+    // not kept). A few per round; the answer never changes, so it is kept for good.
+    for (const id of this.tracker.originCandidates(queue, ORIGIN_BUDGET, this.now())) {
       try {
         const data = await this.call('get_chat_history', { session_ids: [id], roles: ['user'], order: 'asc', limit: 1, include_rewound: false, include_full_history: false });
         let who = originFromHistory(data);
@@ -532,7 +590,7 @@ export class LogicPage {
           const row = this.tracker.rows.get(id);
           if (row && row.row.parentSessionId && byMain.has(row.row.parentSessionId)) who = byMain.get(row.row.parentSessionId);
         }
-        this.tracker.setOrigin(id, who);
+        this.tracker.setOrigin(id, who, this.now());
       } catch (_) {
         this.tracker.originFailed(id, this.now());
       }
@@ -770,7 +828,6 @@ export class LogicPage {
               agentKind: t.agentKind,
               status: t.status,
               lastActivityAt: t.lastActivityAt || 0,
-              companionId: this.tracker.originOf(String(t.id)) || undefined,
             }));
           for (const t of p.tasks) this.decorateTask(t);
           p.state = 'ok';
@@ -886,7 +943,8 @@ export class LogicPage {
         message: ps.message,
         items: [...this.projects.values()]
           .filter((p) => p.state === 'ok' || (p.state === 'error' && p.tasks.length))
-          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, tasks: p.tasks.filter(drawn) })),
+          // Who sent a task is looked up separately and may arrive after the task list: added here.
+          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, tasks: p.tasks.filter(drawn).map((t) => ({ ...t, companionId: this.tracker.originOf(t.id) || undefined })) })),
       },
       sessions: { state: this.sessions.state, message: this.sessions.message, items: this.sessions.items },
     };

@@ -77,7 +77,7 @@ export const THEMES = {
     windowFrame: '#4b4a55',
     sky: ['#0f1730', '#1b2546'],
     skyDetail: '#f3eecb',
-    carpets: ['#28322b', '#342a29', '#262d37', '#31282f', '#302d24', '#243130', '#2f2a25'],
+    carpets: ['#323d35', '#3e3433', '#303742', '#3b3239', '#3a372e', '#2e3b3a', '#39342f'],
     loungeFloor: '#30271f',
     loungeFloorAlt: '#2a221b',
     rugs: ['#2c3d50', '#4d3a2e', '#344832', '#4a3442'],
