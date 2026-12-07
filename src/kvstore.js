@@ -4,7 +4,7 @@
 // fields and writes it back, inside a lock all the plugin's pages share (Web Locks, same origin):
 // a switch saved by the view and results saved by the logic page never overwrite each other.
 
-const LOCK = 'cindy-office-buddies-kv';
+const LOCK = 'office-buddies-kv';
 
 /** The stored object ({} when there is none). Throws when it cannot be read. */
 export async function readKv(fetchFn) {

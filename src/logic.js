@@ -17,7 +17,7 @@ import {
 } from './sessions.js';
 import { readKv, updateKv, pageLocks } from './kvstore.js';
 
-export const LOGIC_CHANNEL = 'cindy-office-buddies-v1';
+export const LOGIC_CHANNEL = 'office-buddies-v1';
 
 /**
  * The only host tools the plugin may call: read-only history lookups. Anything else is refused

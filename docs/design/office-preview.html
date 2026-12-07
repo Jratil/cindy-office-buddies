@@ -8438,7 +8438,7 @@ const { readKv, updateKv, pageLocks } = (function () {
 // fields and writes it back, inside a lock all the plugin's pages share (Web Locks, same origin):
 // a switch saved by the view and results saved by the logic page never overwrite each other.
 
-const LOCK = 'cindy-office-buddies-kv';
+const LOCK = 'office-buddies-kv';
 
 /** The stored object ({} when there is none). Throws when it cannot be read. */
 async function readKv(fetchFn) {
@@ -8497,7 +8497,7 @@ const { CHANNEL_NAME, plainReply, detectDark, readTokens, validLogicMessage, pil
 
 
 
-const CHANNEL_NAME = 'cindy-office-buddies-v1';
+const CHANNEL_NAME = 'office-buddies-v1';
 
 /** Light Markdown cleanup for showing a reply as plain text (no HTML is ever rendered). */
 function plainReply(text) {
@@ -8796,7 +8796,7 @@ class App {
       } catch (_) { stored = {}; }
     } else {
       try {
-        stored = JSON.parse(localStorage.getItem('cindy-office-buddies-prefs') || '{}');
+        stored = JSON.parse(localStorage.getItem('office-buddies-prefs') || '{}');
       } catch (_) { stored = {}; }
     }
     for (const k of PREF_KEYS) if (typeof stored[k] === 'boolean') this.prefs[k] = stored[k];
@@ -8819,7 +8819,7 @@ class App {
       } catch (_) { /* best effort */ }
     } else {
       try {
-        localStorage.setItem('cindy-office-buddies-prefs', JSON.stringify(data));
+        localStorage.setItem('office-buddies-prefs', JSON.stringify(data));
       } catch (_) { /* ignore */ }
     }
   }
