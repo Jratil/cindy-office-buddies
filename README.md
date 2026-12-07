@@ -51,7 +51,7 @@ is done, at a glance. Read-only: click anyone to open that conversation in Cindy
 
 ## Install
 
-1. Download `cindy-office-buddies-<version>.cindy` from
+1. Download `office-buddies-<version>.cindy` from
    [Releases](../../releases) and open it with Cindy (or install it from Cindy's plugin page).
 2. Open **Office Buddies** from Cindy's left navigation. Drag the tab to a side panel or a separate window
    if you like.
@@ -140,7 +140,7 @@ uses none of its code or art, and is not an official project of it. See
 
 ## 安装
 
-1. 从 [Releases](../../releases) 下载 `cindy-office-buddies-<版本>.cindy`，用 Cindy 打开（或在 Cindy 的插件页安装）。
+1. 从 [Releases](../../releases) 下载 `office-buddies-<版本>.cindy`，用 Cindy 打开（或在 Cindy 的插件页安装）。
 2. 从 Cindy 左侧导航打开「伙伴办公室」。页签可以拖成侧栏或独立窗口。
 
 自己构建（Node 18+，没有依赖）：

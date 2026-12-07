@@ -672,7 +672,7 @@ const { readKv, updateKv, pageLocks } = (function () {
 // fields and writes it back, inside a lock all the plugin's pages share (Web Locks, same origin):
 // a switch saved by the view and results saved by the logic page never overwrite each other.
 
-const LOCK = 'cindy-office-buddies-kv';
+const LOCK = 'office-buddies-kv';
 
 /** The stored object ({} when there is none). Throws when it cannot be read. */
 async function readKv(fetchFn) {
@@ -721,7 +721,7 @@ const { LOGIC_CHANNEL, HOST_TOOLS, errorCode, stateFor, parseToolResult, CallQue
 
 
 
-const LOGIC_CHANNEL = 'cindy-office-buddies-v1';
+const LOGIC_CHANNEL = 'office-buddies-v1';
 
 /**
  * The only host tools the plugin may call: read-only history lookups. Anything else is refused

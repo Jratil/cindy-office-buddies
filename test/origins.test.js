@@ -121,7 +121,7 @@ test('saving merges into /kv: switches and order kept when results are saved, an
   const taken = [];
   const locks = { request: async (name, fn) => { taken.push(name); return fn(); } };
   await updateKv({ demo: true }, { fetchFn: kv.fetchFn, locks });
-  assert.deepEqual(taken, ['cindy-office-buddies-kv']);
+  assert.deepEqual(taken, ['office-buddies-kv']);
   // Nothing is written when the current object cannot be read (that would wipe the rest).
   const broken = { fetchFn: async (url, init = {}) => { if (init.method === 'PUT') throw new Error('should not write'); return { ok: false, status: 500, json: async () => ({}) }; } };
   await assert.rejects(updateKv({ xmas: true }, broken));

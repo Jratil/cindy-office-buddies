@@ -17,7 +17,7 @@ import { TIP_FOR, chipTip, statTip, placeTip } from './tips.js';
 import { planHelpers } from './helpers.js';
 import { updateKv, pageLocks } from './kvstore.js';
 
-export const CHANNEL_NAME = 'cindy-office-buddies-v1';
+export const CHANNEL_NAME = 'office-buddies-v1';
 
 /** Light Markdown cleanup for showing a reply as plain text (no HTML is ever rendered). */
 export function plainReply(text) {
@@ -316,7 +316,7 @@ export class App {
       } catch (_) { stored = {}; }
     } else {
       try {
-        stored = JSON.parse(localStorage.getItem('cindy-office-buddies-prefs') || '{}');
+        stored = JSON.parse(localStorage.getItem('office-buddies-prefs') || '{}');
       } catch (_) { stored = {}; }
     }
     for (const k of PREF_KEYS) if (typeof stored[k] === 'boolean') this.prefs[k] = stored[k];
@@ -339,7 +339,7 @@ export class App {
       } catch (_) { /* best effort */ }
     } else {
       try {
-        localStorage.setItem('cindy-office-buddies-prefs', JSON.stringify(data));
+        localStorage.setItem('office-buddies-prefs', JSON.stringify(data));
       } catch (_) { /* ignore */ }
     }
   }
