@@ -124,7 +124,7 @@ function tint(hex, t) {
 /** Apply the offline (grey) treatment to a look. */
 export function greyLook(look, theme) {
   const g = (c) => (c ? greyHex(c, theme) : c);
-  return { ...look, skin: g(look.skin), hair: g(look.hair), clothes: g(look.clothes), trim: g(look.trim), pants: g(look.pants), grey: true };
+  return { ...look, skin: g(look.skin), hair: g(look.hair), clothes: g(look.clothes), trim: g(look.trim), pants: g(look.pants), clip: g(look.clip), grey: true };
 }
 
 // Heads (rows 8–17), three views.
@@ -225,6 +225,25 @@ function hairFront(b, look, dy) {
       r(9, 10, 2, 1); r(13, 10, 1, 1);
       r(12, 7, 2, 1, hi); r(8, 9, 1, 1, lo);
   }
+  hairClip(b, look, dy, 'front');
+}
+
+/**
+ * Women's hair clip, on row 9 at the hairline: just below the December hat's trim, so it still
+ * shows when everyone wears one. A bun also gets a tie (hidden under the hat).
+ */
+function hairClip(b, look, dy, view) {
+  if (!look.clip || look.style === 'cap') return;
+  const C = look.clip;
+  const r = (x, y, w, h, c = C) => b.rect(x, y + dy, w, h, c);
+  const hi = tint(C, 0.4);
+  if (look.style === 'bun') {
+    if (view === 'side') r(13, 5, 4, 1);
+    else r(9, 5, 6, 1);
+  }
+  if (view === 'front') { r(7, 9, 3, 1); r(8, 9, 1, 1, hi); }
+  else if (view === 'side') { r(11, 9, 3, 1); r(12, 9, 1, 1, hi); }
+  else { r(8, 9, 3, 1); r(9, 9, 1, 1, hi); }
 }
 
 function hairBack(b, look, dy) {
@@ -245,6 +264,7 @@ function hairBack(b, look, dy) {
   else if (look.style === 'bob') { r(6, 10, 12, 7); r(6, 16, 12, 1, lo); }
   r(8, 15, 8, 1, lo);
   r(10, 8, 3, 1, hi);
+  hairClip(b, look, dy, 'back');
 }
 
 function hairSide(b, look, dy) {
@@ -267,6 +287,7 @@ function hairSide(b, look, dy) {
   if (look.style === 'bob') r(13, 15, 4, 2);
   r(10, 7, 2, 1, hi);
   r(14, 13, 1, 2, lo);
+  hairClip(b, look, dy, 'side');
 }
 
 function accessoryFront(b, look, dy) {

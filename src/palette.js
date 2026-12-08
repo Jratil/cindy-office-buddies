@@ -137,12 +137,21 @@ export function themeWithTokens(base, tokens) {
   return t;
 }
 
-const SKINS = ['#f6d7bf', '#eec3a0', '#d9a27a', '#b8805a', '#8d5a3b', '#f3cfb3'];
+// Skin: two fair and two light-yellow tones (the owner's choice, 2026-12-08).
+export const SKINS = ['#f8e0cf', '#f6d7bf', '#f3d6ab', '#edca9c'];
 const HAIRS = ['#2b2525', '#4a3426', '#6b4a2f', '#a5683b', '#d8b26a', '#7c7f87', '#3b3f63', '#8b3f3f'];
 const CLOTHES = ['#5b84c4', '#cf7d64', '#5c9a78', '#bf9c50', '#8a72b8', '#c46f8f', '#4f9daa', '#7a8291', '#b8735f', '#6b9455'];
 const PANTS = ['#3c4252', '#4a4036', '#2f3b4a', '#55505e'];
 export const HAIR_STYLES = ['short', 'bob', 'spiky', 'bun', 'long', 'cap'];
+// Men and women: the hairstyle says which, and women also wear a small hair clip.
+export const FEMALE_STYLES = ['bob', 'bun', 'long'];
+export const HAIR_CLIP = '#e8577a';
 export const ACCESSORIES = ['none', 'none', 'glasses', 'headphones', 'none', 'scarf'];
+
+/** 'f' for the women's hairstyles, 'm' otherwise. */
+export function genderOf(style) {
+  return FEMALE_STYLES.includes(style) ? 'f' : 'm';
+}
 
 /** Signature looks for companions: richer, more distinct combos. */
 const COMPANION_LOOKS = [
@@ -158,11 +167,15 @@ const COMPANION_LOOKS = [
 export function lookFor(seed, kind, companionIndex = -1) {
   const r = makeRng(seed);
   const skin = SKINS[Math.floor(r() * SKINS.length)];
+  const withGender = (look) => {
+    const gender = genderOf(look.style);
+    return { ...look, gender, clip: gender === 'f' ? HAIR_CLIP : null };
+  };
   if (kind === 'companion' && companionIndex >= 0) {
     const base = COMPANION_LOOKS[companionIndex % COMPANION_LOOKS.length];
-    return { skin, pants: '#2f3442', badge: true, ...base };
+    return withGender({ skin, pants: '#2f3442', badge: true, ...base });
   }
-  return {
+  return withGender({
     skin,
     hair: HAIRS[Math.floor(r() * HAIRS.length)],
     style: HAIR_STYLES[Math.floor(r() * HAIR_STYLES.length)],
@@ -171,7 +184,7 @@ export function lookFor(seed, kind, companionIndex = -1) {
     pants: PANTS[Math.floor(r() * PANTS.length)],
     accessory: kind === 'worker' ? 'visor' : ACCESSORIES[Math.floor(r() * ACCESSORIES.length)],
     badge: false,
-  };
+  });
 }
 
 /** Mix two hex colours (t = 0 → a, 1 → b). */

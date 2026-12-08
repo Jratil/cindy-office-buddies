@@ -7,8 +7,8 @@ import { buildLayout } from '../src/layout.js';
 import { buildModel } from '../src/model.js';
 import { demoSnapshot } from '../src/demo.js';
 import { iconFor } from '../src/render.js';
-import { paintLeisureIcon, paintStatusIcon, paintPhaseIcon, paintCharacter, paintCat, LEISURE } from '../src/sprites.js';
-import { THEMES, lookFor } from '../src/palette.js';
+import { paintLeisureIcon, paintStatusIcon, paintPhaseIcon, paintCharacter, paintCat, LEISURE, greyLook } from '../src/sprites.js';
+import { THEMES, lookFor, SKINS, FEMALE_STYLES, HAIR_CLIP } from '../src/palette.js';
 import { xmasOn, isDecember } from '../src/util.js';
 
 const NOW = 1_800_000_000_000;
@@ -194,6 +194,38 @@ test('Christmas shows only in December and only with the switch on', () => {
   assert.equal(xmasOn(true, new Date(2026, 10, 30)), false);
   assert.equal(xmasOn(true, new Date(2027, 0, 1)), false);
   assert.equal(isDecember(new Date(2026, 11, 31)), true);
+});
+
+// Owner, 2026-12-08: skin only fair or light yellow; both men and women.
+test('people: fair or light-yellow skin only; men and women; women wear a hair clip, also under the hat', () => {
+  const th = THEMES.light;
+  const skins = new Set();
+  const genders = new Set();
+  for (let s = 1; s <= 400; s++) {
+    for (const kind of ['task', 'session', 'worker']) {
+      const look = lookFor(s * 7919, kind);
+      skins.add(look.skin);
+      genders.add(look.gender);
+      assert.equal(look.gender, FEMALE_STYLES.includes(look.style) ? 'f' : 'm');
+      assert.equal(look.clip, look.gender === 'f' ? HAIR_CLIP : null);
+    }
+  }
+  assert.deepEqual([...skins].sort(), [...SKINS].sort(), 'only the four light skin tones, all of them in use');
+  assert.deepEqual([...genders].sort(), ['f', 'm']);
+  // Buddies' signature looks: the first two are a man and a woman.
+  assert.equal(lookFor(1, 'companion', 0).gender, 'm');
+  assert.equal(lookFor(1, 'companion', 1).gender, 'f');
+  const man = lookFor(1, 'companion', 4); // short hair
+  for (const style of FEMALE_STYLES) {
+    const woman = { ...lookFor(1, 'companion', 3), style }; // long hair, then the other women's styles
+    for (const facing of ['down', 'left', 'up', 'right']) {
+      for (const hat of [false, true]) {
+        assert.ok(hasColor(paintCharacter(woman, 'stand', facing, 0, { hat, theme: th }), HAIR_CLIP), `${style} ${facing} hat=${hat}: clip`);
+        assert.ok(!hasColor(paintCharacter(man, 'stand', facing, 0, { hat, theme: th }), HAIR_CLIP), `man ${facing} hat=${hat}: no clip`);
+      }
+    }
+    assert.ok(!hasColor(paintCharacter(greyLook(woman, th), 'stand', 'down', 0, { theme: th }), HAIR_CLIP), 'offline: the clip turns grey');
+  }
 });
 
 test('December hats: classic red with a white trim, on everyone; grey for someone offline; none when off', () => {

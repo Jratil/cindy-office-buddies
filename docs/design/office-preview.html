@@ -2704,7 +2704,7 @@ return { planHelpers, foldStatus };
 })();
 
 // ---- palette.js ----
-const { THEMES, themeWithTokens, HAIR_STYLES, ACCESSORIES, lookFor, mixHex, greyHex } = (function () {
+const { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex } = (function () {
 // Colour palettes for the office in Cindy's light and dark themes, plus per-character looks.
 // Light = a calm daytime studio; dark = the same office at night with warm lamps and glowing
 // screens. Status: amber waits (owner's choice), red errors and green done (Cindy tokens), blue runs.
@@ -2844,12 +2844,21 @@ function themeWithTokens(base, tokens) {
   return t;
 }
 
-const SKINS = ['#f6d7bf', '#eec3a0', '#d9a27a', '#b8805a', '#8d5a3b', '#f3cfb3'];
+// Skin: two fair and two light-yellow tones (the owner's choice, 2026-12-08).
+const SKINS = ['#f8e0cf', '#f6d7bf', '#f3d6ab', '#edca9c'];
 const HAIRS = ['#2b2525', '#4a3426', '#6b4a2f', '#a5683b', '#d8b26a', '#7c7f87', '#3b3f63', '#8b3f3f'];
 const CLOTHES = ['#5b84c4', '#cf7d64', '#5c9a78', '#bf9c50', '#8a72b8', '#c46f8f', '#4f9daa', '#7a8291', '#b8735f', '#6b9455'];
 const PANTS = ['#3c4252', '#4a4036', '#2f3b4a', '#55505e'];
 const HAIR_STYLES = ['short', 'bob', 'spiky', 'bun', 'long', 'cap'];
+// Men and women: the hairstyle says which, and women also wear a small hair clip.
+const FEMALE_STYLES = ['bob', 'bun', 'long'];
+const HAIR_CLIP = '#e8577a';
 const ACCESSORIES = ['none', 'none', 'glasses', 'headphones', 'none', 'scarf'];
+
+/** 'f' for the women's hairstyles, 'm' otherwise. */
+function genderOf(style) {
+  return FEMALE_STYLES.includes(style) ? 'f' : 'm';
+}
 
 /** Signature looks for companions: richer, more distinct combos. */
 const COMPANION_LOOKS = [
@@ -2865,11 +2874,15 @@ const COMPANION_LOOKS = [
 function lookFor(seed, kind, companionIndex = -1) {
   const r = makeRng(seed);
   const skin = SKINS[Math.floor(r() * SKINS.length)];
+  const withGender = (look) => {
+    const gender = genderOf(look.style);
+    return { ...look, gender, clip: gender === 'f' ? HAIR_CLIP : null };
+  };
   if (kind === 'companion' && companionIndex >= 0) {
     const base = COMPANION_LOOKS[companionIndex % COMPANION_LOOKS.length];
-    return { skin, pants: '#2f3442', badge: true, ...base };
+    return withGender({ skin, pants: '#2f3442', badge: true, ...base });
   }
-  return {
+  return withGender({
     skin,
     hair: HAIRS[Math.floor(r() * HAIRS.length)],
     style: HAIR_STYLES[Math.floor(r() * HAIR_STYLES.length)],
@@ -2878,7 +2891,7 @@ function lookFor(seed, kind, companionIndex = -1) {
     pants: PANTS[Math.floor(r() * PANTS.length)],
     accessory: kind === 'worker' ? 'visor' : ACCESSORIES[Math.floor(r() * ACCESSORIES.length)],
     badge: false,
-  };
+  });
 }
 
 /** Mix two hex colours (t = 0 → a, 1 → b). */
@@ -2902,7 +2915,7 @@ function greyHex(hex, theme) {
   return '#' + ((1 << 24) | (v << 16) | (v << 8) | v).toString(16).slice(1);
 }
 
-return { THEMES, themeWithTokens, HAIR_STYLES, ACCESSORIES, lookFor, mixHex, greyHex };
+return { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex };
 })();
 
 // ---- sprites.js ----
@@ -3033,7 +3046,7 @@ function tint(hex, t) {
 /** Apply the offline (grey) treatment to a look. */
 function greyLook(look, theme) {
   const g = (c) => (c ? greyHex(c, theme) : c);
-  return { ...look, skin: g(look.skin), hair: g(look.hair), clothes: g(look.clothes), trim: g(look.trim), pants: g(look.pants), grey: true };
+  return { ...look, skin: g(look.skin), hair: g(look.hair), clothes: g(look.clothes), trim: g(look.trim), pants: g(look.pants), clip: g(look.clip), grey: true };
 }
 
 // Heads (rows 8–17), three views.
@@ -3134,6 +3147,25 @@ function hairFront(b, look, dy) {
       r(9, 10, 2, 1); r(13, 10, 1, 1);
       r(12, 7, 2, 1, hi); r(8, 9, 1, 1, lo);
   }
+  hairClip(b, look, dy, 'front');
+}
+
+/**
+ * Women's hair clip, on row 9 at the hairline: just below the December hat's trim, so it still
+ * shows when everyone wears one. A bun also gets a tie (hidden under the hat).
+ */
+function hairClip(b, look, dy, view) {
+  if (!look.clip || look.style === 'cap') return;
+  const C = look.clip;
+  const r = (x, y, w, h, c = C) => b.rect(x, y + dy, w, h, c);
+  const hi = tint(C, 0.4);
+  if (look.style === 'bun') {
+    if (view === 'side') r(13, 5, 4, 1);
+    else r(9, 5, 6, 1);
+  }
+  if (view === 'front') { r(7, 9, 3, 1); r(8, 9, 1, 1, hi); }
+  else if (view === 'side') { r(11, 9, 3, 1); r(12, 9, 1, 1, hi); }
+  else { r(8, 9, 3, 1); r(9, 9, 1, 1, hi); }
 }
 
 function hairBack(b, look, dy) {
@@ -3154,6 +3186,7 @@ function hairBack(b, look, dy) {
   else if (look.style === 'bob') { r(6, 10, 12, 7); r(6, 16, 12, 1, lo); }
   r(8, 15, 8, 1, lo);
   r(10, 8, 3, 1, hi);
+  hairClip(b, look, dy, 'back');
 }
 
 function hairSide(b, look, dy) {
@@ -3176,6 +3209,7 @@ function hairSide(b, look, dy) {
   if (look.style === 'bob') r(13, 15, 4, 2);
   r(10, 7, 2, 1, hi);
   r(14, 13, 1, 2, lo);
+  hairClip(b, look, dy, 'side');
 }
 
 function accessoryFront(b, look, dy) {
@@ -10219,7 +10253,7 @@ function boot(opts = {}) {
 return { CHANNEL_NAME, plainReply, detectDark, readTokens, validLogicMessage, pillClass, App, boot };
 })();
 
-root.CindyOffice = { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, createSearch, findPath, PathPlanner, resolveLang, makeT, hasString, LANGS, stringKeys, STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, needsOwner, attentionList, friendlyRequestTitle, describeEntity, MAX_ORDER, blockKey, validateOrder, mergeOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome, DESK_CELL_W, DESK_CELL_H, WALL_FACE, OUTER_WALL, LOUNGE_H, LOUNGE_WALL, LOUNGE_MAX_W, loungeSplit, loungeStations, assignSeats, buildLayout, layoutSignature, planHelpers, foldStatus, THEMES, themeWithTokens, HAIR_STYLES, ACCESSORIES, lookFor, mixHex, greyHex, parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintCat, bufferToCanvas, SpriteCache, T, paintHeldGuitar, paintWreath, paintFurniture, FLAT_TYPES, TILE, TICK_MS, desiredPlace, Office, MAX_BACKING_PX, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxEllipse, showsSentTag, iconFor, loungeKey, blockName, Renderer, demoSnapshot, overlaps, placeCard, TIP_FOR, chipTip, statTip, placeTip, readKv, updateKv, pageLocks, CHANNEL_NAME, plainReply, detectDark, readTokens, validLogicMessage, pillClass, App, boot };
+root.CindyOffice = { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, createSearch, findPath, PathPlanner, resolveLang, makeT, hasString, LANGS, stringKeys, STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, needsOwner, attentionList, friendlyRequestTitle, describeEntity, MAX_ORDER, blockKey, validateOrder, mergeOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome, DESK_CELL_W, DESK_CELL_H, WALL_FACE, OUTER_WALL, LOUNGE_H, LOUNGE_WALL, LOUNGE_MAX_W, loungeSplit, loungeStations, assignSeats, buildLayout, layoutSignature, planHelpers, foldStatus, THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex, parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintCat, bufferToCanvas, SpriteCache, T, paintHeldGuitar, paintWreath, paintFurniture, FLAT_TYPES, TILE, TICK_MS, desiredPlace, Office, MAX_BACKING_PX, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxEllipse, showsSentTag, iconFor, loungeKey, blockName, Renderer, demoSnapshot, overlaps, placeCard, TIP_FOR, chipTip, statTip, placeTip, readKv, updateKv, pageLocks, CHANNEL_NAME, plainReply, detectDark, readTokens, validLogicMessage, pillClass, App, boot };
 })(typeof self !== 'undefined' ? self : globalThis);
 
 </script>

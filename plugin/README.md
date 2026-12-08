@@ -20,4 +20,6 @@ Read-only: the plugin never answers, approves, sends or changes anything. Replie
 
 Open it from **Office Buddies** in Cindy's left navigation. You can drag the tab to a side panel or a separate window.
 
+**Open source.** MIT licensed; the code is at [github.com/Jratil/cindy-office-buddies](https://github.com/Jratil/cindy-office-buddies).
+
 **Acknowledgements.** The gameplay idea was inspired by [Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon) (MIT, Palú Labs). Cindy Office Buddies uses none of its code or art and is not an official project of it.
