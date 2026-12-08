@@ -492,7 +492,7 @@ test('security: only the four read-only history tools reach the host; view messa
   assert.deepEqual(await p.open({ kind: 'nope', taskId: 'x' }), { ok: false, error: 'UNSUPPORTED_CAPABILITY' });
 });
 
-// 2026-12-05: "像素办公室插件" was started by a buddy (agentMeta.origin.senderBotId on its first
+// 2026-12-05: a task was started by a buddy (agentMeta.origin.senderBotId on its first
 // message) but the owner had typed in it, and only tasks without userSendAt were checked.
 test('who sent a task: every drawn task is checked, owner-typed ones too, a few per round, never twice', async () => {
   const many = Array.from({ length: 6 }, (_, i) => ({ id: `t${i}`, title: `任务${i}`, status: i < 2 ? 'running' : 'done', lastActivityAt: NOW - (i + 1) * 60000 }));

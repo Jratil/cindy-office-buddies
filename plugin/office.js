@@ -393,6 +393,7 @@ const STRINGS = {
     demoOn: '正在看演示数据',
     realData: '真实数据',
     xmas: '圣诞装饰',
+    openPlan: '开放式办公室',
     legend: '图例',
     openInCindy: '在 Cindy 里打开',
     close: '关闭',
@@ -408,6 +409,7 @@ const STRINGS = {
     kind_session: '对话',
     kind_worker: '专家',
     team_companion: '{name} 的房间',
+    team_companion_open: '{name} 的工位',
     team_project: '{name}',
     team_standalone: '独立对话',
     team_remote: '{name}（其他电脑）',
@@ -459,17 +461,17 @@ const STRINGS = {
     showQuiet: '显示出来',
     hideQuiet: '隐藏安静的项目',
     arrange: '整理布局',
-    arrangeBar: '拖动房间调整位置，各在自己那一段里',
+    arrangeBar: '拖动伙伴或区域调整位置，各在自己那一段里',
     arrangeKeys: '也可以按 Tab 选中一块，用方向键移动',
     arrangeDone: '完成',
     arrangeReset: '恢复自动排列',
-    arrangeOn: '整理布局：拖动伙伴房间或项目区调整位置，各在自己那一段里，休息区固定在中间。也可以按 Tab 选中一块，用方向键移动，按 Enter 完成。',
+    arrangeOn: '整理布局：拖动伙伴或项目区调整位置，各在自己那一段里，休息区固定在中间。也可以按 Tab 选中一块，用方向键移动，按 Enter 完成。',
     arrangeOff: '已退出整理布局',
     arrangeSelected: '已选中{name}，{tier}里第 {pos} 个，共 {n} 个',
     arrangeMoved: '{name}现在是{tier}里第 {pos} 个，共 {n} 个',
-    arrangeBlocked_rooms: '伙伴房间只能在上面这一段里调整',
+    arrangeBlocked_rooms: '伙伴只能在上面这一段里调整',
     arrangeBlocked_teams: '项目区只能在下面这一段里调整',
-    tier_rooms: '伙伴房间',
+    tier_rooms: '伙伴',
     tier_teams: '项目区',
     arrangeResetDone: '已恢复自动排列',
     tip_hideQuiet: '打开后，6 小时以上没动静的项目和空工位不显示。',
@@ -479,6 +481,15 @@ const STRINGS = {
     tip_click_hideQuiet: '点一下：把它们隐藏起来',
     tip_click_showQuiet: '点一下：全部显示',
     tip_xmas: '红色圣诞帽、彩灯花环、大圣诞树和礼物、壁炉袜子、外墙上的积雪，只在 12 月出现。',
+    tip_openPlan: '默认的样式：不分房间，整层是一个大开间。北墙整面是玻璃窗，窗外的天色跟着时间变；伙伴们三人一张木桌坐在窗下，中间是休息区，下面每个项目坐三人连排的桌子，空地上放些花草、饮水机和游戏机。关掉就是每位伙伴一间房，选过会记住。',
+    tip_now_openPlan: '现在：开放式',
+    tip_now_rooms: '现在：每位伙伴一间房',
+    tip_click_rooms: '点一下：换成每位伙伴一间房',
+    tip_click_openPlan: '点一下：换成开放式',
+    news_openPlan_title: '新样式：开放式办公室',
+    news_openPlan_open: '现在默认是整层一个大开间：北墙整面是玻璃窗，伙伴们三人一张木桌坐在窗下，项目坐连排的工位。想换回每位伙伴一间房，点上面这个按钮，选过会记住。',
+    news_openPlan_rooms: '新加了开放式办公室：整层一个大开间，北墙整面是玻璃窗，伙伴们三人一张木桌坐在窗下，项目坐连排的工位。点上面这个按钮就能换过去，随时能换回来。',
+    news_ok: '知道了',
     tip_now_on: '现在：开',
     tip_now_off: '现在：关',
     tip_click_off: '点一下：关掉',
@@ -488,7 +499,7 @@ const STRINGS = {
     tip_now_demo: '现在：演示数据',
     tip_click_demo: '点一下：换成演示数据，再点一下切回来',
     tip_click_live: '点一下：切回真实数据',
-    tip_arrange: '拖动伙伴房间或项目区调整位置，各在自己那一段里，位置会记住。休息区固定在中间。',
+    tip_arrange: '拖动伙伴或项目区调整位置，各在自己那一段里，位置会记住。休息区固定在中间。',
     tip_now_autoOrder: '现在：自动排列（等你的在前，安静的在后）',
     tip_now_ownOrder: '现在：按你排的顺序',
     tip_now_arranging: '现在：正在整理',
@@ -503,7 +514,7 @@ const STRINGS = {
     tipb_busy: '正在工作的人，包括伙伴、任务和专家（子 agent）。',
     tipb_done: '最近做完、头顶还挂着 ✓ 的人（做完后 30 分钟内）。',
     tipb_teams: '画在办公室里的项目团队（包括最近 7 天只剩空工位的）、独立对话区和其他电脑。',
-    tipb_companions: '你的伙伴，每位有自己的房间。',
+    tipb_companions: '你的伙伴，在办公室最上面一层。',
     tip_now_people: '现在：{n} 位',
     tip_now_teams: '现在：{n} 个',
     tip_click_waiting: '点一下：依次跳到在等你的人',
@@ -574,6 +585,7 @@ const STRINGS = {
     demoOn: 'Showing demo data',
     realData: 'Live data',
     xmas: 'Holiday decor',
+    openPlan: 'Open plan',
     legend: 'Legend',
     openInCindy: 'Open in Cindy',
     close: 'Close',
@@ -589,6 +601,7 @@ const STRINGS = {
     kind_session: 'Conversation',
     kind_worker: 'Specialist',
     team_companion: "{name}'s room",
+    team_companion_open: "{name}'s desk",
     team_project: '{name}',
     team_standalone: 'Conversations',
     team_remote: '{name} (other computer)',
@@ -640,17 +653,17 @@ const STRINGS = {
     showQuiet: 'Show them',
     hideQuiet: 'Hide quiet projects',
     arrange: 'Arrange',
-    arrangeBar: 'Drag rooms to move them, each within its band',
+    arrangeBar: 'Drag buddies or areas to move them, each within its band',
     arrangeKeys: 'Or press Tab to pick one and use the arrow keys',
     arrangeDone: 'Done',
     arrangeReset: 'Back to automatic order',
-    arrangeOn: 'Arrange: drag buddy rooms or project areas to move them, each within its own band; the lounge stays in the middle. Or press Tab to pick one, move it with the arrow keys and press Enter when done.',
+    arrangeOn: 'Arrange: drag buddies or project areas to move them, each within its own band; the lounge stays in the middle. Or press Tab to pick one, move it with the arrow keys and press Enter when done.',
     arrangeOff: 'Arranging finished',
     arrangeSelected: '{name} picked, {pos} of {n} {tier}',
     arrangeMoved: '{name} is now {pos} of {n} {tier}',
-    arrangeBlocked_rooms: 'Buddy rooms stay in the top band',
+    arrangeBlocked_rooms: 'Buddies stay in the top band',
     arrangeBlocked_teams: 'Project areas stay in the bottom band',
-    tier_rooms: 'buddy rooms',
+    tier_rooms: 'buddies',
     tier_teams: 'project areas',
     arrangeResetDone: 'Back to the automatic order',
     tip_hideQuiet: 'When on, projects and empty desks with no activity for over 6 hours are not shown.',
@@ -660,6 +673,15 @@ const STRINGS = {
     tip_click_hideQuiet: 'Click: hide them',
     tip_click_showQuiet: 'Click: show everything',
     tip_xmas: 'Red Santa hats, garlands with lights, a big tree with presents, stockings by the fire and snow on the outer walls. December only.',
+    tip_openPlan: "The default: one big open floor instead of rooms. The north wall is glass from end to end, the sky outside following the time of day; buddies at wooden desks for three under the windows, the lounges in the middle, projects below at shared desks for three, with a few plants, water coolers and games in the free space. Off: a room for each buddy; your choice is remembered.",
+    tip_now_openPlan: 'Now: open plan',
+    tip_now_rooms: 'Now: a room for each buddy',
+    tip_click_rooms: 'Click: a room for each buddy',
+    tip_click_openPlan: 'Click: switch to the open plan',
+    news_openPlan_title: 'New: the open plan',
+    news_openPlan_open: 'The office is now one big open floor by default: a glass north wall, buddies at wooden desks for three under the windows, projects at shared desks. To go back to a room for each buddy, click the button above; your choice is remembered.',
+    news_openPlan_rooms: 'There is a new open plan: one big open floor, a glass north wall, buddies at wooden desks for three under the windows, projects at shared desks. Click the button above to try it; you can switch back any time.',
+    news_ok: 'Got it',
     tip_now_on: 'Now: on',
     tip_now_off: 'Now: off',
     tip_click_off: 'Click: turn off',
@@ -669,7 +691,7 @@ const STRINGS = {
     tip_now_demo: 'Now: demo data',
     tip_click_demo: 'Click: switch to demo data (click again to come back)',
     tip_click_live: 'Click: back to real data',
-    tip_arrange: 'Drag buddy rooms or project areas to move them, each within its own band. The order is remembered; the lounge stays in the middle.',
+    tip_arrange: 'Drag buddies or project areas to move them, each within its own band. The order is remembered; the lounge stays in the middle.',
     tip_now_autoOrder: 'Now: automatic order (waiting first, quiet last)',
     tip_now_ownOrder: 'Now: your order',
     tip_now_arranging: 'Now: arranging',
@@ -684,7 +706,7 @@ const STRINGS = {
     tipb_busy: 'People working right now: buddies, tasks and specialists (sub-agents).',
     tipb_done: 'People who finished recently and still show a ✓ (for 30 minutes after finishing).',
     tipb_teams: 'Project teams on the floor (including ones with only empty desks from the last 7 days), the conversations area and other computers.',
-    tipb_companions: 'Your buddies; each has a room of their own.',
+    tipb_companions: 'Your buddies, along the top of the office.',
     tip_now_people: 'Now: {n}',
     tip_now_teams: 'Now: {n}',
     tip_click_waiting: 'Click: jump to each person waiting for you, in turn',
@@ -1624,7 +1646,7 @@ return { MAX_ORDER, blockKey, validateOrder, mergeOrder, rememberOrder, tierOfKe
 })();
 
 // ---- layout.js ----
-const { DESK_CELL_W, DESK_CELL_H, WALL_FACE, OUTER_WALL, LOUNGE_H, LOUNGE_WALL, LOUNGE_MAX_W, loungeSplit, loungeStations, assignSeats, buildLayout, layoutSignature } = (function () {
+const { DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, assignSeats, officeStyle, buildLayout, layoutSignature } = (function () {
 // Floor plan builder. Turns the team list into a tile map: companion rooms (enclosed, with a
 // nameplate), open-plan project teams with desk rows, a shared lounge with activity stations,
 // conversation / other-computer hot desks, corridors and one entrance. Output is plain data
@@ -1636,10 +1658,23 @@ const { DESK_CELL_W, DESK_CELL_H, WALL_FACE, OUTER_WALL, LOUNGE_H, LOUNGE_WALL, 
 
 const DESK_CELL_W = 4; // desk (2) + stool/aisle (2)
 const DESK_CELL_H = 4; // name-tag lane, desk row, seat row, aisle row
+// Open plan: a place at a shared desk is two tiles wide, places side by side (owner, 2026-12-08:
+// "现在办公桌太长了，哪有用这么长办公桌的，窄一点"); a helper's stool sits between two chairs.
+const SHARED_PLACE_W = 2;
+// Open plan: the first desk row of a project area is two rows down (owner, 2026-12-08: "项目名字
+// 和办公桌离近点"): one row under the area's name chip, where the markers over the first row's
+// heads reach, then the lane for their name tags. Rooms style: three (a carpet edge as well).
+const SHARED_TOP = 2;
 const WALL_FACE = 2; // visible height of a room's north wall, in tiles (plaque, the buddy's head and marker)
 // The building's outer north wall: no windows any more (owner, 2026-12-07: "把办公室的窗户去了吧"),
 // so it is a thin strip (the wall's top edge, and the garland in December) and everything moves up.
 const OUTER_WALL = 1;
+// Open plan (owner, 2026-12-08: "北边加个窗户…窗外如果能随时间变化就好了"): the north wall is four
+// tiles high, with a row of big windows in it (the view is painted by render.js from sky.js).
+const NORTH_WALL_OPEN = 4;
+// The north wall is glass from one side wall to the other (owner, 2026-12-08: "整面墙都是窗户，这样调整
+// 界面时只是调整一下窗户的宽度"), in bays of about this many tiles that share the width evenly.
+const WINDOW_W = 8;
 
 // The lounge (owner's layout, 2026-12-07): one band across the whole building between the buddies'
 // rooms and the project areas. Its furniture comes in pieces that are added while there is room,
@@ -1649,6 +1684,11 @@ const OUTER_WALL = 1;
 // (row 3); a walkway runs along row 4; floor pieces sit in rows 5–6; row 7 is a walkway again.
 const LOUNGE_H = 8;
 const LOUNGE_WALL = 2;
+// Open plan (owner, 2026-12-08: "休息区也不要后面那个墙，可以有一些隔断，不同的地毯但是不要做成一个房间"):
+// no back wall, just one free row where it stood (the tall pieces behind reach up into it); the
+// lounge is a rug of its own on the office floor, with a planter between two lounges.
+const LOUNGE_OPEN_SHIFT = LOUNGE_WALL - 1; // rows the lounge's furniture moves up
+const LOUNGE_H_OPEN = LOUNGE_H - LOUNGE_OPEN_SHIFT;
 const spot = (x, y, facing, activity) => ({ x, y, facing, activity });
 const WALL_FIRST = [
   { type: 'coffeeBar', w: 3, spots: [spot(0, 3, 'up', 'coffee'), spot(2, 3, 'up', 'coffee')] },
@@ -1776,6 +1816,32 @@ function loungeStations(w, theme = 'mixed') {
 
 const ROOMY_INNER = 6; // a room's inside width when there is room for a rug and two pieces
 const COMPACT_INNER = 4; // a room's inside width at its smallest: the buddy's desk with a stool either side
+// Open plan (owner, 2026-12-08: "小伙伴也改成连排的吧" … "你这伙伴的工位也太长了，比项目里桌子长
+// 一点点宽一点点就好了"): buddies sit at desks of up to three, a buddy's place two tiles with one
+// tile between two buddies for a helper's stool (three buddies: an eight-tile desk, a project's
+// is six), two tiles to walk between two desks. A row of n buddies makes ceil(n / 3) desks, as
+// even as can be (4 → 2 + 2, 5 → 3 + 2). Returns the indices after which a desk ends.
+function buddyBenchBreaks(n) {
+  const k = Math.ceil(n / 3);
+  const out = new Set();
+  let at = 0;
+  for (let g = 0; g < k - 1; g++) {
+    at += Math.floor(n / k) + (g < n % k ? 1 : 0);
+    out.add(at - 1);
+  }
+  return out;
+}
+
+// Open plan (owner, 2026-12-08: "伙伴的桌子往上调一点，桌面的长度和宽度再调大点，再放点绿植"): a
+// buddies' desk also reaches a tile past its first and its last buddy, a plant on each end, and
+// two desks keep two tiles between their ends to walk through.
+const BENCH_END = 1;
+const BENCH_AISLE = 2;
+
+/** Tiles a row of n buddies' desks takes beyond their places and the tiles between two buddies. */
+function benchExtra(n) {
+  return n ? 2 * BENCH_END + buddyBenchBreaks(n).size * (2 * BENCH_END + BENCH_AISLE - 1) : 0;
+}
 
 // Centring: desks are 2 tiles wide, so every block is an even number of tiles wide and so is the
 // building (see buildLayout); then a desk can sit exactly in the middle of its area, and every
@@ -1799,9 +1865,19 @@ function assignSeats(memory, teamId, memberIds) {
   return slots;
 }
 
-function deskTeamBlock(team, slots, maxInnerW) {
+function deskTeamBlock(team, slots, maxInnerW, open = false) {
   const n = Math.max(1, slots.length);
-  const perRow = Math.max(1, Math.min(4, Math.floor((maxInnerW - 2) / DESK_CELL_W), n));
+  if (open) {
+    // Open plan (owner, 2026-12-08): a row is one shared desk for three ("项目的工位改成这种连着的，
+    // 3 人一排"), places side by side, so an area is narrow and a wide window fits more of them
+    // ("拉宽的时候可以一行多放几个项目"). Every area is as wide (the areas line up in columns, "按照
+    // 项目对齐一下"): the desk, flush left under the project's name, and two free tiles after it.
+    const perRow = Math.max(1, Math.min(3, Math.floor((maxInnerW - 2) / SHARED_PLACE_W)));
+    const rows = Math.ceil(n / perRow);
+    return { team, slots, perRow, rows, w: perRow * SHARED_PLACE_W + 2, h: SHARED_TOP - 1 + rows * DESK_CELL_H, contentH: SHARED_TOP - 1 + rows * DESK_CELL_H };
+  }
+  const fit = Math.max(1, Math.min(4, Math.floor((maxInnerW - 2) / DESK_CELL_W)));
+  const perRow = Math.max(1, Math.min(fit, n));
   const rows = Math.ceil(n / perRow);
   // Every desk row has a lane above it for the status marker and name tag of whoever sits there.
   // Two free tiles either side of the desks (the right ones are the last desk's stools), so the
@@ -1809,17 +1885,34 @@ function deskTeamBlock(team, slots, maxInnerW) {
   return { team, slots, perRow, rows, w: 2 + perRow * DESK_CELL_W, h: 2 + rows * DESK_CELL_H, contentH: 2 + rows * DESK_CELL_H };
 }
 
-function companionRoomBlock(team, slots, maxInnerW, compact) {
+function companionRoomBlock(team, slots, maxInnerW, compact, open = false) {
   // slots[0] is the companion; the rest are delegated tasks at small desks.
   const extra = Math.max(0, slots.length - 1);
   const base = compact ? COMPACT_INNER : ROOMY_INNER;
   const perRow = Math.max(1, Math.min(3, Math.floor((maxInnerW - 2) / DESK_CELL_W) || 1));
   const rows = extra ? Math.ceil(extra / perRow) : 0;
+  if (open) {
+    // Open plan: just the buddy's place on a buddies' desk (two tiles; see buddyBenchBreaks): a
+    // free row on top for the buddy's head and marker, the seat and the desk; the conversations
+    // they started at desks in a column in front of them, two free rows in between (a task's name
+    // chip and marker stack two rows high and must not cover the buddy's desk).
+    const innerH = 2 + (extra ? 2 + extra * DESK_CELL_H : 0);
+    return { team, slots, perRow: 1, rows: extra, innerW: 2, innerH, compact: true, open: true, w: 2, h: innerH + 1 };
+  }
   // Inside widths are even (4, 6, 8, …) so the buddy's desk and the delegated desks are centred.
   const innerW = Math.max(base, extra ? Math.min(extra, perRow) * DESK_CELL_W : base);
   const innerH = (compact ? 3 : 4) + rows * DESK_CELL_H;
   // Room rectangle includes walls: 1 left, 1 right, WALL_FACE top, 1 bottom.
   return { team, slots, perRow, rows, innerW, innerH, compact, w: innerW + 2, h: innerH + WALL_FACE + 1 };
+}
+
+/**
+ * The office style from a stored value: 'rooms' (a room for each buddy) when that is what the owner
+ * picked; anything else, nothing saved yet included, is 'open', the open plan: the default since
+ * 0.1.4 (owner, 2026-12-08: "把刚刚的格式作为默认的样式，旧的先留着").
+ */
+function officeStyle(x) {
+  return x === 'rooms' ? 'rooms' : 'open';
 }
 
 /**
@@ -1829,6 +1922,11 @@ function companionRoomBlock(team, slots, maxInnerW, compact) {
  * @param seatMemory Map teamId → seat slot array, mutated to keep seats stable
  */
 function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
+  // Office style (owner, 2026-12-08): opts.style 'open' is the open plan (one floor: buddies at
+  // desks under a glass north wall, the lounges on rugs, project desks in aligned columns), anything
+  // else the rooms (each buddy in a walled room), the floor plan as it always was. The app passes
+  // the owner's style through officeStyle(), whose default is the open plan.
+  const open = opts.style === 'open';
   // An even number of tiles across (pickScale already asks for one): blocks are even too, so each
   // row can be centred exactly, with no half-tile offset.
   const W0 = Math.max(16, Math.floor(widthTiles));
@@ -1844,8 +1942,8 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   for (const team of teams) {
     const slots = assignSeats(seatMemory, team.id, team.members);
     const key = blockKey(team);
-    if (team.kind === 'companion') blocks.push({ kind: 'room', key, ...companionRoomBlock(team, slots, packW, true) });
-    else blocks.push({ kind: 'desks', key, ...deskTeamBlock(team, slots, packW) });
+    if (team.kind === 'companion') blocks.push({ kind: 'room', key, ...companionRoomBlock(team, slots, packW, true, open) });
+    else blocks.push({ kind: 'desks', key, ...deskTeamBlock(team, slots, packW, open) });
   }
   // Three tiers (owner's layout, 2026-12-07): the buddies' rooms on top, the lounge across the
   // whole building in the middle, project areas (and conversations, other computers) below. The
@@ -1858,13 +1956,19 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
 
   // Shelf-pack each tier into rows, left to right, in order: a block goes into the current row
   // when it fits there, else it starts the next row.
-  const widthOf = (items, cap) => items.reduce((n, b) => n + Math.min(b.w, cap), 0) + Math.max(0, items.length - 1);
-  const pack = (list) => {
+  // Open plan: a row of buddies also has their desks' ends and the walks between desks (benchExtra).
+  const widthOf = (items, cap, desks = false) => items.reduce((n, b) => n + Math.min(b.w, cap), 0) + Math.max(0, items.length - 1) + (desks ? benchExtra(items.length) : 0);
+  // Open plan: nothing in a row touches the side walls (owner, 2026-12-08: "缩到这个宽度的时候左边桌面
+  // 贴到边缘了，内边距没了"): a row of buddies' desks keeps a tile of floor at each end, the grid of
+  // project areas a tile on its left (on its right, the last area's free tiles after its desk).
+  const roomCap = open ? packW - 2 : packW;
+  const teamCap = open ? packW - 1 : packW;
+  const pack = (list, cap, desks = false) => {
     const out = [];
     let row = null;
     for (const b of list) {
-      const bw = Math.min(b.w, packW);
-      if (!row || row.used + (row.items.length ? 1 : 0) + bw > packW) {
+      const bw = Math.min(b.w, cap);
+      if (!row || (desks ? widthOf([...row.items, b], cap, true) : row.used + (row.items.length ? 1 : 0) + bw) > cap) {
         row = { items: [], used: 0, h: 0 };
         out.push(row);
       }
@@ -1874,8 +1978,8 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     }
     return out;
   };
-  const roomRows = pack(roomBlocks);
-  const teamRows = pack(teamBlocks);
+  const roomRows = pack(roomBlocks, roomCap, open);
+  const teamRows = pack(teamBlocks, teamCap);
   // Room rows share the rooms out evenly (five rooms in two rows: 3 + 2, not 4 + 1), so no room
   // is left on its own and every row can spend its spare width alike. Same rows, same order.
   if (roomRows.length >= 2) {
@@ -1889,7 +1993,7 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
       split.push(items.slice(at, at + c));
       at += c;
     }
-    if (split.every((list) => list.length && widthOf(list, packW) <= packW)) roomRows.forEach((r, n) => (r.items = split[n]));
+    if (split.every((list) => list.length && widthOf(list, roomCap, open) <= roomCap)) roomRows.forEach((r, n) => (r.items = split[n]));
   }
   // Project rows avoid a lonely last row: pull the previous row's last block down while it fits
   // and evens out.
@@ -1898,21 +2002,21 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     const prev = teamRows[teamRows.length - 2];
     if (prev.items.length < 2 || last.items.length >= prev.items.length - 1) break;
     const mover = prev.items[prev.items.length - 1];
-    if (widthOf([mover, ...last.items], packW) > packW) break;
+    if (widthOf([mover, ...last.items], teamCap) > teamCap) break;
     prev.items.pop();
     last.items.unshift(mover);
   }
   // Spare width, row by row: roomier rooms (all rooms of a row or none, so a row reads as one
   // style), and a corridor along the outer walls when every row still fits with it. None of this
   // changes which block is in which row. The lounge always takes the whole width inside.
-  const roomCost = (b) => Math.max(0, ROOMY_INNER - b.innerW);
-  const wantOf = (r) => widthOf(r.items, packW) + r.items.reduce((n, b) => n + (b.kind === 'room' ? roomCost(b) : 0), 0);
+  const roomCost = (b) => (open ? 0 : Math.max(0, ROOMY_INNER - b.innerW)); // open plan: desks stay compact
+  const wantOf = (r) => widthOf(r.items, packW, open && r.items[0].kind === 'room') + r.items.reduce((n, b) => n + (b.kind === 'room' ? roomCost(b) : 0), 0);
   const margin = !narrow && roomRows.concat(teamRows).every((r) => wantOf(r) <= W - 4) ? 1 : 0;
   const innerMax = W - 2 - 2 * margin; // inside outer walls
   for (const r of roomRows) {
     const spare = innerMax - widthOf(r.items, innerMax);
     // Sidebar widths keep compact rooms (as before), so the lounge and projects are not pushed down.
-    const rooms = narrow ? [] : r.items;
+    const rooms = narrow || open ? [] : r.items;
     if (rooms.length && spare >= rooms.reduce((n, b) => n + roomCost(b), 0)) {
       for (const b of rooms) {
         b.compact = false;
@@ -1924,11 +2028,12 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     }
   }
   const split = loungeSplit(innerMax);
-  const loungeBlocks = split.themes.map((theme) => ({ kind: 'lounge', key: null, theme, w: split.w, h: LOUNGE_H }));
+  const loungeH = open ? LOUNGE_H_OPEN : LOUNGE_H;
+  const loungeBlocks = split.themes.map((theme) => ({ kind: 'lounge', key: null, theme, w: split.w, h: loungeH }));
   blocks.push(...loungeBlocks);
-  const rows = [...roomRows, { items: loungeBlocks, used: 0, h: LOUNGE_H, lounge: true }, ...teamRows];
+  const rows = [...roomRows, { items: loungeBlocks, used: 0, h: loungeH, lounge: true }, ...teamRows];
   for (const r of rows) {
-    r.used = widthOf(r.items, innerMax);
+    r.used = widthOf(r.items, innerMax, open && !r.lounge && r.items[0].kind === 'room');
     r.h = Math.max(...r.items.map((b) => b.h));
   }
 
@@ -1940,34 +2045,59 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   // entrance: one row with a plant either side of the door, then the open row in front of it.
   // An open area (a project, the lounge, …) in the first row needs a floor tile above it for its
   // name chip, which would otherwise sit on the outer wall.
-  const chipRoom = rows.length && rows[0].items.some((b) => b.kind !== 'room') ? 1 : 0;
-  const topY = OUTER_WALL + Math.max(margin, chipRoom); // first floor row under the outer north wall
+  const chipRoom = rows.length && rows[0].items.some((b) => b.kind !== 'room' || open) ? 1 : 0; // open plan: buddies have a name chip too
+  // Open plan: project areas (all the same width) sit on fixed columns, centred as one grid, so
+  // the areas and their desks line up from row to row.
+  const teamW = open && teamBlocks.length ? Math.max(...teamBlocks.map((b) => Math.min(b.w, innerMax))) : 0;
+  const gridCols = teamW ? Math.max(1, ...teamRows.map((r) => r.items.length)) : 0; // as many columns as the fullest row
+  // An odd tile over goes to the left: the right has the last area's free tiles anyway (teamCap).
+  const gridX0 = teamW ? 1 + margin + Math.ceil((innerMax - (gridCols * teamW + gridCols - 1)) / 2) : 0;
+  const northWall = open ? NORTH_WALL_OPEN : OUTER_WALL;
+  // Open plan: the buddies' desks stand right under the windows (owner, 2026-12-08: "伙伴的桌子往上
+  // 调一点"): the free top row of their areas is all the room they need above them (their names
+  // are on the desks), so no corridor along the wall.
+  const buddiesFirst = open && rows[0].items[0].kind === 'room';
+  const topY = northWall + (buddiesFirst ? 0 : Math.max(margin, chipRoom)); // first floor row under the outer north wall
   const gapAdd = 0;
   const lobbyH = 1;
   let y = topY;
-  for (const r of rows) {
+  for (const [ri, r] of rows.entries()) {
     const spare = innerMax - r.used;
     const gaps = r.items.length - 1;
-    const extraGap = gaps > 0 ? Math.min(3, Math.floor(spare / gaps)) : 0;
+    // Open plan: the buddies' desks stay together (one tile apart, centred), not spread out.
+    const tight = open && r.items[0].kind === 'room';
+    const extraGap = gaps > 0 && !tight ? Math.min(3, Math.floor(spare / gaps)) : 0;
     let used = r.used + extraGap * gaps;
     // Blocks and the building are even, so only an odd number of gaps can leave one tile over;
     // it goes to the middle gap, which keeps the row centred and symmetric.
-    const midGap = (innerMax - used) % 2 && gaps % 2 ? (gaps - 1) / 2 : -1;
+    // (Not in a row of buddies' desks in the open plan: the buddies on a desk stay a tile apart.)
+    const midGap = !tight && (innerMax - used) % 2 && gaps % 2 ? (gaps - 1) / 2 : -1;
     if (midGap >= 0) used += 1;
-    let x = 1 + margin + Math.floor((innerMax - used) / 2);
+    let x = 1 + margin + Math.floor((innerMax - used) / 2) + (tight ? BENCH_END : 0); // buddies: after the first desk's end
+    const onGrid = teamW && !r.lounge && r.items[0].kind !== 'room';
+    const deskEnds = tight ? buddyBenchBreaks(r.items.length) : new Set();
     for (const [i, b] of r.items.entries()) {
+      if (onGrid) x = gridX0 + i * (teamW + 1);
       b.x = x;
       b.y = y;
-      x += Math.min(b.w, innerMax) + 1 + extraGap + (i === midGap ? 1 : 0);
+      x += Math.min(b.w, innerMax) + 1 + extraGap + (i === midGap ? 1 : 0) + (deskEnds.has(i) ? 2 * BENCH_END + BENCH_AISLE - 1 : 0);
       b.slack = r.h - b.h; // free tiles under the block, filled with decor later
-      if (b.kind === 'room' && b.h < r.h) {
+      if (b.kind === 'room' && b.h < r.h && !open) {
         b.innerH += r.h - b.h; // rooms in a row share one height
         b.h = r.h;
         b.slack = 0;
       }
     }
     r.y = y;
-    y += r.h + 2 + gapAdd;
+    // Open plan: one tile between two rows of buddies' desks, and two before the lounges, so the
+    // desks' fronts stay well clear of the lounges (owner, 2026-12-08: "休息区和下面的项目一起整体往下调
+    // 一点吧，现在太靠近伙伴了").
+    const nextRooms = rows[ri + 1] && rows[ri + 1].items[0].kind === 'room';
+    const nextLounge = rows[ri + 1] && rows[ri + 1].lounge;
+    // Open plan: one row between two rows of project areas, for the names of the row below (owner,
+    // 2026-12-08: "项目之间间隔压缩一下"); the aisle behind the chairs above is free floor too.
+    const teamsToTeams = open && !r.lounge && r.items[0].kind !== 'room' && rows[ri + 1] && !rows[ri + 1].lounge && rows[ri + 1].items[0].kind !== 'room';
+    y += r.h + (tight && nextRooms ? 1 : tight && nextLounge ? 2 : teamsToTeams ? 1 : 2) + gapAdd;
   }
   const lastBottom = y - 2 - gapAdd; // first row under the last band
   const H = lastBottom + margin + lobbyH + 2; // + margin + entrance plants + entrance row + bottom wall
@@ -1978,18 +2108,19 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   const desks = new Map();
   const stoolIndex = new Map();
   const stoolTaken = new Set(); // "x,y" of stools already given to a desk
+  const recentAmenities = []; // open plan: the last kinds put in project areas (placeAmenities)
   let catHome = null; // the cat's bed in the lounge (placeLounge)
   const restSpots = [];
   const walls = []; // wall rects for rendering {x,y,w,h,face:boolean}
 
   // Outer walls.
-  grid.fillRect(0, 0, W, OUTER_WALL, TILE_BLOCKED);
-  walls.push({ x: 0, y: 0, w: W, h: OUTER_WALL, face: true, outer: true });
+  grid.fillRect(0, 0, W, northWall, TILE_BLOCKED);
+  walls.push({ x: 0, y: 0, w: W, h: northWall, face: true, outer: true });
   grid.fillRect(0, 0, 1, H, TILE_BLOCKED);
   grid.fillRect(W - 1, 0, 1, H, TILE_BLOCKED);
   grid.fillRect(0, H - 1, W, 1, TILE_BLOCKED);
-  walls.push({ x: 0, y: OUTER_WALL, w: 1, h: H - OUTER_WALL, face: false, outer: true });
-  walls.push({ x: W - 1, y: OUTER_WALL, w: 1, h: H - OUTER_WALL, face: false, outer: true });
+  walls.push({ x: 0, y: northWall, w: 1, h: H - northWall, face: false, outer: true });
+  walls.push({ x: W - 1, y: northWall, w: 1, h: H - northWall, face: false, outer: true });
   walls.push({ x: 0, y: H - 1, w: W, h: 1, face: false, outer: true, bottom: true });
   // The front door: two tiles in the middle of the (even) south wall.
   const door = { x: W / 2 - 1, y: H - 1, w: 2 };
@@ -1997,9 +2128,19 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   grid.set(door.x, door.y, TILE_BLOCKED);
   grid.set(door.x + 1, door.y, TILE_BLOCKED);
 
-  // Windows on the outer north wall, evenly spaced and centred as a group (a window may start on a
-  // half tile; they are only painted). Skipped behind rooms is fine; rooms have their own wall.
-  const windows = []; // none any more (owner, 2026-12-07); kept so older callers still find a list
+  // The windows in the outer north wall. Rooms style: none any more (owner, 2026-12-07). Open
+  // plan: glass from one side wall to the other, in bays sharing the width evenly (a bay may start
+  // part way into a tile; they are only painted), so resizing only makes them narrower or wider,
+  // one more or fewer now and then.
+  const windows = [];
+  if (open) {
+    const span = W - 2; // inside the side walls
+    const n = Math.max(1, Math.round(span / WINDOW_W));
+    for (let i = 0; i < n; i++) {
+      const x0 = 1 + (span * i) / n;
+      windows.push({ x: x0, y: 0, w: 1 + (span * (i + 1)) / n - x0, h: northWall });
+    }
+  }
 
   const rng = makeRng(hashStr('layout:' + teams.map((t) => t.id).join('|')));
 
@@ -2008,6 +2149,8 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     else if (b.kind === 'desks') placeDeskTeam(b);
     else placeLounge(b);
   }
+  if (open) placeLoungeDividers();
+  if (open) placeBuddyBenches();
 
   function block(f) {
     furniture.push(f);
@@ -2019,23 +2162,34 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     // the left when the right side is a wall, as in the smallest rooms).
     const facing = opts2.facing || 'up';
     if (facing === 'up') {
-      block({ type: opts2.big ? 'bigDesk' : 'desk', x, y, w: 2, h: 1, teamId, owner: entityId, facing });
+      // A place at a shared desk (open plan): the desk is drawn whole, this only carries the
+      // screen and status light of whoever works here.
+      const dev = opts2.shared || opts2.dev; // open plan: a developer's place, its own desk art
+      block({ type: dev ? 'sharedPlace' : opts2.big ? 'bigDesk' : 'desk', x, y, w: 2, h: 1, teamId, owner: entityId, facing });
       const seat = { x, y: y + 1 };
       grid.set(seat.x, seat.y, TILE_GOAL_ONLY);
-      furniture.push({ type: 'chair', x: seat.x, y: seat.y, w: 1, h: 1, walkable: true, facing, owner: entityId });
+      furniture.push({ type: 'chair', x: seat.x, y: seat.y, w: 1, h: 1, walkable: true, facing, owner: entityId, ...(dev ? { shared: true } : {}) });
       const stools = [];
-      for (const s of [{ x: x + 2, y: y + 1, facing: 'left' }, { x: x + 3, y: y + 1, facing: 'left' }, { x: x - 1, y: y + 1, facing: 'right' }]) {
+      // At a shared desk the next place starts two tiles on: one stool, in the gap between this
+      // chair and the next (drawn half a tile right of its tile), facing this person.
+      const candidates = opts2.shared
+        ? [{ x: x + 1, y: y + 1, facing: 'left', half: true }]
+        : opts2.oneStool // a desk in a buddy's column: its stool in the tile beside it
+          ? [{ x: x + 2, y: y + 1, facing: 'left' }]
+          : [{ x: x + 2, y: y + 1, facing: 'left' }, { x: x + 3, y: y + 1, facing: 'left' }, { x: x - 1, y: y + 1, facing: 'right' }];
+      for (const s of candidates) {
         if (stools.length >= 2 || grid.get(s.x, s.y) !== TILE_FREE || stoolTaken.has(`${s.x},${s.y}`)) continue;
         stoolTaken.add(`${s.x},${s.y}`);
         stools.push(s);
       }
-      desks.set(entityId, { teamId, seat, facing, desk: { x, y, w: 2, h: 1 }, stools });
+      desks.set(entityId, opts2.shared ? { teamId, seat, facing, desk: { x, y, w: 2, h: 1 }, stools, cellW: SHARED_PLACE_W } : { teamId, seat, facing, desk: { x, y, w: 2, h: 1 }, stools });
     } else {
       // Facing down: seat above the desk (companion "boss desk").
       const seat = { x, y };
       grid.set(seat.x, seat.y, TILE_GOAL_ONLY);
       furniture.push({ type: 'chair', x: seat.x, y: seat.y, w: 1, h: 1, walkable: true, facing, owner: entityId });
-      block({ type: opts2.big ? 'bigDesk' : 'desk', x, y: y + 1, w: 2, h: 1, teamId, owner: entityId, facing });
+      // Open plan: a place on the buddies' bench (drawn whole; this carries the laptop's light).
+      block({ type: opts2.bench ? 'buddyPlace' : opts2.big ? 'bigDesk' : 'desk', x, y: y + 1, w: 2, h: 1, teamId, owner: entityId, facing });
       // Specialists perch beside the companion, facing in.
       const stools = [];
       for (const s of [{ x: x + 2, y, facing: 'left' }, { x: x - 1, y, facing: 'right' }]) {
@@ -2050,23 +2204,29 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
 
   function placeRoom(b) {
     const { team, x, y, w, h } = b;
-    zones.push({ kind: 'room', key: b.key, tier: 'rooms', teamId: team.id, team, x, y, w, h, inner: { x: x + 1, y: y + WALL_FACE, w: b.innerW, h: b.innerH } });
-    // Walls: north face, west, east, south with a door gap.
-    grid.fillRect(x, y, w, WALL_FACE, TILE_BLOCKED);
-    walls.push({ x, y, w, h: WALL_FACE, face: true, teamId: team.id });
-    grid.fillRect(x, y, 1, h, TILE_BLOCKED);
-    grid.fillRect(x + w - 1, y, 1, h, TILE_BLOCKED);
-    walls.push({ x, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
-    walls.push({ x: x + w - 1, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
-    // A two-tile doorway in the middle of the south wall (rooms are an even number of tiles wide).
-    const doorX = x + w / 2 - 1;
-    for (let i = x; i < x + w; i++) if (i !== doorX && i !== doorX + 1) grid.set(i, y + h - 1, TILE_BLOCKED);
-    walls.push({ x, y: y + h - 1, w: doorX - x, h: 1, face: false, bottom: true });
-    walls.push({ x: doorX + 2, y: y + h - 1, w: x + w - doorX - 2, h: 1, face: false, bottom: true });
-    for (const dxd of [doorX, doorX + 1]) furniture.push({ type: 'roomDoor', x: dxd, y: y + h - 1, w: 1, h: 1, walkable: true, teamId: team.id });
-    furniture.push({ type: 'nameplate', x: doorX - 1, y: y + h - 1, w: 1, h: 1, walkable: true, teamId: team.id, text: team.title });
-    const ix = x + 1;
-    const iy = y + WALL_FACE;
+    zones.push({ kind: 'room', key: b.key, tier: 'rooms', teamId: team.id, team, x, y, w, h, inner: { x: x + (open ? 0 : 1), y: y + (open ? 1 : WALL_FACE), w: b.innerW, h: b.innerH }, ...(open ? { open: true } : {}) });
+    if (open) {
+      // Open plan (owner, 2026-12-08: "独立工位不要有办公室了"): no walls, door, partition or rug,
+      // just the buddy's own desk on the office floor with a piece or two beside it. The top two
+      // rows stay free: the name chip, the buddy's head and marker.
+    } else {
+      // Walls: north face, west, east, south with a door gap.
+      grid.fillRect(x, y, w, WALL_FACE, TILE_BLOCKED);
+      walls.push({ x, y, w, h: WALL_FACE, face: true, teamId: team.id });
+      grid.fillRect(x, y, 1, h, TILE_BLOCKED);
+      grid.fillRect(x + w - 1, y, 1, h, TILE_BLOCKED);
+      walls.push({ x, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
+      walls.push({ x: x + w - 1, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
+      // A two-tile doorway in the middle of the south wall (rooms are an even number of tiles wide).
+      const doorX = x + w / 2 - 1;
+      for (let i = x; i < x + w; i++) if (i !== doorX && i !== doorX + 1) grid.set(i, y + h - 1, TILE_BLOCKED);
+      walls.push({ x, y: y + h - 1, w: doorX - x, h: 1, face: false, bottom: true });
+      walls.push({ x: doorX + 2, y: y + h - 1, w: x + w - doorX - 2, h: 1, face: false, bottom: true });
+      for (const dxd of [doorX, doorX + 1]) furniture.push({ type: 'roomDoor', x: dxd, y: y + h - 1, w: 1, h: 1, walkable: true, teamId: team.id });
+      furniture.push({ type: 'nameplate', x: doorX - 1, y: y + h - 1, w: 1, h: 1, walkable: true, teamId: team.id, text: team.title });
+    }
+    const ix = open ? x : x + 1; // open plan: the area is just the buddy's place
+    const iy = y + (open ? 1 : WALL_FACE); // open plan: one free row on top, no wall
     // Companion boss desk, facing the door, in the middle near the top.
     const cx = ix + (b.innerW - 2) / 2;
     const companionId = b.slots[0];
@@ -2077,7 +2237,9 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     const first = Math.floor(r() * decor.length);
     const second = (first + 1 + Math.floor(r() * (decor.length - 1))) % decor.length;
     const bottom = iy + 3; // last floor row above the delegated desks (roomy rooms)
-    if (b.compact) {
+    if (open) {
+      // The buddy's things stand on the buddies' bench (placeBuddyBenches, render.js), not the floor.
+    } else if (b.compact) {
       // Compact cubicle: the one personal piece stands in the bottom-left corner, clear of the
       // window and the name plaque on the wall; the right-hand column is the way to the buddy's
       // stool (one stool, on the right).
@@ -2086,9 +2248,9 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
       block({ type: decor[first], x: ix, y: bottom, w: 1, h: 1, teamId: team.id, variant: team.seed });
       block({ type: decor[second], x: ix + b.innerW - 1, y: bottom, w: 1, h: 1, teamId: team.id, variant: team.seed + 1 });
     }
-    if (companionId) addDesk(companionId, team.id, cx, iy, { facing: 'down', big: true, rightStoolOnly: b.compact });
-    if (!b.compact) furniture.push({ type: 'rug', x: ix + (b.innerW - 4) / 2, y: iy + 2, w: 4, h: 2, walkable: true, teamId: team.id, variant: team.seed % 4 });
-    furniture.push({ type: 'wallArt', x: x + w - 3, y, w: 1, h: WALL_FACE, walkable: true, teamId: team.id, variant: team.seed % 5 });
+    if (companionId) addDesk(companionId, team.id, cx, iy, { facing: 'down', big: true, bench: open, rightStoolOnly: b.compact && !open });
+    if (!b.compact && !open) furniture.push({ type: 'rug', x: ix + (b.innerW - 4) / 2, y: iy + 2, w: 4, h: 2, walkable: true, teamId: team.id, variant: team.seed % 4 });
+    if (!open) furniture.push({ type: 'wallArt', x: x + w - 3, y, w: 1, h: WALL_FACE, walkable: true, teamId: team.id, variant: team.seed % 5 });
     // Delegated tasks: small desks below, the grid of desks centred in the room.
     const cols = Math.min(Math.max(1, b.slots.length - 1), b.perRow);
     const left = ix + (b.innerW - (cols * DESK_CELL_W - 2)) / 2;
@@ -2097,8 +2259,13 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
       const col = k % b.perRow;
       const rr = Math.floor(k / b.perRow);
       const dx = left + col * DESK_CELL_W;
-      const dy = iy + (b.compact ? 3 : 4) + 1 + rr * DESK_CELL_H;
-      if (b.slots[i]) addDesk(b.slots[i], team.id, dx, dy, { facing: 'up' });
+      const dy = open ? iy + 5 + rr * DESK_CELL_H : iy + (b.compact ? 3 : 4) + 1 + rr * DESK_CELL_H;
+      if (open) {
+        // A developer's desk of its own, like the project benches' places, with its office chair.
+        block({ type: 'sharedDesk', x: dx, y: dy, w: 2, h: 1, teamId: team.id, seats: 1, mask: '1', variant: hashStr(`sharedDesk:${team.id}:${i}`) || 1 });
+        if (b.slots[i]) addDesk(b.slots[i], team.id, dx, dy, { facing: 'up', dev: true, oneStool: true });
+        else block({ type: 'chair', x: dx, y: dy + 1, w: 1, h: 1, facing: 'up', owner: null, teamId: team.id, shared: true });
+      } else if (b.slots[i]) addDesk(b.slots[i], team.id, dx, dy, { facing: 'up' });
       else block({ type: 'desk', x: dx, y: dy, w: 2, h: 1, teamId: team.id, owner: null, facing: 'up' });
     }
   }
@@ -2106,11 +2273,16 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   function placeDeskTeam(b) {
     const { team, x, y, w, h } = b;
     zones.push({ kind: team.kind === 'project' ? 'team' : team.kind, key: b.key, tier: 'teams', teamId: team.id, team, x, y, w, h, overflow: team.overflow || 0 });
-    furniture.push({ type: 'carpet', x, y, w, h, walkable: true, teamId: team.id, variant: team.kind === 'project' ? (team.seed % 5) : team.kind === 'remote' ? 5 : 6 });
+    if (!open) furniture.push({ type: 'carpet', x, y, w, h, walkable: true, teamId: team.id, variant: team.kind === 'project' ? (team.seed % 5) : team.kind === 'remote' ? 5 : 6 });
     // Two potted trees in the top corners of every work area, small ones too (owner, 2026-12-07:
     // "平常时加两颗树之类的，圣诞时就换成圣诞树"). The top row is free (the desks' name tags float
     // over the rows below it); the trees are short enough to stay under the area's name chip.
-    for (const tx of [x, x + w - 1]) block({ type: 'pottedTree', x: tx, y, w: 1, h: 1, teamId: team.id, variant: team.seed + tx, corner: true });
+    if (!open) for (const tx of [x, x + w - 1]) block({ type: 'pottedTree', x: tx, y, w: 1, h: 1, teamId: team.id, variant: team.seed + tx, corner: true });
+    if (open) {
+      placeSharedDesks(b);
+      placeAmenities(b);
+      return;
+    }
     b.slots.forEach((id, i) => {
       const col = i % b.perRow;
       const rr = Math.floor(i / b.perRow);
@@ -2121,16 +2293,107 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     });
   }
 
+  /**
+   * Open plan (owner, 2026-12-08: "项目的工位改成这种连着的，3 人一排", then "现在办公桌太长了…
+   * 窄一点"): each row of a project is one shared desk for three, places side by side (two tiles
+   * each), flush left under the project's name, two free tiles after it. Places with a task (or
+   * kept for one) get a monitor; every place has a chair, empty where nobody works yet; a helper
+   * sits on a stool between two chairs.
+   */
+  function placeSharedDesks(b) {
+    const { team, x, y } = b;
+    const deskW = b.perRow * SHARED_PLACE_W;
+    // The desks first: drawn before the screens and lights of the places on them.
+    for (let rr = 0; rr < b.rows; rr++) {
+      let mask = '';
+      for (let col = 0; col < b.perRow; col++) mask += rr * b.perRow + col < b.slots.length ? '1' : '0';
+      block({ type: 'sharedDesk', x, y: y + SHARED_TOP + rr * DESK_CELL_H, w: deskW, h: 1, teamId: team.id, seats: b.perRow, mask, variant: hashStr(`sharedDesk:${team.id}:${rr}`) || 1 });
+    }
+    for (let i = 0; i < b.rows * b.perRow; i++) {
+      const dx = x + (i % b.perRow) * SHARED_PLACE_W;
+      const dy = y + SHARED_TOP + Math.floor(i / b.perRow) * DESK_CELL_H;
+      const id = b.slots[i];
+      if (id) addDesk(id, team.id, dx, dy, { facing: 'up', shared: true });
+      else block({ type: 'chair', x: dx, y: dy + 1, w: 1, h: 1, facing: 'up', owner: null, teamId: team.id, shared: true });
+    }
+  }
+
+  /**
+   * Open plan (owner, 2026-12-08: "每个项目区域空白处随机放一点，不要太密集"): a thing or two in a
+   * project's own empty space, never a crowd: usually one at the end of one of its shared desks,
+   * and maybe one on the floor under an area shorter than its row. Plants, a water cooler, a
+   * snack machine, the coffee bar or an arcade; the last four are rest spots too, so people on a
+   * break use them (never where a specialist's stool goes). Seeded by the project, so things stay
+   * where they are.
+   */
+  function placeAmenities(b) {
+    const { team, x, y, w, h } = b;
+    const ar = makeRng(hashStr(`amenity:${team.id}`));
+    const KINDS = [
+      { type: 'plant', w: 1 },
+      { type: 'plantTall', w: 1 },
+      { type: 'plant', w: 1 },
+      { type: 'waterCooler', w: 1, activity: 'tea' },
+      { type: 'vending', w: 1, activity: 'snack' },
+      { type: 'coffeeBar', w: 3, activity: 'coffee' },
+      { type: 'arcade', w: 1, activity: 'arcade' },
+    ];
+    // Not what the last two areas got: neighbours differ (a run of water coolers looks set out).
+    const pick = (list = KINDS) => {
+      let i = Math.floor(ar() * list.length);
+      for (let n = 0; n < list.length && recentAmenities.includes(list[i].type); n++) i = (i + 1) % list.length;
+      return list[i];
+    };
+    let k = 0;
+    const place = (kind, ax, ay) => {
+      for (let i = 0; i < kind.w; i++) if (grid.get(ax + i, ay) !== TILE_FREE) return false;
+      const spots = kind.activity ? (kind.w === 3 ? [ax, ax + 2] : [ax]) : [];
+      if (spots.some((sx) => grid.get(sx, ay + 1) !== TILE_FREE || stoolTaken.has(`${sx},${ay + 1}`))) return false;
+      block({ type: kind.type, x: ax, y: ay, w: kind.w, h: 1, teamId: team.id, amenity: true, lounge: 'pantry', variant: ax * 7 + ay });
+      recentAmenities.push(kind.type);
+      if (recentAmenities.length > 2) recentAmenities.shift();
+      spots.forEach((sx, i) => {
+        grid.set(sx, ay + 1, TILE_GOAL_ONLY);
+        restSpots.push({ id: `rest:amenity:${team.id}:${k}:${i}`, x: sx, y: ay + 1, facing: 'up', activity: kind.activity, station: 2000 + k });
+      });
+      k++;
+      return true;
+    };
+    // At the end of one of the shared desks, most of the time: on the area's last tile, clear of
+    // the stool beside the desk's last place.
+    const deskW = b.perRow * SHARED_PLACE_W;
+    if (w - deskW >= 2 && ar() < 0.8) {
+      const ey = y + SHARED_TOP + Math.floor(ar() * b.rows) * DESK_CELL_H;
+      const ex = x + w - 1;
+      const kind = pick(KINDS.filter((q) => q.w === 1));
+      // A machine needs a free tile in front of it: else a plant.
+      if (!place(kind, ex, ey)) place(pick(KINDS.filter((q) => !q.activity)), ex, ey);
+    }
+    if ((b.slack || 0) >= 3 && ar() < 0.6) {
+      const kind = pick();
+      place(kind, x + Math.floor(ar() * Math.max(1, w - kind.w)), y + h + 1);
+    }
+  }
+
   function placeLounge(b) {
-    const { x, y } = b;
+    const { x } = b;
+    // Open plan: everything one row up from where it stands against the wall in the rooms style.
+    const y = open ? b.y - LOUNGE_OPEN_SHIFT : b.y;
     // Fixed in the middle tier: no key, so it cannot be dragged (arrange.js).
-    zones.push({ kind: 'lounge', key: null, tier: 'lounge', theme: b.theme || 'mixed', x, y, w: b.w, h: b.h });
-    // Its own back wall, drawn with the lounge's wallpaper (render.js). The end columns stay open:
-    // in narrow windows the lounge runs from outer wall to outer wall, and people still have to
-    // get past it to the rooms above.
-    walls.push({ x: x + 1, y, w: b.w - 2, h: LOUNGE_WALL, face: true, lounge: true });
-    grid.fillRect(x + 1, y, b.w - 2, LOUNGE_WALL, TILE_BLOCKED);
-    furniture.push({ type: 'loungeFloor', x, y: y + LOUNGE_WALL, w: b.w, h: b.h - LOUNGE_WALL, walkable: true });
+    zones.push({ kind: 'lounge', key: null, tier: 'lounge', theme: b.theme || 'mixed', x, y: b.y, w: b.w, h: b.h });
+    if (open) {
+      // No wall and no floor of its own: one rug for the whole lounge, a different one for each
+      // kind of lounge, with everything on it, the pieces at the back too (owner: "最上面那排放到
+      // 地毯外了，不对"). It starts half a tile above them, its two end columns left as floor.
+      furniture.push({ type: 'loungeRug', x: x + 1, y: b.y, w: b.w - 2, h: b.h, padTop: 0.5, walkable: true, lounge: b.theme || 'mixed' }); // padTop in tiles
+    } else {
+      // Its own back wall, drawn with the lounge's wallpaper (render.js). The end columns stay open:
+      // in narrow windows the lounge runs from outer wall to outer wall, and people still have to
+      // get past it to the rooms above.
+      walls.push({ x: x + 1, y, w: b.w - 2, h: LOUNGE_WALL, face: true, lounge: true });
+      grid.fillRect(x + 1, y, b.w - 2, LOUNGE_WALL, TILE_BLOCKED);
+      furniture.push({ type: 'loungeFloor', x, y: y + LOUNGE_WALL, w: b.w, h: b.h - LOUNGE_WALL, walkable: true });
+    }
     const plan = loungeStations(b.w, b.theme);
     let plants = 0;
     plan.stations.forEach((s, si) => {
@@ -2159,6 +2422,58 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     if (plan.catHome && !catHome) catHome = { x: x + plan.catHome.x, y: y + plan.catHome.y };
   }
 
+  /**
+   * Open plan (owner, 2026-12-08: "小伙伴也改成连排的吧，只是工位更大一点，桌子和装饰也更好一点"):
+   * buddies sit behind wooden desks of up to three (buddyBenchBreaks), each desk from a tile before
+   * its first buddy's place to a tile after its last one's (a plant on each end; owner: "桌面的长度
+   * 和宽度再调大点，再放点绿植"), a tile between two buddies (a helper's stool behind it) and two
+   * tiles to walk between two desks. The desks stand on the buddies' desk row; their places
+   * on them carry the laptops' lights. render.js paints each desk and the buddies' things on it.
+   */
+  function placeBuddyBenches() {
+    const byRow = new Map();
+    for (const z of zones) {
+      if (z.kind !== 'room' || !z.open) continue;
+      if (!byRow.has(z.y)) byRow.set(z.y, []);
+      byRow.get(z.y).push(z);
+    }
+    for (const [zy, list] of byRow) {
+      list.sort((p, q) => p.x - q.x);
+      // Buddies a tile apart share a desk; further apart, there is a walk between two desks.
+      const groups = [];
+      for (const z of list) {
+        const g = groups[groups.length - 1];
+        if (g && z.x - (g[g.length - 1].x + g[g.length - 1].w) === 1) g.push(z);
+        else groups.push([z]);
+      }
+      for (const g of groups) {
+        const x0 = g[0].x - BENCH_END;
+        const x1 = g[g.length - 1].x + g[g.length - 1].w + BENCH_END;
+        const places = g.map((z) => {
+          const own = [...desks.values()].find((d) => d.teamId === z.teamId && d.facing === 'down');
+          return { s: z.x - x0, e: z.x + z.w - x0, c: own ? own.desk.x - x0 : -1, v: z.team.seed || 1 };
+        });
+        block({ type: 'buddyBench', x: x0, y: zy + 2, w: x1 - x0, h: 1, places, key: places.map((p) => `${p.s}.${p.e}.${p.c}.${p.v}`).join(',') });
+      }
+    }
+  }
+
+  /**
+   * Open plan: between two lounges side by side, a long planter with greenery across the rows of
+   * their furniture, so each lounge reads as its own corner; the rows above and below it, and
+   * the lounges' end columns, stay free to walk through.
+   */
+  function placeLoungeDividers() {
+    const lz = zones.filter((z) => z.kind === 'lounge').sort((p, q) => p.x - q.x);
+    for (let i = 1; i < lz.length; i++) {
+      const left = lz[i - 1];
+      const right = lz[i];
+      const gap = right.x - (left.x + left.w);
+      if (gap < 1) continue;
+      block({ type: 'planterDivider', x: left.x + left.w + Math.floor((gap - 1) / 2), y: left.y + 1, w: 1, h: left.h - 2, variant: i * 31 + left.x });
+    }
+  }
+
   // The entrance: a plant either side of the door, one row in from the open row in front of it.
   const lobby = null;
   for (const side of [-1, 1]) {
@@ -2173,7 +2488,7 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   // strip mirrors around the middle of the block: tall plants at the ends, a whiteboard in the
   // middle, a plant and a water cooler between them on wide blocks.
   for (const b of blocks) {
-    if (!b.slack || b.slack < 2 || b.kind === 'room') continue;
+    if (!b.slack || b.slack < 2 || b.kind === 'room' || open) continue; // open plan: placeAmenities instead
     const y0 = b.y + b.h + Math.floor((b.slack - 1) / 2);
     const span = Math.min(b.w, innerMax); // even, like every block
     const plan = [];
@@ -2219,6 +2534,7 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     zones,
     walls,
     windows,
+    northWall,
     furniture,
     desks,
     stoolIndex,
@@ -2227,7 +2543,8 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     entrance,
     door,
     narrow,
-    signature: layoutSignature(teams, W, order),
+    signature: layoutSignature(teams, W, order) + (open ? '|open' : ''),
+    style: open ? 'open' : 'rooms',
     order: roomBlocks.concat(teamBlocks).map((b) => b.key), // block keys as drawn (arrange.js): rooms, then project areas
     rowCount: rows.length,
     catHome, // the cat's bed in the lounge
@@ -2249,7 +2566,7 @@ function layoutSignature(teams, widthTiles, order = []) {
   return order && order.length ? base + '|o' + order.join(',') : base;
 }
 
-return { DESK_CELL_W, DESK_CELL_H, WALL_FACE, OUTER_WALL, LOUNGE_H, LOUNGE_WALL, LOUNGE_MAX_W, loungeSplit, loungeStations, assignSeats, buildLayout, layoutSignature };
+return { DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, assignSeats, officeStyle, buildLayout, layoutSignature };
 })();
 
 // ---- helpers.js ----
@@ -2519,6 +2836,109 @@ function greyHex(hex, theme) {
 }
 
 return { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex };
+})();
+
+// ---- sky.js ----
+const { GLASS_TINTS, glassOf, sunTimes, skyAt } = (function () {
+// The view through the north windows (open plan; owner, 2026-12-08: "北边加个窗户…窗外如果能随时间
+// 变化就好了，比如太阳升起落下夕阳", then "改成 cbd 那种高楼大厦，需要视野近一点"): the colours of the
+// sky and of a business district's towers (hazy ones further off, glass ones up close) for a moment
+// of the day by the local clock, and where the sun or the moon is. Pure, so it can be tested;
+// render.js paints it.
+
+
+
+// Rough sunrise and sunset (hours, local time) for each month, mid-latitude northern hemisphere.
+const SUNRISE = [6.9, 6.6, 6.1, 5.6, 5.1, 4.9, 5.0, 5.3, 5.6, 5.9, 6.3, 6.7];
+const SUNSET = [17.3, 17.8, 18.1, 18.4, 18.7, 19.0, 19.0, 18.7, 18.1, 17.6, 17.1, 17.0];
+
+// Colours at moments of the day: sky top and bottom, the hazy towers further off (far), the light
+// over the glass of the towers up close (glass, cast over each tower's own tint by `cast`), the sky
+// the glass reflects towards the top (sheen), the sunlight it catches on the sun's side and in its
+// reflections (glow, `warm` how strongly), clouds, and how many of the offices are lit.
+// The glass keeps its blue in every light (owner, 2026-12-08: "为什么背景的建筑是灰色，因为现在是
+// 15 点 50 的原因吗"): late in the day the sun warms the towers' edges and reflections, it is not
+// mixed into the glass (blue and orange make grey).
+const NIGHT = { top: '#0b1530', bottom: '#1b2a4e', far: '#1c2440', glass: '#141a2a', cast: 0.85, sheen: '#26314d', glow: '#ffffff', warm: 0, cloud: '#2a3350', lit: 0.7, stars: 1 };
+const PREDAWN = { top: '#1c2550', bottom: '#5a4e7a', far: '#2e3050', glass: '#1d2236', cast: 0.8, sheen: '#3a3d63', glow: '#ffffff', warm: 0, cloud: '#4a4a6e', lit: 0.45, stars: 0.4 };
+const DAWN = { top: '#4a5a8e', bottom: '#f2a46f', far: '#7a6c8c', glass: '#46506e', cast: 0.6, sheen: '#c7a3c9', glow: '#ffb48a', warm: 0.45, cloud: '#f6c3a0', lit: 0.25, stars: 0 };
+const MORNING = { top: '#7bb6e6', bottom: '#d3ecf7', far: '#a3c0df', glass: '#6c8fb6', cast: 0.35, sheen: '#bfe0f6', glow: '#fff1d2', warm: 0.2, cloud: '#ffffff', lit: 0, stars: 0 };
+const NOON = { top: '#5aa6e6', bottom: '#c4e4f7', far: '#9dbbdc', glass: '#668cb8', cast: 0.35, sheen: '#b8dcf6', glow: '#ffffff', warm: 0.12, cloud: '#ffffff', lit: 0, stars: 0 };
+const GOLDEN = { top: '#79a8d6', bottom: '#f3d6a0', far: '#a6b0d0', glass: '#5b78a3', cast: 0.4, sheen: '#b7d0ea', glow: '#ffc56e', warm: 0.55, cloud: '#fff1d6', lit: 0, stars: 0 };
+const SUNSET_SKY = { top: '#4b3f78', bottom: '#f2804f', far: '#7a5770', glass: '#463d5c', cast: 0.6, sheen: '#d98fb0', glow: '#ff8f55', warm: 0.6, cloud: '#f7a27a', lit: 0.3, stars: 0 };
+const DUSK = { top: '#1f2550', bottom: '#53406f', far: '#33304e', glass: '#1c1f33', cast: 0.8, sheen: '#4a3f66', glow: '#c98aa8', warm: 0.15, cloud: '#3b3a5e', lit: 0.6, stars: 0.5 };
+const COLOUR_KEYS = ['top', 'bottom', 'far', 'glass', 'sheen', 'glow', 'cloud'];
+const NUMBER_KEYS = ['cast', 'warm', 'lit', 'stars'];
+
+// The glass of the towers up close, one tint each: blue, teal, deep blue and pale blue.
+const GLASS_TINTS = ['#4f86c6', '#3f8f9e', '#2f5f9a', '#78a9d8'];
+
+/** The glass of a tower up close with tint `i` under `sky` (skyAt), before its shading. */
+function glassOf(sky, i) {
+  return mixHex(GLASS_TINTS[((i % GLASS_TINTS.length) + GLASS_TINTS.length) % GLASS_TINTS.length], sky.glass, sky.cast);
+}
+
+/** Sunrise and sunset (hours) for the date's month. */
+function sunTimes(date) {
+  const m = date.getMonth();
+  return { rise: SUNRISE[m], set: SUNSET[m] };
+}
+
+function blend(a, b, t) {
+  const out = {};
+  for (const k of COLOUR_KEYS) out[k] = mixHex(a[k], b[k], t);
+  for (const k of NUMBER_KEYS) out[k] = a[k] + (b[k] - a[k]) * t;
+  return out;
+}
+
+/**
+ * The view at `date`: colours (see above), `phase` ('night', 'dawn', 'day' or 'dusk'), `sun` and
+ * `moon` as { x, alt } (x 0–1 across the wall from east to west, alt 0 at the horizon to 1 at the
+ * top of the sky) or null when below the horizon.
+ */
+function skyAt(date) {
+  const h = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
+  const { rise, set } = sunTimes(date);
+  const keys = [
+    [rise - 1.5, NIGHT],
+    [rise - 0.5, PREDAWN],
+    [rise, DAWN],
+    [rise + 1, MORNING],
+    [(rise + set) / 2, NOON],
+    [set - 1, GOLDEN],
+    [set, SUNSET_SKY],
+    [set + 0.6, DUSK],
+    [set + 1.5, NIGHT],
+  ];
+  let colours = NIGHT;
+  for (let i = 0; i + 1 < keys.length; i++) {
+    const [t0, a] = keys[i];
+    const [t1, b] = keys[i + 1];
+    if (h >= t0 && h < t1) {
+      colours = blend(a, b, (h - t0) / (t1 - t0));
+      break;
+    }
+  }
+  if (h < keys[0][0] || h >= keys[keys.length - 1][0]) colours = blend(NIGHT, NIGHT, 0);
+  const phase = h < rise - 0.5 || h >= set + 0.6 ? 'night' : h < rise + 1 ? 'dawn' : h < set - 1 ? 'day' : 'dusk';
+  // The sun crosses from east (left) to west (right), lowest at sunrise and sunset.
+  let sun = null;
+  if (h > rise - 0.25 && h < set + 0.25) {
+    const f = (h - rise) / (set - rise);
+    sun = { x: Math.min(1, Math.max(0, f)), alt: Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, f)))) };
+  }
+  // The moon crosses the night sky the same way.
+  let moon = null;
+  const nightLen = 24 - (set + 0.6) + (rise - 0.5);
+  const intoNight = h >= set + 0.6 ? h - (set + 0.6) : h < rise - 0.5 ? h + 24 - (set + 0.6) : -1;
+  if (intoNight >= 0) {
+    const f = intoNight / nightLen;
+    moon = { x: f, alt: Math.sin(Math.PI * f) };
+  }
+  return { ...colours, phase, sun, moon };
+}
+
+return { GLASS_TINTS, glassOf, sunTimes, skyAt };
 })();
 
 // ---- sprites.js ----
@@ -3642,7 +4062,7 @@ return { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintCh
 })();
 
 // ---- furniture.js ----
-const { T, paintHeldGuitar, paintWreath, paintFurniture, FLAT_TYPES } = (function () {
+const { T, BENCH_DROP, paintHeldGuitar, paintWreath, paintFurniture, FLAT_TYPES } = (function () {
 // Furniture sprites, painted in code into PixelBuffers (3/4 top-down view: we see top surfaces
 // and south-facing fronts) on a 24 px-per-tile grid. Each painter returns { buf, ox, oy } where
 // (ox, oy) is the offset from the footprint's top-left tile corner to the buffer's top-left
@@ -3676,49 +4096,412 @@ function deskUp(th, variant) {
   b.rect(9, 36, 4, 1, li(th.desk, 0.35));
   b.rect(3, 41, 3, 4, th.deskLeg);
   b.rect(42, 41, 3, 4, th.deskLeg);
+  workPlace(b, 0, th, variant);
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: 24 - 45, screen: { x: 14, y: 5, w: 20, h: 12 }, led: { x: 41, y: 36 } };
+}
+
+/**
+ * What stands on a desk where someone works, ox px from the left of a two-tile desk whose top
+ * runs over rows 21–32: the monitor (its screen at ox+14, 5, 20×12, lit at runtime), keyboard,
+ * mouse and a personal item picked by `variant`.
+ */
+function workPlace(b, ox, th, variant) {
   // Monitor: bezel with a lit top edge, screen, chin, stand.
-  b.rect(12, 3, 24, 17, th.screenBezel);
-  b.rect(13, 3, 22, 1, li(th.screenBezel, 0.25));
-  b.rect(14, 5, 20, 12, th.screenOff);
-  b.rect(22, 18, 4, 1, li(th.screenBezel, 0.22));
-  b.rect(22, 20, 4, 3, th.metalDark);
-  b.rect(17, 23, 14, 2, th.metalDark);
-  b.rect(18, 23, 12, 1, li(th.metalDark, 0.22));
+  b.rect(ox + 12, 3, 24, 17, th.screenBezel);
+  b.rect(ox + 13, 3, 22, 1, li(th.screenBezel, 0.25));
+  b.rect(ox + 14, 5, 20, 12, th.screenOff);
+  b.rect(ox + 22, 18, 4, 1, li(th.screenBezel, 0.22));
+  b.rect(ox + 22, 20, 4, 3, th.metalDark);
+  b.rect(ox + 17, 23, 14, 2, th.metalDark);
+  b.rect(ox + 18, 23, 12, 1, li(th.metalDark, 0.22));
   // Keyboard (two rows of keys) and mouse.
   const kb = th.night ? '#5d6070' : '#dfe2e8';
   const key = th.night ? '#7d8194' : '#c3c8d2';
-  b.rect(14, 26, 19, 5, kb);
-  b.rect(14, 26, 19, 1, li(kb, 0.25));
-  for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) b.px(15 + i * 2 + r, 27 + r * 2, key);
-  b.rect(36, 27, 3, 4, kb);
-  b.px(37, 27, key);
+  b.rect(ox + 14, 26, 19, 5, kb);
+  b.rect(ox + 14, 26, 19, 1, li(kb, 0.25));
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) b.px(ox + 15 + i * 2 + r, 27 + r * 2, key);
+  b.rect(ox + 36, 27, 3, 4, kb);
+  b.px(ox + 37, 27, key);
   // A personal item, by seed.
   const r = makeRng(variant || 1);
   const item = Math.floor(r() * 4);
   if (item === 0) {
-    b.rect(3, 26, 6, 5, '#e9a35e');
-    b.rect(3, 26, 6, 1, li('#e9a35e', 0.3));
-    b.rect(2, 20, 8, 6, th.plant);
-    b.rect(4, 18, 4, 2, th.plant);
-    b.rect(2, 23, 2, 2, th.plantDark);
-    b.rect(7, 21, 2, 2, li(th.plant, 0.25));
+    b.rect(ox + 3, 26, 6, 5, '#e9a35e');
+    b.rect(ox + 3, 26, 6, 1, li('#e9a35e', 0.3));
+    b.rect(ox + 2, 20, 8, 6, th.plant);
+    b.rect(ox + 4, 18, 4, 2, th.plant);
+    b.rect(ox + 2, 23, 2, 2, th.plantDark);
+    b.rect(ox + 7, 21, 2, 2, li(th.plant, 0.25));
   } else if (item === 1) {
-    b.rect(3, 24, 6, 6, '#ffffff');
-    b.rect(3, 24, 6, 1, '#d24f4f');
-    b.rect(4, 25, 4, 1, '#6b4a35');
-    b.rect(9, 25, 2, 3, '#ffffff');
+    b.rect(ox + 3, 24, 6, 6, '#ffffff');
+    b.rect(ox + 3, 24, 6, 1, '#d24f4f');
+    b.rect(ox + 4, 25, 4, 1, '#6b4a35');
+    b.rect(ox + 9, 25, 2, 3, '#ffffff');
   } else if (item === 2) {
-    b.rect(2, 25, 9, 5, th.paper);
-    b.rect(3, 24, 8, 1, li(th.paper, 0.2));
-    b.rect(3, 26, 6, 1, th.textSoft);
-    b.rect(3, 28, 4, 1, th.textSoft);
+    b.rect(ox + 2, 25, 9, 5, th.paper);
+    b.rect(ox + 3, 24, 8, 1, li(th.paper, 0.2));
+    b.rect(ox + 3, 26, 6, 1, th.textSoft);
+    b.rect(ox + 3, 28, 4, 1, th.textSoft);
   } else {
-    b.rect(3, 24, 5, 7, '#7f9cc8');
-    b.rect(3, 24, 5, 1, li('#7f9cc8', 0.4));
-    b.rect(7, 24, 1, 7, sh('#7f9cc8', 0.2));
+    b.rect(ox + 3, 24, 5, 7, '#7f9cc8');
+    b.rect(ox + 3, 24, 5, 1, li('#7f9cc8', 0.4));
+    b.rect(ox + 7, 24, 1, 7, sh('#7f9cc8', 0.2));
+  }
+}
+
+/**
+ * Open plan (owner, 2026-12-08: "那种才是程序员办公室的真正样式"): one bench for a row of places
+ * side by side (f.seats over f.w tiles, two tiles each), drawn as a developers' bench: a deep white
+ * top on graphite legs, and at every place a dark desk pad laid ready. A taken place (f.mask '1')
+ * has a big monitor on a slim stand, a mechanical keyboard and mouse on the pad, and a thing or
+ * two of its own (a mug, headphones, a rubber duck, a succulent, a sticky note on the monitor).
+ * Its screen and status light are drawn at runtime over the place's 'sharedPlace'.
+ */
+function sharedDesk(th, f) {
+  const W = Math.max(2, f.w || 2) * T;
+  const b = new PixelBuffer(W, 49);
+  const top = th.deskTop;
+  const leg = th.night ? '#1f2125' : '#4a4e56';
+  // Top (rows 17–36), a light front panel, graphite trestle legs at the two ends.
+  b.rect(0, 17, W, 20, top);
+  b.rect(0, 17, W, 1, sh(top, 0.08));
+  b.rect(0, 18, W, 1, li(top, 0.45));
+  b.rect(0, 36, W, 1, th.deskEdge);
+  b.rect(1, 37, W - 2, 4, th.night ? '#36363c' : '#e6e7ea');
+  b.rect(1, 40, W - 2, 1, sh(th.night ? '#36363c' : '#e6e7ea', 0.15));
+  for (const lx of [3, W - 7]) {
+    b.rect(lx, 41, 4, 7, leg);
+    b.rect(lx, 41, 1, 7, li(leg, 0.25));
+    b.rect(lx - 2, 47, 8, 2, leg);
+  }
+  const seats = Math.max(1, f.seats || 1);
+  const placeW = Math.max(1, Math.round((f.w || 2) / seats)) * T;
+  const mask = String(f.mask || '');
+  for (let p = 1; p < seats; p++) {
+    const sx = p * placeW;
+    b.rect(sx - 1, 19, 1, 17, sh(top, 0.08));
+    b.rect(sx, 19, 1, 17, li(top, 0.5));
+  }
+  const rng = makeRng(f.variant || 1);
+  for (let p = 0; p < seats; p++) {
+    const seed = Math.floor(rng() * 1e9) + 1;
+    devPlace(b, p * placeW, th, seed, mask[p] === '1');
   }
   b.outline(th.outline);
-  return { buf: b, ox: 0, oy: 24 - 45, screen: { x: 14, y: 5, w: 20, h: 12 }, led: { x: 41, y: 36 } };
+  return { buf: b, ox: 0, oy: 24 - 49 };
+}
+
+/** One place on a developers' bench, `ox` px from the bench's left (48 px wide, top rows 17–36). */
+function devPlace(b, ox, th, seed, taken) {
+  // The desk pad, laid at every place.
+  const pad = th.night ? '#24262b' : '#3b3e45';
+  b.rect(ox + 5, 27, 38, 9, pad);
+  b.rect(ox + 4, 28, 40, 7, pad);
+  b.rect(ox + 5, 27, 38, 1, li(pad, 0.18));
+  if (!taken) return;
+  const r = makeRng(seed);
+  // Monitor: a big screen (24×13, lit at runtime) in a thin bezel, on a slim stand.
+  b.rect(ox + 10, 5, 28, 17, th.screenBezel);
+  b.rect(ox + 11, 5, 26, 1, li(th.screenBezel, 0.25));
+  b.rect(ox + 12, 7, 24, 13, th.screenOff);
+  b.rect(ox + 23, 20, 2, 1, li(th.screenBezel, 0.3)); // the power light's place on the chin
+  b.rect(ox + 22, 22, 4, 4, th.metalDark);
+  b.rect(ox + 23, 22, 1, 4, li(th.metalDark, 0.25));
+  b.rect(ox + 17, 25, 14, 2, th.metalDark);
+  b.rect(ox + 18, 25, 12, 1, li(th.metalDark, 0.22));
+  // Mechanical keyboard: a dark case with three rows of light keycaps; the mouse beside it.
+  const kb = '#2b2e34';
+  const cap = th.night ? '#7c808a' : '#cdd0d6';
+  b.rect(ox + 11, 29, 22, 5, kb);
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 10; i++) b.px(ox + 12 + i * 2 + (row % 2), 30 + row, cap);
+  b.rect(ox + 36, 30, 3, 4, kb);
+  b.px(ox + 37, 30, cap);
+  // A thing or two of its own.
+  const things = ['mug', 'headphones', 'duck', 'succulent', 'mug', 'note'];
+  const first = things[Math.floor(r() * things.length)];
+  const second = r() < 0.45 ? things[Math.floor(r() * things.length)] : null;
+  for (const t of new Set([first, second])) {
+    if (t === 'mug') {
+      const mug = r() < 0.5 ? '#ffffff' : '#d9534f';
+      b.rect(ox + 3, 22, 5, 5, mug);
+      b.rect(ox + 3, 22, 5, 1, '#5b3a29'); // coffee
+      b.rect(ox + 8, 23, 1, 3, mug);
+    } else if (t === 'headphones') {
+      b.rect(ox + 39, 20, 7, 1, '#2b2e34');
+      b.rect(ox + 39, 21, 2, 4, '#2b2e34');
+      b.rect(ox + 44, 21, 2, 4, '#2b2e34');
+      b.rect(ox + 39, 23, 2, 2, '#5a8fd8');
+      b.rect(ox + 44, 23, 2, 2, '#5a8fd8');
+    } else if (t === 'duck') {
+      b.rect(ox + 40, 22, 5, 4, '#f4c430');
+      b.rect(ox + 42, 20, 3, 3, '#f4c430');
+      b.rect(ox + 45, 21, 2, 1, '#e8772e');
+      b.px(ox + 43, 21, '#2b2e34');
+    } else if (t === 'succulent') {
+      b.rect(ox + 3, 23, 5, 4, '#f0f0ee');
+      b.rect(ox + 2, 20, 7, 3, th.plant);
+      b.rect(ox + 4, 19, 3, 1, li(th.plant, 0.3));
+      b.px(ox + 3, 21, th.plantDark);
+      b.px(ox + 7, 21, th.plantDark);
+    } else if (t === 'note') {
+      b.rect(ox + 32, 6, 5, 5, '#f2d24b');
+      b.rect(ox + 33, 8, 3, 1, sh('#f2d24b', 0.3));
+    }
+  }
+}
+
+/**
+ * Open plan: a long wooden planter running down between two lounges (`h` tiles), full of leafy
+ * shrubs, a divider you can see over rather than a wall. Seen from the front: the top of the box
+ * with the plants all along it, and the box's front at the bottom.
+ */
+function planterDivider(th, h, variant) {
+  const H = h * T;
+  const b = new PixelBuffer(T, H + 4);
+  const wood = th.wood;
+  const r = makeRng(variant || 5);
+  // The box: its top rim (two long sides) and, at the bottom, its front face.
+  b.rect(5, 8, 14, H - 8, sh(wood, 0.25));
+  b.rect(6, 8, 12, H - 16, th.night ? '#3b2f25' : '#6f5743'); // soil
+  b.rect(5, 8, 1, H - 8, li(wood, 0.2));
+  b.rect(18, 8, 1, H - 8, sh(wood, 0.35));
+  b.rect(5, H - 8, 14, 11, wood);
+  b.rect(5, H - 8, 14, 1, li(wood, 0.35));
+  b.rect(5, H + 2, 14, 1, sh(wood, 0.3));
+  for (let x = 8; x < 18; x += 4) b.rect(x, H - 6, 1, 7, sh(wood, 0.12));
+  // Shrubs: overlapping leafy clumps all along it, a little wider than the box.
+  for (let y = 4; y < H - 10; y += 6) {
+    const dx = Math.floor(r() * 3) - 1;
+    const c = r() < 0.5 ? th.plant : th.plantDark;
+    b.rect(3 + dx, y + 2, 18, 6, c);
+    b.rect(5 + dx, y, 14, 3, c);
+    b.rect(7 + dx + Math.floor(r() * 6), y + 1, 3, 2, li(th.plant, 0.25));
+    b.rect(4 + dx, y + 5, 3, 2, sh(c, 0.12));
+  }
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: -4 };
+}
+
+/**
+ * Open plan (owner, 2026-12-08: "小伙伴也改成连排的吧" … "比项目里桌子长一点点宽一点点就好了", then
+ * "桌面的长度和宽度再调大点，再放点绿植"): a desk for up to three buddies, seen from the front (they sit
+ * behind it, facing us), a tile longer than their places at each end and deeper than a project's:
+ * a warm wood top with grain (rows 6–33), a front of panels, one per buddy, under a brass line, on
+ * a dark plinth; the front reaches BENCH_DROP px into the row in front. Each buddy's place
+ * (f.places: its span s–e and the laptop's tile c, in tiles from the desk's left; v seeds their
+ * things) has a leather pad, an open laptop seen from behind (its light drawn at runtime over the
+ * 'buddyPlace') and a small thing or two; on the tile between two buddies stands a brass lamp, a
+ * plant or a few books, and on each end of the desk a bigger plant.
+ */
+const BENCH_DROP = 9;
+const BENCH_H = 24 + 19 + BENCH_DROP;
+
+function buddyBench(th, f) {
+  const W = Math.max(1, f.w || 1) * T;
+  const b = new PixelBuffer(W, BENCH_H);
+  const top = th.woodLight;
+  const front = th.wood;
+  b.rect(0, 6, W, 28, top);
+  b.rect(0, 6, W, 1, sh(top, 0.12));
+  b.rect(0, 7, W, 1, li(top, 0.3));
+  const gr = makeRng(7 + (f.w || 1));
+  for (let y = 9; y < 32; y += 3) for (let x = Math.floor(gr() * 9); x < W; x += 14 + Math.floor(gr() * 12)) b.rect(x, y, 6 + Math.floor(gr() * 8), 1, sh(top, 0.07));
+  b.rect(0, 33, W, 1, sh(top, 0.22));
+  b.rect(0, 34, W, 13, front);
+  b.rect(0, 34, W, 1, th.night ? '#9c7d45' : '#c9a35a');
+  b.rect(0, 35, W, 1, sh(front, 0.2));
+  const places = (f.places || []).slice().sort((p, q) => p.s - q.s);
+  for (const p of places) {
+    const x0 = p.s * T + 3;
+    const x1 = p.e * T - 3;
+    b.rect(x0, 37, x1 - x0, 8, sh(front, 0.08));
+    b.rect(x0, 37, x1 - x0, 1, sh(front, 0.2));
+    b.rect(x0, 44, x1 - x0, 1, li(front, 0.15));
+  }
+  b.rect(1, 47, W - 2, 3, th.woodDark);
+  b.rect(1, 49, W - 2, 1, sh(th.woodDark, 0.3));
+  for (let i = 1; i < places.length; i++) buddyBetween(b, places[i - 1].e * T, places[i].s * T, th, places[i - 1].v + places[i].v);
+  for (const p of places) if (p.c >= 0) buddyThings(b, p, th);
+  // A plant on each end, two different ones.
+  if (places.length && places[0].s >= 1) {
+    const seed = places.reduce((n, p) => n + (p.v % 1000), 0);
+    const left = DESK_PLANTS[seed % DESK_PLANTS.length];
+    const right = DESK_PLANTS[(seed + 1 + (Math.floor(seed / 7) % (DESK_PLANTS.length - 1))) % DESK_PLANTS.length];
+    deskPlant(b, left, Math.floor(places[0].s * T / 2), 31, th, -1);
+    deskPlant(b, right, W - Math.ceil((W - places[places.length - 1].e * T) / 2), 31, th, 1);
+  }
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: 24 - BENCH_H + BENCH_DROP };
+}
+
+const DESK_PLANTS = ['pothos', 'snake', 'monstera', 'fern'];
+
+/**
+ * A bigger plant on the end of a buddies' desk, centred on `cx`, its pot standing on row `by` at
+ * the front of the top; `side` (-1 left end, 1 right end) is where a trailing one hangs down.
+ */
+function deskPlant(b, kind, cx, by, th, side) {
+  const leaf = th.plant;
+  const dark = th.plantDark;
+  const light = li(th.plant, 0.3);
+  if (kind === 'pothos') {
+    // A white ceramic pot; heart-shaped leaves heaped over it and vines down the desk's front.
+    const pot = th.night ? '#b9b4ab' : '#f1eee8';
+    b.rect(cx - 5, by - 7, 10, 7, pot);
+    b.rect(cx - 5, by - 7, 10, 1, li(pot, 0.4));
+    b.rect(cx + 3, by - 6, 2, 6, sh(pot, 0.12));
+    for (const [dx, dy, c] of [[-7, -11, dark], [-3, -14, leaf], [2, -12, dark], [-1, -10, leaf], [5, -9, leaf], [-6, -8, leaf]]) {
+      b.rect(cx + dx, by + dy, 4, 3, c);
+      b.rect(cx + dx + 1, by + dy + 3, 2, 1, c);
+      b.px(cx + dx + 1, by + dy, light);
+    }
+    const vx = cx + side * 6;
+    b.rect(vx, by - 6, 1, 17, dark);
+    for (let y = by - 4; y < by + 12; y += 4) b.rect(side > 0 ? vx : vx - 2, y, 3, 2, (y >> 2) % 2 ? leaf : dark);
+    const wx = cx + side * 2;
+    b.rect(wx, by - 1, 1, 8, dark);
+    b.rect(side > 0 ? wx : wx - 2, by + 4, 3, 2, leaf);
+  } else if (kind === 'snake') {
+    // Terracotta pot, tall upright blades, pointed, with a light side and darker bands.
+    const pot = '#c46a3f';
+    b.rect(cx - 4, by - 7, 9, 7, pot);
+    b.rect(cx - 5, by - 8, 11, 2, li(pot, 0.15));
+    b.rect(cx + 3, by - 6, 2, 6, sh(pot, 0.2));
+    for (const [dx, hh] of [[-4, 12], [-2, 18], [0, 15], [2, 20], [4, 11]]) {
+      const c = dx % 4 ? leaf : dark;
+      const y0 = by - 8 - hh;
+      b.px(cx + dx + (dx < 0 ? 1 : 0), y0, c);
+      b.rect(cx + dx, y0 + 1, 2, hh - 1, c);
+      b.rect(cx + dx, y0 + 2, 1, hh - 2, li(c, 0.2));
+      for (let y = y0 + 4; y < by - 9; y += 4) b.px(cx + dx + 1, y, sh(c, 0.22));
+    }
+  } else if (kind === 'monstera') {
+    // A charcoal pot, broad split leaves on stems.
+    const pot = th.night ? '#3c4047' : '#4a4f57';
+    b.rect(cx - 5, by - 7, 10, 7, pot);
+    b.rect(cx - 5, by - 7, 10, 1, li(pot, 0.3));
+    for (const [dx, dy] of [[-8, -16], [1, -20], [-2, -12], [4, -13]]) {
+      b.rect(cx + Math.sign(dx) + 0, by + dy + 4, 1, -dy - 8, dark);
+      b.rect(cx + dx, by + dy, 7, 5, leaf);
+      b.rect(cx + dx + 1, by + dy - 1, 5, 1, leaf);
+      b.rect(cx + dx + 3, by + dy, 1, 5, light);
+      b.px(cx + dx, by + dy + 2, sh(leaf, 0.3));
+      b.px(cx + dx + 6, by + dy + 1, sh(leaf, 0.3));
+    }
+  } else {
+    // A woven basket with a round, bushy fern.
+    const pot = '#c9a66b';
+    b.rect(cx - 5, by - 7, 10, 7, pot);
+    for (let y = by - 6; y < by; y += 2) b.rect(cx - 5, y, 10, 1, sh(pot, 0.18));
+    b.rect(cx - 7, by - 14, 14, 7, leaf);
+    b.rect(cx - 5, by - 17, 10, 3, leaf);
+    b.rect(cx - 8, by - 10, 2, 3, dark);
+    b.rect(cx + 6, by - 10, 2, 3, dark);
+    for (const [dx, dy] of [[-5, -15], [-1, -13], [3, -15], [-4, -10], [2, -10]]) b.rect(cx + dx, by + dy, 2, 1, light);
+    for (const [dx, dy] of [[-3, -12], [1, -16], [4, -11]]) b.rect(cx + dx, by + dy, 2, 1, dark);
+  }
+}
+
+/** One buddy's place on their desk: a leather pad, the laptop, a small thing either side. */
+function buddyThings(b, p, th) {
+  const ox = p.c * T;
+  const pad = th.night ? '#3b2f2a' : '#5e4636';
+  b.rect(ox + 6, 21, 36, 10, pad);
+  b.rect(ox + 6, 21, 36, 1, li(pad, 0.2));
+  const lid = th.night ? '#8d93a3' : '#c8ccd6';
+  b.rect(ox + 14, 8, 20, 14, lid);
+  b.rect(ox + 14, 8, 20, 1, li(lid, 0.3));
+  b.rect(ox + 33, 9, 1, 13, sh(lid, 0.1));
+  b.rect(ox + 12, 22, 24, 3, th.night ? '#6f7584' : '#aeb3bf');
+  const r = makeRng(p.v || 1);
+  const kinds = ['mug', 'pens', 'plant', 'frame', 'globe', 'succulent', 'trophy', 'mug'];
+  const a = kinds[Math.floor(r() * kinds.length)];
+  let c = kinds[Math.floor(r() * kinds.length)];
+  if (c === a) c = kinds[(kinds.indexOf(a) + 3) % kinds.length];
+  smallThing(b, a, ox + 3, 30, th, p.v);
+  smallThing(b, c, ox + 37, 30, th, p.v + 1);
+}
+
+/** On the tile between two buddies: a brass lamp, a plant or a few books. */
+function buddyBetween(b, x0, x1, th, seed) {
+  const mid = Math.round((x0 + x1) / 2);
+  const kind = ['lamp', 'plant', 'books', 'plant'][seed % 4];
+  if (kind === 'lamp') {
+    const brass = '#d4a94e';
+    b.rect(mid - 1, 12, 2, 15, sh(brass, 0.25));
+    b.rect(mid - 4, 9, 8, 3, brass);
+    b.rect(mid - 3, 9, 6, 1, li(brass, 0.35));
+    b.rect(mid - 3, 26, 6, 2, sh(brass, 0.3));
+  } else if (kind === 'plant') {
+    b.rect(mid - 4, 21, 8, 7, th.pot);
+    b.rect(mid - 4, 21, 8, 1, li(th.pot, 0.25));
+    for (const [dx, hh] of [[-3, 9], [-1, 13], [1, 11], [3, 8]]) {
+      b.rect(mid + dx, 21 - hh, 2, hh, dx % 2 ? th.plantDark : th.plant);
+      b.px(mid + dx, 21 - hh, li(th.plant, 0.3));
+    }
+  } else smallThing(b, 'books', mid - 4, 29, th, seed);
+}
+
+/** A small thing standing on a desk, its bottom row at `by`. */
+function smallThing(b, kind, x, by, th, v = 1) {
+  const brass = '#d4a94e';
+  if (kind === 'books') {
+    const cols = ['#c0504d', '#4f81bd', '#9bbb59', '#8064a2'];
+    for (let i = 0; i < 3; i++) {
+      const hh = 7 + ((i * 5 + v) % 3);
+      const col = cols[(i + v) % cols.length];
+      b.rect(x + i * 3, by - hh, 2, hh, col);
+      b.rect(x + i * 3, by - hh, 2, 1, li(col, 0.3));
+    }
+  } else if (kind === 'plant') {
+    b.rect(x, by - 5, 6, 5, th.pot);
+    b.rect(x, by - 5, 6, 1, li(th.pot, 0.25));
+    b.rect(x - 1, by - 10, 8, 5, th.plant);
+    b.rect(x + 1, by - 12, 4, 2, th.plant);
+    b.rect(x + 4, by - 9, 2, 2, li(th.plant, 0.25));
+  } else if (kind === 'succulent') {
+    b.rect(x, by - 4, 6, 4, '#e8e2d6');
+    b.rect(x, by - 4, 6, 1, '#f7f3ea');
+    b.rect(x + 1, by - 7, 4, 3, '#7fb89a');
+    b.rect(x, by - 6, 2, 2, '#6aa486');
+    b.rect(x + 4, by - 6, 2, 2, '#6aa486');
+    b.px(x + 2, by - 8, '#9fd0b2');
+  } else if (kind === 'frame') {
+    b.rect(x, by - 8, 6, 8, '#3b3330');
+    b.rect(x + 1, by - 7, 4, 6, '#5a4c45');
+  } else if (kind === 'globe') {
+    b.rect(x + 1, by - 9, 4, 1, '#5b9bd5');
+    b.rect(x, by - 8, 6, 4, '#5b9bd5');
+    b.rect(x + 1, by - 4, 4, 1, '#5b9bd5');
+    b.rect(x + 1, by - 7, 2, 2, '#7fb069');
+    b.rect(x + 2, by - 3, 2, 2, '#8a6d3b');
+    b.rect(x + 1, by - 1, 4, 1, '#8a6d3b');
+  } else if (kind === 'trophy') {
+    b.rect(x, by - 9, 5, 4, brass);
+    b.rect(x + 1, by - 9, 1, 3, li(brass, 0.4));
+    b.rect(x + 2, by - 5, 1, 2, sh(brass, 0.2));
+    b.rect(x, by - 3, 5, 3, '#6b5132');
+  } else if (kind === 'mug') {
+    const c = v % 2 ? '#ffffff' : '#d9534f';
+    b.rect(x, by - 5, 4, 5, c);
+    b.rect(x, by - 5, 4, 1, '#5b3a29');
+    b.rect(x + 4, by - 4, 1, 3, c);
+  } else if (kind === 'pens') {
+    b.rect(x, by - 5, 4, 5, '#6c7480');
+    b.rect(x + 1, by - 8, 1, 3, '#c0504d');
+    b.rect(x + 2, by - 9, 1, 4, '#4f81bd');
+  }
+}
+
+/** A buddy's place on the buddies' bench: nothing of its own to paint, just where the laptop's light goes. */
+function buddyPlace() {
+  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - BENCH_H + BENCH_DROP, logo: { x: 23, y: 13 } };
+}
+
+/** A place at a shared desk: nothing of its own to paint (the bench has it), just where its screen and light go. */
+function sharedPlace() {
+  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - 49, screen: { x: 12, y: 7, w: 24, h: 13 }, led: { x: 41, y: 37 } };
 }
 
 /** Companion desk facing down: a wider wooden desk with a laptop seen from behind. */
@@ -3777,6 +4560,74 @@ function chairEmpty(th, facing, color) {
   b.px(17, 26, th.metalDark);
   b.outline(th.outline);
   return { buf: b, ox: 0, oy: -3 };
+}
+
+
+
+
+
+/**
+ * Open plan: an ergonomic office chair at a developers' bench, seen from behind, the same for
+ * everyone (owner, 2026-12-08: "椅子也不行"): a graphite mesh back in a dark frame, the seat
+ * cushion under it, armrests, a chrome gas lift and five-star base on dark wheels.
+ */
+function officeChair(th) {
+  const b = new PixelBuffer(24, 31);
+  officeBackrest(b, th, 1, 13);
+  officeSeat(b, th, 13);
+  officeArms(b, th, 10);
+  officeBase(b, th, 18);
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: -7 };
+}
+
+/** The same chair with someone in it: a lower back and the arms in front of them, and the base. */
+function officeChairBack(th) {
+  const b = new PixelBuffer(24, 31);
+  officeBackrest(b, th, 10, 11);
+  officeArms(b, th, 15);
+  officeBase(b, th, 22);
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: -7 };
+}
+
+function officeBackrest(b, th, y, h) {
+  const frame = th.night ? '#1d1f23' : '#2c2f35';
+  const mesh = th.night ? '#3a3e46' : '#565c67';
+  b.rect(7, y, 10, 1, frame);
+  b.rect(6, y + 1, 12, 1, frame);
+  b.rect(5, y + 2, 14, h - 2, frame);
+  b.rect(6, y + 2, 12, h - 3, mesh);
+  b.rect(7, y + 1, 10, 1, li(mesh, 0.25));
+  for (let x = 7; x < 18; x += 2) b.rect(x, y + 3, 1, h - 5, sh(mesh, 0.14));
+  b.rect(6, y + h - 4, 12, 1, li(mesh, 0.18)); // the lumbar band
+}
+
+function officeSeat(b, th, y) {
+  const seat = th.night ? '#2a2d33' : '#3d4149';
+  b.rect(3, y + 1, 18, 4, seat);
+  b.rect(3, y + 1, 18, 1, li(seat, 0.2));
+}
+
+function officeArms(b, th, y) {
+  const arm = th.night ? '#1d1f23' : '#2c2f35';
+  b.rect(1, y, 4, 2, arm);
+  b.rect(19, y, 4, 2, arm);
+  b.rect(2, y + 2, 2, 5, arm);
+  b.rect(20, y + 2, 2, 5, arm);
+}
+
+/** Gas lift from row `y`, then a five-star base on wheels (to row 30). */
+function officeBase(b, th, y) {
+  const chrome = th.night ? '#6b717c' : '#a3aab5';
+  const wheel = th.night ? '#16181b' : '#2c2f35';
+  b.rect(11, y, 2, 26 - y, chrome);
+  b.rect(11, y, 1, 26 - y, li(chrome, 0.3));
+  b.rect(4, 25, 16, 2, chrome);
+  b.rect(4, 25, 16, 1, li(chrome, 0.3));
+  b.rect(1, 26, 4, 1, chrome);
+  b.rect(19, 26, 4, 1, chrome);
+  for (const x of [1, 7, 14, 20]) b.rect(x, 27, 3, 2, wheel);
 }
 
 /** Just the backrest, drawn over someone sitting facing up. */
@@ -4564,12 +5415,26 @@ function paintFurniture(f, th) {
   switch (f.type) {
     case 'desk':
       return deskUp(th, f.variant);
+    case 'sharedDesk':
+      return sharedDesk(th, f);
+    case 'buddyBench':
+      return buddyBench(th, f);
+    case 'buddyPlace':
+      return buddyPlace();
+    case 'planterDivider':
+      return planterDivider(th, f.h || 1, f.variant);
+    case 'sharedPlace':
+      return sharedPlace();
     case 'bigDesk':
       return f.facing === 'down' ? bigDesk(th) : deskUp(th, f.variant);
     case 'chair':
       return chairEmpty(th, f.facing, f.color);
     case 'chairBack':
       return chairBack(th, f.color);
+    case 'officeChair':
+      return officeChair(th);
+    case 'officeChairBack':
+      return officeChairBack(th);
     case 'chairHigh':
       return chairHigh(th, f.color);
     case 'stool':
@@ -4652,9 +5517,9 @@ function paintFurniture(f, th) {
 }
 
 /** Furniture types that are flat and belong to the static background. */
-const FLAT_TYPES = new Set(['carpet', 'rug', 'loungeFloor', 'roomDoor', 'nameplate', 'wallArt']);
+const FLAT_TYPES = new Set(['carpet', 'rug', 'loungeFloor', 'loungeRug', 'roomDoor', 'nameplate', 'wallArt']);
 
-return { T, paintHeldGuitar, paintWreath, paintFurniture, FLAT_TYPES };
+return { T, BENCH_DROP, paintHeldGuitar, paintWreath, paintFurniture, FLAT_TYPES };
 })();
 
 // ---- behavior.js ----
@@ -4864,7 +5729,7 @@ class Office {
         a.stool = { parent: a.entity.parentId, idx };
       }
       const s = stools[idx];
-      return { kind: 'stool', x: s.x, y: s.y, facing: s.facing || 'up' };
+      return { kind: 'stool', x: s.x, y: s.y, facing: s.facing || 'up', half: Boolean(s.half) };
     }
     const d = L.desks.get(a.id);
     return d ? { kind: 'desk', x: d.seat.x, y: d.seat.y, facing: d.facing } : null;
@@ -5300,13 +6165,20 @@ const { MAX_BACKING_PX, crispScales, baseScale, pickScale, pxRoundRect, pxCircle
 
 
 
+
 const SIT_UP_DY = -10; // seated (back view) characters sit up into the desk row; heads stay clear of the monitor stand
 const SIT_DOWN_DY = -6; // companions seated behind their desk
 const FOOT = 10; // feet sit this far below the tile centre
-const LABEL_FONT = '500 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-const PLAQUE_FONT = '500 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-const TAG_FONT = '500 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-const BUBBLE_FONT = '12px -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+const LABEL_FONT = `500 11px ${FONT_FAMILY}`;
+const PLAQUE_FONT = `500 11px ${FONT_FAMILY}`;
+const TAG_FONT = `500 11px ${FONT_FAMILY}`;
+const BUBBLE_FONT = `12px ${FONT_FAMILY}`;
+// Open plan (owner, 2026-12-08: "项目的名称和伙伴的名称字体可以再调小一点点，包括每个人头上展示消息时的字体
+// 也调小一点点"): names, tags and speech bubbles a pixel smaller, their chips a little lower.
+const LABEL_FONT_SM = `500 10px ${FONT_FAMILY}`;
+const TAG_FONT_SM = `500 10px ${FONT_FAMILY}`;
+const BUBBLE_FONT_SM = `11px ${FONT_FAMILY}`;
 const BUBBLE_MAX_W = 200;
 
 /** Backing-store budget (device pixels) for the office canvas. */
@@ -5485,7 +6357,7 @@ function loungeKey(z) {
 function blockName(z, t) {
   if (!z) return '';
   if (z.kind === 'lounge') return t(loungeKey(z));
-  if (z.kind === 'room') return t('team_companion', { name: z.team.title });
+  if (z.kind === 'room') return t(z.open ? 'team_companion_open' : 'team_companion', { name: z.team.title }); // open plan: a desk, not a room
   if (z.kind === 'standalone') return t('team_standalone');
   if (z.kind === 'remote') return t('team_remote', { name: z.team.title });
   return z.team ? z.team.title : '';
@@ -5591,7 +6463,9 @@ class Renderer {
 
   furnitureSprite(f) {
     const th = this.theme;
-    const key = `f|${f.type}|${f.facing || ''}|${f.variant || 0}|${f.color || ''}|${th.name}`;
+    // A shared desk (open plan) is painted whole: its length and taken places are part of it.
+    const shape = f.type === 'sharedDesk' ? `|${f.w}|${f.seats || 1}|${f.mask || ''}` : f.type === 'planterDivider' ? `|${f.h}` : f.type === 'buddyBench' ? `|${f.w}|${f.key || ''}` : '';
+    const key = `f|${f.type}|${f.facing || ''}|${f.variant || 0}|${f.color || ''}${shape}|${th.name}`;
     let entry = this.cache.map.get(key + '|meta');
     if (!entry) {
       const painted = paintFurniture(f, th);
@@ -5628,6 +6502,11 @@ class Renderer {
       g.fillStyle = speck[i % 3];
       g.fillRect(Math.floor(rng() * W), Math.floor(rng() * H), 1, 1);
     }
+    // Open plan: the whole building is one office with a wood floor, instead of corridors in the
+    // page's colour between separate rooms.
+    const open = L.style === 'open';
+    const north = (L.northWall || OUTER_WALL) * TILE;
+    if (open) this.officeFloor(g, TILE, north, W - 2 * TILE, H - north - TILE);
     // Zones.
     for (const z of L.zones) {
       const x = z.x * TILE;
@@ -5635,9 +6514,12 @@ class Renderer {
       const w = z.w * TILE;
       const h = z.h * TILE;
       if (z.kind === 'lounge') {
-        this.parquet(g, x + TILE, y + LOUNGE_WALL * TILE, w - 2 * TILE, h - LOUNGE_WALL * TILE);
+        // Open plan: no floor of its own, a rug instead (below).
+        if (!open) this.parquet(g, x + TILE, y + LOUNGE_WALL * TILE, w - 2 * TILE, h - LOUNGE_WALL * TILE);
       } else if (z.kind === 'lobby') {
         this.lobbyFloor(g, x, y, w, h);
+      } else if (z.kind === 'room' && z.open) {
+        // Open plan: a buddy's desk stands straight on the office floor.
       } else if (z.kind === 'room') {
         const inner = z.inner;
         const tint = mixHex(th.floor, lookFor(z.team.seed, 'companion', this.companionIndex.get(z.team.companionId) || 0).clothes, th.night ? 0.1 : 0.07);
@@ -5645,7 +6527,9 @@ class Renderer {
         g.fillRect(inner.x * TILE, inner.y * TILE, inner.w * TILE, inner.h * TILE);
         g.fillStyle = mixHex(tint, '#000000', 0.04);
         for (let yy = inner.y * TILE; yy < (inner.y + inner.h) * TILE; yy += 8) g.fillRect(inner.x * TILE, yy, inner.w * TILE, 1);
-      } else {
+      } else if (!open) {
+        // Project areas: a carpet each. Open plan: none (owner, 2026-12-08: "各个项目间也不需要这个
+        // 背景"), the desks stand on the office floor under their name chip.
         const ci = z.kind === 'team' ? (z.team.seed % 5) : z.kind === 'remote' ? 5 : 6;
         const col = th.carpets[ci % th.carpets.length];
         const edge = mixHex(col, th.night ? '#000000' : '#000000', th.night ? 0.3 : 0.16);
@@ -5657,6 +6541,8 @@ class Renderer {
         for (let yy = y + 14; yy < y + h - 7; yy += 3) for (let xx = x + 8 + ((yy / 3) % 2) * 2; xx < x + w - 8; xx += 4) g.fillRect(xx, yy, 1, 1);
       }
     }
+    // Open plan: each lounge's own rug, under the small rugs of its sofas.
+    for (const f of L.furniture) if (f.type === 'loungeRug') this.loungeRug(g, f);
     // Rugs.
     for (const f of L.furniture) {
       if (f.type !== 'rug') continue;
@@ -5693,7 +6579,8 @@ class Renderer {
     g.fillStyle = th.groundShadow;
     for (const f of L.furniture) {
       if (FLAT_TYPES.has(f.type) || f.type === 'chair' || f.type === 'loungeFloor' || f.type === 'carpet' || f.type === 'rug') continue;
-      g.fillRect(f.x * TILE + 2, (f.y + f.h) * TILE - 2, f.w * TILE - 4, 3);
+      if (f.type === 'sharedPlace' || f.type === 'buddyPlace') continue; // a place at a shared desk: the desk has the shadow
+      g.fillRect(f.x * TILE + 2, (f.y + f.h) * TILE - 2 + (f.type === 'buddyBench' ? BENCH_DROP - 1 : 0), f.w * TILE - 4, 3);
     }
     // Night: warm pools of light under floor lamps (stepped rings, no blur).
     if (th.night) {
@@ -5758,6 +6645,40 @@ class Renderer {
     g.restore();
   }
 
+  /** Open plan: pale wood planks across the whole office (8 px boards, staggered joints). */
+  officeFloor(g, x, y, w, h) {
+    const th = this.theme;
+    const base = th.night ? '#262421' : '#ece5da';
+    const alt = th.night ? '#2a2723' : '#e6ded1';
+    const seam = th.night ? '#1d1b19' : '#dcd2c3';
+    const joint = th.night ? '#1f1d1a' : '#d6cbba';
+    g.fillStyle = base;
+    g.fillRect(x, y, w, h);
+    for (let row = 0, yy = y; yy < y + h; row++, yy += 8) {
+      const bh = Math.min(8, y + h - yy);
+      // Board lengths 48–96 px, offset row by row so the joints never line up.
+      let xx = x - ((row * 37) % 48);
+      let k = row * 3;
+      while (xx < x + w) {
+        const len = 48 + ((k * 29) % 3) * 24;
+        const x0 = Math.max(x, xx);
+        const x1 = Math.min(x + w, xx + len);
+        if (k % 4 === 1 && x1 > x0) {
+          g.fillStyle = alt;
+          g.fillRect(x0, yy, x1 - x0, bh);
+        }
+        if (xx + len < x + w && xx + len > x) {
+          g.fillStyle = joint;
+          g.fillRect(xx + len, yy + 1, 1, bh - 1);
+        }
+        xx += len;
+        k++;
+      }
+      g.fillStyle = seam;
+      g.fillRect(x, yy, w, 1);
+    }
+  }
+
   parquet(g, x, y, w, h) {
     const th = this.theme;
     g.fillStyle = th.loungeFloor;
@@ -5783,7 +6704,8 @@ class Renderer {
     const w = wl.w * TILE;
     const h = wl.h * TILE;
     if (wl.face && wl.lounge) {
-      this.loungeWall(g, x, y, w, h, xmas);
+      if (this.layout.style === 'open') this.loungeDivider(g, x, y, w, h);
+      else this.loungeWall(g, x, y, w, h, xmas);
       return;
     }
     if (wl.face) {
@@ -5820,6 +6742,435 @@ class Renderer {
       g.fillStyle = th.wallTrim;
       g.fillRect(x + 16, y, 1, h);
     }
+  }
+
+  /**
+   * Open plan (owner, 2026-12-08: "北边加个窗户，类似截图这种，窗外如果能随时间变化就好了，比如太阳
+   * 升起落下夕阳", then "整面墙都是窗户，这样调整界面时只是调整一下窗户的宽度"): the north wall is
+   * glass from one side wall to the other, drawn in our own way: bays (layout.js) between slim light
+   * piers, thin mullions and a transom in each, one long wooden sill with a pot here and there;
+   * outside, a business district under a sky by the local clock (sky.js: dawn, day, sunset, night),
+   * the sun or the moon on its arc across the whole glass wall, drifting clouds, stars at night,
+   * offices lighting up after dusk. The city is laid out from the wall's left end with fixed seeds,
+   * so it stays put while the window is resized (a wider one shows more of it). Cached and
+   * repainted every 2 minutes; snow on the roofs and the sill in December.
+   */
+  windowLayer(xmas) {
+    const L = this.layout;
+    const th = this.theme;
+    const now = new Date();
+    const minute = now.getHours() * 60 + now.getMinutes();
+    const key = `${L.signature}|${th.name}|${xmas ? 1 : 0}|${now.getMonth()}|${Math.floor(minute / 2)}`;
+    if (this.viewCache && this.viewCache.key === key) return this.viewCache.canvas;
+    const W = L.w * TILE;
+    const H = (L.northWall || OUTER_WALL) * TILE;
+    const c = makeCanvas(W, H);
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    const sky = skyAt(now);
+    // The scenery is laid out once across the whole wall from its left end (owner, 2026-12-08:
+    // "改成 cbd 那种高楼大厦，需要视野近一点"): a business district up close, a back row of hazy towers
+    // and glass towers in front, some taller than the window. Heights are fractions of the glass's
+    // height. Fixed seeds, one for each kind of thing: the same city at every width.
+    const far = [];
+    const farRng = makeRng(hashStr('view:far'));
+    for (let x = -20; x < W + 20; ) {
+      const w = 14 + Math.floor(farRng() * 20);
+      far.push({ x, w, h: 0.45 + farRng() * 0.35, top: Math.floor(farRng() * 4), seed: Math.floor(farRng() * 1e6) });
+      x += w + 1 + Math.floor(farRng() * 4);
+    }
+    const near = [];
+    const nearRng = makeRng(hashStr('view:near'));
+    for (let x = -30; x < W + 30; ) {
+      const w = 16 + Math.floor(nearRng() * 22);
+      const tall = nearRng() < 0.2; // now and then one runs past the top of the window
+      near.push({ x, w, h: tall ? 1.02 + nearRng() * 0.2 : 0.45 + nearRng() * 0.45, top: Math.floor(nearRng() * 5), seed: Math.floor(nearRng() * 1e6), tone: nearRng(), warm: nearRng() < 0.6 });
+      x += w + 4 + Math.floor(nearRng() * 12);
+    }
+    const SPAN = 4096; // stars and clouds over a fixed stretch of sky, drawn where the wall reaches
+    const starRng = makeRng(hashStr('view:stars'));
+    const stars = [];
+    for (let i = 0; i < SPAN / 9; i++) stars.push({ x: Math.floor(starRng() * SPAN), y: starRng(), b: starRng() });
+    const cloudRng = makeRng(hashStr('view:clouds'));
+    const clouds = [];
+    for (let i = 0; i < SPAN / 110; i++) clouds.push({ x: cloudRng() * (SPAN + 120), y: cloudRng(), w: 14 + Math.floor(cloudRng() * 18) });
+    const drift = minute * 0.35;
+    // The glass wall: its bays (layout.js) share the wall evenly; light piers 8 px wide between two,
+    // the frame at the two ends as wide as it was round a window.
+    const gy = 13;
+    const gh = H - 29;
+    const bottom = gy + gh;
+    const bays = L.windows.map((win, i) => {
+      const px = Math.round(win.x * TILE);
+      const pe = Math.round((i < L.windows.length - 1 ? L.windows[i + 1].x : win.x + win.w) * TILE); // bays meet exactly
+      return { i, px, pe, gx: px + (i === 0 ? 7 : 4), ge: pe - (i === L.windows.length - 1 ? 7 : 4) };
+    });
+    // The sun and the moon cross the whole glass wall, so rising and setting show at its two ends.
+    const spanX0 = bays[0].gx;
+    const spanX1 = bays[bays.length - 1].ge;
+    const across = (f) => spanX0 + (spanX1 - spanX0) * (0.03 + 0.94 * f);
+    // The sun's side of every tower catches its light (east in the morning, west after noon).
+    const sunRight = Boolean(sky.sun && sky.sun.x >= 0.5);
+    const sunLit = sky.sun && sky.warm > 0.05 ? sky.warm : 0;
+    const frame = th.night ? '#77726b' : '#f6f3ec';
+    const frameEdge = th.night ? '#3d3a35' : '#bdb6aa';
+    for (const bay of bays) {
+      const gx = bay.gx;
+      const gw = bay.ge - bay.gx;
+      g.save();
+      g.beginPath();
+      g.rect(gx, gy, gw, gh);
+      g.clip();
+      // Sky: two-pixel bands from top to horizon.
+      for (let yy = gy; yy < bottom; yy += 2) {
+        g.fillStyle = mixHex(sky.top, sky.bottom, (yy - gy) / gh);
+        g.fillRect(gx, yy, gw, 2);
+      }
+      if (sky.stars > 0.05) {
+        for (const st of stars) {
+          if (st.x < gx || st.x >= gx + gw) continue;
+          g.globalAlpha = sky.stars * (0.4 + st.b * 0.6);
+          g.fillStyle = st.b > 0.85 ? '#ffffff' : '#cfd8ff';
+          g.fillRect(st.x, gy + Math.floor(st.y * gh * 0.55), 1, 1);
+        }
+        g.globalAlpha = 1;
+      }
+      const disc = (cx, cy, r, col) => {
+        g.fillStyle = col;
+        for (let dy = -r; dy <= r; dy++) {
+          const half = Math.floor(Math.sqrt(r * r - dy * dy));
+          g.fillRect(Math.round(cx - half), Math.round(cy + dy), half * 2 + 1, 1);
+        }
+      };
+      const arcY = (alt) => bottom - 13 - alt * (gh - 22);
+      for (const cl of clouds) {
+        const x = ((cl.x + drift) % (SPAN + 120)) - 60;
+        if (x + cl.w < gx || x > gx + gw) continue;
+        const y = gy + 3 + Math.floor(cl.y * gh * 0.35);
+        g.fillStyle = sky.cloud;
+        g.globalAlpha = sky.phase === 'night' ? 0.55 : 0.9;
+        g.fillRect(Math.round(x), y + 2, cl.w, 3);
+        g.fillRect(Math.round(x + 3), y, Math.floor(cl.w * 0.5), 3);
+        g.fillRect(Math.round(x + cl.w * 0.45), y + 1, Math.floor(cl.w * 0.4), 2);
+        g.globalAlpha = 1;
+      }
+      // The towers further off: hazy, a few small lights after dark.
+      const snow = '#f4f7fb';
+      for (const t of far) {
+        if (t.x + t.w < gx || t.x > gx + gw) continue;
+        const top = Math.round(bottom - t.h * gh);
+        g.fillStyle = sky.far;
+        g.fillRect(t.x, top, t.w, bottom - top);
+        if (t.top === 1) g.fillRect(t.x + Math.floor(t.w / 2), top - 6, 1, 6);
+        if (t.top === 2) g.fillRect(t.x + 3, top - 3, t.w - 6, 3);
+        if (sunLit) {
+          g.globalAlpha = sunLit * 0.5;
+          g.fillStyle = sky.glow;
+          g.fillRect(sunRight ? t.x + t.w - 2 : t.x, top, 2, bottom - top);
+          g.globalAlpha = 1;
+        }
+        if (xmas && t.top !== 1) {
+          g.fillStyle = snow;
+          g.fillRect(t.x, top, t.w, 1);
+        }
+        if (sky.lit > 0.05) {
+          const fr = makeRng(t.seed);
+          for (let yy = top + 3; yy < bottom; yy += 3) for (let xx = t.x + 2; xx < t.x + t.w - 1; xx += 3) {
+            if (fr() < sky.lit * 0.45) {
+              g.fillStyle = '#ffd98e';
+              g.fillRect(xx, yy, 1, 1);
+            }
+          }
+        }
+      }
+      // The sun or the moon, in front of the hazy towers, behind the ones up close.
+      if (sky.sun) {
+        const sx = across(sky.sun.x);
+        const sy = arcY(sky.sun.alt);
+        const low = sky.sun.alt < 0.25;
+        g.globalAlpha = 0.25;
+        disc(sx, sy, low ? 10 : 8, low ? '#ffc27a' : '#fff6d8');
+        g.globalAlpha = 1;
+        disc(sx, sy, low ? 6 : 5, low ? '#ff9a4a' : '#fff1b8');
+      }
+      if (sky.moon) {
+        const mx = across(sky.moon.x);
+        const my = arcY(sky.moon.alt);
+        disc(mx, my, 4, '#f3f0dc');
+        disc(mx + 2, my - 1, 3, mixHex(sky.top, sky.bottom, Math.max(0, Math.min(1, (my - gy) / gh))));
+      }
+      // The towers up close: glass curtain walls, a crown each, offices lighting up after dusk.
+      for (const t of near) {
+        if (t.x + t.w < gx || t.x > gx + gw) continue;
+        const top = Math.round(bottom - t.h * gh);
+        const base = mixHex(glassOf(sky, Math.floor(t.seed / 7)), '#000000', t.tone * 0.15);
+        const h = bottom - top;
+        // Smooth glass, no panes (owner, 2026-12-08: "楼需要是那种大块玻璃的写字楼…不要再搞这种正正方方
+        // 的分割"): lighter where it catches the sky towards the top, darker towards the street; one or
+        // two diagonal reflections; some towers with faint vertical fins or a darker spine.
+        for (let yy = top; yy < bottom; yy += 2) {
+          const f = (yy - top) / Math.max(1, h);
+          g.fillStyle = mixHex(mixHex(base, sky.sheen, 0.4 * (1 - f) * (1 - f)), '#000000', 0.16 * f);
+          g.fillRect(t.x, yy, t.w, 2);
+        }
+        const kind = t.seed % 3; // 0: plain glass, 1: vertical fins, 2: a spine down the middle
+        if (kind === 1) {
+          g.globalAlpha = 0.18;
+          g.fillStyle = mixHex(base, '#000000', 0.4);
+          for (let xx = t.x + 5; xx < t.x + t.w - 3; xx += 7) g.fillRect(xx, top + 2, 1, h - 2);
+          g.globalAlpha = 1;
+        } else if (kind === 2) {
+          g.globalAlpha = 0.25;
+          g.fillStyle = mixHex(base, '#000000', 0.35);
+          g.fillRect(t.x + Math.floor(t.w / 2) - 1, top + 2, 3, h - 2);
+          g.globalAlpha = 1;
+        }
+        // Reflections: a wide soft streak and a thin bright one, slanting the same way; late in the
+        // day they catch the sun's colour.
+        const slant = 0.55;
+        const r0 = Math.floor(t.w * (0.1 + t.tone * 0.5));
+        const night = sky.phase === 'night';
+        g.fillStyle = night ? '#ffffff' : sky.glow;
+        for (let i = 0; i < h; i++) {
+          // Once across the tower, centred on its middle floors.
+          const off = r0 + Math.floor((i - h / 2) * slant);
+          g.globalAlpha = night ? 0.05 : 0.12 + 0.1 * sky.warm;
+          const wx = Math.max(t.x + 1, t.x + off);
+          const wide = Math.min(t.x + t.w - 1, t.x + off + Math.floor(t.w * 0.3)) - wx;
+          if (wide > 0) g.fillRect(wx, top + i, wide, 1);
+          const tx = t.x + off + Math.floor(t.w * 0.45);
+          g.globalAlpha = night ? 0.08 : 0.22 + 0.25 * sky.warm;
+          if (tx > t.x && tx < t.x + t.w - 2) g.fillRect(tx, top + i, 2, 1);
+        }
+        g.globalAlpha = 1;
+        // The sun's side catches its light, brightest at the edge (screened, so the glass gets
+        // brighter and warmer instead of greyer).
+        if (sunLit) {
+          const bw = Math.min(6, Math.max(2, Math.round(t.w * 0.18)));
+          g.globalCompositeOperation = 'screen';
+          g.fillStyle = sky.glow;
+          for (let i = 0; i < bw; i++) {
+            g.globalAlpha = Math.min(1, sunLit * (1.1 - (0.9 * i) / bw));
+            g.fillRect(sunRight ? t.x + t.w - 1 - i : t.x + i, top, 1, h);
+          }
+          g.globalAlpha = 1;
+          g.globalCompositeOperation = 'source-over';
+        }
+        // By day a cloud drifts across the glass, faintly.
+        if (sky.phase !== 'night' && h > 20) {
+          const cy = top + 6 + Math.floor(t.tone * Math.max(1, h * 0.3));
+          const cxc = t.x + 3 + Math.floor(((t.seed % 97) / 97) * Math.max(1, t.w - 14));
+          g.globalAlpha = 0.14;
+          g.fillStyle = sky.cloud;
+          g.fillRect(cxc, cy + 2, 11, 3);
+          g.fillRect(cxc + 3, cy, 6, 3);
+          g.globalAlpha = 1;
+        }
+        // Edges: light on the sun's side (the left at night), shade on the other.
+        g.fillStyle = sunLit ? mixHex(sky.glow, '#ffffff', 0.3) : mixHex(base, '#ffffff', 0.22);
+        g.fillRect(sunRight ? t.x + t.w - 1 : t.x, top, 1, h);
+        g.fillStyle = mixHex(base, '#000000', 0.4);
+        g.fillRect(sunRight ? t.x : t.x + t.w - 1, top, 1, h);
+        // After dusk, lit floors glow through the glass as long bands.
+        if (sky.lit > 0.02) {
+          const wr = makeRng(t.seed);
+          const light = t.warm ? '#ffe2a0' : '#dfe9ff';
+          for (let yy = top + 3; yy < bottom - 1; yy += 4) {
+            if (wr() >= sky.lit) continue;
+            const a = Math.floor(wr() * t.w * 0.5);
+            const b = a + Math.max(4, Math.floor(t.w * (0.4 + wr() * 0.6)));
+            g.globalAlpha = 0.85;
+            g.fillStyle = light;
+            g.fillRect(t.x + 1 + a, yy, Math.min(b, t.w - 2) - a, 2);
+          }
+          g.globalAlpha = 1;
+        }
+        // The crown.
+        const cx = t.x + Math.floor(t.w / 2);
+        g.fillStyle = mixHex(base, '#000000', 0.1);
+        if (t.top === 0) {
+          g.fillRect(t.x + 3, top - 3, Math.max(4, Math.floor(t.w / 3)), 3);
+          g.fillRect(cx, top - 10, 1, 7);
+          if (sky.phase !== 'day') {
+            g.fillStyle = '#ff5a4f';
+            g.fillRect(cx, top - 11, 1, 1);
+          }
+        } else if (t.top === 1) {
+          g.fillRect(t.x + 3, top - 4, t.w - 6, 4);
+          g.fillRect(t.x + 6, top - 7, t.w - 12, 3);
+        } else if (t.top === 2) {
+          for (let i = 0; i < 8; i++) g.fillRect(t.x + Math.floor((t.w * i) / 8), top - 8 + i, t.w - Math.floor((t.w * i) / 8), 1);
+        } else if (t.top === 3) {
+          for (let i = 0; i < 12; i++) g.fillRect(cx - Math.floor(i / 4), top - 12 + i, 1 + 2 * Math.floor(i / 4), 1);
+        } else {
+          g.fillStyle = mixHex(base, '#ffffff', 0.25);
+          g.fillRect(t.x, top, t.w, 2);
+        }
+        if (xmas && t.top !== 3) {
+          g.fillStyle = snow;
+          g.fillRect(t.top === 1 ? t.x + 6 : t.x + 1, top - (t.top === 1 ? 7 : t.top === 0 ? 3 : t.top === 2 ? 8 : 0), t.top === 1 ? t.w - 12 : t.top === 0 ? Math.max(4, Math.floor(t.w / 3)) + 2 : t.top === 2 ? 3 : t.w - 2, 1);
+        }
+      }
+      // A glint on the glass; in the dark theme the room's lights dim the view a little.
+      if (th.night) {
+        g.globalAlpha = 0.18;
+        g.fillStyle = '#000000';
+        g.fillRect(gx, gy, gw, gh);
+      } else {
+        g.globalAlpha = 0.35;
+        g.fillStyle = '#ffffff';
+        for (let i = 0; i < 9; i++) {
+          g.fillRect(gx + 5 + i, gy + gh - 5 - i, 1, 1);
+          g.fillRect(gx + 9 + i, gy + gh - 5 - i, 1, 1);
+        }
+      }
+      g.globalAlpha = 1;
+      g.restore();
+      // Thin mullions, about every 60 px, and the transom near the top.
+      const panes = Math.max(2, Math.round(gw / 60));
+      for (let i = 1; i < panes; i++) {
+        const mx = gx + Math.round((gw * i) / panes) - 1;
+        g.fillStyle = frame;
+        g.fillRect(mx, gy, 2, gh);
+        g.fillStyle = frameEdge;
+        g.fillRect(mx + 2, gy, 1, gh);
+      }
+      g.fillStyle = frame;
+      g.fillRect(gx, gy + 12, gw, 2);
+      g.fillStyle = frameEdge;
+      g.fillRect(gx, gy + 14, gw, 1);
+    }
+    // The frame round the whole glass wall, and a pier between two bays.
+    const fx0 = bays[0].px + 3;
+    const fx1 = bays[bays.length - 1].pe - 3;
+    g.fillStyle = frameEdge;
+    g.fillRect(fx0, gy - 4, fx1 - fx0, 1);
+    g.fillRect(fx0, gy - 4, 1, gh + 8);
+    g.fillRect(fx1 - 1, gy - 4, 1, gh + 8);
+    g.fillStyle = frame;
+    g.fillRect(fx0 + 1, gy - 3, fx1 - fx0 - 2, 3);
+    g.fillRect(fx0 + 1, gy - 3, 3, gh + 7);
+    g.fillRect(fx1 - 4, gy - 3, 3, gh + 7);
+    g.fillRect(fx0 + 1, bottom, fx1 - fx0 - 2, 3);
+    for (const bay of bays.slice(1)) {
+      const b = bay.px;
+      g.fillStyle = frameEdge;
+      g.fillRect(b - 4, gy, 1, gh);
+      g.fillRect(b + 3, gy, 1, gh);
+      g.fillStyle = frame;
+      g.fillRect(b - 3, gy, 6, gh);
+      g.fillStyle = mixHex(frame, '#ffffff', 0.5);
+      g.fillRect(b - 2, gy, 1, gh);
+    }
+    // One long wooden sill under it all.
+    const sx0 = bays[0].px + 1;
+    const sx1 = bays[bays.length - 1].pe - 1;
+    const sillY = bottom + 3;
+    g.fillStyle = th.woodLight;
+    g.fillRect(sx0, sillY, sx1 - sx0, 3);
+    g.fillStyle = mixHex(th.woodLight, '#ffffff', 0.3);
+    g.fillRect(sx0, sillY, sx1 - sx0, 1);
+    g.fillStyle = th.wood;
+    g.fillRect(sx0 + 1, sillY + 3, sx1 - sx0 - 2, 3);
+    g.fillStyle = th.groundShadow;
+    g.fillRect(sx0 + 2, sillY + 6, sx1 - sx0 - 4, 2);
+    if (xmas) {
+      g.fillStyle = '#f4f7fb';
+      g.fillRect(sx0 + 1, sillY - 1, sx1 - sx0 - 2, 1);
+    }
+    // A pot here and there on the sill, each at its own place on the wall (they stay put too),
+    // none in front of a pier.
+    for (let k = 0; k * 40 < W; k++) {
+      const pr = makeRng(hashStr('sill:' + k));
+      if (pr() > 0.3) continue;
+      const x = k * 40 + 6 + Math.floor(pr() * 28);
+      if (x < sx0 + 8 || x + 5 > sx1 - 8 || bays.some((bay) => bay.i > 0 && Math.abs(x + 2 - bay.px) < 9)) continue;
+      g.fillStyle = pr() < 0.5 ? th.pot : '#e8e2d6';
+      g.fillRect(x, sillY - 4, 5, 4);
+      g.fillStyle = pr() < 0.5 ? th.plant : '#6aa36b';
+      g.fillRect(x, sillY - 8, 5, 4);
+      g.fillRect(x + 1, sillY - 10, 3, 2);
+    }
+    this.viewCache = { key, canvas: c };
+    return c;
+  }
+
+  /**
+   * Open plan: instead of a wall, the lounge has a low wood divider along its back (counter
+   * height), the office floor showing above it; its pieces stand against it as before.
+   */
+  /**
+   * Open plan (owner, 2026-12-08: "不同的地毯但是不要做成一个房间"): a lounge's rug, everything in the
+   * lounge standing on it, its own colour and weave for each kind of lounge (the main lounge warm
+   * with diamonds, the games corner blue checks, the tea room a tatami green), with a border.
+   */
+  loungeRug(g, f) {
+    const th = this.theme;
+    const LOOK = {
+      main: { col: '#d8a688', weave: 'diamonds' },
+      games: { col: '#93a9cf', weave: 'checks' },
+      tea: { col: '#b7c8a0', weave: 'tatami' },
+      mixed: { col: '#d9c19a', weave: 'dots' },
+    };
+    const look = LOOK[f.lounge] || LOOK.mixed;
+    const col = th.night ? mixHex(look.col, '#1d1b19', 0.62) : look.col;
+    const pad = f.padTop ? Math.round(f.padTop * TILE) : 2;
+    const x = f.x * TILE + 2;
+    const y = f.y * TILE + pad;
+    const w = f.w * TILE - 4;
+    const h = f.h * TILE - pad - 2;
+    pxRoundRect(g, x, y, w, h, 6, mixHex(col, '#000000', th.night ? 0.3 : 0.18));
+    pxRoundRect(g, x + 1, y + 1, w - 2, h - 2, 5, col);
+    // A border band just inside the edge.
+    const band = mixHex(col, '#ffffff', th.night ? 0.12 : 0.38);
+    g.fillStyle = band;
+    g.fillRect(x + 6, y + 5, w - 12, 2);
+    g.fillRect(x + 6, y + h - 7, w - 12, 2);
+    g.fillRect(x + 5, y + 6, 2, h - 12);
+    g.fillRect(x + w - 7, y + 6, 2, h - 12);
+    // The weave inside the border.
+    g.fillStyle = mixHex(col, '#000000', th.night ? 0.12 : 0.08);
+    const ix = x + 10;
+    const iy = y + 10;
+    const iw = w - 20;
+    const ih = h - 20;
+    if (look.weave === 'tatami') {
+      for (let yy = iy; yy < iy + ih; yy += 4) g.fillRect(ix, yy, iw, 1);
+      g.fillStyle = mixHex(col, '#000000', th.night ? 0.2 : 0.16);
+      for (let xx = ix + 46; xx < ix + iw - 4; xx += 48) g.fillRect(xx, iy, 2, ih);
+    } else if (look.weave === 'checks') {
+      for (let yy = iy; yy + 6 <= iy + ih; yy += 6) for (let xx = ix + (((yy - iy) / 6) % 2) * 6; xx + 6 <= ix + iw; xx += 12) g.fillRect(xx, yy, 6, 6);
+    } else if (look.weave === 'diamonds') {
+      for (let yy = iy + 2; yy < iy + ih - 2; yy += 10) {
+        for (let xx = ix + 4 + (((yy - iy - 2) / 10) % 2) * 6; xx < ix + iw - 4; xx += 12) {
+          g.fillRect(xx, yy - 2, 1, 1);
+          g.fillRect(xx - 1, yy - 1, 3, 1);
+          g.fillRect(xx - 2, yy, 5, 1);
+          g.fillRect(xx - 1, yy + 1, 3, 1);
+          g.fillRect(xx, yy + 2, 1, 1);
+        }
+      }
+    } else {
+      for (let yy = iy; yy < iy + ih; yy += 4) for (let xx = ix + ((yy - iy) % 8 ? 2 : 0); xx < ix + iw; xx += 4) g.fillRect(xx, yy, 1, 1);
+    }
+  }
+
+  loungeDivider(g, x, y, w, h) {
+    const th = this.theme;
+    const wood = th.night ? '#4d3c2e' : '#c9a37a';
+    const top = y + h - 22;
+    g.fillStyle = th.groundShadow;
+    g.fillRect(x + 2, y + h, w - 4, 2);
+    g.fillStyle = mixHex(wood, '#000000', th.night ? 0.3 : 0.22);
+    g.fillRect(x, top, w, 22);
+    g.fillStyle = wood;
+    g.fillRect(x + 1, top + 3, w - 2, 18);
+    g.fillStyle = mixHex(wood, '#ffffff', 0.3);
+    g.fillRect(x, top, w, 3);
+    g.fillStyle = mixHex(wood, '#ffffff', 0.5);
+    g.fillRect(x + 1, top, w - 2, 1);
+    g.fillStyle = mixHex(wood, '#000000', 0.14);
+    for (let xx = x + 12; xx < x + w - 4; xx += 24) g.fillRect(xx, top + 6, 1, 12);
   }
 
   /**
@@ -5890,9 +7241,10 @@ class Renderer {
     const L = this.layout;
     const th = this.theme;
     this.roofSnow(g);
-    this.garland(g, 6, L.w * TILE - 6, OUTER_WALL * TILE - 16);
+    // Open plan: along the top of the taller north wall, above the windows' glass.
+    this.garland(g, 6, L.w * TILE - 6, L.windows && L.windows.length ? 2 : OUTER_WALL * TILE - 16);
     for (const z of L.zones) {
-      if (z.kind !== 'room') continue;
+      if (z.kind !== 'room' || z.open) continue; // open plan: no wall to hang a garland on
       this.garland(g, z.x * TILE + 4, (z.x + z.w) * TILE - 4, z.y * TILE + 8);
       const doors = L.furniture.filter((f) => f.type === 'roomDoor' && f.x >= z.x && f.x < z.x + z.w && f.y >= z.y && f.y < z.y + z.h);
       if (!doors.length) continue;
@@ -5905,7 +7257,8 @@ class Renderer {
         g.drawImage(wr, right * TILE + 1, dy);
       }
     }
-    for (const z of L.lounges || []) this.lightString(g, (z.x + 1) * TILE + 6, (z.x + z.w - 1) * TILE - 6, z.y * TILE + 7, false);
+    // Open plan: no lounge wall to hang lights on.
+    if (L.style !== 'open') for (const z of L.lounges || []) this.lightString(g, (z.x + 1) * TILE + 6, (z.x + z.w - 1) * TILE - 6, z.y * TILE + 7, false);
   }
 
   /** A swag of fir garland with red bows, and string lights along it. */
@@ -5984,7 +7337,7 @@ class Renderer {
     }
     const ice = this.theme.night ? '#c9d6e6' : '#e4eef8';
     const iceEdge = this.theme.night ? '#7f93ab' : '#b7c9dc';
-    const base = OUTER_WALL * TILE;
+    const base = (this.layout.northWall || OUTER_WALL) * TILE;
     for (let x = 17, i = 0; x < W - 12; x += 23 + ((i * 5) % 9), i++) {
       const len = 3 + ((i * 7) % 4);
       g.fillStyle = iceEdge;
@@ -6005,8 +7358,8 @@ class Renderer {
       if (w > h) g.fillRect(x, y + h, w, 1);
       else g.fillRect(x + w, y, 1, h);
     };
-    strip(8, OUTER_WALL * TILE, 3, H - OUTER_WALL * TILE - TILE + 8);
-    strip(W - TILE + 8, OUTER_WALL * TILE, 3, H - OUTER_WALL * TILE - TILE + 8);
+    strip(8, base, 3, H - base - TILE + 8);
+    strip(W - TILE + 8, base, 3, H - base - TILE + 8);
     strip(0, H - TILE + 7, W, 2);
   }
 
@@ -6071,6 +7424,8 @@ class Renderer {
     ctx.imageSmoothingEnabled = false;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.drawImage(this.bg, 0, 0);
+    // Open plan: the north windows, their view following the clock (repainted every 2 minutes).
+    if (L.windows && L.windows.length) ctx.drawImage(this.windowLayer(xmas), 0, 0);
     // December: bulbs dimming belong to the walls, under everything else (a status sign or a
     // plaque in front of a garland is never painted over).
     if (xmas) this.drawTwinkle(state.reduced ? -1 : tick);
@@ -6095,24 +7450,26 @@ class Renderer {
         const sitter = seated.get(`${f.x},${f.y}`);
         const color = this.chairColor(f);
         if (sitter && f.facing === 'up') {
-          items.push({ z: (f.y + 1) * TILE + 0.5, draw: () => this.drawFurnitureAt({ ...f, type: 'chairBack', color }, TILE / 2) });
+          // Open plan: an office chair at a shared desk (its own sprites; the rooms keep theirs).
+          items.push({ z: (f.y + 1) * TILE + 0.5, draw: () => this.drawFurnitureAt({ ...f, type: f.shared ? 'officeChairBack' : 'chairBack', color }, TILE / 2) });
         } else if (sitter && f.facing === 'down') {
           items.push({ z: f.y * TILE + 1, draw: () => this.drawFurnitureAt({ ...f, type: 'chairHigh', color }, TILE / 2) });
         } else {
-          items.push({ z: (f.y + 1) * TILE - 4, draw: () => this.drawFurnitureAt({ ...f, color }, TILE / 2) });
+          items.push({ z: (f.y + 1) * TILE - 4, draw: () => this.drawFurnitureAt({ ...f, type: f.shared ? 'officeChair' : 'chair', color }, TILE / 2) });
         }
         continue;
       }
       const owner = f.owner ? entities.get(f.owner) : null;
       // A sofa (and a stool) is drawn behind the people sitting on it.
-      const z = f.type === 'sofa' ? f.y * TILE + 4 : f.type === 'stool' ? (f.y + 1) * TILE - 6 : (f.y + f.h) * TILE;
+      // The buddies' bench goes under the lights of their places on it (same row).
+      const z = f.type === 'sofa' ? f.y * TILE + 4 : f.type === 'stool' ? (f.y + 1) * TILE - 6 : f.type === 'buddyBench' ? (f.y + f.h) * TILE - 1 : (f.y + f.h) * TILE;
       items.push({ z, draw: () => this.drawFurniture(f, owner, office, tick) });
     }
     // Stools by desks that have specialists.
     for (const [id, d] of L.desks) {
       d.stools.forEach((s, i) => {
         const used = [...office.actors.values()].some((a) => a.target && a.target.kind === 'stool' && a.target.x === s.x && a.target.y === s.y && a.mode === 'sitting');
-        if (used || this.hasWorkerFor(model, id, i)) items.push({ z: (s.y + 1) * TILE - 6, draw: () => this.drawFurnitureAt({ type: 'stool', x: s.x, y: s.y, w: 1, h: 1 }, 0) });
+        if (used || this.hasWorkerFor(model, id, i)) items.push({ z: (s.y + 1) * TILE - 6, draw: () => this.drawFurnitureAt({ type: 'stool', x: s.x, y: s.y, w: 1, h: 1 }, s.half ? TILE / 2 : 0) });
       });
     }
     // The office cat (decorative; not a person, never counted).
@@ -6167,8 +7524,10 @@ class Renderer {
   chairColor(f) {
     const L = this.layout;
     const d = f.owner ? L.desks.get(f.owner) : null;
-    if (!d) return this.theme.chair;
-    const team = L.zones.find((z) => z.teamId === d.teamId);
+    // An empty chair at a shared desk (open plan) takes its project's colour too.
+    const teamId = d ? d.teamId : f.teamId;
+    if (!teamId) return this.theme.chair;
+    const team = L.zones.find((z) => z.teamId === teamId);
     if (!team || team.kind === 'room') return this.theme.night ? '#5a4c62' : '#7a6a86';
     const palette = ['#5f7fa8', '#a8775f', '#6f9a72', '#9a6f8f', '#7a76b0', '#5f9a9a', '#9a915f'];
     return palette[(team.team.seed || 0) % palette.length];
@@ -6194,7 +7553,12 @@ class Renderer {
       const s = d.stools.length ? d.stools[d.stools.length - 1] : null;
       let x;
       let y;
-      if (s) {
+      if (s && s.half) {
+        // At a shared desk the heads either side are a neighbour's: at the helper's feet, clear
+        // of the name tags of the row behind.
+        x = s.x * TILE + TILE - badge.width / 2;
+        y = (s.y + 1) * TILE - 6;
+      } else if (s) {
         const outside = s.x >= d.desk.x + d.desk.w; // the stool is to the right of the desk
         const cx = s.x * TILE + TILE / 2;
         x = outside ? cx + 5 : cx - 5 - badge.width;
@@ -6262,7 +7626,7 @@ class Renderer {
     if (f.lounge) this.drawLoungeBits(f, meta, x, y, tick);
     // A quiet desk: screen off, lamp off — whoever sat here went home.
     if (owner && owner.quiet) return;
-    if (meta.screen && (f.type === 'desk' || f.type === 'bigDesk')) this.drawScreen(x + meta.screen.x, y + meta.screen.y, meta.screen.w, meta.screen.h, owner, office, tick);
+    if (meta.screen && (f.type === 'desk' || f.type === 'bigDesk' || f.type === 'sharedPlace')) this.drawScreen(x + meta.screen.x, y + meta.screen.y, meta.screen.w, meta.screen.h, owner, office, tick);
     if (meta.led && owner) {
       const c = this.statusColor(owner, tick);
       if (c) {
@@ -6559,6 +7923,8 @@ class Renderer {
           }
         }
       } else if (a.target.kind === 'stool') {
+        // A stool between two chairs at a shared desk stands half a tile right of its tile.
+        if (a.target.half) x = a.target.x * TILE + TILE;
         y = a.target.y * TILE + TILE / 2 - 4;
         z = (a.target.y + 1) * TILE - 3;
       }
@@ -6781,15 +8147,20 @@ class Renderer {
     ctx.globalAlpha = 1;
   }
 
+  /** The open plan's smaller type (see LABEL_FONT_SM). */
+  get smallType() {
+    return Boolean(this.layout && this.layout.style === 'open');
+  }
+
   /** "Meow" for a moment after a click (text layer). */
   drawMeow(c, state) {
     if (!(state.now < c.meowUntil) || !this.catRect) return;
     const ctx = this.ctx;
     const s = this.scale;
     const text = state.t('cat_meow');
-    ctx.font = BUBBLE_FONT;
+    ctx.font = this.smallType ? BUBBLE_FONT_SM : BUBBLE_FONT;
     const w = Math.ceil(ctx.measureText(text).width) + 14;
-    const h = 22;
+    const h = this.smallType ? 20 : 22;
     const x = Math.round((this.catRect.x + this.catRect.w / 2) * s - w / 2);
     const y = Math.round(this.catRect.y * s - h - 6);
     this.chip(x, y, w, h, 11);
@@ -6823,7 +8194,7 @@ class Renderer {
     this.plaques = [];
     ctx.font = PLAQUE_FONT;
     for (const z of L.zones) {
-      if (z.kind !== 'room') continue;
+      if (z.kind !== 'room' || z.open) continue; // open plan: a name chip instead (drawLabels)
       const comp = state.model && state.model.entities.get(`companion:${z.team.companionId}`);
       const dot = comp ? this.statusColor(comp, state.reduced ? 0 : state.tick) || (comp.status === 'offline' ? th.status.offline : null) : null;
       const x = Math.round(z.x * TILE + 10);
@@ -6889,12 +8260,17 @@ class Renderer {
     this.labelRects = [];
     ctx.textBaseline = 'middle';
     // Zone labels: Cindy-style chips (elevated surface, hairline border, colour only in the dot).
-    ctx.font = LABEL_FONT;
+    ctx.font = this.smallType ? LABEL_FONT_SM : LABEL_FONT;
     ctx.textAlign = 'left';
     for (const z of L.zones) {
-      if (z.kind === 'room' || z.kind === 'lobby') continue;
+      if ((z.kind === 'room' && !z.open) || z.kind === 'lobby') continue;
+      if (z.kind === 'lounge' && L.style === 'open') continue; // open plan: no names on the lounges (owner, 2026-12-08)
       let text = '';
-      if (z.kind === 'lounge') text = t(loungeKey(z));
+      // Open plan: a buddy's name chip sits above their area like a project's, with their status in
+      // the dot (what the plaque's lamp showed).
+      const buddy = z.kind === 'room' ? state.model && state.model.entities.get(`companion:${z.team.companionId}`) : null;
+      if (z.kind === 'room') text = z.team.title;
+      else if (z.kind === 'lounge') text = t(loungeKey(z));
       else if (z.kind === 'team') text = z.team.title;
       else if (z.kind === 'standalone') text = t('team_standalone');
       else if (z.kind === 'remote') text = t('team_remote', { name: z.team.title });
@@ -6903,16 +8279,34 @@ class Renderer {
       // that does not fit is cut with an ellipsis, and the full name shows on hover (app.js).
       const full = text;
       const extra = z.overflow ? ' ' + t('more', { n: z.overflow }) : '';
-      const dot = null; // dots are reserved for status
+      // Dots are reserved for status: only a buddy's chip has one.
+      const dot = buddy ? this.statusColor(buddy, state.reduced ? 0 : state.tick) || (buddy.status === 'offline' ? th.status.offline : th.textSoft) : null;
       const dotW = dot ? 12 : 0;
-      const room = z.w * TILE * s - 8 - 16 - dotW - (extra ? ctx.measureText(extra).width : 0);
+      let h = this.smallType ? 18 : 20;
+      let x = z.x * TILE * s + 4 * s;
+      let y = z.y * TILE * s - h - 4;
+      let room = z.w * TILE * s - 8 - 16 - dotW - (extra ? ctx.measureText(extra).width : 0);
+      // Open plan (owner, 2026-12-08: "伙伴的名字也近一点", then the buddies at desks of three): a
+      // buddy's name is a plate on the front of their desk, right under them, as wide as their
+      // place and the tiles either side allow; a longer name is cut (the full name on hover).
+      let plate = null;
+      if (z.kind === 'room' && z.open) {
+        const own = [...L.desks.values()].find((d) => d.teamId === z.teamId && d.facing === 'down');
+        if (own) {
+          plate = own;
+          room = (3 * TILE - 6) * s - 16 - dotW;
+        }
+      }
       text = fitText(ctx, full, room);
       const tw = ctx.measureText(text + extra).width;
-      const h = 20;
       const w = Math.ceil(tw) + 16 + dotW;
-      let x = z.x * TILE * s + 4 * s;
-      const y = z.y * TILE * s - h - 4;
-      this.chip(x, y, w, h, 8);
+      if (plate) {
+        // A smaller plate on the desk's front panel (furniture.js buddyBench: rows 37–44).
+        h = 15;
+        x = Math.round((plate.desk.x + plate.desk.w / 2) * TILE * s - w / 2);
+        y = Math.round((plate.desk.y * TILE + 22) * s - h / 2);
+      }
+      this.chip(x, y, w, h, plate ? 6 : 8);
       if (dot) {
         ctx.fillStyle = dot;
         ctx.beginPath();
@@ -6950,18 +8344,22 @@ class Renderer {
     this.sentRects = new Map();
     const entities = state.model ? state.model.entities : null;
     if (!entities) return;
-    ctx.font = TAG_FONT;
+    ctx.font = this.smallType ? TAG_FONT_SM : TAG_FONT;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    for (const [id, d] of L.desks) {
+    const tagged = [...L.desks].filter(([id, d]) => {
       const e = entities.get(id);
-      if (!e || !e.delegatedById) continue;
-      const zone = L.zones.find((z) => z.teamId === d.teamId);
-      if (!showsSentTag(e, zone)) continue;
+      return e && e.delegatedById && showsSentTag(e, L.zones.find((z) => z.teamId === d.teamId));
+    });
+    for (const [id, d] of tagged) {
+      const e = entities.get(id);
       const room = L.zones.find((z) => z.kind === 'room' && z.team.companionId === e.delegatedById);
       const color = room ? lookFor(room.team.seed, 'companion', this.companionIndex.get(e.delegatedById) || 0).clothes : th.textSoft;
-      const h = 16;
-      const maxW = (DESK_CELL_W * TILE - 6) * s;
+      const h = this.smallType ? 15 : 16;
+      // A place at a shared desk is narrower: its tag may still take a desk's width when the
+      // places either side have none.
+      const crowded = d.cellW && tagged.some(([oid, od]) => oid !== id && od.desk.y === d.desk.y && Math.abs(od.desk.x - d.desk.x) < DESK_CELL_W);
+      const maxW = ((crowded ? d.cellW : DESK_CELL_W) * TILE - 6) * s;
       const fit = (name) => t('sentTag', { name });
       let text = fit(e.delegatedBy);
       const room4 = (txt) => Math.ceil(ctx.measureText(txt).width) + 24;
@@ -7014,6 +8412,12 @@ class Renderer {
     const th = this.theme;
     const taken = (this.labelRects || []).slice();
     for (const p of this.plaques || []) taken.push({ x: p.x * s - 2, y: p.y * s - 2, w: p.w * s + 4, h: p.h * s + 4 });
+    // Open plan: a "+N" badge sits at a helper's feet, right where the next row's tags go, and a
+    // tag may go under a chair, where the "X派" tags are.
+    if (this.layout.style === 'open') {
+      for (const pid of (this.foldRects || new Map()).keys()) taken.push(this.foldBox(pid));
+      for (const r of (this.sentRects || new Map()).values()) taken.push(r);
+    }
     const free = (r) => !taken.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
     const clampX = (x, w) => Math.max(4, Math.min(this.layout.w * TILE * s - w - 4, x));
     // People (sprites) are soft obstacles: bubbles try not to cover anyone.
@@ -7037,7 +8441,7 @@ class Renderer {
         const pin = (a) => (a.id === state.hoverId ? 0 : a.id === state.selectedId ? 1 : 2);
         return pin(p) - pin(q) || (prio[p.entity.status] ?? 3) - (prio[q.entity.status] ?? 3);
       });
-    ctx.font = TAG_FONT;
+    ctx.font = this.smallType ? TAG_FONT_SM : TAG_FONT;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     this.tagRects = new Map();
@@ -7045,7 +8449,7 @@ class Renderer {
       const e = a.entity;
       const full = e.kind === 'companion' ? e.name : fitChars(ctx, e.title || state.t('untitled'), 9);
       if (!full) continue;
-      const h = 18;
+      const h = this.smallType ? 16 : 18;
       const iconTop = a.iconRect ? a.iconRect.y : this.headTop(a);
       // Try the full tag, then a shorter one, above the marker; then beside it with a leader.
       let r = null;
@@ -7055,12 +8459,19 @@ class Renderer {
       // next to someone else (the hover card still names anyone).
       const onBreak = a.mode === 'activity';
       const pinned = state.hoverId === a.id || state.selectedId === a.id;
+      // Open plan, at a shared desk: the project's name is just above the first row's markers, so
+      // a tag that cannot go above its marker goes under the chair, in the aisle (under the "X派"
+      // tag when there is one), instead of out to the side over a neighbour's monitor.
+      const sd = !onBreak && a.mode === 'sitting' && a.target && a.target.kind === 'desk' ? this.layout.desks.get(a.id) : null;
+      const under = sd && sd.cellW ? Math.round(((sd.seat.y + 1) * TILE + 3) * s) : null;
       for (const candidate of [full, fitChars(ctx, full, 5)]) {
         const w = Math.ceil(ctx.measureText(candidate).width) + 20;
         const x = clampX(Math.round(a.screenX * s - w / 2), w);
         // 4 px above the marker: clear of the person's own icon (free() keeps a 3 px margin).
         const y = Math.round(iconTop * s - h - 4);
-        for (const rr of onBreak ? [{ x, y, w, h }] : [{ x, y, w, h }, { x, y: y - h - 3, w, h }]) {
+        const spots = onBreak ? [{ x, y, w, h }] : [{ x, y, w, h }, { x, y: y - h - 3, w, h }];
+        if (under != null) spots.push({ x, y: under, w, h }, { x, y: under + h + 3, w, h });
+        for (const rr of spots) {
           if (free(rr) && (!onBreak || pinned || clearOfPeople(rr, a.id))) {
             r = rr;
             name = candidate;
@@ -7116,7 +8527,7 @@ class Renderer {
       const d = this.layout.desks.get(id);
       if (!e || !d) continue;
       const pinned = id === state.hoverId || id === state.selectedId;
-      const h = 18;
+      const h = this.smallType ? 16 : 18;
       const cx = (d.desk.x + d.desk.w / 2) * TILE * s;
       const y = Math.round((d.desk.y * TILE - 19) * s - h - 2);
       let r = null;
@@ -7155,14 +8566,16 @@ class Renderer {
     }
     const bprio = { awaiting: 0, error: 1, say: 2, done: 3 };
     list.sort((p, q) => (bprio[p.b.kind] ?? 5) - (bprio[q.b.kind] ?? 5));
-    ctx.font = BUBBLE_FONT;
+    ctx.font = this.smallType ? BUBBLE_FONT_SM : BUBBLE_FONT;
+    const lineH = this.smallType ? 15 : 17;
+    const padY = this.smallType ? 5 : 6;
     for (const { a, b } of list) {
       // The narrow sidebar gets one-line bubbles: two lines there cover half the width and outshout
       // the "?" and "!" signs (the whole reply is in the hover card and the side panel).
       const maxW = this.layout.narrow ? 172 : BUBBLE_MAX_W;
       const lines = this.wrap(b.text, maxW - 24, this.layout.narrow ? 1 : 2);
       const w = Math.min(maxW, Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 24);
-      const h = lines.length * 17 + 12;
+      const h = lines.length * lineH + 2 * padY;
       const ax = a.screenX * s;
       const tag = this.tagRects.get(a.id);
       const anchorTop = tag ? tag.y : (a.iconRect ? a.iconRect.y : this.headTop(a)) * s;
@@ -7190,7 +8603,7 @@ class Renderer {
       const edge = b.kind === 'awaiting' ? th.status.awaiting : b.kind === 'error' ? th.status.error : b.kind === 'done' ? th.status.done : null;
       this.bubbleFrame(placed, ax, anchorTop, edge);
       ctx.fillStyle = th.bubbleText;
-      lines.forEach((l, i) => ctx.fillText(l, placed.x + 12, placed.y + 6 + 8.5 + i * 17));
+      lines.forEach((l, i) => ctx.fillText(l, placed.x + 12, placed.y + padY + lineH / 2 + 0.5 + i * lineH));
     }
   }
 
@@ -7974,6 +9387,7 @@ const { TIP_FOR, chipTip, statTip, placeTip } = (function () {
 /** The switches that have a tip, with the id of their tip element (aria-describedby). */
 const TIP_FOR = {
   arrangeToggle: 'arrangeTip',
+  styleToggle: 'styleTip',
   quietToggle: 'quietTip',
   xmasToggle: 'xmasTip',
   demoToggle: 'demoTip',
@@ -7982,7 +9396,7 @@ const TIP_FOR = {
 
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown switch.
- * `s` is the current state: { hideQuiet, hidden, xmas, demo, arranging, arranged }.
+ * `s` is the current state: { hideQuiet, hidden, xmas, demo, open, arranging, arranged }.
  */
 function chipTip(id, s, t) {
   switch (id) {
@@ -7992,6 +9406,13 @@ function chipTip(id, s, t) {
         body: t('tip_hideQuiet'),
         now: !s.hideQuiet ? t('tip_now_allShown') : s.hidden ? t('tip_now_hidden', { n: s.hidden }) : t('tip_now_hiddenNone'),
         click: s.hideQuiet ? t('tip_click_showQuiet') : t('tip_click_hideQuiet'),
+      };
+    case 'styleToggle':
+      return {
+        title: t('openPlan'),
+        body: t('tip_openPlan'),
+        now: s.open ? t('tip_now_openPlan') : t('tip_now_rooms'),
+        click: s.open ? t('tip_click_rooms') : t('tip_click_openPlan'),
       };
     case 'xmasToggle':
       return {
@@ -8114,7 +9535,7 @@ return { readKv, updateKv, pageLocks };
 })();
 
 // ---- app.js ----
-const { CHANNEL_NAME, plainReply, detectDark, readTokens, validLogicMessage, pillClass, App, boot } = (function () {
+const { CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, detectDark, readTokens, validLogicMessage, pillClass, App, boot } = (function () {
 // Page controller: data source (logic page over BroadcastChannel, or demo), status bar, hover
 // card, click → one-sentence bubble, side panel with "open in Cindy", theme and preferences,
 // and the 8 fps loop. Rendering itself lives in render.js.
@@ -8156,6 +9577,58 @@ function plainReply(text) {
 }
 const HEARTBEAT_MS = 5000;
 const PREF_KEYS = ['xmas', 'demo', 'hideQuiet'];
+// One-time notes, kept by id once shown; only these ids are stored.
+const NEWS_IDS = ['openPlan'];
+
+function validSeen(x) {
+  return Array.isArray(x) ? NEWS_IDS.filter((id) => x.includes(id)) : [];
+}
+
+/**
+ * The one-time note to show when the office opens, if any: the new office style (owner,
+ * 2026-12-08: "选过的用户能在进去后提示有新样式吗，只提示一次，类似引导的功能"), in Cindy (not in the
+ * standalone preview), until it has been shown once.
+ */
+function newsToShow(prefs, mode) {
+  return mode === 'plugin' && !validSeen(prefs && prefs.seen).includes('openPlan') ? 'openPlan' : null;
+}
+
+/**
+ * The owner's saved preferences read back over `defaults`, every value checked (anything odd keeps
+ * the default): the three switches, the order of rooms and areas (arrange.js), the language once
+ * picked, and the office style (officeStyle(): the open plan unless 'rooms' was picked) with
+ * `styleChosen`, whether the owner ever picked one with the switch, and the one-time notes
+ * already shown (`seen`).
+ */
+function prefsFromStore(stored, defaults) {
+  const s = stored && typeof stored === 'object' ? stored : {};
+  const prefs = { ...defaults };
+  for (const k of PREF_KEYS) if (typeof s[k] === 'boolean') prefs[k] = s[k];
+  // Only well-formed block keys (short hashes, no paths), at most 100 of them.
+  prefs.order = validateOrder(s.order);
+  prefs.lang = s.lang === 'zh-CN' || s.lang === 'en' ? s.lang : null;
+  prefs.style = officeStyle(s.style);
+  prefs.styleChosen = s.style === 'open' || s.style === 'rooms';
+  prefs.seen = validSeen(s.seen);
+  return prefs;
+}
+
+/**
+ * What is saved: the switches, the order, the language once picked (not picked: follow Cindy) and
+ * the office style only once the owner has picked one with the switch (owner, 2026-12-08: the open
+ * plan became the default; had the style been saved for everyone, those who never chose would
+ * have kept the old one), so a change of the default reaches everyone who has not chosen.
+ */
+function prefsToStore(prefs) {
+  const data = {};
+  for (const k of PREF_KEYS) data[k] = prefs[k];
+  data.order = validateOrder(prefs.order);
+  data.lang = prefs.lang || undefined;
+  if (prefs.styleChosen) data.style = officeStyle(prefs.style);
+  const seen = validSeen(prefs.seen);
+  if (seen.length) data.seen = seen;
+  return data;
+}
 
 function $(id) {
   return document.getElementById(id);
@@ -8312,9 +9785,10 @@ class App {
     this.fixedSnapshot = opts.snapshot || null; // standalone: render a given snapshot instead of demo
     this.lang = 'zh-CN';
     this.t = makeT(this.lang);
-    // Three switches, the owner's order of blocks (arrange.js) and the interface language the
-    // owner picked (null: follow Cindy); nothing else is saved.
-    this.prefs = { xmas: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null };
+    // Three switches, the owner's order of blocks (arrange.js), the interface language the owner
+    // picked (null: follow Cindy) and the office style (the open plan until the owner picks one);
+    // nothing else is saved (prefsToStore).
+    this.prefs = { xmas: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
     // Arrange mode: picked block, the drag in progress and where it would land.
     this.arrange = { on: false, sel: null, drag: null, drop: null };
     this.tipId = null; // the top-bar switch whose tip is showing
@@ -8363,6 +9837,8 @@ class App {
     } else if (this.prefs.demo || this.mode === 'standalone') this._useDemo();
     this._resize();
     this._loop();
+    // The new office style, said once, a moment after the office shows.
+    if (newsToShow(this.prefs, this.mode)) this.newsTimer = setTimeout(() => this._showStyleNews(), 1500);
   }
 
   /**
@@ -8436,18 +9912,12 @@ class App {
         stored = JSON.parse(localStorage.getItem('office-buddies-prefs') || '{}');
       } catch (_) { stored = {}; }
     }
-    for (const k of PREF_KEYS) if (typeof stored[k] === 'boolean') this.prefs[k] = stored[k];
-    // Only well-formed block keys (short hashes, no paths), at most 100 of them.
-    this.prefs.order = validateOrder(stored.order);
-    this.prefs.lang = stored.lang === 'zh-CN' || stored.lang === 'en' ? stored.lang : null;
+    this.prefs = prefsFromStore(stored, this.prefs);
     if (this.mode === 'standalone') this.prefs.demo = true;
   }
 
   async _savePrefs() {
-    const data = {};
-    for (const k of PREF_KEYS) data[k] = this.prefs[k];
-    data.order = validateOrder(this.prefs.order);
-    data.lang = this.prefs.lang || undefined; // not picked yet: follow Cindy
+    const data = prefsToStore(this.prefs);
     if (this.mode === 'plugin') {
       // The same /kv object also keeps the logic page's "who sent this task" results: change only
       // these fields, under the lock the plugin's pages share.
@@ -8495,6 +9965,7 @@ class App {
       this._resize();
       this._fitTopbar();
       if (this.tipId) this._placeTip();
+      if (this.newsOpen) this._placeStyleNews();
     });
     if (window.ResizeObserver) new ResizeObserver(() => this._resize()).observe($('stage'));
     document.addEventListener('visibilitychange', () => {
@@ -8535,6 +10006,22 @@ class App {
       this._freshOffice();
       if (this.prefs.demo) this._useDemo();
       else this._useLive();
+      this._renderChrome();
+    });
+    $('styleNewsOk').addEventListener('click', () => this._closeStyleNews());
+    // A click anywhere else closes the note too (the switch itself switches and closes it).
+    document.addEventListener('pointerdown', (ev) => {
+      if (this.newsOpen && !$('styleNews').contains(ev.target) && !$('styleToggle').contains(ev.target)) this._closeStyleNews();
+    }, true);
+    $('styleToggle').addEventListener('click', () => {
+      this._closeStyleNews();
+      this.prefs.style = this.prefs.style === 'open' ? 'rooms' : 'open';
+      this.prefs.styleChosen = true; // from now on the owner's choice is kept
+      this._savePrefs();
+      // Another floor plan: a fresh office (everyone already at a desk or in the lounge, as on
+      // first open), like switching to demo data, instead of the whole cast walking across.
+      this._freshOffice();
+      if (this.snapshot) this._ingest(this.snapshot);
       this._renderChrome();
     });
     $('xmasToggle').addEventListener('click', () => {
@@ -8611,13 +10098,13 @@ class App {
     // Rebuild the floor plan only when the teams, the window or the owner's order changed. The
     // building is as tall as what is in it; a taller window simply shows the page below it.
     const v = this.viewport;
-    const teamsSig = layoutSignature(model.teams, 0, this.prefs.order);
+    const teamsSig = layoutSignature(model.teams, 0, this.prefs.order) + '|' + this.prefs.style;
     const viewKey = `${v.cw}x${v.ch}@${v.dpr}`;
     if (!this.layout || teamsSig !== this.teamsSig || viewKey !== this.viewKey) {
       this.teamsSig = teamsSig;
       this.viewKey = viewKey;
       const pick = this._chooseScale();
-      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this.prefs.order });
+      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this.prefs.order, style: this.prefs.style });
       if (!this.layout || next.signature !== this.layout.signature || pick.scale !== this.scale) {
         this.scale = pick.scale;
         this.widthTiles = pick.widthTiles;
@@ -8914,6 +10401,12 @@ class App {
       if ($('quietNoteText').textContent !== txt) $('quietNoteText').textContent = txt;
       if ($('quietShow').textContent !== t('showQuiet')) $('quietShow').textContent = t('showQuiet');
     }
+    // Office style: an open floor plan (on) or a room for each buddy (off).
+    const so = $('styleToggle');
+    const plan = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M4.25 6.25h2.5M9.25 6.25h2.5M4.25 10.25h2.5M9.25 10.25h2.5"/></svg>';
+    setHtml(so, `${plan}<span class="chip-label">${this._esc(t('openPlan'))}</span>`);
+    so.setAttribute('aria-pressed', String(this.prefs.style === 'open'));
+    so.setAttribute('aria-label', t('openPlan'));
     const x = $('xmasToggle');
     x.hidden = !isDecember(new Date());
     const flake = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.6 8 4.2l1.8-1.6M6.2 13.4 8 11.8l1.8 1.6"/></svg>';
@@ -8954,6 +10447,7 @@ class App {
       hidden: hidden ?? (this.prefs.hideQuiet && this.model ? this.model.hiddenTeams : 0),
       xmas: this.prefs.xmas,
       demo: this.prefs.demo,
+      open: this.prefs.style === 'open',
       arranging: this.arrange.on,
       arranged: this.prefs.order.length > 0,
     };
@@ -9001,6 +10495,10 @@ class App {
       setHtml(this._tipEl(btn.getAttribute('data-tip')), this._tipHtml(tip));
     }
     if (this.tipId) this._placeTip();
+    if (this.newsOpen) {
+      this._renderStyleNews();
+      this._placeStyleNews();
+    }
   }
 
   _bindTips() {
@@ -9031,9 +10529,10 @@ class App {
       if (b) this._hideTip(b.getAttribute('data-tip'));
     });
     document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape' && (this.tipId || this.labelTipKey)) {
+      if (ev.key === 'Escape' && (this.tipId || this.labelTipKey || this.newsOpen)) {
         this._hideTip();
         this._hideLabelTip();
+        this._closeStyleNews();
         ev.stopPropagation();
       }
     }, true);
@@ -9043,12 +10542,63 @@ class App {
     });
   }
 
+  /**
+   * The new office style, said once: a note under the style switch the first time the office
+   * opens after the update, saying what the open plan is and how to switch to it or back, with the
+   * switch lit up. It counts as seen as soon as it shows, so it never comes back; it closes with
+   * its button, the switch itself, Esc or a click elsewhere.
+   */
+  _showStyleNews() {
+    const btn = $('styleToggle');
+    const el = $('styleNews');
+    if (!btn || !el || btn.hidden || this.newsOpen) return;
+    this._hideTip();
+    if (!this.prefs.seen.includes('openPlan')) {
+      this.prefs.seen = [...this.prefs.seen, 'openPlan'];
+      this._savePrefs();
+    }
+    this.newsOpen = true;
+    this._renderStyleNews();
+    el.hidden = false;
+    btn.classList.add('is-news');
+    this._placeStyleNews();
+  }
+
+  _renderStyleNews() {
+    const t = this.t;
+    $('styleNewsTitle').textContent = t('news_openPlan_title');
+    $('styleNewsBody').textContent = t(this.prefs.style === 'open' ? 'news_openPlan_open' : 'news_openPlan_rooms');
+    $('styleNewsOk').textContent = t('news_ok');
+  }
+
+  _placeStyleNews() {
+    const btn = $('styleToggle');
+    const el = $('styleNews');
+    if (!btn || !el || btn.hidden) return this._closeStyleNews();
+    const a = btn.getBoundingClientRect();
+    const view = { w: document.documentElement.clientWidth || window.innerWidth, h: window.innerHeight };
+    const place = placeTip({ anchor: { x: a.left, y: a.top, w: a.width, h: a.height }, tip: { w: el.offsetWidth, h: el.offsetHeight }, view, gap: 10 });
+    el.dataset.side = place.side;
+    el.style.setProperty('--tip-arrow', place.arrow + 'px');
+    el.style.left = place.x + 'px';
+    el.style.top = place.y + 'px';
+  }
+
+  _closeStyleNews() {
+    clearTimeout(this.newsTimer);
+    if (!this.newsOpen) return;
+    this.newsOpen = false;
+    $('styleNews').hidden = true;
+    $('styleToggle').classList.remove('is-news');
+  }
+
   _tipButton(id) {
     return id ? document.querySelector(`#topbar [data-tip="${id}"]`) : null;
   }
 
   _showTip(id) {
     clearTimeout(this.tipTimer);
+    if (this.newsOpen && id === 'styleTip') return; // the note already says it
     const btn = this._tipButton(id);
     if (!btn || btn.hidden) return;
     if (this.tipId && this.tipId !== id) this._hideTip();
@@ -9378,7 +10928,7 @@ class App {
 
   _teamTitle(team) {
     const t = this.t;
-    if (team.kind === 'companion') return t('team_companion', { name: team.title });
+    if (team.kind === 'companion') return t(this.prefs.style === 'open' ? 'team_companion_open' : 'team_companion', { name: team.title }); // open plan: a desk, not a room
     if (team.kind === 'standalone') return t('team_standalone');
     if (team.kind === 'remote') return t('team_remote', { name: team.title });
     return team.title;
@@ -9568,7 +11118,7 @@ class App {
     if (!this.trialRows || this.trialRows.sig !== this.layout.signature) this.trialRows = { sig: this.layout.signature, map: new Map() };
     const cache = this.trialRows.map;
     if (!cache.has(sig)) {
-      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order });
+      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style });
       cache.set(sig, rowOutcome(L.zones, key, target));
     }
     return cache.get(sig);
@@ -9853,8 +11403,8 @@ function boot(opts = {}) {
   return app;
 }
 
-return { CHANNEL_NAME, plainReply, detectDark, readTokens, validLogicMessage, pillClass, App, boot };
+return { CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, detectDark, readTokens, validLogicMessage, pillClass, App, boot };
 })();
 
-root.CindyOffice = { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, createSearch, findPath, PathPlanner, resolveLang, makeT, hasString, LANGS, stringKeys, STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, needsOwner, attentionList, friendlyRequestTitle, describeEntity, MAX_ORDER, blockKey, validateOrder, mergeOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome, DESK_CELL_W, DESK_CELL_H, WALL_FACE, OUTER_WALL, LOUNGE_H, LOUNGE_WALL, LOUNGE_MAX_W, loungeSplit, loungeStations, assignSeats, buildLayout, layoutSignature, planHelpers, foldStatus, THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex, parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintCat, bufferToCanvas, SpriteCache, T, paintHeldGuitar, paintWreath, paintFurniture, FLAT_TYPES, TILE, TICK_MS, desiredPlace, Office, MAX_BACKING_PX, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxEllipse, showsSentTag, iconFor, loungeKey, blockName, Renderer, demoSnapshot, overlaps, placeCard, TIP_FOR, chipTip, statTip, placeTip, readKv, updateKv, pageLocks, CHANNEL_NAME, plainReply, detectDark, readTokens, validLogicMessage, pillClass, App, boot };
+root.CindyOffice = { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, createSearch, findPath, PathPlanner, resolveLang, makeT, hasString, LANGS, stringKeys, STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, needsOwner, attentionList, friendlyRequestTitle, describeEntity, MAX_ORDER, blockKey, validateOrder, mergeOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome, DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, assignSeats, officeStyle, buildLayout, layoutSignature, planHelpers, foldStatus, THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex, GLASS_TINTS, glassOf, sunTimes, skyAt, parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintCat, bufferToCanvas, SpriteCache, T, BENCH_DROP, paintHeldGuitar, paintWreath, paintFurniture, FLAT_TYPES, TILE, TICK_MS, desiredPlace, Office, MAX_BACKING_PX, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxEllipse, showsSentTag, iconFor, loungeKey, blockName, Renderer, demoSnapshot, overlaps, placeCard, TIP_FOR, chipTip, statTip, placeTip, readKv, updateKv, pageLocks, CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, detectDark, readTokens, validLogicMessage, pillClass, App, boot };
 })(typeof self !== 'undefined' ? self : globalThis);

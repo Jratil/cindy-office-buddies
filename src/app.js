@@ -6,7 +6,7 @@ import { truncateText, formatDuration, formatAgo, isDecember, xmasOn } from './u
 import { makeT, resolveLang, hasString } from './i18n.js';
 import { buildModel, attentionList, STATUSES } from './model.js';
 import { describeEntity, friendlyRequestTitle } from './oneliner.js';
-import { buildLayout, layoutSignature } from './layout.js';
+import { buildLayout, layoutSignature, officeStyle } from './layout.js';
 import { THEMES, themeWithTokens } from './palette.js';
 import { Office, TICK_MS, TILE } from './behavior.js';
 import { demoSnapshot } from './demo.js';
@@ -39,6 +39,58 @@ export function plainReply(text) {
 }
 const HEARTBEAT_MS = 5000;
 const PREF_KEYS = ['xmas', 'demo', 'hideQuiet'];
+// One-time notes, kept by id once shown; only these ids are stored.
+const NEWS_IDS = ['openPlan'];
+
+function validSeen(x) {
+  return Array.isArray(x) ? NEWS_IDS.filter((id) => x.includes(id)) : [];
+}
+
+/**
+ * The one-time note to show when the office opens, if any: the new office style (owner,
+ * 2026-12-08: "选过的用户能在进去后提示有新样式吗，只提示一次，类似引导的功能"), in Cindy (not in the
+ * standalone preview), until it has been shown once.
+ */
+export function newsToShow(prefs, mode) {
+  return mode === 'plugin' && !validSeen(prefs && prefs.seen).includes('openPlan') ? 'openPlan' : null;
+}
+
+/**
+ * The owner's saved preferences read back over `defaults`, every value checked (anything odd keeps
+ * the default): the three switches, the order of rooms and areas (arrange.js), the language once
+ * picked, and the office style (officeStyle(): the open plan unless 'rooms' was picked) with
+ * `styleChosen`, whether the owner ever picked one with the switch, and the one-time notes
+ * already shown (`seen`).
+ */
+export function prefsFromStore(stored, defaults) {
+  const s = stored && typeof stored === 'object' ? stored : {};
+  const prefs = { ...defaults };
+  for (const k of PREF_KEYS) if (typeof s[k] === 'boolean') prefs[k] = s[k];
+  // Only well-formed block keys (short hashes, no paths), at most 100 of them.
+  prefs.order = validateOrder(s.order);
+  prefs.lang = s.lang === 'zh-CN' || s.lang === 'en' ? s.lang : null;
+  prefs.style = officeStyle(s.style);
+  prefs.styleChosen = s.style === 'open' || s.style === 'rooms';
+  prefs.seen = validSeen(s.seen);
+  return prefs;
+}
+
+/**
+ * What is saved: the switches, the order, the language once picked (not picked: follow Cindy) and
+ * the office style only once the owner has picked one with the switch (owner, 2026-12-08: the open
+ * plan became the default; had the style been saved for everyone, those who never chose would
+ * have kept the old one), so a change of the default reaches everyone who has not chosen.
+ */
+export function prefsToStore(prefs) {
+  const data = {};
+  for (const k of PREF_KEYS) data[k] = prefs[k];
+  data.order = validateOrder(prefs.order);
+  data.lang = prefs.lang || undefined;
+  if (prefs.styleChosen) data.style = officeStyle(prefs.style);
+  const seen = validSeen(prefs.seen);
+  if (seen.length) data.seen = seen;
+  return data;
+}
 
 function $(id) {
   return document.getElementById(id);
@@ -195,9 +247,10 @@ export class App {
     this.fixedSnapshot = opts.snapshot || null; // standalone: render a given snapshot instead of demo
     this.lang = 'zh-CN';
     this.t = makeT(this.lang);
-    // Three switches, the owner's order of blocks (arrange.js) and the interface language the
-    // owner picked (null: follow Cindy); nothing else is saved.
-    this.prefs = { xmas: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null };
+    // Three switches, the owner's order of blocks (arrange.js), the interface language the owner
+    // picked (null: follow Cindy) and the office style (the open plan until the owner picks one);
+    // nothing else is saved (prefsToStore).
+    this.prefs = { xmas: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
     // Arrange mode: picked block, the drag in progress and where it would land.
     this.arrange = { on: false, sel: null, drag: null, drop: null };
     this.tipId = null; // the top-bar switch whose tip is showing
@@ -246,6 +299,8 @@ export class App {
     } else if (this.prefs.demo || this.mode === 'standalone') this._useDemo();
     this._resize();
     this._loop();
+    // The new office style, said once, a moment after the office shows.
+    if (newsToShow(this.prefs, this.mode)) this.newsTimer = setTimeout(() => this._showStyleNews(), 1500);
   }
 
   /**
@@ -319,18 +374,12 @@ export class App {
         stored = JSON.parse(localStorage.getItem('office-buddies-prefs') || '{}');
       } catch (_) { stored = {}; }
     }
-    for (const k of PREF_KEYS) if (typeof stored[k] === 'boolean') this.prefs[k] = stored[k];
-    // Only well-formed block keys (short hashes, no paths), at most 100 of them.
-    this.prefs.order = validateOrder(stored.order);
-    this.prefs.lang = stored.lang === 'zh-CN' || stored.lang === 'en' ? stored.lang : null;
+    this.prefs = prefsFromStore(stored, this.prefs);
     if (this.mode === 'standalone') this.prefs.demo = true;
   }
 
   async _savePrefs() {
-    const data = {};
-    for (const k of PREF_KEYS) data[k] = this.prefs[k];
-    data.order = validateOrder(this.prefs.order);
-    data.lang = this.prefs.lang || undefined; // not picked yet: follow Cindy
+    const data = prefsToStore(this.prefs);
     if (this.mode === 'plugin') {
       // The same /kv object also keeps the logic page's "who sent this task" results: change only
       // these fields, under the lock the plugin's pages share.
@@ -378,6 +427,7 @@ export class App {
       this._resize();
       this._fitTopbar();
       if (this.tipId) this._placeTip();
+      if (this.newsOpen) this._placeStyleNews();
     });
     if (window.ResizeObserver) new ResizeObserver(() => this._resize()).observe($('stage'));
     document.addEventListener('visibilitychange', () => {
@@ -418,6 +468,22 @@ export class App {
       this._freshOffice();
       if (this.prefs.demo) this._useDemo();
       else this._useLive();
+      this._renderChrome();
+    });
+    $('styleNewsOk').addEventListener('click', () => this._closeStyleNews());
+    // A click anywhere else closes the note too (the switch itself switches and closes it).
+    document.addEventListener('pointerdown', (ev) => {
+      if (this.newsOpen && !$('styleNews').contains(ev.target) && !$('styleToggle').contains(ev.target)) this._closeStyleNews();
+    }, true);
+    $('styleToggle').addEventListener('click', () => {
+      this._closeStyleNews();
+      this.prefs.style = this.prefs.style === 'open' ? 'rooms' : 'open';
+      this.prefs.styleChosen = true; // from now on the owner's choice is kept
+      this._savePrefs();
+      // Another floor plan: a fresh office (everyone already at a desk or in the lounge, as on
+      // first open), like switching to demo data, instead of the whole cast walking across.
+      this._freshOffice();
+      if (this.snapshot) this._ingest(this.snapshot);
       this._renderChrome();
     });
     $('xmasToggle').addEventListener('click', () => {
@@ -494,13 +560,13 @@ export class App {
     // Rebuild the floor plan only when the teams, the window or the owner's order changed. The
     // building is as tall as what is in it; a taller window simply shows the page below it.
     const v = this.viewport;
-    const teamsSig = layoutSignature(model.teams, 0, this.prefs.order);
+    const teamsSig = layoutSignature(model.teams, 0, this.prefs.order) + '|' + this.prefs.style;
     const viewKey = `${v.cw}x${v.ch}@${v.dpr}`;
     if (!this.layout || teamsSig !== this.teamsSig || viewKey !== this.viewKey) {
       this.teamsSig = teamsSig;
       this.viewKey = viewKey;
       const pick = this._chooseScale();
-      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this.prefs.order });
+      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this.prefs.order, style: this.prefs.style });
       if (!this.layout || next.signature !== this.layout.signature || pick.scale !== this.scale) {
         this.scale = pick.scale;
         this.widthTiles = pick.widthTiles;
@@ -797,6 +863,12 @@ export class App {
       if ($('quietNoteText').textContent !== txt) $('quietNoteText').textContent = txt;
       if ($('quietShow').textContent !== t('showQuiet')) $('quietShow').textContent = t('showQuiet');
     }
+    // Office style: an open floor plan (on) or a room for each buddy (off).
+    const so = $('styleToggle');
+    const plan = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M4.25 6.25h2.5M9.25 6.25h2.5M4.25 10.25h2.5M9.25 10.25h2.5"/></svg>';
+    setHtml(so, `${plan}<span class="chip-label">${this._esc(t('openPlan'))}</span>`);
+    so.setAttribute('aria-pressed', String(this.prefs.style === 'open'));
+    so.setAttribute('aria-label', t('openPlan'));
     const x = $('xmasToggle');
     x.hidden = !isDecember(new Date());
     const flake = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.6 8 4.2l1.8-1.6M6.2 13.4 8 11.8l1.8 1.6"/></svg>';
@@ -837,6 +909,7 @@ export class App {
       hidden: hidden ?? (this.prefs.hideQuiet && this.model ? this.model.hiddenTeams : 0),
       xmas: this.prefs.xmas,
       demo: this.prefs.demo,
+      open: this.prefs.style === 'open',
       arranging: this.arrange.on,
       arranged: this.prefs.order.length > 0,
     };
@@ -884,6 +957,10 @@ export class App {
       setHtml(this._tipEl(btn.getAttribute('data-tip')), this._tipHtml(tip));
     }
     if (this.tipId) this._placeTip();
+    if (this.newsOpen) {
+      this._renderStyleNews();
+      this._placeStyleNews();
+    }
   }
 
   _bindTips() {
@@ -914,9 +991,10 @@ export class App {
       if (b) this._hideTip(b.getAttribute('data-tip'));
     });
     document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape' && (this.tipId || this.labelTipKey)) {
+      if (ev.key === 'Escape' && (this.tipId || this.labelTipKey || this.newsOpen)) {
         this._hideTip();
         this._hideLabelTip();
+        this._closeStyleNews();
         ev.stopPropagation();
       }
     }, true);
@@ -926,12 +1004,63 @@ export class App {
     });
   }
 
+  /**
+   * The new office style, said once: a note under the style switch the first time the office
+   * opens after the update, saying what the open plan is and how to switch to it or back, with the
+   * switch lit up. It counts as seen as soon as it shows, so it never comes back; it closes with
+   * its button, the switch itself, Esc or a click elsewhere.
+   */
+  _showStyleNews() {
+    const btn = $('styleToggle');
+    const el = $('styleNews');
+    if (!btn || !el || btn.hidden || this.newsOpen) return;
+    this._hideTip();
+    if (!this.prefs.seen.includes('openPlan')) {
+      this.prefs.seen = [...this.prefs.seen, 'openPlan'];
+      this._savePrefs();
+    }
+    this.newsOpen = true;
+    this._renderStyleNews();
+    el.hidden = false;
+    btn.classList.add('is-news');
+    this._placeStyleNews();
+  }
+
+  _renderStyleNews() {
+    const t = this.t;
+    $('styleNewsTitle').textContent = t('news_openPlan_title');
+    $('styleNewsBody').textContent = t(this.prefs.style === 'open' ? 'news_openPlan_open' : 'news_openPlan_rooms');
+    $('styleNewsOk').textContent = t('news_ok');
+  }
+
+  _placeStyleNews() {
+    const btn = $('styleToggle');
+    const el = $('styleNews');
+    if (!btn || !el || btn.hidden) return this._closeStyleNews();
+    const a = btn.getBoundingClientRect();
+    const view = { w: document.documentElement.clientWidth || window.innerWidth, h: window.innerHeight };
+    const place = placeTip({ anchor: { x: a.left, y: a.top, w: a.width, h: a.height }, tip: { w: el.offsetWidth, h: el.offsetHeight }, view, gap: 10 });
+    el.dataset.side = place.side;
+    el.style.setProperty('--tip-arrow', place.arrow + 'px');
+    el.style.left = place.x + 'px';
+    el.style.top = place.y + 'px';
+  }
+
+  _closeStyleNews() {
+    clearTimeout(this.newsTimer);
+    if (!this.newsOpen) return;
+    this.newsOpen = false;
+    $('styleNews').hidden = true;
+    $('styleToggle').classList.remove('is-news');
+  }
+
   _tipButton(id) {
     return id ? document.querySelector(`#topbar [data-tip="${id}"]`) : null;
   }
 
   _showTip(id) {
     clearTimeout(this.tipTimer);
+    if (this.newsOpen && id === 'styleTip') return; // the note already says it
     const btn = this._tipButton(id);
     if (!btn || btn.hidden) return;
     if (this.tipId && this.tipId !== id) this._hideTip();
@@ -1261,7 +1390,7 @@ export class App {
 
   _teamTitle(team) {
     const t = this.t;
-    if (team.kind === 'companion') return t('team_companion', { name: team.title });
+    if (team.kind === 'companion') return t(this.prefs.style === 'open' ? 'team_companion_open' : 'team_companion', { name: team.title }); // open plan: a desk, not a room
     if (team.kind === 'standalone') return t('team_standalone');
     if (team.kind === 'remote') return t('team_remote', { name: team.title });
     return team.title;
@@ -1451,7 +1580,7 @@ export class App {
     if (!this.trialRows || this.trialRows.sig !== this.layout.signature) this.trialRows = { sig: this.layout.signature, map: new Map() };
     const cache = this.trialRows.map;
     if (!cache.has(sig)) {
-      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order });
+      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style });
       cache.set(sig, rowOutcome(L.zones, key, target));
     }
     return cache.get(sig);

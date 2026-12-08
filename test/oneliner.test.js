@@ -57,8 +57,8 @@ test("a buddy's state from an IM chat says which chat", () => {
 test('a reply that already says it is done is not prefixed with another "done"', () => {
   const s = describeEntity({ kind: 'companion', status: 'done', reply: { firstLine: '已完成：博客草稿写好了' } }, { now: NOW });
   assert.equal(s, '博客草稿写好了');
-  const real = describeEntity({ kind: 'companion', status: 'done', reply: { firstLine: '「像素办公室插件」做完了：测试 96 项全过，打包没报错' } }, { now: NOW });
-  assert.equal(real, '「像素办公室插件」做完了：测试 96 项全过，打包没报错');
+  const real = describeEntity({ kind: 'companion', status: 'done', reply: { firstLine: '「像素小人走路动画」做完了：测试 96 项全过，打包没报错' } }, { now: NOW });
+  assert.equal(real, '「像素小人走路动画」做完了：测试 96 项全过，打包没报错');
   assert.ok(!/做完了.*做完了/.test(real));
   const en = describeEntity({ kind: 'task', status: 'done', reply: { firstLine: 'Done — tests pass' } }, { now: NOW, lang: 'en' });
   assert.equal(en, 'Done: tests pass');

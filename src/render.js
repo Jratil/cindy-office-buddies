@@ -5,19 +5,26 @@
 import { hashStr, makeRng, truncateText } from './util.js';
 import { lookFor, mixHex } from './palette.js';
 import { paintCharacter, paintStatusIcon, paintPhaseIcon, paintFoldBadge, paintLeisureIcon, paintCat, SpriteCache, PixelBuffer, greyLook, CHAR_W, CHAR_H, CHAR_FOOT_Y } from './sprites.js';
-import { paintFurniture, paintWreath, paintHeldGuitar, FLAT_TYPES } from './furniture.js';
+import { paintFurniture, paintWreath, paintHeldGuitar, FLAT_TYPES, BENCH_DROP } from './furniture.js';
 import { TILE } from './behavior.js';
 import { dropTarget, tierOfKey } from './arrange.js';
 import { foldStatus } from './helpers.js';
-import { DESK_CELL_W, LOUNGE_WALL, OUTER_WALL } from './layout.js';
+import { DESK_CELL_W, LOUNGE_WALL, OUTER_WALL, WALL_FACE } from './layout.js';
+import { skyAt, glassOf } from './sky.js';
 
 const SIT_UP_DY = -10; // seated (back view) characters sit up into the desk row; heads stay clear of the monitor stand
 const SIT_DOWN_DY = -6; // companions seated behind their desk
 const FOOT = 10; // feet sit this far below the tile centre
-const LABEL_FONT = '500 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-const PLAQUE_FONT = '500 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-const TAG_FONT = '500 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-const BUBBLE_FONT = '12px -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+const LABEL_FONT = `500 11px ${FONT_FAMILY}`;
+const PLAQUE_FONT = `500 11px ${FONT_FAMILY}`;
+const TAG_FONT = `500 11px ${FONT_FAMILY}`;
+const BUBBLE_FONT = `12px ${FONT_FAMILY}`;
+// Open plan (owner, 2026-12-08: "项目的名称和伙伴的名称字体可以再调小一点点，包括每个人头上展示消息时的字体
+// 也调小一点点"): names, tags and speech bubbles a pixel smaller, their chips a little lower.
+const LABEL_FONT_SM = `500 10px ${FONT_FAMILY}`;
+const TAG_FONT_SM = `500 10px ${FONT_FAMILY}`;
+const BUBBLE_FONT_SM = `11px ${FONT_FAMILY}`;
 const BUBBLE_MAX_W = 200;
 
 /** Backing-store budget (device pixels) for the office canvas. */
@@ -196,7 +203,7 @@ export function loungeKey(z) {
 export function blockName(z, t) {
   if (!z) return '';
   if (z.kind === 'lounge') return t(loungeKey(z));
-  if (z.kind === 'room') return t('team_companion', { name: z.team.title });
+  if (z.kind === 'room') return t(z.open ? 'team_companion_open' : 'team_companion', { name: z.team.title }); // open plan: a desk, not a room
   if (z.kind === 'standalone') return t('team_standalone');
   if (z.kind === 'remote') return t('team_remote', { name: z.team.title });
   return z.team ? z.team.title : '';
@@ -302,7 +309,9 @@ export class Renderer {
 
   furnitureSprite(f) {
     const th = this.theme;
-    const key = `f|${f.type}|${f.facing || ''}|${f.variant || 0}|${f.color || ''}|${th.name}`;
+    // A shared desk (open plan) is painted whole: its length and taken places are part of it.
+    const shape = f.type === 'sharedDesk' ? `|${f.w}|${f.seats || 1}|${f.mask || ''}` : f.type === 'planterDivider' ? `|${f.h}` : f.type === 'buddyBench' ? `|${f.w}|${f.key || ''}` : '';
+    const key = `f|${f.type}|${f.facing || ''}|${f.variant || 0}|${f.color || ''}${shape}|${th.name}`;
     let entry = this.cache.map.get(key + '|meta');
     if (!entry) {
       const painted = paintFurniture(f, th);
@@ -339,6 +348,11 @@ export class Renderer {
       g.fillStyle = speck[i % 3];
       g.fillRect(Math.floor(rng() * W), Math.floor(rng() * H), 1, 1);
     }
+    // Open plan: the whole building is one office with a wood floor, instead of corridors in the
+    // page's colour between separate rooms.
+    const open = L.style === 'open';
+    const north = (L.northWall || OUTER_WALL) * TILE;
+    if (open) this.officeFloor(g, TILE, north, W - 2 * TILE, H - north - TILE);
     // Zones.
     for (const z of L.zones) {
       const x = z.x * TILE;
@@ -346,9 +360,12 @@ export class Renderer {
       const w = z.w * TILE;
       const h = z.h * TILE;
       if (z.kind === 'lounge') {
-        this.parquet(g, x + TILE, y + LOUNGE_WALL * TILE, w - 2 * TILE, h - LOUNGE_WALL * TILE);
+        // Open plan: no floor of its own, a rug instead (below).
+        if (!open) this.parquet(g, x + TILE, y + LOUNGE_WALL * TILE, w - 2 * TILE, h - LOUNGE_WALL * TILE);
       } else if (z.kind === 'lobby') {
         this.lobbyFloor(g, x, y, w, h);
+      } else if (z.kind === 'room' && z.open) {
+        // Open plan: a buddy's desk stands straight on the office floor.
       } else if (z.kind === 'room') {
         const inner = z.inner;
         const tint = mixHex(th.floor, lookFor(z.team.seed, 'companion', this.companionIndex.get(z.team.companionId) || 0).clothes, th.night ? 0.1 : 0.07);
@@ -356,7 +373,9 @@ export class Renderer {
         g.fillRect(inner.x * TILE, inner.y * TILE, inner.w * TILE, inner.h * TILE);
         g.fillStyle = mixHex(tint, '#000000', 0.04);
         for (let yy = inner.y * TILE; yy < (inner.y + inner.h) * TILE; yy += 8) g.fillRect(inner.x * TILE, yy, inner.w * TILE, 1);
-      } else {
+      } else if (!open) {
+        // Project areas: a carpet each. Open plan: none (owner, 2026-12-08: "各个项目间也不需要这个
+        // 背景"), the desks stand on the office floor under their name chip.
         const ci = z.kind === 'team' ? (z.team.seed % 5) : z.kind === 'remote' ? 5 : 6;
         const col = th.carpets[ci % th.carpets.length];
         const edge = mixHex(col, th.night ? '#000000' : '#000000', th.night ? 0.3 : 0.16);
@@ -368,6 +387,8 @@ export class Renderer {
         for (let yy = y + 14; yy < y + h - 7; yy += 3) for (let xx = x + 8 + ((yy / 3) % 2) * 2; xx < x + w - 8; xx += 4) g.fillRect(xx, yy, 1, 1);
       }
     }
+    // Open plan: each lounge's own rug, under the small rugs of its sofas.
+    for (const f of L.furniture) if (f.type === 'loungeRug') this.loungeRug(g, f);
     // Rugs.
     for (const f of L.furniture) {
       if (f.type !== 'rug') continue;
@@ -404,7 +425,8 @@ export class Renderer {
     g.fillStyle = th.groundShadow;
     for (const f of L.furniture) {
       if (FLAT_TYPES.has(f.type) || f.type === 'chair' || f.type === 'loungeFloor' || f.type === 'carpet' || f.type === 'rug') continue;
-      g.fillRect(f.x * TILE + 2, (f.y + f.h) * TILE - 2, f.w * TILE - 4, 3);
+      if (f.type === 'sharedPlace' || f.type === 'buddyPlace') continue; // a place at a shared desk: the desk has the shadow
+      g.fillRect(f.x * TILE + 2, (f.y + f.h) * TILE - 2 + (f.type === 'buddyBench' ? BENCH_DROP - 1 : 0), f.w * TILE - 4, 3);
     }
     // Night: warm pools of light under floor lamps (stepped rings, no blur).
     if (th.night) {
@@ -469,6 +491,40 @@ export class Renderer {
     g.restore();
   }
 
+  /** Open plan: pale wood planks across the whole office (8 px boards, staggered joints). */
+  officeFloor(g, x, y, w, h) {
+    const th = this.theme;
+    const base = th.night ? '#262421' : '#ece5da';
+    const alt = th.night ? '#2a2723' : '#e6ded1';
+    const seam = th.night ? '#1d1b19' : '#dcd2c3';
+    const joint = th.night ? '#1f1d1a' : '#d6cbba';
+    g.fillStyle = base;
+    g.fillRect(x, y, w, h);
+    for (let row = 0, yy = y; yy < y + h; row++, yy += 8) {
+      const bh = Math.min(8, y + h - yy);
+      // Board lengths 48–96 px, offset row by row so the joints never line up.
+      let xx = x - ((row * 37) % 48);
+      let k = row * 3;
+      while (xx < x + w) {
+        const len = 48 + ((k * 29) % 3) * 24;
+        const x0 = Math.max(x, xx);
+        const x1 = Math.min(x + w, xx + len);
+        if (k % 4 === 1 && x1 > x0) {
+          g.fillStyle = alt;
+          g.fillRect(x0, yy, x1 - x0, bh);
+        }
+        if (xx + len < x + w && xx + len > x) {
+          g.fillStyle = joint;
+          g.fillRect(xx + len, yy + 1, 1, bh - 1);
+        }
+        xx += len;
+        k++;
+      }
+      g.fillStyle = seam;
+      g.fillRect(x, yy, w, 1);
+    }
+  }
+
   parquet(g, x, y, w, h) {
     const th = this.theme;
     g.fillStyle = th.loungeFloor;
@@ -494,7 +550,8 @@ export class Renderer {
     const w = wl.w * TILE;
     const h = wl.h * TILE;
     if (wl.face && wl.lounge) {
-      this.loungeWall(g, x, y, w, h, xmas);
+      if (this.layout.style === 'open') this.loungeDivider(g, x, y, w, h);
+      else this.loungeWall(g, x, y, w, h, xmas);
       return;
     }
     if (wl.face) {
@@ -531,6 +588,435 @@ export class Renderer {
       g.fillStyle = th.wallTrim;
       g.fillRect(x + 16, y, 1, h);
     }
+  }
+
+  /**
+   * Open plan (owner, 2026-12-08: "北边加个窗户，类似截图这种，窗外如果能随时间变化就好了，比如太阳
+   * 升起落下夕阳", then "整面墙都是窗户，这样调整界面时只是调整一下窗户的宽度"): the north wall is
+   * glass from one side wall to the other, drawn in our own way: bays (layout.js) between slim light
+   * piers, thin mullions and a transom in each, one long wooden sill with a pot here and there;
+   * outside, a business district under a sky by the local clock (sky.js: dawn, day, sunset, night),
+   * the sun or the moon on its arc across the whole glass wall, drifting clouds, stars at night,
+   * offices lighting up after dusk. The city is laid out from the wall's left end with fixed seeds,
+   * so it stays put while the window is resized (a wider one shows more of it). Cached and
+   * repainted every 2 minutes; snow on the roofs and the sill in December.
+   */
+  windowLayer(xmas) {
+    const L = this.layout;
+    const th = this.theme;
+    const now = new Date();
+    const minute = now.getHours() * 60 + now.getMinutes();
+    const key = `${L.signature}|${th.name}|${xmas ? 1 : 0}|${now.getMonth()}|${Math.floor(minute / 2)}`;
+    if (this.viewCache && this.viewCache.key === key) return this.viewCache.canvas;
+    const W = L.w * TILE;
+    const H = (L.northWall || OUTER_WALL) * TILE;
+    const c = makeCanvas(W, H);
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    const sky = skyAt(now);
+    // The scenery is laid out once across the whole wall from its left end (owner, 2026-12-08:
+    // "改成 cbd 那种高楼大厦，需要视野近一点"): a business district up close, a back row of hazy towers
+    // and glass towers in front, some taller than the window. Heights are fractions of the glass's
+    // height. Fixed seeds, one for each kind of thing: the same city at every width.
+    const far = [];
+    const farRng = makeRng(hashStr('view:far'));
+    for (let x = -20; x < W + 20; ) {
+      const w = 14 + Math.floor(farRng() * 20);
+      far.push({ x, w, h: 0.45 + farRng() * 0.35, top: Math.floor(farRng() * 4), seed: Math.floor(farRng() * 1e6) });
+      x += w + 1 + Math.floor(farRng() * 4);
+    }
+    const near = [];
+    const nearRng = makeRng(hashStr('view:near'));
+    for (let x = -30; x < W + 30; ) {
+      const w = 16 + Math.floor(nearRng() * 22);
+      const tall = nearRng() < 0.2; // now and then one runs past the top of the window
+      near.push({ x, w, h: tall ? 1.02 + nearRng() * 0.2 : 0.45 + nearRng() * 0.45, top: Math.floor(nearRng() * 5), seed: Math.floor(nearRng() * 1e6), tone: nearRng(), warm: nearRng() < 0.6 });
+      x += w + 4 + Math.floor(nearRng() * 12);
+    }
+    const SPAN = 4096; // stars and clouds over a fixed stretch of sky, drawn where the wall reaches
+    const starRng = makeRng(hashStr('view:stars'));
+    const stars = [];
+    for (let i = 0; i < SPAN / 9; i++) stars.push({ x: Math.floor(starRng() * SPAN), y: starRng(), b: starRng() });
+    const cloudRng = makeRng(hashStr('view:clouds'));
+    const clouds = [];
+    for (let i = 0; i < SPAN / 110; i++) clouds.push({ x: cloudRng() * (SPAN + 120), y: cloudRng(), w: 14 + Math.floor(cloudRng() * 18) });
+    const drift = minute * 0.35;
+    // The glass wall: its bays (layout.js) share the wall evenly; light piers 8 px wide between two,
+    // the frame at the two ends as wide as it was round a window.
+    const gy = 13;
+    const gh = H - 29;
+    const bottom = gy + gh;
+    const bays = L.windows.map((win, i) => {
+      const px = Math.round(win.x * TILE);
+      const pe = Math.round((i < L.windows.length - 1 ? L.windows[i + 1].x : win.x + win.w) * TILE); // bays meet exactly
+      return { i, px, pe, gx: px + (i === 0 ? 7 : 4), ge: pe - (i === L.windows.length - 1 ? 7 : 4) };
+    });
+    // The sun and the moon cross the whole glass wall, so rising and setting show at its two ends.
+    const spanX0 = bays[0].gx;
+    const spanX1 = bays[bays.length - 1].ge;
+    const across = (f) => spanX0 + (spanX1 - spanX0) * (0.03 + 0.94 * f);
+    // The sun's side of every tower catches its light (east in the morning, west after noon).
+    const sunRight = Boolean(sky.sun && sky.sun.x >= 0.5);
+    const sunLit = sky.sun && sky.warm > 0.05 ? sky.warm : 0;
+    const frame = th.night ? '#77726b' : '#f6f3ec';
+    const frameEdge = th.night ? '#3d3a35' : '#bdb6aa';
+    for (const bay of bays) {
+      const gx = bay.gx;
+      const gw = bay.ge - bay.gx;
+      g.save();
+      g.beginPath();
+      g.rect(gx, gy, gw, gh);
+      g.clip();
+      // Sky: two-pixel bands from top to horizon.
+      for (let yy = gy; yy < bottom; yy += 2) {
+        g.fillStyle = mixHex(sky.top, sky.bottom, (yy - gy) / gh);
+        g.fillRect(gx, yy, gw, 2);
+      }
+      if (sky.stars > 0.05) {
+        for (const st of stars) {
+          if (st.x < gx || st.x >= gx + gw) continue;
+          g.globalAlpha = sky.stars * (0.4 + st.b * 0.6);
+          g.fillStyle = st.b > 0.85 ? '#ffffff' : '#cfd8ff';
+          g.fillRect(st.x, gy + Math.floor(st.y * gh * 0.55), 1, 1);
+        }
+        g.globalAlpha = 1;
+      }
+      const disc = (cx, cy, r, col) => {
+        g.fillStyle = col;
+        for (let dy = -r; dy <= r; dy++) {
+          const half = Math.floor(Math.sqrt(r * r - dy * dy));
+          g.fillRect(Math.round(cx - half), Math.round(cy + dy), half * 2 + 1, 1);
+        }
+      };
+      const arcY = (alt) => bottom - 13 - alt * (gh - 22);
+      for (const cl of clouds) {
+        const x = ((cl.x + drift) % (SPAN + 120)) - 60;
+        if (x + cl.w < gx || x > gx + gw) continue;
+        const y = gy + 3 + Math.floor(cl.y * gh * 0.35);
+        g.fillStyle = sky.cloud;
+        g.globalAlpha = sky.phase === 'night' ? 0.55 : 0.9;
+        g.fillRect(Math.round(x), y + 2, cl.w, 3);
+        g.fillRect(Math.round(x + 3), y, Math.floor(cl.w * 0.5), 3);
+        g.fillRect(Math.round(x + cl.w * 0.45), y + 1, Math.floor(cl.w * 0.4), 2);
+        g.globalAlpha = 1;
+      }
+      // The towers further off: hazy, a few small lights after dark.
+      const snow = '#f4f7fb';
+      for (const t of far) {
+        if (t.x + t.w < gx || t.x > gx + gw) continue;
+        const top = Math.round(bottom - t.h * gh);
+        g.fillStyle = sky.far;
+        g.fillRect(t.x, top, t.w, bottom - top);
+        if (t.top === 1) g.fillRect(t.x + Math.floor(t.w / 2), top - 6, 1, 6);
+        if (t.top === 2) g.fillRect(t.x + 3, top - 3, t.w - 6, 3);
+        if (sunLit) {
+          g.globalAlpha = sunLit * 0.5;
+          g.fillStyle = sky.glow;
+          g.fillRect(sunRight ? t.x + t.w - 2 : t.x, top, 2, bottom - top);
+          g.globalAlpha = 1;
+        }
+        if (xmas && t.top !== 1) {
+          g.fillStyle = snow;
+          g.fillRect(t.x, top, t.w, 1);
+        }
+        if (sky.lit > 0.05) {
+          const fr = makeRng(t.seed);
+          for (let yy = top + 3; yy < bottom; yy += 3) for (let xx = t.x + 2; xx < t.x + t.w - 1; xx += 3) {
+            if (fr() < sky.lit * 0.45) {
+              g.fillStyle = '#ffd98e';
+              g.fillRect(xx, yy, 1, 1);
+            }
+          }
+        }
+      }
+      // The sun or the moon, in front of the hazy towers, behind the ones up close.
+      if (sky.sun) {
+        const sx = across(sky.sun.x);
+        const sy = arcY(sky.sun.alt);
+        const low = sky.sun.alt < 0.25;
+        g.globalAlpha = 0.25;
+        disc(sx, sy, low ? 10 : 8, low ? '#ffc27a' : '#fff6d8');
+        g.globalAlpha = 1;
+        disc(sx, sy, low ? 6 : 5, low ? '#ff9a4a' : '#fff1b8');
+      }
+      if (sky.moon) {
+        const mx = across(sky.moon.x);
+        const my = arcY(sky.moon.alt);
+        disc(mx, my, 4, '#f3f0dc');
+        disc(mx + 2, my - 1, 3, mixHex(sky.top, sky.bottom, Math.max(0, Math.min(1, (my - gy) / gh))));
+      }
+      // The towers up close: glass curtain walls, a crown each, offices lighting up after dusk.
+      for (const t of near) {
+        if (t.x + t.w < gx || t.x > gx + gw) continue;
+        const top = Math.round(bottom - t.h * gh);
+        const base = mixHex(glassOf(sky, Math.floor(t.seed / 7)), '#000000', t.tone * 0.15);
+        const h = bottom - top;
+        // Smooth glass, no panes (owner, 2026-12-08: "楼需要是那种大块玻璃的写字楼…不要再搞这种正正方方
+        // 的分割"): lighter where it catches the sky towards the top, darker towards the street; one or
+        // two diagonal reflections; some towers with faint vertical fins or a darker spine.
+        for (let yy = top; yy < bottom; yy += 2) {
+          const f = (yy - top) / Math.max(1, h);
+          g.fillStyle = mixHex(mixHex(base, sky.sheen, 0.4 * (1 - f) * (1 - f)), '#000000', 0.16 * f);
+          g.fillRect(t.x, yy, t.w, 2);
+        }
+        const kind = t.seed % 3; // 0: plain glass, 1: vertical fins, 2: a spine down the middle
+        if (kind === 1) {
+          g.globalAlpha = 0.18;
+          g.fillStyle = mixHex(base, '#000000', 0.4);
+          for (let xx = t.x + 5; xx < t.x + t.w - 3; xx += 7) g.fillRect(xx, top + 2, 1, h - 2);
+          g.globalAlpha = 1;
+        } else if (kind === 2) {
+          g.globalAlpha = 0.25;
+          g.fillStyle = mixHex(base, '#000000', 0.35);
+          g.fillRect(t.x + Math.floor(t.w / 2) - 1, top + 2, 3, h - 2);
+          g.globalAlpha = 1;
+        }
+        // Reflections: a wide soft streak and a thin bright one, slanting the same way; late in the
+        // day they catch the sun's colour.
+        const slant = 0.55;
+        const r0 = Math.floor(t.w * (0.1 + t.tone * 0.5));
+        const night = sky.phase === 'night';
+        g.fillStyle = night ? '#ffffff' : sky.glow;
+        for (let i = 0; i < h; i++) {
+          // Once across the tower, centred on its middle floors.
+          const off = r0 + Math.floor((i - h / 2) * slant);
+          g.globalAlpha = night ? 0.05 : 0.12 + 0.1 * sky.warm;
+          const wx = Math.max(t.x + 1, t.x + off);
+          const wide = Math.min(t.x + t.w - 1, t.x + off + Math.floor(t.w * 0.3)) - wx;
+          if (wide > 0) g.fillRect(wx, top + i, wide, 1);
+          const tx = t.x + off + Math.floor(t.w * 0.45);
+          g.globalAlpha = night ? 0.08 : 0.22 + 0.25 * sky.warm;
+          if (tx > t.x && tx < t.x + t.w - 2) g.fillRect(tx, top + i, 2, 1);
+        }
+        g.globalAlpha = 1;
+        // The sun's side catches its light, brightest at the edge (screened, so the glass gets
+        // brighter and warmer instead of greyer).
+        if (sunLit) {
+          const bw = Math.min(6, Math.max(2, Math.round(t.w * 0.18)));
+          g.globalCompositeOperation = 'screen';
+          g.fillStyle = sky.glow;
+          for (let i = 0; i < bw; i++) {
+            g.globalAlpha = Math.min(1, sunLit * (1.1 - (0.9 * i) / bw));
+            g.fillRect(sunRight ? t.x + t.w - 1 - i : t.x + i, top, 1, h);
+          }
+          g.globalAlpha = 1;
+          g.globalCompositeOperation = 'source-over';
+        }
+        // By day a cloud drifts across the glass, faintly.
+        if (sky.phase !== 'night' && h > 20) {
+          const cy = top + 6 + Math.floor(t.tone * Math.max(1, h * 0.3));
+          const cxc = t.x + 3 + Math.floor(((t.seed % 97) / 97) * Math.max(1, t.w - 14));
+          g.globalAlpha = 0.14;
+          g.fillStyle = sky.cloud;
+          g.fillRect(cxc, cy + 2, 11, 3);
+          g.fillRect(cxc + 3, cy, 6, 3);
+          g.globalAlpha = 1;
+        }
+        // Edges: light on the sun's side (the left at night), shade on the other.
+        g.fillStyle = sunLit ? mixHex(sky.glow, '#ffffff', 0.3) : mixHex(base, '#ffffff', 0.22);
+        g.fillRect(sunRight ? t.x + t.w - 1 : t.x, top, 1, h);
+        g.fillStyle = mixHex(base, '#000000', 0.4);
+        g.fillRect(sunRight ? t.x : t.x + t.w - 1, top, 1, h);
+        // After dusk, lit floors glow through the glass as long bands.
+        if (sky.lit > 0.02) {
+          const wr = makeRng(t.seed);
+          const light = t.warm ? '#ffe2a0' : '#dfe9ff';
+          for (let yy = top + 3; yy < bottom - 1; yy += 4) {
+            if (wr() >= sky.lit) continue;
+            const a = Math.floor(wr() * t.w * 0.5);
+            const b = a + Math.max(4, Math.floor(t.w * (0.4 + wr() * 0.6)));
+            g.globalAlpha = 0.85;
+            g.fillStyle = light;
+            g.fillRect(t.x + 1 + a, yy, Math.min(b, t.w - 2) - a, 2);
+          }
+          g.globalAlpha = 1;
+        }
+        // The crown.
+        const cx = t.x + Math.floor(t.w / 2);
+        g.fillStyle = mixHex(base, '#000000', 0.1);
+        if (t.top === 0) {
+          g.fillRect(t.x + 3, top - 3, Math.max(4, Math.floor(t.w / 3)), 3);
+          g.fillRect(cx, top - 10, 1, 7);
+          if (sky.phase !== 'day') {
+            g.fillStyle = '#ff5a4f';
+            g.fillRect(cx, top - 11, 1, 1);
+          }
+        } else if (t.top === 1) {
+          g.fillRect(t.x + 3, top - 4, t.w - 6, 4);
+          g.fillRect(t.x + 6, top - 7, t.w - 12, 3);
+        } else if (t.top === 2) {
+          for (let i = 0; i < 8; i++) g.fillRect(t.x + Math.floor((t.w * i) / 8), top - 8 + i, t.w - Math.floor((t.w * i) / 8), 1);
+        } else if (t.top === 3) {
+          for (let i = 0; i < 12; i++) g.fillRect(cx - Math.floor(i / 4), top - 12 + i, 1 + 2 * Math.floor(i / 4), 1);
+        } else {
+          g.fillStyle = mixHex(base, '#ffffff', 0.25);
+          g.fillRect(t.x, top, t.w, 2);
+        }
+        if (xmas && t.top !== 3) {
+          g.fillStyle = snow;
+          g.fillRect(t.top === 1 ? t.x + 6 : t.x + 1, top - (t.top === 1 ? 7 : t.top === 0 ? 3 : t.top === 2 ? 8 : 0), t.top === 1 ? t.w - 12 : t.top === 0 ? Math.max(4, Math.floor(t.w / 3)) + 2 : t.top === 2 ? 3 : t.w - 2, 1);
+        }
+      }
+      // A glint on the glass; in the dark theme the room's lights dim the view a little.
+      if (th.night) {
+        g.globalAlpha = 0.18;
+        g.fillStyle = '#000000';
+        g.fillRect(gx, gy, gw, gh);
+      } else {
+        g.globalAlpha = 0.35;
+        g.fillStyle = '#ffffff';
+        for (let i = 0; i < 9; i++) {
+          g.fillRect(gx + 5 + i, gy + gh - 5 - i, 1, 1);
+          g.fillRect(gx + 9 + i, gy + gh - 5 - i, 1, 1);
+        }
+      }
+      g.globalAlpha = 1;
+      g.restore();
+      // Thin mullions, about every 60 px, and the transom near the top.
+      const panes = Math.max(2, Math.round(gw / 60));
+      for (let i = 1; i < panes; i++) {
+        const mx = gx + Math.round((gw * i) / panes) - 1;
+        g.fillStyle = frame;
+        g.fillRect(mx, gy, 2, gh);
+        g.fillStyle = frameEdge;
+        g.fillRect(mx + 2, gy, 1, gh);
+      }
+      g.fillStyle = frame;
+      g.fillRect(gx, gy + 12, gw, 2);
+      g.fillStyle = frameEdge;
+      g.fillRect(gx, gy + 14, gw, 1);
+    }
+    // The frame round the whole glass wall, and a pier between two bays.
+    const fx0 = bays[0].px + 3;
+    const fx1 = bays[bays.length - 1].pe - 3;
+    g.fillStyle = frameEdge;
+    g.fillRect(fx0, gy - 4, fx1 - fx0, 1);
+    g.fillRect(fx0, gy - 4, 1, gh + 8);
+    g.fillRect(fx1 - 1, gy - 4, 1, gh + 8);
+    g.fillStyle = frame;
+    g.fillRect(fx0 + 1, gy - 3, fx1 - fx0 - 2, 3);
+    g.fillRect(fx0 + 1, gy - 3, 3, gh + 7);
+    g.fillRect(fx1 - 4, gy - 3, 3, gh + 7);
+    g.fillRect(fx0 + 1, bottom, fx1 - fx0 - 2, 3);
+    for (const bay of bays.slice(1)) {
+      const b = bay.px;
+      g.fillStyle = frameEdge;
+      g.fillRect(b - 4, gy, 1, gh);
+      g.fillRect(b + 3, gy, 1, gh);
+      g.fillStyle = frame;
+      g.fillRect(b - 3, gy, 6, gh);
+      g.fillStyle = mixHex(frame, '#ffffff', 0.5);
+      g.fillRect(b - 2, gy, 1, gh);
+    }
+    // One long wooden sill under it all.
+    const sx0 = bays[0].px + 1;
+    const sx1 = bays[bays.length - 1].pe - 1;
+    const sillY = bottom + 3;
+    g.fillStyle = th.woodLight;
+    g.fillRect(sx0, sillY, sx1 - sx0, 3);
+    g.fillStyle = mixHex(th.woodLight, '#ffffff', 0.3);
+    g.fillRect(sx0, sillY, sx1 - sx0, 1);
+    g.fillStyle = th.wood;
+    g.fillRect(sx0 + 1, sillY + 3, sx1 - sx0 - 2, 3);
+    g.fillStyle = th.groundShadow;
+    g.fillRect(sx0 + 2, sillY + 6, sx1 - sx0 - 4, 2);
+    if (xmas) {
+      g.fillStyle = '#f4f7fb';
+      g.fillRect(sx0 + 1, sillY - 1, sx1 - sx0 - 2, 1);
+    }
+    // A pot here and there on the sill, each at its own place on the wall (they stay put too),
+    // none in front of a pier.
+    for (let k = 0; k * 40 < W; k++) {
+      const pr = makeRng(hashStr('sill:' + k));
+      if (pr() > 0.3) continue;
+      const x = k * 40 + 6 + Math.floor(pr() * 28);
+      if (x < sx0 + 8 || x + 5 > sx1 - 8 || bays.some((bay) => bay.i > 0 && Math.abs(x + 2 - bay.px) < 9)) continue;
+      g.fillStyle = pr() < 0.5 ? th.pot : '#e8e2d6';
+      g.fillRect(x, sillY - 4, 5, 4);
+      g.fillStyle = pr() < 0.5 ? th.plant : '#6aa36b';
+      g.fillRect(x, sillY - 8, 5, 4);
+      g.fillRect(x + 1, sillY - 10, 3, 2);
+    }
+    this.viewCache = { key, canvas: c };
+    return c;
+  }
+
+  /**
+   * Open plan: instead of a wall, the lounge has a low wood divider along its back (counter
+   * height), the office floor showing above it; its pieces stand against it as before.
+   */
+  /**
+   * Open plan (owner, 2026-12-08: "不同的地毯但是不要做成一个房间"): a lounge's rug, everything in the
+   * lounge standing on it, its own colour and weave for each kind of lounge (the main lounge warm
+   * with diamonds, the games corner blue checks, the tea room a tatami green), with a border.
+   */
+  loungeRug(g, f) {
+    const th = this.theme;
+    const LOOK = {
+      main: { col: '#d8a688', weave: 'diamonds' },
+      games: { col: '#93a9cf', weave: 'checks' },
+      tea: { col: '#b7c8a0', weave: 'tatami' },
+      mixed: { col: '#d9c19a', weave: 'dots' },
+    };
+    const look = LOOK[f.lounge] || LOOK.mixed;
+    const col = th.night ? mixHex(look.col, '#1d1b19', 0.62) : look.col;
+    const pad = f.padTop ? Math.round(f.padTop * TILE) : 2;
+    const x = f.x * TILE + 2;
+    const y = f.y * TILE + pad;
+    const w = f.w * TILE - 4;
+    const h = f.h * TILE - pad - 2;
+    pxRoundRect(g, x, y, w, h, 6, mixHex(col, '#000000', th.night ? 0.3 : 0.18));
+    pxRoundRect(g, x + 1, y + 1, w - 2, h - 2, 5, col);
+    // A border band just inside the edge.
+    const band = mixHex(col, '#ffffff', th.night ? 0.12 : 0.38);
+    g.fillStyle = band;
+    g.fillRect(x + 6, y + 5, w - 12, 2);
+    g.fillRect(x + 6, y + h - 7, w - 12, 2);
+    g.fillRect(x + 5, y + 6, 2, h - 12);
+    g.fillRect(x + w - 7, y + 6, 2, h - 12);
+    // The weave inside the border.
+    g.fillStyle = mixHex(col, '#000000', th.night ? 0.12 : 0.08);
+    const ix = x + 10;
+    const iy = y + 10;
+    const iw = w - 20;
+    const ih = h - 20;
+    if (look.weave === 'tatami') {
+      for (let yy = iy; yy < iy + ih; yy += 4) g.fillRect(ix, yy, iw, 1);
+      g.fillStyle = mixHex(col, '#000000', th.night ? 0.2 : 0.16);
+      for (let xx = ix + 46; xx < ix + iw - 4; xx += 48) g.fillRect(xx, iy, 2, ih);
+    } else if (look.weave === 'checks') {
+      for (let yy = iy; yy + 6 <= iy + ih; yy += 6) for (let xx = ix + (((yy - iy) / 6) % 2) * 6; xx + 6 <= ix + iw; xx += 12) g.fillRect(xx, yy, 6, 6);
+    } else if (look.weave === 'diamonds') {
+      for (let yy = iy + 2; yy < iy + ih - 2; yy += 10) {
+        for (let xx = ix + 4 + (((yy - iy - 2) / 10) % 2) * 6; xx < ix + iw - 4; xx += 12) {
+          g.fillRect(xx, yy - 2, 1, 1);
+          g.fillRect(xx - 1, yy - 1, 3, 1);
+          g.fillRect(xx - 2, yy, 5, 1);
+          g.fillRect(xx - 1, yy + 1, 3, 1);
+          g.fillRect(xx, yy + 2, 1, 1);
+        }
+      }
+    } else {
+      for (let yy = iy; yy < iy + ih; yy += 4) for (let xx = ix + ((yy - iy) % 8 ? 2 : 0); xx < ix + iw; xx += 4) g.fillRect(xx, yy, 1, 1);
+    }
+  }
+
+  loungeDivider(g, x, y, w, h) {
+    const th = this.theme;
+    const wood = th.night ? '#4d3c2e' : '#c9a37a';
+    const top = y + h - 22;
+    g.fillStyle = th.groundShadow;
+    g.fillRect(x + 2, y + h, w - 4, 2);
+    g.fillStyle = mixHex(wood, '#000000', th.night ? 0.3 : 0.22);
+    g.fillRect(x, top, w, 22);
+    g.fillStyle = wood;
+    g.fillRect(x + 1, top + 3, w - 2, 18);
+    g.fillStyle = mixHex(wood, '#ffffff', 0.3);
+    g.fillRect(x, top, w, 3);
+    g.fillStyle = mixHex(wood, '#ffffff', 0.5);
+    g.fillRect(x + 1, top, w - 2, 1);
+    g.fillStyle = mixHex(wood, '#000000', 0.14);
+    for (let xx = x + 12; xx < x + w - 4; xx += 24) g.fillRect(xx, top + 6, 1, 12);
   }
 
   /**
@@ -601,9 +1087,10 @@ export class Renderer {
     const L = this.layout;
     const th = this.theme;
     this.roofSnow(g);
-    this.garland(g, 6, L.w * TILE - 6, OUTER_WALL * TILE - 16);
+    // Open plan: along the top of the taller north wall, above the windows' glass.
+    this.garland(g, 6, L.w * TILE - 6, L.windows && L.windows.length ? 2 : OUTER_WALL * TILE - 16);
     for (const z of L.zones) {
-      if (z.kind !== 'room') continue;
+      if (z.kind !== 'room' || z.open) continue; // open plan: no wall to hang a garland on
       this.garland(g, z.x * TILE + 4, (z.x + z.w) * TILE - 4, z.y * TILE + 8);
       const doors = L.furniture.filter((f) => f.type === 'roomDoor' && f.x >= z.x && f.x < z.x + z.w && f.y >= z.y && f.y < z.y + z.h);
       if (!doors.length) continue;
@@ -616,7 +1103,8 @@ export class Renderer {
         g.drawImage(wr, right * TILE + 1, dy);
       }
     }
-    for (const z of L.lounges || []) this.lightString(g, (z.x + 1) * TILE + 6, (z.x + z.w - 1) * TILE - 6, z.y * TILE + 7, false);
+    // Open plan: no lounge wall to hang lights on.
+    if (L.style !== 'open') for (const z of L.lounges || []) this.lightString(g, (z.x + 1) * TILE + 6, (z.x + z.w - 1) * TILE - 6, z.y * TILE + 7, false);
   }
 
   /** A swag of fir garland with red bows, and string lights along it. */
@@ -695,7 +1183,7 @@ export class Renderer {
     }
     const ice = this.theme.night ? '#c9d6e6' : '#e4eef8';
     const iceEdge = this.theme.night ? '#7f93ab' : '#b7c9dc';
-    const base = OUTER_WALL * TILE;
+    const base = (this.layout.northWall || OUTER_WALL) * TILE;
     for (let x = 17, i = 0; x < W - 12; x += 23 + ((i * 5) % 9), i++) {
       const len = 3 + ((i * 7) % 4);
       g.fillStyle = iceEdge;
@@ -716,8 +1204,8 @@ export class Renderer {
       if (w > h) g.fillRect(x, y + h, w, 1);
       else g.fillRect(x + w, y, 1, h);
     };
-    strip(8, OUTER_WALL * TILE, 3, H - OUTER_WALL * TILE - TILE + 8);
-    strip(W - TILE + 8, OUTER_WALL * TILE, 3, H - OUTER_WALL * TILE - TILE + 8);
+    strip(8, base, 3, H - base - TILE + 8);
+    strip(W - TILE + 8, base, 3, H - base - TILE + 8);
     strip(0, H - TILE + 7, W, 2);
   }
 
@@ -782,6 +1270,8 @@ export class Renderer {
     ctx.imageSmoothingEnabled = false;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.drawImage(this.bg, 0, 0);
+    // Open plan: the north windows, their view following the clock (repainted every 2 minutes).
+    if (L.windows && L.windows.length) ctx.drawImage(this.windowLayer(xmas), 0, 0);
     // December: bulbs dimming belong to the walls, under everything else (a status sign or a
     // plaque in front of a garland is never painted over).
     if (xmas) this.drawTwinkle(state.reduced ? -1 : tick);
@@ -806,24 +1296,26 @@ export class Renderer {
         const sitter = seated.get(`${f.x},${f.y}`);
         const color = this.chairColor(f);
         if (sitter && f.facing === 'up') {
-          items.push({ z: (f.y + 1) * TILE + 0.5, draw: () => this.drawFurnitureAt({ ...f, type: 'chairBack', color }, TILE / 2) });
+          // Open plan: an office chair at a shared desk (its own sprites; the rooms keep theirs).
+          items.push({ z: (f.y + 1) * TILE + 0.5, draw: () => this.drawFurnitureAt({ ...f, type: f.shared ? 'officeChairBack' : 'chairBack', color }, TILE / 2) });
         } else if (sitter && f.facing === 'down') {
           items.push({ z: f.y * TILE + 1, draw: () => this.drawFurnitureAt({ ...f, type: 'chairHigh', color }, TILE / 2) });
         } else {
-          items.push({ z: (f.y + 1) * TILE - 4, draw: () => this.drawFurnitureAt({ ...f, color }, TILE / 2) });
+          items.push({ z: (f.y + 1) * TILE - 4, draw: () => this.drawFurnitureAt({ ...f, type: f.shared ? 'officeChair' : 'chair', color }, TILE / 2) });
         }
         continue;
       }
       const owner = f.owner ? entities.get(f.owner) : null;
       // A sofa (and a stool) is drawn behind the people sitting on it.
-      const z = f.type === 'sofa' ? f.y * TILE + 4 : f.type === 'stool' ? (f.y + 1) * TILE - 6 : (f.y + f.h) * TILE;
+      // The buddies' bench goes under the lights of their places on it (same row).
+      const z = f.type === 'sofa' ? f.y * TILE + 4 : f.type === 'stool' ? (f.y + 1) * TILE - 6 : f.type === 'buddyBench' ? (f.y + f.h) * TILE - 1 : (f.y + f.h) * TILE;
       items.push({ z, draw: () => this.drawFurniture(f, owner, office, tick) });
     }
     // Stools by desks that have specialists.
     for (const [id, d] of L.desks) {
       d.stools.forEach((s, i) => {
         const used = [...office.actors.values()].some((a) => a.target && a.target.kind === 'stool' && a.target.x === s.x && a.target.y === s.y && a.mode === 'sitting');
-        if (used || this.hasWorkerFor(model, id, i)) items.push({ z: (s.y + 1) * TILE - 6, draw: () => this.drawFurnitureAt({ type: 'stool', x: s.x, y: s.y, w: 1, h: 1 }, 0) });
+        if (used || this.hasWorkerFor(model, id, i)) items.push({ z: (s.y + 1) * TILE - 6, draw: () => this.drawFurnitureAt({ type: 'stool', x: s.x, y: s.y, w: 1, h: 1 }, s.half ? TILE / 2 : 0) });
       });
     }
     // The office cat (decorative; not a person, never counted).
@@ -878,8 +1370,10 @@ export class Renderer {
   chairColor(f) {
     const L = this.layout;
     const d = f.owner ? L.desks.get(f.owner) : null;
-    if (!d) return this.theme.chair;
-    const team = L.zones.find((z) => z.teamId === d.teamId);
+    // An empty chair at a shared desk (open plan) takes its project's colour too.
+    const teamId = d ? d.teamId : f.teamId;
+    if (!teamId) return this.theme.chair;
+    const team = L.zones.find((z) => z.teamId === teamId);
     if (!team || team.kind === 'room') return this.theme.night ? '#5a4c62' : '#7a6a86';
     const palette = ['#5f7fa8', '#a8775f', '#6f9a72', '#9a6f8f', '#7a76b0', '#5f9a9a', '#9a915f'];
     return palette[(team.team.seed || 0) % palette.length];
@@ -905,7 +1399,12 @@ export class Renderer {
       const s = d.stools.length ? d.stools[d.stools.length - 1] : null;
       let x;
       let y;
-      if (s) {
+      if (s && s.half) {
+        // At a shared desk the heads either side are a neighbour's: at the helper's feet, clear
+        // of the name tags of the row behind.
+        x = s.x * TILE + TILE - badge.width / 2;
+        y = (s.y + 1) * TILE - 6;
+      } else if (s) {
         const outside = s.x >= d.desk.x + d.desk.w; // the stool is to the right of the desk
         const cx = s.x * TILE + TILE / 2;
         x = outside ? cx + 5 : cx - 5 - badge.width;
@@ -973,7 +1472,7 @@ export class Renderer {
     if (f.lounge) this.drawLoungeBits(f, meta, x, y, tick);
     // A quiet desk: screen off, lamp off — whoever sat here went home.
     if (owner && owner.quiet) return;
-    if (meta.screen && (f.type === 'desk' || f.type === 'bigDesk')) this.drawScreen(x + meta.screen.x, y + meta.screen.y, meta.screen.w, meta.screen.h, owner, office, tick);
+    if (meta.screen && (f.type === 'desk' || f.type === 'bigDesk' || f.type === 'sharedPlace')) this.drawScreen(x + meta.screen.x, y + meta.screen.y, meta.screen.w, meta.screen.h, owner, office, tick);
     if (meta.led && owner) {
       const c = this.statusColor(owner, tick);
       if (c) {
@@ -1270,6 +1769,8 @@ export class Renderer {
           }
         }
       } else if (a.target.kind === 'stool') {
+        // A stool between two chairs at a shared desk stands half a tile right of its tile.
+        if (a.target.half) x = a.target.x * TILE + TILE;
         y = a.target.y * TILE + TILE / 2 - 4;
         z = (a.target.y + 1) * TILE - 3;
       }
@@ -1492,15 +1993,20 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
+  /** The open plan's smaller type (see LABEL_FONT_SM). */
+  get smallType() {
+    return Boolean(this.layout && this.layout.style === 'open');
+  }
+
   /** "Meow" for a moment after a click (text layer). */
   drawMeow(c, state) {
     if (!(state.now < c.meowUntil) || !this.catRect) return;
     const ctx = this.ctx;
     const s = this.scale;
     const text = state.t('cat_meow');
-    ctx.font = BUBBLE_FONT;
+    ctx.font = this.smallType ? BUBBLE_FONT_SM : BUBBLE_FONT;
     const w = Math.ceil(ctx.measureText(text).width) + 14;
-    const h = 22;
+    const h = this.smallType ? 20 : 22;
     const x = Math.round((this.catRect.x + this.catRect.w / 2) * s - w / 2);
     const y = Math.round(this.catRect.y * s - h - 6);
     this.chip(x, y, w, h, 11);
@@ -1534,7 +2040,7 @@ export class Renderer {
     this.plaques = [];
     ctx.font = PLAQUE_FONT;
     for (const z of L.zones) {
-      if (z.kind !== 'room') continue;
+      if (z.kind !== 'room' || z.open) continue; // open plan: a name chip instead (drawLabels)
       const comp = state.model && state.model.entities.get(`companion:${z.team.companionId}`);
       const dot = comp ? this.statusColor(comp, state.reduced ? 0 : state.tick) || (comp.status === 'offline' ? th.status.offline : null) : null;
       const x = Math.round(z.x * TILE + 10);
@@ -1600,12 +2106,17 @@ export class Renderer {
     this.labelRects = [];
     ctx.textBaseline = 'middle';
     // Zone labels: Cindy-style chips (elevated surface, hairline border, colour only in the dot).
-    ctx.font = LABEL_FONT;
+    ctx.font = this.smallType ? LABEL_FONT_SM : LABEL_FONT;
     ctx.textAlign = 'left';
     for (const z of L.zones) {
-      if (z.kind === 'room' || z.kind === 'lobby') continue;
+      if ((z.kind === 'room' && !z.open) || z.kind === 'lobby') continue;
+      if (z.kind === 'lounge' && L.style === 'open') continue; // open plan: no names on the lounges (owner, 2026-12-08)
       let text = '';
-      if (z.kind === 'lounge') text = t(loungeKey(z));
+      // Open plan: a buddy's name chip sits above their area like a project's, with their status in
+      // the dot (what the plaque's lamp showed).
+      const buddy = z.kind === 'room' ? state.model && state.model.entities.get(`companion:${z.team.companionId}`) : null;
+      if (z.kind === 'room') text = z.team.title;
+      else if (z.kind === 'lounge') text = t(loungeKey(z));
       else if (z.kind === 'team') text = z.team.title;
       else if (z.kind === 'standalone') text = t('team_standalone');
       else if (z.kind === 'remote') text = t('team_remote', { name: z.team.title });
@@ -1614,16 +2125,34 @@ export class Renderer {
       // that does not fit is cut with an ellipsis, and the full name shows on hover (app.js).
       const full = text;
       const extra = z.overflow ? ' ' + t('more', { n: z.overflow }) : '';
-      const dot = null; // dots are reserved for status
+      // Dots are reserved for status: only a buddy's chip has one.
+      const dot = buddy ? this.statusColor(buddy, state.reduced ? 0 : state.tick) || (buddy.status === 'offline' ? th.status.offline : th.textSoft) : null;
       const dotW = dot ? 12 : 0;
-      const room = z.w * TILE * s - 8 - 16 - dotW - (extra ? ctx.measureText(extra).width : 0);
+      let h = this.smallType ? 18 : 20;
+      let x = z.x * TILE * s + 4 * s;
+      let y = z.y * TILE * s - h - 4;
+      let room = z.w * TILE * s - 8 - 16 - dotW - (extra ? ctx.measureText(extra).width : 0);
+      // Open plan (owner, 2026-12-08: "伙伴的名字也近一点", then the buddies at desks of three): a
+      // buddy's name is a plate on the front of their desk, right under them, as wide as their
+      // place and the tiles either side allow; a longer name is cut (the full name on hover).
+      let plate = null;
+      if (z.kind === 'room' && z.open) {
+        const own = [...L.desks.values()].find((d) => d.teamId === z.teamId && d.facing === 'down');
+        if (own) {
+          plate = own;
+          room = (3 * TILE - 6) * s - 16 - dotW;
+        }
+      }
       text = fitText(ctx, full, room);
       const tw = ctx.measureText(text + extra).width;
-      const h = 20;
       const w = Math.ceil(tw) + 16 + dotW;
-      let x = z.x * TILE * s + 4 * s;
-      const y = z.y * TILE * s - h - 4;
-      this.chip(x, y, w, h, 8);
+      if (plate) {
+        // A smaller plate on the desk's front panel (furniture.js buddyBench: rows 37–44).
+        h = 15;
+        x = Math.round((plate.desk.x + plate.desk.w / 2) * TILE * s - w / 2);
+        y = Math.round((plate.desk.y * TILE + 22) * s - h / 2);
+      }
+      this.chip(x, y, w, h, plate ? 6 : 8);
       if (dot) {
         ctx.fillStyle = dot;
         ctx.beginPath();
@@ -1661,18 +2190,22 @@ export class Renderer {
     this.sentRects = new Map();
     const entities = state.model ? state.model.entities : null;
     if (!entities) return;
-    ctx.font = TAG_FONT;
+    ctx.font = this.smallType ? TAG_FONT_SM : TAG_FONT;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    for (const [id, d] of L.desks) {
+    const tagged = [...L.desks].filter(([id, d]) => {
       const e = entities.get(id);
-      if (!e || !e.delegatedById) continue;
-      const zone = L.zones.find((z) => z.teamId === d.teamId);
-      if (!showsSentTag(e, zone)) continue;
+      return e && e.delegatedById && showsSentTag(e, L.zones.find((z) => z.teamId === d.teamId));
+    });
+    for (const [id, d] of tagged) {
+      const e = entities.get(id);
       const room = L.zones.find((z) => z.kind === 'room' && z.team.companionId === e.delegatedById);
       const color = room ? lookFor(room.team.seed, 'companion', this.companionIndex.get(e.delegatedById) || 0).clothes : th.textSoft;
-      const h = 16;
-      const maxW = (DESK_CELL_W * TILE - 6) * s;
+      const h = this.smallType ? 15 : 16;
+      // A place at a shared desk is narrower: its tag may still take a desk's width when the
+      // places either side have none.
+      const crowded = d.cellW && tagged.some(([oid, od]) => oid !== id && od.desk.y === d.desk.y && Math.abs(od.desk.x - d.desk.x) < DESK_CELL_W);
+      const maxW = ((crowded ? d.cellW : DESK_CELL_W) * TILE - 6) * s;
       const fit = (name) => t('sentTag', { name });
       let text = fit(e.delegatedBy);
       const room4 = (txt) => Math.ceil(ctx.measureText(txt).width) + 24;
@@ -1725,6 +2258,12 @@ export class Renderer {
     const th = this.theme;
     const taken = (this.labelRects || []).slice();
     for (const p of this.plaques || []) taken.push({ x: p.x * s - 2, y: p.y * s - 2, w: p.w * s + 4, h: p.h * s + 4 });
+    // Open plan: a "+N" badge sits at a helper's feet, right where the next row's tags go, and a
+    // tag may go under a chair, where the "X派" tags are.
+    if (this.layout.style === 'open') {
+      for (const pid of (this.foldRects || new Map()).keys()) taken.push(this.foldBox(pid));
+      for (const r of (this.sentRects || new Map()).values()) taken.push(r);
+    }
     const free = (r) => !taken.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
     const clampX = (x, w) => Math.max(4, Math.min(this.layout.w * TILE * s - w - 4, x));
     // People (sprites) are soft obstacles: bubbles try not to cover anyone.
@@ -1748,7 +2287,7 @@ export class Renderer {
         const pin = (a) => (a.id === state.hoverId ? 0 : a.id === state.selectedId ? 1 : 2);
         return pin(p) - pin(q) || (prio[p.entity.status] ?? 3) - (prio[q.entity.status] ?? 3);
       });
-    ctx.font = TAG_FONT;
+    ctx.font = this.smallType ? TAG_FONT_SM : TAG_FONT;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     this.tagRects = new Map();
@@ -1756,7 +2295,7 @@ export class Renderer {
       const e = a.entity;
       const full = e.kind === 'companion' ? e.name : fitChars(ctx, e.title || state.t('untitled'), 9);
       if (!full) continue;
-      const h = 18;
+      const h = this.smallType ? 16 : 18;
       const iconTop = a.iconRect ? a.iconRect.y : this.headTop(a);
       // Try the full tag, then a shorter one, above the marker; then beside it with a leader.
       let r = null;
@@ -1766,12 +2305,19 @@ export class Renderer {
       // next to someone else (the hover card still names anyone).
       const onBreak = a.mode === 'activity';
       const pinned = state.hoverId === a.id || state.selectedId === a.id;
+      // Open plan, at a shared desk: the project's name is just above the first row's markers, so
+      // a tag that cannot go above its marker goes under the chair, in the aisle (under the "X派"
+      // tag when there is one), instead of out to the side over a neighbour's monitor.
+      const sd = !onBreak && a.mode === 'sitting' && a.target && a.target.kind === 'desk' ? this.layout.desks.get(a.id) : null;
+      const under = sd && sd.cellW ? Math.round(((sd.seat.y + 1) * TILE + 3) * s) : null;
       for (const candidate of [full, fitChars(ctx, full, 5)]) {
         const w = Math.ceil(ctx.measureText(candidate).width) + 20;
         const x = clampX(Math.round(a.screenX * s - w / 2), w);
         // 4 px above the marker: clear of the person's own icon (free() keeps a 3 px margin).
         const y = Math.round(iconTop * s - h - 4);
-        for (const rr of onBreak ? [{ x, y, w, h }] : [{ x, y, w, h }, { x, y: y - h - 3, w, h }]) {
+        const spots = onBreak ? [{ x, y, w, h }] : [{ x, y, w, h }, { x, y: y - h - 3, w, h }];
+        if (under != null) spots.push({ x, y: under, w, h }, { x, y: under + h + 3, w, h });
+        for (const rr of spots) {
           if (free(rr) && (!onBreak || pinned || clearOfPeople(rr, a.id))) {
             r = rr;
             name = candidate;
@@ -1827,7 +2373,7 @@ export class Renderer {
       const d = this.layout.desks.get(id);
       if (!e || !d) continue;
       const pinned = id === state.hoverId || id === state.selectedId;
-      const h = 18;
+      const h = this.smallType ? 16 : 18;
       const cx = (d.desk.x + d.desk.w / 2) * TILE * s;
       const y = Math.round((d.desk.y * TILE - 19) * s - h - 2);
       let r = null;
@@ -1866,14 +2412,16 @@ export class Renderer {
     }
     const bprio = { awaiting: 0, error: 1, say: 2, done: 3 };
     list.sort((p, q) => (bprio[p.b.kind] ?? 5) - (bprio[q.b.kind] ?? 5));
-    ctx.font = BUBBLE_FONT;
+    ctx.font = this.smallType ? BUBBLE_FONT_SM : BUBBLE_FONT;
+    const lineH = this.smallType ? 15 : 17;
+    const padY = this.smallType ? 5 : 6;
     for (const { a, b } of list) {
       // The narrow sidebar gets one-line bubbles: two lines there cover half the width and outshout
       // the "?" and "!" signs (the whole reply is in the hover card and the side panel).
       const maxW = this.layout.narrow ? 172 : BUBBLE_MAX_W;
       const lines = this.wrap(b.text, maxW - 24, this.layout.narrow ? 1 : 2);
       const w = Math.min(maxW, Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 24);
-      const h = lines.length * 17 + 12;
+      const h = lines.length * lineH + 2 * padY;
       const ax = a.screenX * s;
       const tag = this.tagRects.get(a.id);
       const anchorTop = tag ? tag.y : (a.iconRect ? a.iconRect.y : this.headTop(a)) * s;
@@ -1901,7 +2449,7 @@ export class Renderer {
       const edge = b.kind === 'awaiting' ? th.status.awaiting : b.kind === 'error' ? th.status.error : b.kind === 'done' ? th.status.done : null;
       this.bubbleFrame(placed, ax, anchorTop, edge);
       ctx.fillStyle = th.bubbleText;
-      lines.forEach((l, i) => ctx.fillText(l, placed.x + 12, placed.y + 6 + 8.5 + i * 17));
+      lines.forEach((l, i) => ctx.fillText(l, placed.x + 12, placed.y + padY + lineH / 2 + 0.5 + i * lineH));
     }
   }
 

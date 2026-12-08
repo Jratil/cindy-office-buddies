@@ -31,49 +31,412 @@ function deskUp(th, variant) {
   b.rect(9, 36, 4, 1, li(th.desk, 0.35));
   b.rect(3, 41, 3, 4, th.deskLeg);
   b.rect(42, 41, 3, 4, th.deskLeg);
+  workPlace(b, 0, th, variant);
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: 24 - 45, screen: { x: 14, y: 5, w: 20, h: 12 }, led: { x: 41, y: 36 } };
+}
+
+/**
+ * What stands on a desk where someone works, ox px from the left of a two-tile desk whose top
+ * runs over rows 21–32: the monitor (its screen at ox+14, 5, 20×12, lit at runtime), keyboard,
+ * mouse and a personal item picked by `variant`.
+ */
+function workPlace(b, ox, th, variant) {
   // Monitor: bezel with a lit top edge, screen, chin, stand.
-  b.rect(12, 3, 24, 17, th.screenBezel);
-  b.rect(13, 3, 22, 1, li(th.screenBezel, 0.25));
-  b.rect(14, 5, 20, 12, th.screenOff);
-  b.rect(22, 18, 4, 1, li(th.screenBezel, 0.22));
-  b.rect(22, 20, 4, 3, th.metalDark);
-  b.rect(17, 23, 14, 2, th.metalDark);
-  b.rect(18, 23, 12, 1, li(th.metalDark, 0.22));
+  b.rect(ox + 12, 3, 24, 17, th.screenBezel);
+  b.rect(ox + 13, 3, 22, 1, li(th.screenBezel, 0.25));
+  b.rect(ox + 14, 5, 20, 12, th.screenOff);
+  b.rect(ox + 22, 18, 4, 1, li(th.screenBezel, 0.22));
+  b.rect(ox + 22, 20, 4, 3, th.metalDark);
+  b.rect(ox + 17, 23, 14, 2, th.metalDark);
+  b.rect(ox + 18, 23, 12, 1, li(th.metalDark, 0.22));
   // Keyboard (two rows of keys) and mouse.
   const kb = th.night ? '#5d6070' : '#dfe2e8';
   const key = th.night ? '#7d8194' : '#c3c8d2';
-  b.rect(14, 26, 19, 5, kb);
-  b.rect(14, 26, 19, 1, li(kb, 0.25));
-  for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) b.px(15 + i * 2 + r, 27 + r * 2, key);
-  b.rect(36, 27, 3, 4, kb);
-  b.px(37, 27, key);
+  b.rect(ox + 14, 26, 19, 5, kb);
+  b.rect(ox + 14, 26, 19, 1, li(kb, 0.25));
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) b.px(ox + 15 + i * 2 + r, 27 + r * 2, key);
+  b.rect(ox + 36, 27, 3, 4, kb);
+  b.px(ox + 37, 27, key);
   // A personal item, by seed.
   const r = makeRng(variant || 1);
   const item = Math.floor(r() * 4);
   if (item === 0) {
-    b.rect(3, 26, 6, 5, '#e9a35e');
-    b.rect(3, 26, 6, 1, li('#e9a35e', 0.3));
-    b.rect(2, 20, 8, 6, th.plant);
-    b.rect(4, 18, 4, 2, th.plant);
-    b.rect(2, 23, 2, 2, th.plantDark);
-    b.rect(7, 21, 2, 2, li(th.plant, 0.25));
+    b.rect(ox + 3, 26, 6, 5, '#e9a35e');
+    b.rect(ox + 3, 26, 6, 1, li('#e9a35e', 0.3));
+    b.rect(ox + 2, 20, 8, 6, th.plant);
+    b.rect(ox + 4, 18, 4, 2, th.plant);
+    b.rect(ox + 2, 23, 2, 2, th.plantDark);
+    b.rect(ox + 7, 21, 2, 2, li(th.plant, 0.25));
   } else if (item === 1) {
-    b.rect(3, 24, 6, 6, '#ffffff');
-    b.rect(3, 24, 6, 1, '#d24f4f');
-    b.rect(4, 25, 4, 1, '#6b4a35');
-    b.rect(9, 25, 2, 3, '#ffffff');
+    b.rect(ox + 3, 24, 6, 6, '#ffffff');
+    b.rect(ox + 3, 24, 6, 1, '#d24f4f');
+    b.rect(ox + 4, 25, 4, 1, '#6b4a35');
+    b.rect(ox + 9, 25, 2, 3, '#ffffff');
   } else if (item === 2) {
-    b.rect(2, 25, 9, 5, th.paper);
-    b.rect(3, 24, 8, 1, li(th.paper, 0.2));
-    b.rect(3, 26, 6, 1, th.textSoft);
-    b.rect(3, 28, 4, 1, th.textSoft);
+    b.rect(ox + 2, 25, 9, 5, th.paper);
+    b.rect(ox + 3, 24, 8, 1, li(th.paper, 0.2));
+    b.rect(ox + 3, 26, 6, 1, th.textSoft);
+    b.rect(ox + 3, 28, 4, 1, th.textSoft);
   } else {
-    b.rect(3, 24, 5, 7, '#7f9cc8');
-    b.rect(3, 24, 5, 1, li('#7f9cc8', 0.4));
-    b.rect(7, 24, 1, 7, sh('#7f9cc8', 0.2));
+    b.rect(ox + 3, 24, 5, 7, '#7f9cc8');
+    b.rect(ox + 3, 24, 5, 1, li('#7f9cc8', 0.4));
+    b.rect(ox + 7, 24, 1, 7, sh('#7f9cc8', 0.2));
+  }
+}
+
+/**
+ * Open plan (owner, 2026-12-08: "那种才是程序员办公室的真正样式"): one bench for a row of places
+ * side by side (f.seats over f.w tiles, two tiles each), drawn as a developers' bench: a deep white
+ * top on graphite legs, and at every place a dark desk pad laid ready. A taken place (f.mask '1')
+ * has a big monitor on a slim stand, a mechanical keyboard and mouse on the pad, and a thing or
+ * two of its own (a mug, headphones, a rubber duck, a succulent, a sticky note on the monitor).
+ * Its screen and status light are drawn at runtime over the place's 'sharedPlace'.
+ */
+function sharedDesk(th, f) {
+  const W = Math.max(2, f.w || 2) * T;
+  const b = new PixelBuffer(W, 49);
+  const top = th.deskTop;
+  const leg = th.night ? '#1f2125' : '#4a4e56';
+  // Top (rows 17–36), a light front panel, graphite trestle legs at the two ends.
+  b.rect(0, 17, W, 20, top);
+  b.rect(0, 17, W, 1, sh(top, 0.08));
+  b.rect(0, 18, W, 1, li(top, 0.45));
+  b.rect(0, 36, W, 1, th.deskEdge);
+  b.rect(1, 37, W - 2, 4, th.night ? '#36363c' : '#e6e7ea');
+  b.rect(1, 40, W - 2, 1, sh(th.night ? '#36363c' : '#e6e7ea', 0.15));
+  for (const lx of [3, W - 7]) {
+    b.rect(lx, 41, 4, 7, leg);
+    b.rect(lx, 41, 1, 7, li(leg, 0.25));
+    b.rect(lx - 2, 47, 8, 2, leg);
+  }
+  const seats = Math.max(1, f.seats || 1);
+  const placeW = Math.max(1, Math.round((f.w || 2) / seats)) * T;
+  const mask = String(f.mask || '');
+  for (let p = 1; p < seats; p++) {
+    const sx = p * placeW;
+    b.rect(sx - 1, 19, 1, 17, sh(top, 0.08));
+    b.rect(sx, 19, 1, 17, li(top, 0.5));
+  }
+  const rng = makeRng(f.variant || 1);
+  for (let p = 0; p < seats; p++) {
+    const seed = Math.floor(rng() * 1e9) + 1;
+    devPlace(b, p * placeW, th, seed, mask[p] === '1');
   }
   b.outline(th.outline);
-  return { buf: b, ox: 0, oy: 24 - 45, screen: { x: 14, y: 5, w: 20, h: 12 }, led: { x: 41, y: 36 } };
+  return { buf: b, ox: 0, oy: 24 - 49 };
+}
+
+/** One place on a developers' bench, `ox` px from the bench's left (48 px wide, top rows 17–36). */
+function devPlace(b, ox, th, seed, taken) {
+  // The desk pad, laid at every place.
+  const pad = th.night ? '#24262b' : '#3b3e45';
+  b.rect(ox + 5, 27, 38, 9, pad);
+  b.rect(ox + 4, 28, 40, 7, pad);
+  b.rect(ox + 5, 27, 38, 1, li(pad, 0.18));
+  if (!taken) return;
+  const r = makeRng(seed);
+  // Monitor: a big screen (24×13, lit at runtime) in a thin bezel, on a slim stand.
+  b.rect(ox + 10, 5, 28, 17, th.screenBezel);
+  b.rect(ox + 11, 5, 26, 1, li(th.screenBezel, 0.25));
+  b.rect(ox + 12, 7, 24, 13, th.screenOff);
+  b.rect(ox + 23, 20, 2, 1, li(th.screenBezel, 0.3)); // the power light's place on the chin
+  b.rect(ox + 22, 22, 4, 4, th.metalDark);
+  b.rect(ox + 23, 22, 1, 4, li(th.metalDark, 0.25));
+  b.rect(ox + 17, 25, 14, 2, th.metalDark);
+  b.rect(ox + 18, 25, 12, 1, li(th.metalDark, 0.22));
+  // Mechanical keyboard: a dark case with three rows of light keycaps; the mouse beside it.
+  const kb = '#2b2e34';
+  const cap = th.night ? '#7c808a' : '#cdd0d6';
+  b.rect(ox + 11, 29, 22, 5, kb);
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 10; i++) b.px(ox + 12 + i * 2 + (row % 2), 30 + row, cap);
+  b.rect(ox + 36, 30, 3, 4, kb);
+  b.px(ox + 37, 30, cap);
+  // A thing or two of its own.
+  const things = ['mug', 'headphones', 'duck', 'succulent', 'mug', 'note'];
+  const first = things[Math.floor(r() * things.length)];
+  const second = r() < 0.45 ? things[Math.floor(r() * things.length)] : null;
+  for (const t of new Set([first, second])) {
+    if (t === 'mug') {
+      const mug = r() < 0.5 ? '#ffffff' : '#d9534f';
+      b.rect(ox + 3, 22, 5, 5, mug);
+      b.rect(ox + 3, 22, 5, 1, '#5b3a29'); // coffee
+      b.rect(ox + 8, 23, 1, 3, mug);
+    } else if (t === 'headphones') {
+      b.rect(ox + 39, 20, 7, 1, '#2b2e34');
+      b.rect(ox + 39, 21, 2, 4, '#2b2e34');
+      b.rect(ox + 44, 21, 2, 4, '#2b2e34');
+      b.rect(ox + 39, 23, 2, 2, '#5a8fd8');
+      b.rect(ox + 44, 23, 2, 2, '#5a8fd8');
+    } else if (t === 'duck') {
+      b.rect(ox + 40, 22, 5, 4, '#f4c430');
+      b.rect(ox + 42, 20, 3, 3, '#f4c430');
+      b.rect(ox + 45, 21, 2, 1, '#e8772e');
+      b.px(ox + 43, 21, '#2b2e34');
+    } else if (t === 'succulent') {
+      b.rect(ox + 3, 23, 5, 4, '#f0f0ee');
+      b.rect(ox + 2, 20, 7, 3, th.plant);
+      b.rect(ox + 4, 19, 3, 1, li(th.plant, 0.3));
+      b.px(ox + 3, 21, th.plantDark);
+      b.px(ox + 7, 21, th.plantDark);
+    } else if (t === 'note') {
+      b.rect(ox + 32, 6, 5, 5, '#f2d24b');
+      b.rect(ox + 33, 8, 3, 1, sh('#f2d24b', 0.3));
+    }
+  }
+}
+
+/**
+ * Open plan: a long wooden planter running down between two lounges (`h` tiles), full of leafy
+ * shrubs, a divider you can see over rather than a wall. Seen from the front: the top of the box
+ * with the plants all along it, and the box's front at the bottom.
+ */
+function planterDivider(th, h, variant) {
+  const H = h * T;
+  const b = new PixelBuffer(T, H + 4);
+  const wood = th.wood;
+  const r = makeRng(variant || 5);
+  // The box: its top rim (two long sides) and, at the bottom, its front face.
+  b.rect(5, 8, 14, H - 8, sh(wood, 0.25));
+  b.rect(6, 8, 12, H - 16, th.night ? '#3b2f25' : '#6f5743'); // soil
+  b.rect(5, 8, 1, H - 8, li(wood, 0.2));
+  b.rect(18, 8, 1, H - 8, sh(wood, 0.35));
+  b.rect(5, H - 8, 14, 11, wood);
+  b.rect(5, H - 8, 14, 1, li(wood, 0.35));
+  b.rect(5, H + 2, 14, 1, sh(wood, 0.3));
+  for (let x = 8; x < 18; x += 4) b.rect(x, H - 6, 1, 7, sh(wood, 0.12));
+  // Shrubs: overlapping leafy clumps all along it, a little wider than the box.
+  for (let y = 4; y < H - 10; y += 6) {
+    const dx = Math.floor(r() * 3) - 1;
+    const c = r() < 0.5 ? th.plant : th.plantDark;
+    b.rect(3 + dx, y + 2, 18, 6, c);
+    b.rect(5 + dx, y, 14, 3, c);
+    b.rect(7 + dx + Math.floor(r() * 6), y + 1, 3, 2, li(th.plant, 0.25));
+    b.rect(4 + dx, y + 5, 3, 2, sh(c, 0.12));
+  }
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: -4 };
+}
+
+/**
+ * Open plan (owner, 2026-12-08: "小伙伴也改成连排的吧" … "比项目里桌子长一点点宽一点点就好了", then
+ * "桌面的长度和宽度再调大点，再放点绿植"): a desk for up to three buddies, seen from the front (they sit
+ * behind it, facing us), a tile longer than their places at each end and deeper than a project's:
+ * a warm wood top with grain (rows 6–33), a front of panels, one per buddy, under a brass line, on
+ * a dark plinth; the front reaches BENCH_DROP px into the row in front. Each buddy's place
+ * (f.places: its span s–e and the laptop's tile c, in tiles from the desk's left; v seeds their
+ * things) has a leather pad, an open laptop seen from behind (its light drawn at runtime over the
+ * 'buddyPlace') and a small thing or two; on the tile between two buddies stands a brass lamp, a
+ * plant or a few books, and on each end of the desk a bigger plant.
+ */
+export const BENCH_DROP = 9;
+const BENCH_H = 24 + 19 + BENCH_DROP;
+
+function buddyBench(th, f) {
+  const W = Math.max(1, f.w || 1) * T;
+  const b = new PixelBuffer(W, BENCH_H);
+  const top = th.woodLight;
+  const front = th.wood;
+  b.rect(0, 6, W, 28, top);
+  b.rect(0, 6, W, 1, sh(top, 0.12));
+  b.rect(0, 7, W, 1, li(top, 0.3));
+  const gr = makeRng(7 + (f.w || 1));
+  for (let y = 9; y < 32; y += 3) for (let x = Math.floor(gr() * 9); x < W; x += 14 + Math.floor(gr() * 12)) b.rect(x, y, 6 + Math.floor(gr() * 8), 1, sh(top, 0.07));
+  b.rect(0, 33, W, 1, sh(top, 0.22));
+  b.rect(0, 34, W, 13, front);
+  b.rect(0, 34, W, 1, th.night ? '#9c7d45' : '#c9a35a');
+  b.rect(0, 35, W, 1, sh(front, 0.2));
+  const places = (f.places || []).slice().sort((p, q) => p.s - q.s);
+  for (const p of places) {
+    const x0 = p.s * T + 3;
+    const x1 = p.e * T - 3;
+    b.rect(x0, 37, x1 - x0, 8, sh(front, 0.08));
+    b.rect(x0, 37, x1 - x0, 1, sh(front, 0.2));
+    b.rect(x0, 44, x1 - x0, 1, li(front, 0.15));
+  }
+  b.rect(1, 47, W - 2, 3, th.woodDark);
+  b.rect(1, 49, W - 2, 1, sh(th.woodDark, 0.3));
+  for (let i = 1; i < places.length; i++) buddyBetween(b, places[i - 1].e * T, places[i].s * T, th, places[i - 1].v + places[i].v);
+  for (const p of places) if (p.c >= 0) buddyThings(b, p, th);
+  // A plant on each end, two different ones.
+  if (places.length && places[0].s >= 1) {
+    const seed = places.reduce((n, p) => n + (p.v % 1000), 0);
+    const left = DESK_PLANTS[seed % DESK_PLANTS.length];
+    const right = DESK_PLANTS[(seed + 1 + (Math.floor(seed / 7) % (DESK_PLANTS.length - 1))) % DESK_PLANTS.length];
+    deskPlant(b, left, Math.floor(places[0].s * T / 2), 31, th, -1);
+    deskPlant(b, right, W - Math.ceil((W - places[places.length - 1].e * T) / 2), 31, th, 1);
+  }
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: 24 - BENCH_H + BENCH_DROP };
+}
+
+const DESK_PLANTS = ['pothos', 'snake', 'monstera', 'fern'];
+
+/**
+ * A bigger plant on the end of a buddies' desk, centred on `cx`, its pot standing on row `by` at
+ * the front of the top; `side` (-1 left end, 1 right end) is where a trailing one hangs down.
+ */
+function deskPlant(b, kind, cx, by, th, side) {
+  const leaf = th.plant;
+  const dark = th.plantDark;
+  const light = li(th.plant, 0.3);
+  if (kind === 'pothos') {
+    // A white ceramic pot; heart-shaped leaves heaped over it and vines down the desk's front.
+    const pot = th.night ? '#b9b4ab' : '#f1eee8';
+    b.rect(cx - 5, by - 7, 10, 7, pot);
+    b.rect(cx - 5, by - 7, 10, 1, li(pot, 0.4));
+    b.rect(cx + 3, by - 6, 2, 6, sh(pot, 0.12));
+    for (const [dx, dy, c] of [[-7, -11, dark], [-3, -14, leaf], [2, -12, dark], [-1, -10, leaf], [5, -9, leaf], [-6, -8, leaf]]) {
+      b.rect(cx + dx, by + dy, 4, 3, c);
+      b.rect(cx + dx + 1, by + dy + 3, 2, 1, c);
+      b.px(cx + dx + 1, by + dy, light);
+    }
+    const vx = cx + side * 6;
+    b.rect(vx, by - 6, 1, 17, dark);
+    for (let y = by - 4; y < by + 12; y += 4) b.rect(side > 0 ? vx : vx - 2, y, 3, 2, (y >> 2) % 2 ? leaf : dark);
+    const wx = cx + side * 2;
+    b.rect(wx, by - 1, 1, 8, dark);
+    b.rect(side > 0 ? wx : wx - 2, by + 4, 3, 2, leaf);
+  } else if (kind === 'snake') {
+    // Terracotta pot, tall upright blades, pointed, with a light side and darker bands.
+    const pot = '#c46a3f';
+    b.rect(cx - 4, by - 7, 9, 7, pot);
+    b.rect(cx - 5, by - 8, 11, 2, li(pot, 0.15));
+    b.rect(cx + 3, by - 6, 2, 6, sh(pot, 0.2));
+    for (const [dx, hh] of [[-4, 12], [-2, 18], [0, 15], [2, 20], [4, 11]]) {
+      const c = dx % 4 ? leaf : dark;
+      const y0 = by - 8 - hh;
+      b.px(cx + dx + (dx < 0 ? 1 : 0), y0, c);
+      b.rect(cx + dx, y0 + 1, 2, hh - 1, c);
+      b.rect(cx + dx, y0 + 2, 1, hh - 2, li(c, 0.2));
+      for (let y = y0 + 4; y < by - 9; y += 4) b.px(cx + dx + 1, y, sh(c, 0.22));
+    }
+  } else if (kind === 'monstera') {
+    // A charcoal pot, broad split leaves on stems.
+    const pot = th.night ? '#3c4047' : '#4a4f57';
+    b.rect(cx - 5, by - 7, 10, 7, pot);
+    b.rect(cx - 5, by - 7, 10, 1, li(pot, 0.3));
+    for (const [dx, dy] of [[-8, -16], [1, -20], [-2, -12], [4, -13]]) {
+      b.rect(cx + Math.sign(dx) + 0, by + dy + 4, 1, -dy - 8, dark);
+      b.rect(cx + dx, by + dy, 7, 5, leaf);
+      b.rect(cx + dx + 1, by + dy - 1, 5, 1, leaf);
+      b.rect(cx + dx + 3, by + dy, 1, 5, light);
+      b.px(cx + dx, by + dy + 2, sh(leaf, 0.3));
+      b.px(cx + dx + 6, by + dy + 1, sh(leaf, 0.3));
+    }
+  } else {
+    // A woven basket with a round, bushy fern.
+    const pot = '#c9a66b';
+    b.rect(cx - 5, by - 7, 10, 7, pot);
+    for (let y = by - 6; y < by; y += 2) b.rect(cx - 5, y, 10, 1, sh(pot, 0.18));
+    b.rect(cx - 7, by - 14, 14, 7, leaf);
+    b.rect(cx - 5, by - 17, 10, 3, leaf);
+    b.rect(cx - 8, by - 10, 2, 3, dark);
+    b.rect(cx + 6, by - 10, 2, 3, dark);
+    for (const [dx, dy] of [[-5, -15], [-1, -13], [3, -15], [-4, -10], [2, -10]]) b.rect(cx + dx, by + dy, 2, 1, light);
+    for (const [dx, dy] of [[-3, -12], [1, -16], [4, -11]]) b.rect(cx + dx, by + dy, 2, 1, dark);
+  }
+}
+
+/** One buddy's place on their desk: a leather pad, the laptop, a small thing either side. */
+function buddyThings(b, p, th) {
+  const ox = p.c * T;
+  const pad = th.night ? '#3b2f2a' : '#5e4636';
+  b.rect(ox + 6, 21, 36, 10, pad);
+  b.rect(ox + 6, 21, 36, 1, li(pad, 0.2));
+  const lid = th.night ? '#8d93a3' : '#c8ccd6';
+  b.rect(ox + 14, 8, 20, 14, lid);
+  b.rect(ox + 14, 8, 20, 1, li(lid, 0.3));
+  b.rect(ox + 33, 9, 1, 13, sh(lid, 0.1));
+  b.rect(ox + 12, 22, 24, 3, th.night ? '#6f7584' : '#aeb3bf');
+  const r = makeRng(p.v || 1);
+  const kinds = ['mug', 'pens', 'plant', 'frame', 'globe', 'succulent', 'trophy', 'mug'];
+  const a = kinds[Math.floor(r() * kinds.length)];
+  let c = kinds[Math.floor(r() * kinds.length)];
+  if (c === a) c = kinds[(kinds.indexOf(a) + 3) % kinds.length];
+  smallThing(b, a, ox + 3, 30, th, p.v);
+  smallThing(b, c, ox + 37, 30, th, p.v + 1);
+}
+
+/** On the tile between two buddies: a brass lamp, a plant or a few books. */
+function buddyBetween(b, x0, x1, th, seed) {
+  const mid = Math.round((x0 + x1) / 2);
+  const kind = ['lamp', 'plant', 'books', 'plant'][seed % 4];
+  if (kind === 'lamp') {
+    const brass = '#d4a94e';
+    b.rect(mid - 1, 12, 2, 15, sh(brass, 0.25));
+    b.rect(mid - 4, 9, 8, 3, brass);
+    b.rect(mid - 3, 9, 6, 1, li(brass, 0.35));
+    b.rect(mid - 3, 26, 6, 2, sh(brass, 0.3));
+  } else if (kind === 'plant') {
+    b.rect(mid - 4, 21, 8, 7, th.pot);
+    b.rect(mid - 4, 21, 8, 1, li(th.pot, 0.25));
+    for (const [dx, hh] of [[-3, 9], [-1, 13], [1, 11], [3, 8]]) {
+      b.rect(mid + dx, 21 - hh, 2, hh, dx % 2 ? th.plantDark : th.plant);
+      b.px(mid + dx, 21 - hh, li(th.plant, 0.3));
+    }
+  } else smallThing(b, 'books', mid - 4, 29, th, seed);
+}
+
+/** A small thing standing on a desk, its bottom row at `by`. */
+function smallThing(b, kind, x, by, th, v = 1) {
+  const brass = '#d4a94e';
+  if (kind === 'books') {
+    const cols = ['#c0504d', '#4f81bd', '#9bbb59', '#8064a2'];
+    for (let i = 0; i < 3; i++) {
+      const hh = 7 + ((i * 5 + v) % 3);
+      const col = cols[(i + v) % cols.length];
+      b.rect(x + i * 3, by - hh, 2, hh, col);
+      b.rect(x + i * 3, by - hh, 2, 1, li(col, 0.3));
+    }
+  } else if (kind === 'plant') {
+    b.rect(x, by - 5, 6, 5, th.pot);
+    b.rect(x, by - 5, 6, 1, li(th.pot, 0.25));
+    b.rect(x - 1, by - 10, 8, 5, th.plant);
+    b.rect(x + 1, by - 12, 4, 2, th.plant);
+    b.rect(x + 4, by - 9, 2, 2, li(th.plant, 0.25));
+  } else if (kind === 'succulent') {
+    b.rect(x, by - 4, 6, 4, '#e8e2d6');
+    b.rect(x, by - 4, 6, 1, '#f7f3ea');
+    b.rect(x + 1, by - 7, 4, 3, '#7fb89a');
+    b.rect(x, by - 6, 2, 2, '#6aa486');
+    b.rect(x + 4, by - 6, 2, 2, '#6aa486');
+    b.px(x + 2, by - 8, '#9fd0b2');
+  } else if (kind === 'frame') {
+    b.rect(x, by - 8, 6, 8, '#3b3330');
+    b.rect(x + 1, by - 7, 4, 6, '#5a4c45');
+  } else if (kind === 'globe') {
+    b.rect(x + 1, by - 9, 4, 1, '#5b9bd5');
+    b.rect(x, by - 8, 6, 4, '#5b9bd5');
+    b.rect(x + 1, by - 4, 4, 1, '#5b9bd5');
+    b.rect(x + 1, by - 7, 2, 2, '#7fb069');
+    b.rect(x + 2, by - 3, 2, 2, '#8a6d3b');
+    b.rect(x + 1, by - 1, 4, 1, '#8a6d3b');
+  } else if (kind === 'trophy') {
+    b.rect(x, by - 9, 5, 4, brass);
+    b.rect(x + 1, by - 9, 1, 3, li(brass, 0.4));
+    b.rect(x + 2, by - 5, 1, 2, sh(brass, 0.2));
+    b.rect(x, by - 3, 5, 3, '#6b5132');
+  } else if (kind === 'mug') {
+    const c = v % 2 ? '#ffffff' : '#d9534f';
+    b.rect(x, by - 5, 4, 5, c);
+    b.rect(x, by - 5, 4, 1, '#5b3a29');
+    b.rect(x + 4, by - 4, 1, 3, c);
+  } else if (kind === 'pens') {
+    b.rect(x, by - 5, 4, 5, '#6c7480');
+    b.rect(x + 1, by - 8, 1, 3, '#c0504d');
+    b.rect(x + 2, by - 9, 1, 4, '#4f81bd');
+  }
+}
+
+/** A buddy's place on the buddies' bench: nothing of its own to paint, just where the laptop's light goes. */
+function buddyPlace() {
+  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - BENCH_H + BENCH_DROP, logo: { x: 23, y: 13 } };
+}
+
+/** A place at a shared desk: nothing of its own to paint (the bench has it), just where its screen and light go. */
+function sharedPlace() {
+  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - 49, screen: { x: 12, y: 7, w: 24, h: 13 }, led: { x: 41, y: 37 } };
 }
 
 /** Companion desk facing down: a wider wooden desk with a laptop seen from behind. */
@@ -132,6 +495,74 @@ function chairEmpty(th, facing, color) {
   b.px(17, 26, th.metalDark);
   b.outline(th.outline);
   return { buf: b, ox: 0, oy: -3 };
+}
+
+
+
+
+
+/**
+ * Open plan: an ergonomic office chair at a developers' bench, seen from behind, the same for
+ * everyone (owner, 2026-12-08: "椅子也不行"): a graphite mesh back in a dark frame, the seat
+ * cushion under it, armrests, a chrome gas lift and five-star base on dark wheels.
+ */
+function officeChair(th) {
+  const b = new PixelBuffer(24, 31);
+  officeBackrest(b, th, 1, 13);
+  officeSeat(b, th, 13);
+  officeArms(b, th, 10);
+  officeBase(b, th, 18);
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: -7 };
+}
+
+/** The same chair with someone in it: a lower back and the arms in front of them, and the base. */
+function officeChairBack(th) {
+  const b = new PixelBuffer(24, 31);
+  officeBackrest(b, th, 10, 11);
+  officeArms(b, th, 15);
+  officeBase(b, th, 22);
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: -7 };
+}
+
+function officeBackrest(b, th, y, h) {
+  const frame = th.night ? '#1d1f23' : '#2c2f35';
+  const mesh = th.night ? '#3a3e46' : '#565c67';
+  b.rect(7, y, 10, 1, frame);
+  b.rect(6, y + 1, 12, 1, frame);
+  b.rect(5, y + 2, 14, h - 2, frame);
+  b.rect(6, y + 2, 12, h - 3, mesh);
+  b.rect(7, y + 1, 10, 1, li(mesh, 0.25));
+  for (let x = 7; x < 18; x += 2) b.rect(x, y + 3, 1, h - 5, sh(mesh, 0.14));
+  b.rect(6, y + h - 4, 12, 1, li(mesh, 0.18)); // the lumbar band
+}
+
+function officeSeat(b, th, y) {
+  const seat = th.night ? '#2a2d33' : '#3d4149';
+  b.rect(3, y + 1, 18, 4, seat);
+  b.rect(3, y + 1, 18, 1, li(seat, 0.2));
+}
+
+function officeArms(b, th, y) {
+  const arm = th.night ? '#1d1f23' : '#2c2f35';
+  b.rect(1, y, 4, 2, arm);
+  b.rect(19, y, 4, 2, arm);
+  b.rect(2, y + 2, 2, 5, arm);
+  b.rect(20, y + 2, 2, 5, arm);
+}
+
+/** Gas lift from row `y`, then a five-star base on wheels (to row 30). */
+function officeBase(b, th, y) {
+  const chrome = th.night ? '#6b717c' : '#a3aab5';
+  const wheel = th.night ? '#16181b' : '#2c2f35';
+  b.rect(11, y, 2, 26 - y, chrome);
+  b.rect(11, y, 1, 26 - y, li(chrome, 0.3));
+  b.rect(4, 25, 16, 2, chrome);
+  b.rect(4, 25, 16, 1, li(chrome, 0.3));
+  b.rect(1, 26, 4, 1, chrome);
+  b.rect(19, 26, 4, 1, chrome);
+  for (const x of [1, 7, 14, 20]) b.rect(x, 27, 3, 2, wheel);
 }
 
 /** Just the backrest, drawn over someone sitting facing up. */
@@ -919,12 +1350,26 @@ export function paintFurniture(f, th) {
   switch (f.type) {
     case 'desk':
       return deskUp(th, f.variant);
+    case 'sharedDesk':
+      return sharedDesk(th, f);
+    case 'buddyBench':
+      return buddyBench(th, f);
+    case 'buddyPlace':
+      return buddyPlace();
+    case 'planterDivider':
+      return planterDivider(th, f.h || 1, f.variant);
+    case 'sharedPlace':
+      return sharedPlace();
     case 'bigDesk':
       return f.facing === 'down' ? bigDesk(th) : deskUp(th, f.variant);
     case 'chair':
       return chairEmpty(th, f.facing, f.color);
     case 'chairBack':
       return chairBack(th, f.color);
+    case 'officeChair':
+      return officeChair(th);
+    case 'officeChairBack':
+      return officeChairBack(th);
     case 'chairHigh':
       return chairHigh(th, f.color);
     case 'stool':
@@ -1007,4 +1452,4 @@ export function paintFurniture(f, th) {
 }
 
 /** Furniture types that are flat and belong to the static background. */
-export const FLAT_TYPES = new Set(['carpet', 'rug', 'loungeFloor', 'roomDoor', 'nameplate', 'wallArt']);
+export const FLAT_TYPES = new Set(['carpet', 'rug', 'loungeFloor', 'loungeRug', 'roomDoor', 'nameplate', 'wallArt']);

@@ -180,6 +180,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .tip[data-side="below"]::before { top: -6px; border-bottom: 0; border-right: 0; }
 .tip[data-side="above"]::before { bottom: -6px; border-top: 0; border-left: 0; }
+/* A one-time note under a top-bar switch (the new office style): a tip that takes clicks, with a
+   button; the switch it points at is lit until the note closes. */
+.tip.coach { pointer-events: auto; max-width: min(300px, calc(100vw - 16px)); padding: 11px 14px 12px; border-color: color-mix(in srgb, var(--co-run) 45%, var(--co-line)); }
+.tip.coach::before { border-color: color-mix(in srgb, var(--co-run) 45%, var(--co-line)); }
+.coach-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+.chip.is-news { border-color: var(--co-run); box-shadow: 0 0 0 3px color-mix(in srgb, var(--co-run) 22%, transparent); }
 /* The full name of an area whose name chip is cut short on the canvas. */
 .tip.tip-name { padding: 6px 10px; font-weight: 500; max-width: min(360px, calc(100vw - 16px)); overflow-wrap: anywhere; }
 

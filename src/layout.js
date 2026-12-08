@@ -9,10 +9,23 @@ import { blockKey, mergeOrder } from './arrange.js';
 
 export const DESK_CELL_W = 4; // desk (2) + stool/aisle (2)
 export const DESK_CELL_H = 4; // name-tag lane, desk row, seat row, aisle row
+// Open plan: a place at a shared desk is two tiles wide, places side by side (owner, 2026-12-08:
+// "现在办公桌太长了，哪有用这么长办公桌的，窄一点"); a helper's stool sits between two chairs.
+export const SHARED_PLACE_W = 2;
+// Open plan: the first desk row of a project area is two rows down (owner, 2026-12-08: "项目名字
+// 和办公桌离近点"): one row under the area's name chip, where the markers over the first row's
+// heads reach, then the lane for their name tags. Rooms style: three (a carpet edge as well).
+const SHARED_TOP = 2;
 export const WALL_FACE = 2; // visible height of a room's north wall, in tiles (plaque, the buddy's head and marker)
 // The building's outer north wall: no windows any more (owner, 2026-12-07: "把办公室的窗户去了吧"),
 // so it is a thin strip (the wall's top edge, and the garland in December) and everything moves up.
 export const OUTER_WALL = 1;
+// Open plan (owner, 2026-12-08: "北边加个窗户…窗外如果能随时间变化就好了"): the north wall is four
+// tiles high, with a row of big windows in it (the view is painted by render.js from sky.js).
+export const NORTH_WALL_OPEN = 4;
+// The north wall is glass from one side wall to the other (owner, 2026-12-08: "整面墙都是窗户，这样调整
+// 界面时只是调整一下窗户的宽度"), in bays of about this many tiles that share the width evenly.
+const WINDOW_W = 8;
 
 // The lounge (owner's layout, 2026-12-07): one band across the whole building between the buddies'
 // rooms and the project areas. Its furniture comes in pieces that are added while there is room,
@@ -22,6 +35,11 @@ export const OUTER_WALL = 1;
 // (row 3); a walkway runs along row 4; floor pieces sit in rows 5–6; row 7 is a walkway again.
 export const LOUNGE_H = 8;
 export const LOUNGE_WALL = 2;
+// Open plan (owner, 2026-12-08: "休息区也不要后面那个墙，可以有一些隔断，不同的地毯但是不要做成一个房间"):
+// no back wall, just one free row where it stood (the tall pieces behind reach up into it); the
+// lounge is a rug of its own on the office floor, with a planter between two lounges.
+export const LOUNGE_OPEN_SHIFT = LOUNGE_WALL - 1; // rows the lounge's furniture moves up
+export const LOUNGE_H_OPEN = LOUNGE_H - LOUNGE_OPEN_SHIFT;
 const spot = (x, y, facing, activity) => ({ x, y, facing, activity });
 const WALL_FIRST = [
   { type: 'coffeeBar', w: 3, spots: [spot(0, 3, 'up', 'coffee'), spot(2, 3, 'up', 'coffee')] },
@@ -149,6 +167,32 @@ export function loungeStations(w, theme = 'mixed') {
 
 const ROOMY_INNER = 6; // a room's inside width when there is room for a rug and two pieces
 const COMPACT_INNER = 4; // a room's inside width at its smallest: the buddy's desk with a stool either side
+// Open plan (owner, 2026-12-08: "小伙伴也改成连排的吧" … "你这伙伴的工位也太长了，比项目里桌子长
+// 一点点宽一点点就好了"): buddies sit at desks of up to three, a buddy's place two tiles with one
+// tile between two buddies for a helper's stool (three buddies: an eight-tile desk, a project's
+// is six), two tiles to walk between two desks. A row of n buddies makes ceil(n / 3) desks, as
+// even as can be (4 → 2 + 2, 5 → 3 + 2). Returns the indices after which a desk ends.
+export function buddyBenchBreaks(n) {
+  const k = Math.ceil(n / 3);
+  const out = new Set();
+  let at = 0;
+  for (let g = 0; g < k - 1; g++) {
+    at += Math.floor(n / k) + (g < n % k ? 1 : 0);
+    out.add(at - 1);
+  }
+  return out;
+}
+
+// Open plan (owner, 2026-12-08: "伙伴的桌子往上调一点，桌面的长度和宽度再调大点，再放点绿植"): a
+// buddies' desk also reaches a tile past its first and its last buddy, a plant on each end, and
+// two desks keep two tiles between their ends to walk through.
+export const BENCH_END = 1;
+const BENCH_AISLE = 2;
+
+/** Tiles a row of n buddies' desks takes beyond their places and the tiles between two buddies. */
+function benchExtra(n) {
+  return n ? 2 * BENCH_END + buddyBenchBreaks(n).size * (2 * BENCH_END + BENCH_AISLE - 1) : 0;
+}
 
 // Centring: desks are 2 tiles wide, so every block is an even number of tiles wide and so is the
 // building (see buildLayout); then a desk can sit exactly in the middle of its area, and every
@@ -172,9 +216,19 @@ export function assignSeats(memory, teamId, memberIds) {
   return slots;
 }
 
-function deskTeamBlock(team, slots, maxInnerW) {
+function deskTeamBlock(team, slots, maxInnerW, open = false) {
   const n = Math.max(1, slots.length);
-  const perRow = Math.max(1, Math.min(4, Math.floor((maxInnerW - 2) / DESK_CELL_W), n));
+  if (open) {
+    // Open plan (owner, 2026-12-08): a row is one shared desk for three ("项目的工位改成这种连着的，
+    // 3 人一排"), places side by side, so an area is narrow and a wide window fits more of them
+    // ("拉宽的时候可以一行多放几个项目"). Every area is as wide (the areas line up in columns, "按照
+    // 项目对齐一下"): the desk, flush left under the project's name, and two free tiles after it.
+    const perRow = Math.max(1, Math.min(3, Math.floor((maxInnerW - 2) / SHARED_PLACE_W)));
+    const rows = Math.ceil(n / perRow);
+    return { team, slots, perRow, rows, w: perRow * SHARED_PLACE_W + 2, h: SHARED_TOP - 1 + rows * DESK_CELL_H, contentH: SHARED_TOP - 1 + rows * DESK_CELL_H };
+  }
+  const fit = Math.max(1, Math.min(4, Math.floor((maxInnerW - 2) / DESK_CELL_W)));
+  const perRow = Math.max(1, Math.min(fit, n));
   const rows = Math.ceil(n / perRow);
   // Every desk row has a lane above it for the status marker and name tag of whoever sits there.
   // Two free tiles either side of the desks (the right ones are the last desk's stools), so the
@@ -182,17 +236,34 @@ function deskTeamBlock(team, slots, maxInnerW) {
   return { team, slots, perRow, rows, w: 2 + perRow * DESK_CELL_W, h: 2 + rows * DESK_CELL_H, contentH: 2 + rows * DESK_CELL_H };
 }
 
-function companionRoomBlock(team, slots, maxInnerW, compact) {
+function companionRoomBlock(team, slots, maxInnerW, compact, open = false) {
   // slots[0] is the companion; the rest are delegated tasks at small desks.
   const extra = Math.max(0, slots.length - 1);
   const base = compact ? COMPACT_INNER : ROOMY_INNER;
   const perRow = Math.max(1, Math.min(3, Math.floor((maxInnerW - 2) / DESK_CELL_W) || 1));
   const rows = extra ? Math.ceil(extra / perRow) : 0;
+  if (open) {
+    // Open plan: just the buddy's place on a buddies' desk (two tiles; see buddyBenchBreaks): a
+    // free row on top for the buddy's head and marker, the seat and the desk; the conversations
+    // they started at desks in a column in front of them, two free rows in between (a task's name
+    // chip and marker stack two rows high and must not cover the buddy's desk).
+    const innerH = 2 + (extra ? 2 + extra * DESK_CELL_H : 0);
+    return { team, slots, perRow: 1, rows: extra, innerW: 2, innerH, compact: true, open: true, w: 2, h: innerH + 1 };
+  }
   // Inside widths are even (4, 6, 8, …) so the buddy's desk and the delegated desks are centred.
   const innerW = Math.max(base, extra ? Math.min(extra, perRow) * DESK_CELL_W : base);
   const innerH = (compact ? 3 : 4) + rows * DESK_CELL_H;
   // Room rectangle includes walls: 1 left, 1 right, WALL_FACE top, 1 bottom.
   return { team, slots, perRow, rows, innerW, innerH, compact, w: innerW + 2, h: innerH + WALL_FACE + 1 };
+}
+
+/**
+ * The office style from a stored value: 'rooms' (a room for each buddy) when that is what the owner
+ * picked; anything else, nothing saved yet included, is 'open', the open plan: the default since
+ * 0.1.4 (owner, 2026-12-08: "把刚刚的格式作为默认的样式，旧的先留着").
+ */
+export function officeStyle(x) {
+  return x === 'rooms' ? 'rooms' : 'open';
 }
 
 /**
@@ -202,6 +273,11 @@ function companionRoomBlock(team, slots, maxInnerW, compact) {
  * @param seatMemory Map teamId → seat slot array, mutated to keep seats stable
  */
 export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
+  // Office style (owner, 2026-12-08): opts.style 'open' is the open plan (one floor: buddies at
+  // desks under a glass north wall, the lounges on rugs, project desks in aligned columns), anything
+  // else the rooms (each buddy in a walled room), the floor plan as it always was. The app passes
+  // the owner's style through officeStyle(), whose default is the open plan.
+  const open = opts.style === 'open';
   // An even number of tiles across (pickScale already asks for one): blocks are even too, so each
   // row can be centred exactly, with no half-tile offset.
   const W0 = Math.max(16, Math.floor(widthTiles));
@@ -217,8 +293,8 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   for (const team of teams) {
     const slots = assignSeats(seatMemory, team.id, team.members);
     const key = blockKey(team);
-    if (team.kind === 'companion') blocks.push({ kind: 'room', key, ...companionRoomBlock(team, slots, packW, true) });
-    else blocks.push({ kind: 'desks', key, ...deskTeamBlock(team, slots, packW) });
+    if (team.kind === 'companion') blocks.push({ kind: 'room', key, ...companionRoomBlock(team, slots, packW, true, open) });
+    else blocks.push({ kind: 'desks', key, ...deskTeamBlock(team, slots, packW, open) });
   }
   // Three tiers (owner's layout, 2026-12-07): the buddies' rooms on top, the lounge across the
   // whole building in the middle, project areas (and conversations, other computers) below. The
@@ -231,13 +307,19 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
 
   // Shelf-pack each tier into rows, left to right, in order: a block goes into the current row
   // when it fits there, else it starts the next row.
-  const widthOf = (items, cap) => items.reduce((n, b) => n + Math.min(b.w, cap), 0) + Math.max(0, items.length - 1);
-  const pack = (list) => {
+  // Open plan: a row of buddies also has their desks' ends and the walks between desks (benchExtra).
+  const widthOf = (items, cap, desks = false) => items.reduce((n, b) => n + Math.min(b.w, cap), 0) + Math.max(0, items.length - 1) + (desks ? benchExtra(items.length) : 0);
+  // Open plan: nothing in a row touches the side walls (owner, 2026-12-08: "缩到这个宽度的时候左边桌面
+  // 贴到边缘了，内边距没了"): a row of buddies' desks keeps a tile of floor at each end, the grid of
+  // project areas a tile on its left (on its right, the last area's free tiles after its desk).
+  const roomCap = open ? packW - 2 : packW;
+  const teamCap = open ? packW - 1 : packW;
+  const pack = (list, cap, desks = false) => {
     const out = [];
     let row = null;
     for (const b of list) {
-      const bw = Math.min(b.w, packW);
-      if (!row || row.used + (row.items.length ? 1 : 0) + bw > packW) {
+      const bw = Math.min(b.w, cap);
+      if (!row || (desks ? widthOf([...row.items, b], cap, true) : row.used + (row.items.length ? 1 : 0) + bw) > cap) {
         row = { items: [], used: 0, h: 0 };
         out.push(row);
       }
@@ -247,8 +329,8 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     }
     return out;
   };
-  const roomRows = pack(roomBlocks);
-  const teamRows = pack(teamBlocks);
+  const roomRows = pack(roomBlocks, roomCap, open);
+  const teamRows = pack(teamBlocks, teamCap);
   // Room rows share the rooms out evenly (five rooms in two rows: 3 + 2, not 4 + 1), so no room
   // is left on its own and every row can spend its spare width alike. Same rows, same order.
   if (roomRows.length >= 2) {
@@ -262,7 +344,7 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
       split.push(items.slice(at, at + c));
       at += c;
     }
-    if (split.every((list) => list.length && widthOf(list, packW) <= packW)) roomRows.forEach((r, n) => (r.items = split[n]));
+    if (split.every((list) => list.length && widthOf(list, roomCap, open) <= roomCap)) roomRows.forEach((r, n) => (r.items = split[n]));
   }
   // Project rows avoid a lonely last row: pull the previous row's last block down while it fits
   // and evens out.
@@ -271,21 +353,21 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     const prev = teamRows[teamRows.length - 2];
     if (prev.items.length < 2 || last.items.length >= prev.items.length - 1) break;
     const mover = prev.items[prev.items.length - 1];
-    if (widthOf([mover, ...last.items], packW) > packW) break;
+    if (widthOf([mover, ...last.items], teamCap) > teamCap) break;
     prev.items.pop();
     last.items.unshift(mover);
   }
   // Spare width, row by row: roomier rooms (all rooms of a row or none, so a row reads as one
   // style), and a corridor along the outer walls when every row still fits with it. None of this
   // changes which block is in which row. The lounge always takes the whole width inside.
-  const roomCost = (b) => Math.max(0, ROOMY_INNER - b.innerW);
-  const wantOf = (r) => widthOf(r.items, packW) + r.items.reduce((n, b) => n + (b.kind === 'room' ? roomCost(b) : 0), 0);
+  const roomCost = (b) => (open ? 0 : Math.max(0, ROOMY_INNER - b.innerW)); // open plan: desks stay compact
+  const wantOf = (r) => widthOf(r.items, packW, open && r.items[0].kind === 'room') + r.items.reduce((n, b) => n + (b.kind === 'room' ? roomCost(b) : 0), 0);
   const margin = !narrow && roomRows.concat(teamRows).every((r) => wantOf(r) <= W - 4) ? 1 : 0;
   const innerMax = W - 2 - 2 * margin; // inside outer walls
   for (const r of roomRows) {
     const spare = innerMax - widthOf(r.items, innerMax);
     // Sidebar widths keep compact rooms (as before), so the lounge and projects are not pushed down.
-    const rooms = narrow ? [] : r.items;
+    const rooms = narrow || open ? [] : r.items;
     if (rooms.length && spare >= rooms.reduce((n, b) => n + roomCost(b), 0)) {
       for (const b of rooms) {
         b.compact = false;
@@ -297,11 +379,12 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     }
   }
   const split = loungeSplit(innerMax);
-  const loungeBlocks = split.themes.map((theme) => ({ kind: 'lounge', key: null, theme, w: split.w, h: LOUNGE_H }));
+  const loungeH = open ? LOUNGE_H_OPEN : LOUNGE_H;
+  const loungeBlocks = split.themes.map((theme) => ({ kind: 'lounge', key: null, theme, w: split.w, h: loungeH }));
   blocks.push(...loungeBlocks);
-  const rows = [...roomRows, { items: loungeBlocks, used: 0, h: LOUNGE_H, lounge: true }, ...teamRows];
+  const rows = [...roomRows, { items: loungeBlocks, used: 0, h: loungeH, lounge: true }, ...teamRows];
   for (const r of rows) {
-    r.used = widthOf(r.items, innerMax);
+    r.used = widthOf(r.items, innerMax, open && !r.lounge && r.items[0].kind === 'room');
     r.h = Math.max(...r.items.map((b) => b.h));
   }
 
@@ -313,34 +396,59 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   // entrance: one row with a plant either side of the door, then the open row in front of it.
   // An open area (a project, the lounge, …) in the first row needs a floor tile above it for its
   // name chip, which would otherwise sit on the outer wall.
-  const chipRoom = rows.length && rows[0].items.some((b) => b.kind !== 'room') ? 1 : 0;
-  const topY = OUTER_WALL + Math.max(margin, chipRoom); // first floor row under the outer north wall
+  const chipRoom = rows.length && rows[0].items.some((b) => b.kind !== 'room' || open) ? 1 : 0; // open plan: buddies have a name chip too
+  // Open plan: project areas (all the same width) sit on fixed columns, centred as one grid, so
+  // the areas and their desks line up from row to row.
+  const teamW = open && teamBlocks.length ? Math.max(...teamBlocks.map((b) => Math.min(b.w, innerMax))) : 0;
+  const gridCols = teamW ? Math.max(1, ...teamRows.map((r) => r.items.length)) : 0; // as many columns as the fullest row
+  // An odd tile over goes to the left: the right has the last area's free tiles anyway (teamCap).
+  const gridX0 = teamW ? 1 + margin + Math.ceil((innerMax - (gridCols * teamW + gridCols - 1)) / 2) : 0;
+  const northWall = open ? NORTH_WALL_OPEN : OUTER_WALL;
+  // Open plan: the buddies' desks stand right under the windows (owner, 2026-12-08: "伙伴的桌子往上
+  // 调一点"): the free top row of their areas is all the room they need above them (their names
+  // are on the desks), so no corridor along the wall.
+  const buddiesFirst = open && rows[0].items[0].kind === 'room';
+  const topY = northWall + (buddiesFirst ? 0 : Math.max(margin, chipRoom)); // first floor row under the outer north wall
   const gapAdd = 0;
   const lobbyH = 1;
   let y = topY;
-  for (const r of rows) {
+  for (const [ri, r] of rows.entries()) {
     const spare = innerMax - r.used;
     const gaps = r.items.length - 1;
-    const extraGap = gaps > 0 ? Math.min(3, Math.floor(spare / gaps)) : 0;
+    // Open plan: the buddies' desks stay together (one tile apart, centred), not spread out.
+    const tight = open && r.items[0].kind === 'room';
+    const extraGap = gaps > 0 && !tight ? Math.min(3, Math.floor(spare / gaps)) : 0;
     let used = r.used + extraGap * gaps;
     // Blocks and the building are even, so only an odd number of gaps can leave one tile over;
     // it goes to the middle gap, which keeps the row centred and symmetric.
-    const midGap = (innerMax - used) % 2 && gaps % 2 ? (gaps - 1) / 2 : -1;
+    // (Not in a row of buddies' desks in the open plan: the buddies on a desk stay a tile apart.)
+    const midGap = !tight && (innerMax - used) % 2 && gaps % 2 ? (gaps - 1) / 2 : -1;
     if (midGap >= 0) used += 1;
-    let x = 1 + margin + Math.floor((innerMax - used) / 2);
+    let x = 1 + margin + Math.floor((innerMax - used) / 2) + (tight ? BENCH_END : 0); // buddies: after the first desk's end
+    const onGrid = teamW && !r.lounge && r.items[0].kind !== 'room';
+    const deskEnds = tight ? buddyBenchBreaks(r.items.length) : new Set();
     for (const [i, b] of r.items.entries()) {
+      if (onGrid) x = gridX0 + i * (teamW + 1);
       b.x = x;
       b.y = y;
-      x += Math.min(b.w, innerMax) + 1 + extraGap + (i === midGap ? 1 : 0);
+      x += Math.min(b.w, innerMax) + 1 + extraGap + (i === midGap ? 1 : 0) + (deskEnds.has(i) ? 2 * BENCH_END + BENCH_AISLE - 1 : 0);
       b.slack = r.h - b.h; // free tiles under the block, filled with decor later
-      if (b.kind === 'room' && b.h < r.h) {
+      if (b.kind === 'room' && b.h < r.h && !open) {
         b.innerH += r.h - b.h; // rooms in a row share one height
         b.h = r.h;
         b.slack = 0;
       }
     }
     r.y = y;
-    y += r.h + 2 + gapAdd;
+    // Open plan: one tile between two rows of buddies' desks, and two before the lounges, so the
+    // desks' fronts stay well clear of the lounges (owner, 2026-12-08: "休息区和下面的项目一起整体往下调
+    // 一点吧，现在太靠近伙伴了").
+    const nextRooms = rows[ri + 1] && rows[ri + 1].items[0].kind === 'room';
+    const nextLounge = rows[ri + 1] && rows[ri + 1].lounge;
+    // Open plan: one row between two rows of project areas, for the names of the row below (owner,
+    // 2026-12-08: "项目之间间隔压缩一下"); the aisle behind the chairs above is free floor too.
+    const teamsToTeams = open && !r.lounge && r.items[0].kind !== 'room' && rows[ri + 1] && !rows[ri + 1].lounge && rows[ri + 1].items[0].kind !== 'room';
+    y += r.h + (tight && nextRooms ? 1 : tight && nextLounge ? 2 : teamsToTeams ? 1 : 2) + gapAdd;
   }
   const lastBottom = y - 2 - gapAdd; // first row under the last band
   const H = lastBottom + margin + lobbyH + 2; // + margin + entrance plants + entrance row + bottom wall
@@ -351,18 +459,19 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   const desks = new Map();
   const stoolIndex = new Map();
   const stoolTaken = new Set(); // "x,y" of stools already given to a desk
+  const recentAmenities = []; // open plan: the last kinds put in project areas (placeAmenities)
   let catHome = null; // the cat's bed in the lounge (placeLounge)
   const restSpots = [];
   const walls = []; // wall rects for rendering {x,y,w,h,face:boolean}
 
   // Outer walls.
-  grid.fillRect(0, 0, W, OUTER_WALL, TILE_BLOCKED);
-  walls.push({ x: 0, y: 0, w: W, h: OUTER_WALL, face: true, outer: true });
+  grid.fillRect(0, 0, W, northWall, TILE_BLOCKED);
+  walls.push({ x: 0, y: 0, w: W, h: northWall, face: true, outer: true });
   grid.fillRect(0, 0, 1, H, TILE_BLOCKED);
   grid.fillRect(W - 1, 0, 1, H, TILE_BLOCKED);
   grid.fillRect(0, H - 1, W, 1, TILE_BLOCKED);
-  walls.push({ x: 0, y: OUTER_WALL, w: 1, h: H - OUTER_WALL, face: false, outer: true });
-  walls.push({ x: W - 1, y: OUTER_WALL, w: 1, h: H - OUTER_WALL, face: false, outer: true });
+  walls.push({ x: 0, y: northWall, w: 1, h: H - northWall, face: false, outer: true });
+  walls.push({ x: W - 1, y: northWall, w: 1, h: H - northWall, face: false, outer: true });
   walls.push({ x: 0, y: H - 1, w: W, h: 1, face: false, outer: true, bottom: true });
   // The front door: two tiles in the middle of the (even) south wall.
   const door = { x: W / 2 - 1, y: H - 1, w: 2 };
@@ -370,9 +479,19 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   grid.set(door.x, door.y, TILE_BLOCKED);
   grid.set(door.x + 1, door.y, TILE_BLOCKED);
 
-  // Windows on the outer north wall, evenly spaced and centred as a group (a window may start on a
-  // half tile; they are only painted). Skipped behind rooms is fine; rooms have their own wall.
-  const windows = []; // none any more (owner, 2026-12-07); kept so older callers still find a list
+  // The windows in the outer north wall. Rooms style: none any more (owner, 2026-12-07). Open
+  // plan: glass from one side wall to the other, in bays sharing the width evenly (a bay may start
+  // part way into a tile; they are only painted), so resizing only makes them narrower or wider,
+  // one more or fewer now and then.
+  const windows = [];
+  if (open) {
+    const span = W - 2; // inside the side walls
+    const n = Math.max(1, Math.round(span / WINDOW_W));
+    for (let i = 0; i < n; i++) {
+      const x0 = 1 + (span * i) / n;
+      windows.push({ x: x0, y: 0, w: 1 + (span * (i + 1)) / n - x0, h: northWall });
+    }
+  }
 
   const rng = makeRng(hashStr('layout:' + teams.map((t) => t.id).join('|')));
 
@@ -381,6 +500,8 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     else if (b.kind === 'desks') placeDeskTeam(b);
     else placeLounge(b);
   }
+  if (open) placeLoungeDividers();
+  if (open) placeBuddyBenches();
 
   function block(f) {
     furniture.push(f);
@@ -392,23 +513,34 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     // the left when the right side is a wall, as in the smallest rooms).
     const facing = opts2.facing || 'up';
     if (facing === 'up') {
-      block({ type: opts2.big ? 'bigDesk' : 'desk', x, y, w: 2, h: 1, teamId, owner: entityId, facing });
+      // A place at a shared desk (open plan): the desk is drawn whole, this only carries the
+      // screen and status light of whoever works here.
+      const dev = opts2.shared || opts2.dev; // open plan: a developer's place, its own desk art
+      block({ type: dev ? 'sharedPlace' : opts2.big ? 'bigDesk' : 'desk', x, y, w: 2, h: 1, teamId, owner: entityId, facing });
       const seat = { x, y: y + 1 };
       grid.set(seat.x, seat.y, TILE_GOAL_ONLY);
-      furniture.push({ type: 'chair', x: seat.x, y: seat.y, w: 1, h: 1, walkable: true, facing, owner: entityId });
+      furniture.push({ type: 'chair', x: seat.x, y: seat.y, w: 1, h: 1, walkable: true, facing, owner: entityId, ...(dev ? { shared: true } : {}) });
       const stools = [];
-      for (const s of [{ x: x + 2, y: y + 1, facing: 'left' }, { x: x + 3, y: y + 1, facing: 'left' }, { x: x - 1, y: y + 1, facing: 'right' }]) {
+      // At a shared desk the next place starts two tiles on: one stool, in the gap between this
+      // chair and the next (drawn half a tile right of its tile), facing this person.
+      const candidates = opts2.shared
+        ? [{ x: x + 1, y: y + 1, facing: 'left', half: true }]
+        : opts2.oneStool // a desk in a buddy's column: its stool in the tile beside it
+          ? [{ x: x + 2, y: y + 1, facing: 'left' }]
+          : [{ x: x + 2, y: y + 1, facing: 'left' }, { x: x + 3, y: y + 1, facing: 'left' }, { x: x - 1, y: y + 1, facing: 'right' }];
+      for (const s of candidates) {
         if (stools.length >= 2 || grid.get(s.x, s.y) !== TILE_FREE || stoolTaken.has(`${s.x},${s.y}`)) continue;
         stoolTaken.add(`${s.x},${s.y}`);
         stools.push(s);
       }
-      desks.set(entityId, { teamId, seat, facing, desk: { x, y, w: 2, h: 1 }, stools });
+      desks.set(entityId, opts2.shared ? { teamId, seat, facing, desk: { x, y, w: 2, h: 1 }, stools, cellW: SHARED_PLACE_W } : { teamId, seat, facing, desk: { x, y, w: 2, h: 1 }, stools });
     } else {
       // Facing down: seat above the desk (companion "boss desk").
       const seat = { x, y };
       grid.set(seat.x, seat.y, TILE_GOAL_ONLY);
       furniture.push({ type: 'chair', x: seat.x, y: seat.y, w: 1, h: 1, walkable: true, facing, owner: entityId });
-      block({ type: opts2.big ? 'bigDesk' : 'desk', x, y: y + 1, w: 2, h: 1, teamId, owner: entityId, facing });
+      // Open plan: a place on the buddies' bench (drawn whole; this carries the laptop's light).
+      block({ type: opts2.bench ? 'buddyPlace' : opts2.big ? 'bigDesk' : 'desk', x, y: y + 1, w: 2, h: 1, teamId, owner: entityId, facing });
       // Specialists perch beside the companion, facing in.
       const stools = [];
       for (const s of [{ x: x + 2, y, facing: 'left' }, { x: x - 1, y, facing: 'right' }]) {
@@ -423,23 +555,29 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
 
   function placeRoom(b) {
     const { team, x, y, w, h } = b;
-    zones.push({ kind: 'room', key: b.key, tier: 'rooms', teamId: team.id, team, x, y, w, h, inner: { x: x + 1, y: y + WALL_FACE, w: b.innerW, h: b.innerH } });
-    // Walls: north face, west, east, south with a door gap.
-    grid.fillRect(x, y, w, WALL_FACE, TILE_BLOCKED);
-    walls.push({ x, y, w, h: WALL_FACE, face: true, teamId: team.id });
-    grid.fillRect(x, y, 1, h, TILE_BLOCKED);
-    grid.fillRect(x + w - 1, y, 1, h, TILE_BLOCKED);
-    walls.push({ x, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
-    walls.push({ x: x + w - 1, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
-    // A two-tile doorway in the middle of the south wall (rooms are an even number of tiles wide).
-    const doorX = x + w / 2 - 1;
-    for (let i = x; i < x + w; i++) if (i !== doorX && i !== doorX + 1) grid.set(i, y + h - 1, TILE_BLOCKED);
-    walls.push({ x, y: y + h - 1, w: doorX - x, h: 1, face: false, bottom: true });
-    walls.push({ x: doorX + 2, y: y + h - 1, w: x + w - doorX - 2, h: 1, face: false, bottom: true });
-    for (const dxd of [doorX, doorX + 1]) furniture.push({ type: 'roomDoor', x: dxd, y: y + h - 1, w: 1, h: 1, walkable: true, teamId: team.id });
-    furniture.push({ type: 'nameplate', x: doorX - 1, y: y + h - 1, w: 1, h: 1, walkable: true, teamId: team.id, text: team.title });
-    const ix = x + 1;
-    const iy = y + WALL_FACE;
+    zones.push({ kind: 'room', key: b.key, tier: 'rooms', teamId: team.id, team, x, y, w, h, inner: { x: x + (open ? 0 : 1), y: y + (open ? 1 : WALL_FACE), w: b.innerW, h: b.innerH }, ...(open ? { open: true } : {}) });
+    if (open) {
+      // Open plan (owner, 2026-12-08: "独立工位不要有办公室了"): no walls, door, partition or rug,
+      // just the buddy's own desk on the office floor with a piece or two beside it. The top two
+      // rows stay free: the name chip, the buddy's head and marker.
+    } else {
+      // Walls: north face, west, east, south with a door gap.
+      grid.fillRect(x, y, w, WALL_FACE, TILE_BLOCKED);
+      walls.push({ x, y, w, h: WALL_FACE, face: true, teamId: team.id });
+      grid.fillRect(x, y, 1, h, TILE_BLOCKED);
+      grid.fillRect(x + w - 1, y, 1, h, TILE_BLOCKED);
+      walls.push({ x, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
+      walls.push({ x: x + w - 1, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
+      // A two-tile doorway in the middle of the south wall (rooms are an even number of tiles wide).
+      const doorX = x + w / 2 - 1;
+      for (let i = x; i < x + w; i++) if (i !== doorX && i !== doorX + 1) grid.set(i, y + h - 1, TILE_BLOCKED);
+      walls.push({ x, y: y + h - 1, w: doorX - x, h: 1, face: false, bottom: true });
+      walls.push({ x: doorX + 2, y: y + h - 1, w: x + w - doorX - 2, h: 1, face: false, bottom: true });
+      for (const dxd of [doorX, doorX + 1]) furniture.push({ type: 'roomDoor', x: dxd, y: y + h - 1, w: 1, h: 1, walkable: true, teamId: team.id });
+      furniture.push({ type: 'nameplate', x: doorX - 1, y: y + h - 1, w: 1, h: 1, walkable: true, teamId: team.id, text: team.title });
+    }
+    const ix = open ? x : x + 1; // open plan: the area is just the buddy's place
+    const iy = y + (open ? 1 : WALL_FACE); // open plan: one free row on top, no wall
     // Companion boss desk, facing the door, in the middle near the top.
     const cx = ix + (b.innerW - 2) / 2;
     const companionId = b.slots[0];
@@ -450,7 +588,9 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     const first = Math.floor(r() * decor.length);
     const second = (first + 1 + Math.floor(r() * (decor.length - 1))) % decor.length;
     const bottom = iy + 3; // last floor row above the delegated desks (roomy rooms)
-    if (b.compact) {
+    if (open) {
+      // The buddy's things stand on the buddies' bench (placeBuddyBenches, render.js), not the floor.
+    } else if (b.compact) {
       // Compact cubicle: the one personal piece stands in the bottom-left corner, clear of the
       // window and the name plaque on the wall; the right-hand column is the way to the buddy's
       // stool (one stool, on the right).
@@ -459,9 +599,9 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
       block({ type: decor[first], x: ix, y: bottom, w: 1, h: 1, teamId: team.id, variant: team.seed });
       block({ type: decor[second], x: ix + b.innerW - 1, y: bottom, w: 1, h: 1, teamId: team.id, variant: team.seed + 1 });
     }
-    if (companionId) addDesk(companionId, team.id, cx, iy, { facing: 'down', big: true, rightStoolOnly: b.compact });
-    if (!b.compact) furniture.push({ type: 'rug', x: ix + (b.innerW - 4) / 2, y: iy + 2, w: 4, h: 2, walkable: true, teamId: team.id, variant: team.seed % 4 });
-    furniture.push({ type: 'wallArt', x: x + w - 3, y, w: 1, h: WALL_FACE, walkable: true, teamId: team.id, variant: team.seed % 5 });
+    if (companionId) addDesk(companionId, team.id, cx, iy, { facing: 'down', big: true, bench: open, rightStoolOnly: b.compact && !open });
+    if (!b.compact && !open) furniture.push({ type: 'rug', x: ix + (b.innerW - 4) / 2, y: iy + 2, w: 4, h: 2, walkable: true, teamId: team.id, variant: team.seed % 4 });
+    if (!open) furniture.push({ type: 'wallArt', x: x + w - 3, y, w: 1, h: WALL_FACE, walkable: true, teamId: team.id, variant: team.seed % 5 });
     // Delegated tasks: small desks below, the grid of desks centred in the room.
     const cols = Math.min(Math.max(1, b.slots.length - 1), b.perRow);
     const left = ix + (b.innerW - (cols * DESK_CELL_W - 2)) / 2;
@@ -470,8 +610,13 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
       const col = k % b.perRow;
       const rr = Math.floor(k / b.perRow);
       const dx = left + col * DESK_CELL_W;
-      const dy = iy + (b.compact ? 3 : 4) + 1 + rr * DESK_CELL_H;
-      if (b.slots[i]) addDesk(b.slots[i], team.id, dx, dy, { facing: 'up' });
+      const dy = open ? iy + 5 + rr * DESK_CELL_H : iy + (b.compact ? 3 : 4) + 1 + rr * DESK_CELL_H;
+      if (open) {
+        // A developer's desk of its own, like the project benches' places, with its office chair.
+        block({ type: 'sharedDesk', x: dx, y: dy, w: 2, h: 1, teamId: team.id, seats: 1, mask: '1', variant: hashStr(`sharedDesk:${team.id}:${i}`) || 1 });
+        if (b.slots[i]) addDesk(b.slots[i], team.id, dx, dy, { facing: 'up', dev: true, oneStool: true });
+        else block({ type: 'chair', x: dx, y: dy + 1, w: 1, h: 1, facing: 'up', owner: null, teamId: team.id, shared: true });
+      } else if (b.slots[i]) addDesk(b.slots[i], team.id, dx, dy, { facing: 'up' });
       else block({ type: 'desk', x: dx, y: dy, w: 2, h: 1, teamId: team.id, owner: null, facing: 'up' });
     }
   }
@@ -479,11 +624,16 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   function placeDeskTeam(b) {
     const { team, x, y, w, h } = b;
     zones.push({ kind: team.kind === 'project' ? 'team' : team.kind, key: b.key, tier: 'teams', teamId: team.id, team, x, y, w, h, overflow: team.overflow || 0 });
-    furniture.push({ type: 'carpet', x, y, w, h, walkable: true, teamId: team.id, variant: team.kind === 'project' ? (team.seed % 5) : team.kind === 'remote' ? 5 : 6 });
+    if (!open) furniture.push({ type: 'carpet', x, y, w, h, walkable: true, teamId: team.id, variant: team.kind === 'project' ? (team.seed % 5) : team.kind === 'remote' ? 5 : 6 });
     // Two potted trees in the top corners of every work area, small ones too (owner, 2026-12-07:
     // "平常时加两颗树之类的，圣诞时就换成圣诞树"). The top row is free (the desks' name tags float
     // over the rows below it); the trees are short enough to stay under the area's name chip.
-    for (const tx of [x, x + w - 1]) block({ type: 'pottedTree', x: tx, y, w: 1, h: 1, teamId: team.id, variant: team.seed + tx, corner: true });
+    if (!open) for (const tx of [x, x + w - 1]) block({ type: 'pottedTree', x: tx, y, w: 1, h: 1, teamId: team.id, variant: team.seed + tx, corner: true });
+    if (open) {
+      placeSharedDesks(b);
+      placeAmenities(b);
+      return;
+    }
     b.slots.forEach((id, i) => {
       const col = i % b.perRow;
       const rr = Math.floor(i / b.perRow);
@@ -494,16 +644,107 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     });
   }
 
+  /**
+   * Open plan (owner, 2026-12-08: "项目的工位改成这种连着的，3 人一排", then "现在办公桌太长了…
+   * 窄一点"): each row of a project is one shared desk for three, places side by side (two tiles
+   * each), flush left under the project's name, two free tiles after it. Places with a task (or
+   * kept for one) get a monitor; every place has a chair, empty where nobody works yet; a helper
+   * sits on a stool between two chairs.
+   */
+  function placeSharedDesks(b) {
+    const { team, x, y } = b;
+    const deskW = b.perRow * SHARED_PLACE_W;
+    // The desks first: drawn before the screens and lights of the places on them.
+    for (let rr = 0; rr < b.rows; rr++) {
+      let mask = '';
+      for (let col = 0; col < b.perRow; col++) mask += rr * b.perRow + col < b.slots.length ? '1' : '0';
+      block({ type: 'sharedDesk', x, y: y + SHARED_TOP + rr * DESK_CELL_H, w: deskW, h: 1, teamId: team.id, seats: b.perRow, mask, variant: hashStr(`sharedDesk:${team.id}:${rr}`) || 1 });
+    }
+    for (let i = 0; i < b.rows * b.perRow; i++) {
+      const dx = x + (i % b.perRow) * SHARED_PLACE_W;
+      const dy = y + SHARED_TOP + Math.floor(i / b.perRow) * DESK_CELL_H;
+      const id = b.slots[i];
+      if (id) addDesk(id, team.id, dx, dy, { facing: 'up', shared: true });
+      else block({ type: 'chair', x: dx, y: dy + 1, w: 1, h: 1, facing: 'up', owner: null, teamId: team.id, shared: true });
+    }
+  }
+
+  /**
+   * Open plan (owner, 2026-12-08: "每个项目区域空白处随机放一点，不要太密集"): a thing or two in a
+   * project's own empty space, never a crowd: usually one at the end of one of its shared desks,
+   * and maybe one on the floor under an area shorter than its row. Plants, a water cooler, a
+   * snack machine, the coffee bar or an arcade; the last four are rest spots too, so people on a
+   * break use them (never where a specialist's stool goes). Seeded by the project, so things stay
+   * where they are.
+   */
+  function placeAmenities(b) {
+    const { team, x, y, w, h } = b;
+    const ar = makeRng(hashStr(`amenity:${team.id}`));
+    const KINDS = [
+      { type: 'plant', w: 1 },
+      { type: 'plantTall', w: 1 },
+      { type: 'plant', w: 1 },
+      { type: 'waterCooler', w: 1, activity: 'tea' },
+      { type: 'vending', w: 1, activity: 'snack' },
+      { type: 'coffeeBar', w: 3, activity: 'coffee' },
+      { type: 'arcade', w: 1, activity: 'arcade' },
+    ];
+    // Not what the last two areas got: neighbours differ (a run of water coolers looks set out).
+    const pick = (list = KINDS) => {
+      let i = Math.floor(ar() * list.length);
+      for (let n = 0; n < list.length && recentAmenities.includes(list[i].type); n++) i = (i + 1) % list.length;
+      return list[i];
+    };
+    let k = 0;
+    const place = (kind, ax, ay) => {
+      for (let i = 0; i < kind.w; i++) if (grid.get(ax + i, ay) !== TILE_FREE) return false;
+      const spots = kind.activity ? (kind.w === 3 ? [ax, ax + 2] : [ax]) : [];
+      if (spots.some((sx) => grid.get(sx, ay + 1) !== TILE_FREE || stoolTaken.has(`${sx},${ay + 1}`))) return false;
+      block({ type: kind.type, x: ax, y: ay, w: kind.w, h: 1, teamId: team.id, amenity: true, lounge: 'pantry', variant: ax * 7 + ay });
+      recentAmenities.push(kind.type);
+      if (recentAmenities.length > 2) recentAmenities.shift();
+      spots.forEach((sx, i) => {
+        grid.set(sx, ay + 1, TILE_GOAL_ONLY);
+        restSpots.push({ id: `rest:amenity:${team.id}:${k}:${i}`, x: sx, y: ay + 1, facing: 'up', activity: kind.activity, station: 2000 + k });
+      });
+      k++;
+      return true;
+    };
+    // At the end of one of the shared desks, most of the time: on the area's last tile, clear of
+    // the stool beside the desk's last place.
+    const deskW = b.perRow * SHARED_PLACE_W;
+    if (w - deskW >= 2 && ar() < 0.8) {
+      const ey = y + SHARED_TOP + Math.floor(ar() * b.rows) * DESK_CELL_H;
+      const ex = x + w - 1;
+      const kind = pick(KINDS.filter((q) => q.w === 1));
+      // A machine needs a free tile in front of it: else a plant.
+      if (!place(kind, ex, ey)) place(pick(KINDS.filter((q) => !q.activity)), ex, ey);
+    }
+    if ((b.slack || 0) >= 3 && ar() < 0.6) {
+      const kind = pick();
+      place(kind, x + Math.floor(ar() * Math.max(1, w - kind.w)), y + h + 1);
+    }
+  }
+
   function placeLounge(b) {
-    const { x, y } = b;
+    const { x } = b;
+    // Open plan: everything one row up from where it stands against the wall in the rooms style.
+    const y = open ? b.y - LOUNGE_OPEN_SHIFT : b.y;
     // Fixed in the middle tier: no key, so it cannot be dragged (arrange.js).
-    zones.push({ kind: 'lounge', key: null, tier: 'lounge', theme: b.theme || 'mixed', x, y, w: b.w, h: b.h });
-    // Its own back wall, drawn with the lounge's wallpaper (render.js). The end columns stay open:
-    // in narrow windows the lounge runs from outer wall to outer wall, and people still have to
-    // get past it to the rooms above.
-    walls.push({ x: x + 1, y, w: b.w - 2, h: LOUNGE_WALL, face: true, lounge: true });
-    grid.fillRect(x + 1, y, b.w - 2, LOUNGE_WALL, TILE_BLOCKED);
-    furniture.push({ type: 'loungeFloor', x, y: y + LOUNGE_WALL, w: b.w, h: b.h - LOUNGE_WALL, walkable: true });
+    zones.push({ kind: 'lounge', key: null, tier: 'lounge', theme: b.theme || 'mixed', x, y: b.y, w: b.w, h: b.h });
+    if (open) {
+      // No wall and no floor of its own: one rug for the whole lounge, a different one for each
+      // kind of lounge, with everything on it, the pieces at the back too (owner: "最上面那排放到
+      // 地毯外了，不对"). It starts half a tile above them, its two end columns left as floor.
+      furniture.push({ type: 'loungeRug', x: x + 1, y: b.y, w: b.w - 2, h: b.h, padTop: 0.5, walkable: true, lounge: b.theme || 'mixed' }); // padTop in tiles
+    } else {
+      // Its own back wall, drawn with the lounge's wallpaper (render.js). The end columns stay open:
+      // in narrow windows the lounge runs from outer wall to outer wall, and people still have to
+      // get past it to the rooms above.
+      walls.push({ x: x + 1, y, w: b.w - 2, h: LOUNGE_WALL, face: true, lounge: true });
+      grid.fillRect(x + 1, y, b.w - 2, LOUNGE_WALL, TILE_BLOCKED);
+      furniture.push({ type: 'loungeFloor', x, y: y + LOUNGE_WALL, w: b.w, h: b.h - LOUNGE_WALL, walkable: true });
+    }
     const plan = loungeStations(b.w, b.theme);
     let plants = 0;
     plan.stations.forEach((s, si) => {
@@ -532,6 +773,58 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     if (plan.catHome && !catHome) catHome = { x: x + plan.catHome.x, y: y + plan.catHome.y };
   }
 
+  /**
+   * Open plan (owner, 2026-12-08: "小伙伴也改成连排的吧，只是工位更大一点，桌子和装饰也更好一点"):
+   * buddies sit behind wooden desks of up to three (buddyBenchBreaks), each desk from a tile before
+   * its first buddy's place to a tile after its last one's (a plant on each end; owner: "桌面的长度
+   * 和宽度再调大点，再放点绿植"), a tile between two buddies (a helper's stool behind it) and two
+   * tiles to walk between two desks. The desks stand on the buddies' desk row; their places
+   * on them carry the laptops' lights. render.js paints each desk and the buddies' things on it.
+   */
+  function placeBuddyBenches() {
+    const byRow = new Map();
+    for (const z of zones) {
+      if (z.kind !== 'room' || !z.open) continue;
+      if (!byRow.has(z.y)) byRow.set(z.y, []);
+      byRow.get(z.y).push(z);
+    }
+    for (const [zy, list] of byRow) {
+      list.sort((p, q) => p.x - q.x);
+      // Buddies a tile apart share a desk; further apart, there is a walk between two desks.
+      const groups = [];
+      for (const z of list) {
+        const g = groups[groups.length - 1];
+        if (g && z.x - (g[g.length - 1].x + g[g.length - 1].w) === 1) g.push(z);
+        else groups.push([z]);
+      }
+      for (const g of groups) {
+        const x0 = g[0].x - BENCH_END;
+        const x1 = g[g.length - 1].x + g[g.length - 1].w + BENCH_END;
+        const places = g.map((z) => {
+          const own = [...desks.values()].find((d) => d.teamId === z.teamId && d.facing === 'down');
+          return { s: z.x - x0, e: z.x + z.w - x0, c: own ? own.desk.x - x0 : -1, v: z.team.seed || 1 };
+        });
+        block({ type: 'buddyBench', x: x0, y: zy + 2, w: x1 - x0, h: 1, places, key: places.map((p) => `${p.s}.${p.e}.${p.c}.${p.v}`).join(',') });
+      }
+    }
+  }
+
+  /**
+   * Open plan: between two lounges side by side, a long planter with greenery across the rows of
+   * their furniture, so each lounge reads as its own corner; the rows above and below it, and
+   * the lounges' end columns, stay free to walk through.
+   */
+  function placeLoungeDividers() {
+    const lz = zones.filter((z) => z.kind === 'lounge').sort((p, q) => p.x - q.x);
+    for (let i = 1; i < lz.length; i++) {
+      const left = lz[i - 1];
+      const right = lz[i];
+      const gap = right.x - (left.x + left.w);
+      if (gap < 1) continue;
+      block({ type: 'planterDivider', x: left.x + left.w + Math.floor((gap - 1) / 2), y: left.y + 1, w: 1, h: left.h - 2, variant: i * 31 + left.x });
+    }
+  }
+
   // The entrance: a plant either side of the door, one row in from the open row in front of it.
   const lobby = null;
   for (const side of [-1, 1]) {
@@ -546,7 +839,7 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   // strip mirrors around the middle of the block: tall plants at the ends, a whiteboard in the
   // middle, a plant and a water cooler between them on wide blocks.
   for (const b of blocks) {
-    if (!b.slack || b.slack < 2 || b.kind === 'room') continue;
+    if (!b.slack || b.slack < 2 || b.kind === 'room' || open) continue; // open plan: placeAmenities instead
     const y0 = b.y + b.h + Math.floor((b.slack - 1) / 2);
     const span = Math.min(b.w, innerMax); // even, like every block
     const plan = [];
@@ -592,6 +885,7 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     zones,
     walls,
     windows,
+    northWall,
     furniture,
     desks,
     stoolIndex,
@@ -600,7 +894,8 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     entrance,
     door,
     narrow,
-    signature: layoutSignature(teams, W, order),
+    signature: layoutSignature(teams, W, order) + (open ? '|open' : ''),
+    style: open ? 'open' : 'rooms',
     order: roomBlocks.concat(teamBlocks).map((b) => b.key), // block keys as drawn (arrange.js): rooms, then project areas
     rowCount: rows.length,
     catHome, // the cat's bed in the lounge
