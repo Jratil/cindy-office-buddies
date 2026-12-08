@@ -20,4 +20,6 @@
 
 从 Cindy 左侧导航的「伙伴办公室」打开，也可以把页签拖成侧栏或独立窗口。
 
+**代码开源**：MIT 许可，仓库在 [github.com/Jratil/cindy-office-buddies](https://github.com/Jratil/cindy-office-buddies)。
+
 **致谢**：玩法灵感来自 [Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon)（MIT，Palú Labs）。Cindy 伙伴办公室没有使用它的任何代码或美术素材，也不是它的官方项目。
