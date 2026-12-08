@@ -6,6 +6,7 @@
 /** The switches that have a tip, with the id of their tip element (aria-describedby). */
 export const TIP_FOR = {
   arrangeToggle: 'arrangeTip',
+  styleToggle: 'styleTip',
   quietToggle: 'quietTip',
   xmasToggle: 'xmasTip',
   demoToggle: 'demoTip',
@@ -14,7 +15,7 @@ export const TIP_FOR = {
 
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown switch.
- * `s` is the current state: { hideQuiet, hidden, xmas, demo, arranging, arranged }.
+ * `s` is the current state: { hideQuiet, hidden, xmas, demo, open, arranging, arranged }.
  */
 export function chipTip(id, s, t) {
   switch (id) {
@@ -24,6 +25,13 @@ export function chipTip(id, s, t) {
         body: t('tip_hideQuiet'),
         now: !s.hideQuiet ? t('tip_now_allShown') : s.hidden ? t('tip_now_hidden', { n: s.hidden }) : t('tip_now_hiddenNone'),
         click: s.hideQuiet ? t('tip_click_showQuiet') : t('tip_click_hideQuiet'),
+      };
+    case 'styleToggle':
+      return {
+        title: t('openPlan'),
+        body: t('tip_openPlan'),
+        now: s.open ? t('tip_now_openPlan') : t('tip_now_rooms'),
+        click: s.open ? t('tip_click_rooms') : t('tip_click_openPlan'),
       };
     case 'xmasToggle':
       return {

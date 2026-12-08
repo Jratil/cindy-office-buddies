@@ -203,7 +203,7 @@ export class Office {
         a.stool = { parent: a.entity.parentId, idx };
       }
       const s = stools[idx];
-      return { kind: 'stool', x: s.x, y: s.y, facing: s.facing || 'up' };
+      return { kind: 'stool', x: s.x, y: s.y, facing: s.facing || 'up', half: Boolean(s.half) };
     }
     const d = L.desks.get(a.id);
     return d ? { kind: 'desk', x: d.seat.x, y: d.seat.y, facing: d.facing } : null;

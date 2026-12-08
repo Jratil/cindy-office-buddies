@@ -17,6 +17,7 @@
     <nav class="stats" id="stats" aria-label="summary"></nav>
     <div class="tools" id="tools">
       <button type="button" class="chip" id="arrangeToggle" data-tip="arrangeTip" aria-pressed="false" aria-describedby="arrangeTip"></button>
+      <button type="button" class="chip" id="styleToggle" data-tip="styleTip" aria-pressed="false" aria-describedby="styleTip"></button>
       <button type="button" class="chip" id="quietToggle" data-tip="quietTip" aria-pressed="false" aria-describedby="quietTip"></button>
       <button type="button" class="chip" id="xmasToggle" data-tip="xmasTip" hidden aria-pressed="true" aria-describedby="xmasTip"></button>
       <button type="button" class="chip" id="demoToggle" data-tip="demoTip" aria-pressed="false" aria-describedby="demoTip"></button>
@@ -67,11 +68,17 @@
   </div>
   <!-- Tips for the top-bar switches (drawn by the page; also read through aria-describedby). -->
   <div class="tip" id="arrangeTip" role="tooltip" hidden></div>
+  <div class="tip" id="styleTip" role="tooltip" hidden></div>
   <div class="tip" id="quietTip" role="tooltip" hidden></div>
   <div class="tip" id="xmasTip" role="tooltip" hidden></div>
   <div class="tip" id="demoTip" role="tooltip" hidden></div>
   <div class="tip" id="langTip" role="tooltip" hidden></div>
   <div class="tip tip-name" id="labelTip" role="tooltip" hidden></div>
+  <div class="tip coach" id="styleNews" role="dialog" aria-labelledby="styleNewsTitle" aria-describedby="styleNewsBody" hidden>
+    <div class="tip-title" id="styleNewsTitle"></div>
+    <div class="tip-body" id="styleNewsBody"></div>
+    <div class="coach-actions"><button type="button" class="primary is-small" id="styleNewsOk"></button></div>
+  </div>
 </div>
 <!--SCRIPT-->
 </body>

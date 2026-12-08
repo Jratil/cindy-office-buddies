@@ -24,6 +24,7 @@ export const VIEW_MODULES = [
   'layout',
   'helpers',
   'palette',
+  'sky',
   'sprites',
   'furniture',
   'behavior',
