@@ -2,11 +2,11 @@
   "schemaVersion": 3,
   "id": "office-buddies",
   "name": "Cindy Office Buddies",
-  "description": "A pixel office that shows your Cindy buddies and working agent sessions as little staff: who is working, who is waiting for you, who hit an error and who is done. Read-only; click anyone to open that conversation in Cindy. Open source: https://github.com/Jratil/cindy-office-buddies",
-  "whenToUse": "When the owner wants to see at a glance what their buddies and project tasks are doing, who is waiting for them, who failed or who just finished, as a pixel office view.",
-  "version": "0.1.4",
-  "releaseNotes": "相较已上架的 0.1.2：新增「开放式办公室」并设为默认样式，原来每位伙伴一间房的样式保留，在顶栏一键切换，会记住你的选择（没切换过的跟随默认）；更新后第一次打开时，按钮下会提示一次新样式和怎么切换。开放式是整层一个大开间：北墙整面是玻璃窗，窗外是近景 CBD 的玻璃写字楼，天色跟着本机时间变（日出、白天、傍晚，夜里写字楼一层层亮灯），调整窗口宽度时只是每段窗变宽变窄；伙伴们三人一张木桌坐在窗下，名字做成桌子正面的名牌，桌上有笔记本、台灯、书和绿植，伙伴自己开的对话坐在他正前方的单人工位；中间的休息区没有墙，各铺一张自己的地毯，之间一道花槽隔开；下面每个项目坐三人连排的程序员工位（深色桌垫、机械键盘、大显示器、网面人体工学椅），各项目按列对齐，窗口越宽一行放的项目越多，空地上零星放些花草、饮水机、零食机或游戏机；开放式里的名字和对话气泡字号小一号。另外：换了新图标（穿红衣的像素小人斜侧身坐在浅蓝色笔记本电脑前打字）；办公室里的小人改用白、黄两种肤色，男生女生都有，女生头上多了一个粉色小发夹；简介和插件介绍加上了代码开源说明和仓库地址 https://github.com/Jratil/cindy-office-buddies 。其他功能没有变化。 Compared with 0.1.2: a new Open plan office style, now the default; the old style, a room for each buddy, stays one click away in the top bar, and your choice is remembered (if you never switch, you follow the default); the first time you open the office after updating, a one-time note under the switch says what is new and how to switch. The open plan is one big open office: its north wall is glass from end to end, onto a business district's glass towers up close, the sky following your computer's clock (sunrise, daylight, sunset, the offices lit floor by floor at night), and resizing the window only makes its bays narrower or wider; buddies sit at wooden desks for three under the windows, their names on plates on the desk front, laptops, lamps, books and plants on the desks, and the conversations they started at desks in front of them; the lounges in the middle have no walls, each on a rug of its own, with a planter between them; each project below works at shared developer desks for three (dark desk pads, mechanical keyboards, big monitors, mesh office chairs), the projects in aligned columns, more of them in a row in a wider window, with a plant, water cooler, snack machine or arcade cabinet here and there; names and speech bubbles are a size smaller there. Also: a new icon (a pixel-art person in a red top typing on a light blue laptop, seen from the side); the little people now have fair or light-yellow skin and come as both men and women, the women with a small pink hair clip; the description and introduction now say the code is open source and link to the GitHub repository. Nothing else changed.",
-  "minCindyVersion": "0.1.155",
+  "description": "Your Cindy buddies and agent sessions as little staff in a pixel office: who is working, waiting for you, stuck or done. Reads your Cindy data only; click anyone to open the conversation. Cindy can dress a buddy or project as your own character. Open source: github.com/Jratil/cindy-office-buddies",
+  "whenToUse": "When the owner wants to see at a glance what their buddies and project tasks are doing, who is waiting for them, who failed or who just finished, as a pixel office view; or wants a buddy or a project in the office to look like their own cartoon character.",
+  "version": "0.1.5",
+  "releaseNotes": "相较已上架的 0.1.4：\n1. 换形象：可以把你自己的卡通角色变成办公室里的像素小人。任何人的名片上都有「换形象」：伙伴换的是他自己；从任务、对话或专家那里换的是整个项目或区域（独立对话、某台其他电脑、某位伙伴开的对话），之后来的新任务和帮忙的专家也穿这一身。三种换法：从形象库直接选（自带一个「雨衣女孩」），让 Cindy 画（复制一句现成的话发给 Cindy，附上角色图），或者自己照模板画好后上传。顶栏新增形象库，能看到所有形象和谁在用，可以改名、删除（有人在用的删不掉）。\n2. 让 Cindy 画形象：新增三个对话工具。look_template 取模板图和提示词，并列出形象库里已有的形象；check_look 检查画好的图并给出效果图，不换上；set_look 换上形象，每次都会请你确认。模板图和效果图会存进 Cindy 的媒体库。\n3. 窗口右上角的图标：Cindy 标题栏多了伙伴办公室按钮，在任何页面（包括新建对话）点一下，就在右侧栏打开办公室。\n4. 窄窗口：项目之间先收紧间距再换行，至少两列并排；四位以上伙伴时，伙伴的桌子也至少两张并排；再窄就左右滚动。\n5. 开放式的间距：伙伴自己开的对话离他的桌子更近；窄窗口里下一排伙伴紧挨着上一排前面的椅子。\n6. 不常用的开关收进了顶栏的「更多」菜单。\n这次新增了对话工具、媒体库存图、标题栏按钮和它打开的页面，更新时 Cindy 会请你确认新增的权限。需要 Cindy 0.1.168 或更高版本。",
+  "minCindyVersion": "0.1.168",
   "entry": "main.js",
   "launch": "on-demand",
   "icon": "assets/icon.png",
@@ -17,11 +17,150 @@
       "history"
     ]
   },
+  "tools": [
+    {
+      "name": "look_template",
+      "description": "Office Buddies custom look, step 1 of 3: when the user wants a buddy, a project or another area of their office to look like their own character (usually a picture they attached), get the template for it. Returns which buddy or area it is, a template picture (a cindy-media address, also shown in the chat: the built-in Raincoat girl in the 3 standing views, or all 28 poses with kind 'full'), the prompt to draw with, and saved_looks: looks already in the look library that set_look can put on by name without drawing. To draw: give an image tool (e.g. Art edit_image) image 1 = the user's character picture and image 2 = the template, with the prompt; then check_look the drawn picture, show the user, and set_look only once they agree. Read-only: it only stores the template picture in the media library under Office Buddies.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Who gets the look, as the user said it: a buddy's name, a project's name, 'standalone conversations', another computer's name, or '<buddy>'s conversations'."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "three",
+              "full"
+            ],
+            "description": "'three' (default): the 3 standing views; the other poses are made from them. 'full': all 28 poses, only when the user asks for every pose."
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "description": "Language of the prompt and messages; defaults to the language of target."
+          }
+        },
+        "required": [
+          "target"
+        ]
+      }
+    },
+    {
+      "name": "check_look",
+      "description": "Office Buddies custom look, step 2 of 3: check a picture drawn from look_template's template (hand it over in ghost_call's top-level attachments; PNG, JPEG or WebP) and show how the buddy, project or area would look, without putting it on. It is converted on this computer into the office's little pixel people; returns whether it can be used (or why not, so it can be redrawn: e.g. the figures touch, no plain background) and a preview picture shown in the chat. Then ask the user whether to put it on, and call set_look with the same picture only if they agree. Saves nothing; only the preview picture is stored in the media library under Office Buddies.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Who gets the look, as the user said it: a buddy's name, a project's name, 'standalone conversations', another computer's name, or '<buddy>'s conversations'."
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "description": "Language of the prompt and messages; defaults to the language of target."
+          }
+        },
+        "required": [
+          "target"
+        ]
+      }
+    },
+    {
+      "name": "set_look",
+      "description": "Office Buddies custom look, step 3 of 3, only after the user has seen check_look's preview and agreed: put a look on a buddy, project or area — the picture drawn from look_template's template (hand it over in ghost_call's top-level attachments; it is kept in the look library, under name if given), or a look already in the library by its name (look), or, with restore: true, the office's own look again. The picture is converted on this computer and checked; if it doesn't fit, nothing changes and the reasons come back. On success any open office updates and a preview picture comes back. Changes only Office Buddies' own looks; asks the user to confirm every call.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Who gets the look, as the user said it: a buddy's name, a project's name, 'standalone conversations', another computer's name, or '<buddy>'s conversations'."
+          },
+          "look": {
+            "type": "string",
+            "description": "Name of a look already in the look library (look_template's saved_looks, e.g. the built-in 'Raincoat girl') to put on instead of a new picture."
+          },
+          "name": {
+            "type": "string",
+            "description": "A short name for the new picture's look in the look library (optional, only with a picture; without one it is called 'My look N')."
+          },
+          "restore": {
+            "type": "boolean",
+            "description": "true to remove the custom look and go back to the office's own (no picture needed)."
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "description": "Language of the prompt and messages; defaults to the language of target."
+          }
+        },
+        "required": [
+          "target"
+        ]
+      },
+      "approval": "each-call"
+    },
+    {
+      "name": "office_view",
+      "description": "Used only by the Office Buddies page opened from its icon in Cindy's title bar, to read the office's data and keep its settings and looks. Not for the AI.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["hello", "bye", "open", "retry", "kv-get", "kv-put", "lock", "unlock"]
+          },
+          "viewId": { "type": "string", "maxLength": 80 },
+          "visible": { "type": "boolean" },
+          "rev": { "type": "integer", "minimum": 0 },
+          "target": { "type": "object" },
+          "body": { "type": "string", "maxLength": 60000 },
+          "name": { "type": "string", "maxLength": 64 },
+          "token": { "type": "string", "maxLength": 80 }
+        },
+        "required": ["op"]
+      }
+    }
+  ],
+  "cindy": {
+    "media": [
+      "deposit"
+    ]
+  },
   "mainView": {
     "title": "Office Buddies",
     "icon": "chart-column",
     "preferredIcon": "workflow",
     "html": "main-view.html"
+  },
+  "mcpApps": {
+    "ui": {
+      "resources": [
+        { "uri": "ui://office-buddies/office", "file": "app-view.html" }
+      ],
+      "tools": {
+        "office_view": { "visibility": ["app"] }
+      }
+    },
+    "host": {
+      "views": [
+        { "id": "office", "title": "Office Buddies", "resourceUri": "ui://office-buddies/office", "scope": "global" }
+      ],
+      "contributions": [
+        { "id": "office-titlebar", "title": "Office Buddies", "position": "window.titlebar", "view": "office", "icon": "contact-round" }
+      ]
+    }
   },
   "readme": {
     "en": "README.md",

@@ -73,11 +73,13 @@ test('at most 500 entries: the least recently seen go first; entries unseen for 
   old.trim(NOW);
   assert.ok(!old.get('x').known);
   assert.ok(old.get('y').known);
-  // The full cap with long buddy ids still fits well inside the host's 64 KB.
+  // The full cap with long buddy ids stays inside its share of the host's 64 KB (customstore.test.js
+  // checks the worst case and the whole /kv object).
   const big = new OriginStore();
   for (let i = 0; i < 700; i++) big.set(`task-${i}`, `bot_${i % 60}_${'x'.repeat(40)}`, NOW);
   assert.equal(big.items.size, 500);
-  assert.ok(JSON.stringify(big.toJSON()).length < 48000);
+  assert.equal(Object.keys(big.toJSON().items).length, 500);
+  assert.ok(JSON.stringify(big.toJSON()).length < 30000);
 });
 
 test('bad stored data is thrown away and looked up again', () => {

@@ -1,6 +1,7 @@
 // Build: bundles the ES modules in src/ into one classic script for the plugin page (the Cindy
 // plugin CSP only runs same-origin external scripts, and classic scripts avoid module loading
-// differences), and emits a self-contained HTML preview that runs on demo data.
+// differences), the same office as one self-contained page for the view Cindy opens from its window
+// title bar (plugin/app-view.html), and a self-contained HTML preview that runs on demo data.
 //
 // Each module becomes an IIFE returning its exports, so non-exported helpers stay private.
 // Conventions enforced here: single-line `import { a, b } from './x.js';` statements and
@@ -11,21 +12,22 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const src = path.join(root, 'src');
-const plugin = path.join(root, 'plugin');
 
 // Dependency order matters: a module may only import from modules listed before it.
 export const VIEW_MODULES = [
   'util',
   'path',
   'i18n',
+  'arrange',
   'model',
   'oneliner',
-  'arrange',
   'layout',
   'helpers',
   'palette',
   'sky',
   'sprites',
+  'custom',
+  'lookpresets',
   'furniture',
   'behavior',
   'render',
@@ -33,9 +35,12 @@ export const VIEW_MODULES = [
   'placement',
   'tips',
   'kvstore',
+  'customstore',
+  'customui',
+  'apphost',
   'app',
 ];
-export const LOGIC_MODULES = ['util', 'origins', 'sessions', 'kvstore', 'logic'];
+export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'sessions', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'viewtool', 'logic'];
 
 function transform(name, MODULES) {
   const file = path.join(src, `${name}.js`);
@@ -104,50 +109,97 @@ function write(p, content) {
   return p;
 }
 
-export function build() {
+/** `s` with its one `from` replaced by `to` (taken as it is: no `$` patterns); throws when `from` is missing. */
+function put(s, from, to, what) {
+  const at = s.indexOf(from);
+  if (at < 0) throw new Error(`office.html: ${from} not found for ${what}`);
+  return s.slice(0, at) + to + s.slice(at + from.length);
+}
+
+/** The view bundle as the text of an inline classic script (nothing in it may end or bend the element). */
+function inlineScript(bundle) {
+  if (bundle.includes('<!--')) throw new Error('view bundle: "<!--" would change how an inline script ends');
+  return bundle.replace(/<\/script/gi, '<\\/script');
+}
+
+/** The stylesheet as the text of an inline <style>. */
+function inlineStyle(css) {
+  if (/<\/style/i.test(css)) throw new Error('office.css: "</style" would end an inline stylesheet');
+  return css;
+}
+
+/**
+ * The view Cindy opens in its right sidebar from the Office Buddies button in the window title bar
+ * (an MCP Apps view): Cindy serves it as one document on an origin of its own (relative files cannot
+ * be loaded, at most 4 MB), so the stylesheet and the bundle are inline, and gives it the MCP Apps SDK
+ * under its bare name (no import map, no copy of our own). The module script sets the handlers before
+ * connecting so no notification is missed, then starts the office in app mode; Cindy sizes the tab
+ * itself (no autoResize). data-surface="app" drops the title the tab already shows and maps the
+ * host's colours (office.css).
+ */
+export function appViewPage({ template, css, bundle, version }) {
+  if (!/^[0-9A-Za-z.+-]{1,40}$/.test(String(version))) throw new Error(`package.json: odd version ${version}`);
+  const boot = [
+    "import { App } from '@modelcontextprotocol/ext-apps';",
+    `const app = new App({ name: 'Cindy Office Buddies', version: '${version}' }, {}, { autoResize: false });`,
+    'app.onhostcontextchanged = () => CindyOffice.hostContextChanged && CindyOffice.hostContextChanged();',
+    'app.onteardown = async () => ({});',
+    'await app.connect();',
+    "CindyOffice.boot({ mode: 'app', app });",
+  ].join('\n');
+  let page = put(template, '<html lang="zh-CN">', '<html lang="zh-CN" data-surface="app">', 'app-view.html');
+  // Light and dark both: the page follows the host's theme (app.js sets color-scheme by it).
+  page = put(page, '<meta name="viewport" content="width=device-width, initial-scale=1">', '<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="color-scheme" content="light dark">', 'app-view.html');
+  page = put(page, '<!--STYLE-->', `<style>\n${inlineStyle(css)}\n</style>`, 'app-view.html');
+  return put(page, '<!--SCRIPT-->', `<script>\n${inlineScript(bundle)}\n</script>\n<script type="module">\n${boot}\n</script>`, 'app-view.html');
+}
+
+/** Everything the build writes: path from the repository root → content. */
+export function outputs() {
   const bundle = buildBundle(VIEW_MODULES, 'CindyOffice', 'Cindy Office Buddies view bundle.');
   const logic = buildBundle(LOGIC_MODULES, null, 'Cindy Office Buddies logic page (main.js).', 'startLogicPage();');
   const css = read(path.join(src, 'view', 'office.css'));
   const template = read(path.join(src, 'view', 'office.html'));
-  const out = [];
+  const { version } = JSON.parse(read(path.join(root, 'package.json')));
+  const out = new Map();
 
   // Plugin page: external same-origin files only (no inline script under the host CSP).
-  out.push(write(path.join(plugin, 'office.js'), bundle));
-  out.push(write(path.join(plugin, 'main.js'), logic));
-  out.push(write(path.join(plugin, 'boot.js'), "/* Starts the office view inside Cindy. */\nCindyOffice.boot({ mode: 'plugin' });\n"));
-  out.push(write(path.join(plugin, 'office.css'), css));
-  out.push(
-    write(
-      path.join(plugin, 'main-view.html'),
-      template
-        .replace('<!--STYLE-->', '<link rel="stylesheet" href="office.css">')
-        .replace('<!--SCRIPT-->', '<script src="office.js"></script>\n<script src="boot.js"></script>'),
-    ),
-  );
+  out.set('plugin/office.js', bundle);
+  out.set('plugin/main.js', logic);
+  out.set('plugin/boot.js', "/* Starts the office view inside Cindy. */\nCindyOffice.boot({ mode: 'plugin' });\n");
+  out.set('plugin/office.css', css);
+  const page = template
+    .replace('<!--STYLE-->', '<link rel="stylesheet" href="office.css">')
+    .replace('<!--SCRIPT-->', '<script src="office.js"></script>\n<script src="boot.js"></script>');
+  out.set('plugin/main-view.html', page);
+  // The office next to any page, a new conversation included: the view opened from the Office
+  // Buddies button in Cindy's window title bar (in place of the right-sidebar panel).
+  out.set('plugin/app-view.html', appViewPage({ template, css, bundle, version }));
 
   // Dev harness: the real logic page against a fake `cindy`, view in plugin mode (not packaged).
-  out.push(
-    write(
-      path.join(root, 'dev', 'harness.html'),
-      template
-        .replace('<!--STYLE-->', '<link rel="stylesheet" href="../plugin/office.css">')
-        .replace(
-          '<!--SCRIPT-->',
-          '<script src="fake-cindy.js"></script>\n<script src="../plugin/main.js"></script>\n<script src="../plugin/office.js"></script>\n<script>CindyOffice.boot({ mode: \'plugin\' });</script>',
-        ),
-    ),
+  out.set(
+    'dev/harness.html',
+    template
+      .replace('<!--STYLE-->', '<link rel="stylesheet" href="../plugin/office.css">')
+      .replace(
+        '<!--SCRIPT-->',
+        '<script src="fake-cindy.js"></script>\n<script src="../plugin/main.js"></script>\n<script src="../plugin/office.js"></script>\n<script>CindyOffice.boot({ mode: \'plugin\' });</script>',
+      ),
   );
 
   // Standalone preview: one self-contained file on demo data (design drafts, screenshots).
-  const preview = template
-    .replace('<!--STYLE-->', `<style>\n${css}\n</style>`)
-    .replace(
-      '<!--SCRIPT-->',
-      `<script>\n${bundle.replace(/<\/script/gi, '<\\/script')}\n</script>\n` +
-        `<script>CindyOffice.boot({ mode: 'standalone' });</script>`,
-    );
-  out.push(write(path.join(root, 'docs', 'design', 'office-preview.html'), preview));
+  const preview = put(
+    put(template, '<!--STYLE-->', `<style>\n${inlineStyle(css)}\n</style>`, 'the preview'),
+    '<!--SCRIPT-->',
+    `<script>\n${inlineScript(bundle)}\n</script>\n<script>CindyOffice.boot({ mode: 'standalone' });</script>`,
+    'the preview',
+  );
+  out.set('docs/design/office-preview.html', preview);
   return out;
+}
+
+export function build() {
+  return [...outputs()].map(([file, content]) => write(path.join(root, file), content));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

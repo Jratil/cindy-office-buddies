@@ -107,8 +107,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .chip-svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .chip[aria-pressed="false"] .chip-svg { opacity: 0.55; }
 .chip-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
-.chip-code { display: none; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
-#langToggle .chip-svg { opacity: 0.75; }
 .chip-dot.is-on { background: currentColor; }
 /* Counters and switches that do not fit on one line: counters on a line of their own (app.js). */
 .topbar.is-split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
@@ -123,7 +121,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 @media (max-width: 999px) {
   .chip .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .chip { padding: 0 8px; }
-  #langToggle .chip-code { display: inline; }
 }
 
 .notice {
@@ -159,7 +156,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .notice-btn:disabled { opacity: 0.45; cursor: default; background: none; }
 .primary.is-small { height: 26px; padding: 0 16px; font-size: 12px; }
 #office.is-arranging { touch-action: none; }
-#arrangeToggle[aria-pressed="true"] { color: var(--co-run); border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 10%, transparent); }
 
 /* Tips for the top-bar switches: drawn by the page (native title tips do not always show in
    Cindy), placed by script so they stay inside the window and never cover their switch. */
@@ -186,6 +182,26 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .tip.coach::before { border-color: color-mix(in srgb, var(--co-run) 45%, var(--co-line)); }
 .coach-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
 .chip.is-news { border-color: var(--co-run); box-shadow: 0 0 0 3px color-mix(in srgb, var(--co-run) 22%, transparent); }
+/* More: the switches used less often, in a menu under its button (placed by the page so it stays
+   inside the window); each says how it is set: on or off, or the interface language. */
+#moreToggle[aria-expanded="true"] { color: var(--co-text); background: var(--co-chip); }
+.menu {
+  position: fixed; z-index: 31; left: 0; top: 0; min-width: 220px; max-width: calc(100vw - 16px);
+  padding: 4px; border-radius: 12px; background: var(--co-paper); border: 1px solid var(--co-line); box-shadow: var(--co-shadow);
+  display: grid; gap: 1px;
+}
+.menu-item {
+  display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 10px; border-radius: 8px;
+  color: var(--co-text); text-align: left; white-space: nowrap;
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--co-hover); }
+.menu-item:focus-visible { outline: 2px solid var(--co-focus); outline-offset: -2px; border-radius: 8px; }
+.menu-item .chip-svg { opacity: 0.75; }
+.menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.menu-state { flex: none; min-width: 28px; padding: 1px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; text-align: center; color: var(--co-text-3); background: var(--co-chip); }
+.menu-item[aria-checked="true"] .menu-state { color: var(--co-run); background: color-mix(in srgb, var(--co-run) 12%, transparent); }
+.menu-item.is-lang .menu-state { color: var(--co-text-2); }
+
 /* The full name of an area whose name chip is cut short on the canvas. */
 .tip.tip-name { padding: 6px 10px; font-weight: 500; max-width: min(360px, calc(100vw - 16px)); overflow-wrap: anywhere; }
 
@@ -288,7 +304,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .sp-fields ul { margin: 0; padding-left: 16px; }
 .sp-reply { white-space: pre-wrap; max-height: 9em; overflow: auto; }
 .sp-error-text { color: var(--co-error); }
-.sp-actions { display: flex; gap: 8px; }
+.sp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .primary {
   height: 32px; padding: 0 20px; border-radius: 9999px;
   background: var(--co-cta); color: var(--co-cta-fg); font-weight: 500;
@@ -296,8 +312,277 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .primary:hover { background: color-mix(in srgb, var(--co-cta) 88%, var(--co-cta-fg) 12%); }
 .primary:disabled { opacity: 0.6; cursor: default; }
+/* The quieter action beside a primary one (Custom look on the buddy card, Cancel in its window). */
+.secondary {
+  height: 32px; padding: 0 16px; border-radius: 9999px; border: 1px solid var(--co-line);
+  color: var(--co-text); font-weight: 500; white-space: nowrap;
+  transition: background var(--co-fast) var(--co-ease);
+}
+.secondary:hover { background: var(--co-hover); }
+.secondary:disabled { opacity: 0.45; cursor: default; background: none; }
+.secondary.is-small { height: 26px; padding: 0 12px; font-size: 12px; }
 .sp-hint { margin: 0; color: var(--co-text-3); font-size: 11px; }
 .sp-error { margin: 0; color: var(--co-error); font-size: 12px; }
+
+/* ── Custom look window (换形象): a dialog over the whole page, drawn like the side panel ── */
+.look-layer {
+  position: fixed; inset: 0; z-index: 40;
+  display: grid; place-items: center; padding: 16px;
+  background: rgba(24, 20, 14, 0.32);
+}
+:root.theme-dark .look-layer { background: rgba(0, 0, 0, 0.56); }
+.look {
+  width: min(760px, 100%); max-height: 100%; min-height: 0;
+  display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--co-line); border-radius: 12px;
+  background: var(--co-paper); box-shadow: var(--co-shadow);
+}
+.look-head { display: flex; align-items: center; gap: 10px; padding: 14px 12px 10px 16px; }
+.look-titles { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.look-title { margin: 0; font-weight: 500; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+/* For an area: who wears the look (everyone there now, and whoever comes later). */
+.look-who { margin: 0; color: var(--co-text-2); font-size: 12px; overflow-wrap: anywhere; }
+.look-body {
+  flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  padding: 0 16px 18px; display: grid; gap: 20px; align-content: start;
+}
+/* After the look library: the way to bring one's own character, set off by a line. */
+.look-intro { margin: 0; color: var(--co-text-2); font-size: 12px; }
+.look-step { display: grid; gap: 10px; min-width: 0; }
+.look-step-title { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; line-height: 1.4; }
+.look-num {
+  width: 20px; height: 20px; border-radius: 50%; flex: none; display: inline-grid; place-items: center;
+  background: var(--co-chip); color: var(--co-text-2); font-size: 11px; font-weight: 600;
+}
+.look-hint { margin: 0; color: var(--co-text-3); font-size: 12px; }
+/* Have Cindy draw one: three short steps, the message to send and how it goes from there. */
+.look-cindy-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12px; color: var(--co-text-2); }
+.look-cindy-steps li { display: inline-flex; align-items: center; gap: 6px; }
+.look-cindy-n, .look-sub-n {
+  width: 18px; height: 18px; border-radius: 50%; flex: none; display: inline-grid; place-items: center;
+  border: 1px solid var(--co-line); color: var(--co-text-2); font-size: 10px; font-weight: 600;
+}
+.look-prompt.look-ask { min-height: 0; field-sizing: content; }
+/* The way by hand, folded until opened: a summary line with what is inside, then the old three steps. */
+.look-manual { min-width: 0; border-top: 1px solid var(--co-line); padding-top: 14px; }
+.look-manual-sum {
+  display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; border-radius: 10px;
+  padding: 2px 0; font-size: 13px; font-weight: 500;
+}
+.look-manual-sum::-webkit-details-marker { display: none; }
+.look-manual-titles { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+.look-manual-hint { color: var(--co-text-3); font-size: 12px; font-weight: 400; }
+.look-manual-chev { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--co-text-3); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--co-fast) var(--co-ease); }
+.look-manual[open] .look-manual-chev { transform: rotate(90deg); }
+.look-manual-sum:hover .look-manual-chev { stroke: var(--co-text); }
+.look-manual-body { display: grid; gap: 18px; padding-top: 14px; min-width: 0; }
+.look-sub-title { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--co-text); }
+/* The look library: the looks that come with the plugin, then the owner's own (newest first), each
+   a tile with its front picture on the office floor; the one worn now is tagged, the picked one lit
+   like a picked chip; the owner's own have a small delete button on the corner. */
+.look-lib-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.look-lib-hint { color: var(--co-text-3); font-size: 12px; }
+.look-lib-use { margin-left: auto; color: var(--co-text-3); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.look-lib-use.is-high { color: var(--co-wait); }
+.look-num-ico { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.look-lib-list {
+  list-style: none; margin: 0; padding: 8px 2px 2px; display: grid; gap: 10px 8px;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+}
+.look-lib-item { position: relative; display: flex; min-width: 0; }
+.look-lib-tile {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 6px 4px 6px; border-radius: 12px; border: 1px solid var(--co-line); text-align: center;
+  transition: background var(--co-fast) var(--co-ease), border-color var(--co-fast) var(--co-ease);
+}
+.look-lib-tile:hover { background: var(--co-hover); }
+.look-lib-tile[aria-pressed="true"] { border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 10%, transparent); box-shadow: inset 0 0 0 0.5px var(--co-run); }
+.look-lib-tile:focus-visible { border-radius: 12px; }
+.look-lib-tile canvas { display: block; width: 56px; height: 80px; image-rendering: pixelated; border-radius: 8px; flex: none; }
+.look-lib-name {
+  max-width: 100%; margin-top: 2px; font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--co-text);
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.look-lib-meta { font-size: 11px; line-height: 1.3; color: var(--co-text-3); }
+.look-lib-now {
+  position: absolute; top: -9px; left: 6px; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px 0 6px;
+  border-radius: 9999px; background: var(--co-paper); border: 1px solid color-mix(in srgb, var(--co-done) 55%, var(--co-line));
+  color: var(--co-text); font-size: 10px; font-weight: 500; white-space: nowrap;
+}
+.look-lib-now::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--co-done); }
+.look-lib-del {
+  position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--co-paper); border: 1px solid var(--co-line); color: var(--co-text-3);
+  transition: color var(--co-fast) var(--co-ease), border-color var(--co-fast) var(--co-ease);
+}
+.look-lib-del svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.look-lib-del:hover { color: var(--co-error); border-color: color-mix(in srgb, var(--co-error) 45%, var(--co-line)); }
+.look-lib-del:focus-visible { border-radius: 50%; }
+.look-lib-note { margin: 0; color: var(--co-text-2); font-size: 12px; }
+.look-lib-note:empty { display: none; }
+/* Asked before one of the owner's looks is deleted; amber when it cannot be (someone wears it). */
+.look-lib-ask {
+  display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; font-size: 12px;
+  background: var(--co-chip); border: 1px solid var(--co-line);
+}
+.look-lib-ask.is-refused { background: color-mix(in srgb, var(--co-wait) 10%, transparent); border-color: color-mix(in srgb, var(--co-wait) 40%, var(--co-line)); }
+.look-lib-ask-text { margin: 0; color: var(--co-text); overflow-wrap: anywhere; }
+.look-lib-ask-err { margin: 0; color: var(--co-error); }
+.look-lib-ask-buttons { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.look-danger { color: var(--co-error); border-color: color-mix(in srgb, var(--co-error) 45%, var(--co-line)); }
+.look-danger:hover { background: color-mix(in srgb, var(--co-error) 10%, transparent); }
+/* Three views or the full set: radio buttons drawn as chips, the picked one lit like a pressed switch. */
+.look-kinds { position: relative; display: flex; flex-wrap: wrap; gap: 6px; }
+.look-radio { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.look-kind {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
+  border-radius: 9999px; border: 1px solid var(--co-line); color: var(--co-text-2);
+  white-space: nowrap; cursor: pointer; transition: background var(--co-fast) var(--co-ease);
+}
+.look-kind:hover { background: var(--co-hover); color: var(--co-text); }
+.look-radio:checked + .look-kind { color: var(--co-run); border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 10%, transparent); }
+.look-radio:checked + .look-kind .chip-dot { background: currentColor; }
+.look-radio:focus-visible + .look-kind { outline: 2px solid var(--co-focus); outline-offset: 2px; }
+/* The template, big pixels kept square; it can be dragged straight into the AI's chat. */
+.look-template { margin: 0; display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.look-template img { display: block; max-width: 100%; height: auto; image-rendering: pixelated; border-radius: 8px; cursor: grab; }
+.look-template img.is-three { width: 384px; }
+.look-template img.is-full { width: 100%; }
+.look-label { font-size: 12px; color: var(--co-text-3); margin-bottom: -4px; }
+.look-prompt {
+  display: block; width: 100%; min-height: 96px; margin: 0; resize: vertical;
+  padding: 8px 10px; border-radius: 12px; border: 1px solid var(--co-line);
+  background: var(--co-chip); color: var(--co-text); font: 12px/1.55 var(--co-font);
+}
+.look-prompt:focus-visible { outline-offset: 1px; border-radius: 12px; }
+.look-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.look-copy-note { color: var(--co-text-2); font-size: 12px; }
+/* One line of advice, tinted with the blue of the one-time note under the style switch. */
+.look-advice {
+  margin: 0; display: flex; align-items: flex-start; gap: 8px;
+  padding: 7px 12px; border-radius: 12px; font-size: 12px; color: var(--co-text-2);
+  background: color-mix(in srgb, var(--co-run) 9%, transparent);
+}
+.look-advice-ico { width: 14px; height: 14px; flex: none; margin-top: 2px; fill: none; stroke: var(--co-run); stroke-width: 1.5; stroke-linecap: round; }
+/* Choose, drop or paste the AI's picture. */
+.look-drop {
+  display: grid; justify-items: center; gap: 8px; padding: 18px 14px; text-align: center;
+  border-radius: 12px; border: 1.5px dashed color-mix(in srgb, var(--co-text) 22%, transparent);
+  background: var(--co-chip); color: var(--co-text-2);
+  transition: background var(--co-fast) var(--co-ease), border-color var(--co-fast) var(--co-ease);
+}
+.look-drop.is-over { border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 9%, var(--co-paper)); }
+.look-drop-ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; opacity: 0.7; }
+.look-drop-text { margin: 0; font-size: 12px; }
+.look-file { margin: 0; max-width: 100%; font-size: 12px; color: var(--co-text-3); overflow-wrap: anywhere; }
+/* The check: what was recognised, what stops saving (red) and what is worth a look (amber). */
+.look-check { display: grid; gap: 6px; }
+.look-state { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--co-text-2); }
+.look-state.is-ready { color: var(--co-text); font-weight: 500; }
+.look-state.is-failed { color: var(--co-error); font-weight: 500; }
+.look-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+.look-checks:empty { display: none; }
+.look-checks li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; color: var(--co-text-2); }
+.look-checks li > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.look-checks li.is-error { color: var(--co-error); }
+.look-checks .sico { margin-top: 3px; }
+.look-checks .sico-error { margin: 4px 2px 0; }
+.look-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin: 5px 2px 0; background: var(--co-text-3); }
+.look-dot.is-warn { background: var(--co-wait); }
+.look-preview { display: flex; flex-wrap: wrap; gap: 6px; }
+.look-break { flex-basis: 100%; height: 0; }
+.look-tile { width: 84px; height: 120px; flex: none; image-rendering: pixelated; border-radius: 8px; }
+.look-tile.is-small { width: 56px; height: 80px; }
+/* The look library from the top bar: a card per look (its front picture, name, kind, who wears
+   it) with rename and delete for the owner's own; two columns when there is room. */
+.gallery { width: min(680px, 100%); }
+.gallery-ico { width: 28px; height: 28px; margin-left: 2px; }
+.gallery-ico .look-num-ico { width: 14px; height: 14px; }
+.gallery-hint { margin: 0; }
+.gallery-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.gallery-item {
+  display: flex; gap: 12px; min-width: 0; padding: 10px; border-radius: 12px; border: 1px solid var(--co-line);
+}
+.gallery-item canvas { display: block; width: 56px; height: 80px; flex: none; image-rendering: pixelated; border-radius: 8px; }
+.gallery-info { flex: 1 1 auto; min-width: 0; display: grid; gap: 4px; align-content: start; font-size: 12px; }
+.gallery-name-row { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 28px; }
+.gallery-name { min-width: 0; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.gallery-name-row .icon-btn { width: 26px; height: 26px; }
+.gallery-name-row .icon-btn svg { width: 13px; height: 13px; }
+.gallery-name-input {
+  flex: 1 1 auto; min-width: 0; height: 28px; margin: 0; padding: 0 10px; border-radius: 10px; border: 1px solid var(--co-run);
+  background: var(--co-paper); color: var(--co-text); font: 500 13px var(--co-font);
+}
+.gallery-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--co-text-3); }
+.gallery-badge { padding: 0 7px; height: 18px; display: inline-flex; align-items: center; border-radius: 9999px; background: var(--co-chip); color: var(--co-text-2); font-size: 11px; }
+.gallery-users { color: var(--co-text-2); overflow-wrap: anywhere; }
+.gallery-users.is-free { color: var(--co-text-3); }
+.gallery-users.is-worn::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--co-done); vertical-align: 1px; }
+.gallery-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.gallery-err { margin: 0; color: var(--co-error); }
+.gallery-item .look-lib-ask { margin-top: 2px; padding: 8px 10px; }
+
+/* A name for an uploaded look before it goes into the library (optional: "My look N" otherwise). */
+.look-name { display: grid; gap: 6px; max-width: 360px; }
+.look-name .look-label { margin-bottom: 0; }
+.look-name-input {
+  height: 32px; width: 100%; margin: 0; padding: 0 12px; border-radius: 12px; border: 1px solid var(--co-line);
+  background: var(--co-chip); color: var(--co-text); font: 13px var(--co-font);
+}
+.look-name-input::placeholder { color: var(--co-text-3); }
+.look-name-input:focus-visible { outline-offset: 1px; border-radius: 12px; }
+.look-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px 14px; border-top: 1px solid var(--co-line); }
+.look-save-msg { flex: 1 0 100%; margin: 0; color: var(--co-error); font-size: 12px; }
+.look-restore { color: var(--co-text-2); }
+.look-foot-buttons { margin-left: auto; display: flex; gap: 8px; }
+/* A stand-in field for copying when the clipboard API is refused (selectable, never seen). */
+.look-clip { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
+@media (max-width: 480px) {
+  .look-layer { padding: 8px; }
+  .look-head { padding: 12px 8px 8px 12px; }
+  .look-body { padding: 0 12px 14px; gap: 18px; }
+  .look-foot { padding: 10px 12px 12px; }
+}
+
+/* In Cindy's right sidebar, opened from the Office Buddies button in the window title bar
+   (app-view.html, an MCP Apps view), the tab already shows the name: no title here, the counters
+   and the switches share one row, the counters scrolling sideways when narrow. */
+html[data-surface="app"] .brand { display: none; }
+html[data-surface="app"] .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 8px 10px; }
+html[data-surface="app"] .stats { grid-column: 1; grid-row: 1; }
+html[data-surface="app"] .tools { grid-column: 2; grid-row: 1; margin-left: 0; }
+/* That view is a page on an origin of its own: Cindy injects no theme into it, but hands its colours
+   over as MCP Apps host variables (set on <html> by app.js from the host context: Cindy gives its
+   --surface as --color-background-primary, --surface-elevated as -secondary, --text-* as
+   --color-text-*, --border-default as --color-border-primary, --error-fg as --color-text-danger),
+   and says light or dark (data-host-theme). Here they stand for the tokens this page reads, with
+   Cindy's default colours for whatever a host does not give. */
+html[data-surface="app"] {
+  --surface: var(--color-background-primary, #f2f2ed);
+  --surface-elevated: var(--color-background-secondary, #fdfdf8);
+  --text-primary: var(--color-text-primary, rgba(0, 0, 0, 0.88));
+  --text-secondary: var(--color-text-secondary, rgba(0, 0, 0, 0.56));
+  --text-tertiary: var(--color-text-tertiary, rgba(0, 0, 0, 0.44));
+  --border-default: var(--color-border-primary, rgba(0, 0, 0, 0.08));
+  --error-fg: var(--color-text-danger, #d91f37);
+}
+html[data-surface="app"][data-host-theme="light"] { color-scheme: light; }
+html[data-surface="app"][data-host-theme="dark"] {
+  color-scheme: dark;
+  --surface: var(--color-background-primary, #181818);
+  --surface-elevated: var(--color-background-secondary, #1f1f1f);
+  --text-primary: var(--color-text-primary, rgba(255, 255, 255, 0.82));
+  --text-secondary: var(--color-text-secondary, rgba(255, 255, 255, 0.55));
+  --text-tertiary: var(--color-text-tertiary, rgba(255, 255, 255, 0.4));
+  --border-default: var(--color-border-primary, rgba(255, 255, 255, 0.1));
+  --error-fg: var(--color-text-danger, #f87171);
+}
+/* The first moment, before the host context is in: the system's light or dark, as Cindy has it
+   unless set otherwise, rather than a light page flashing in a dark sidebar. */
+@media (prefers-color-scheme: dark) {
+  html[data-surface="app"]:not([data-host-theme]) { color-scheme: dark; --co-bg: #181818; }
+}
 
 /* Narrow (sidebar tab): two compact rows on top; the panel becomes a bottom sheet. */
 @media (max-width: 640px) {
@@ -313,7 +598,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   .arrange-keys { display: none; }
   /* Icon-only on narrow screens, but screen readers still hear the label. */
   .chip .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  #langToggle .chip-code { display: inline; }
   .sidepanel {
     top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none;
     max-height: 62%; border-width: 1px 0 0; border-radius: 12px 12px 0 0;
