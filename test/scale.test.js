@@ -53,12 +53,15 @@ test('widening the window re-wraps the office: more tiles across, never fewer; r
     ['demo office (10 teams)', demo],
     ['three buddy rooms', small],
     ['demo office, own order', { ...demo, order: ['lounge', 'c:' + 'x', ...[]] }],
+    // Open plan (2026-12-10): the project areas close up before they wrap, and stay two across.
+    ['demo office, open plan', { ...demo, style: 'open' }],
+    ['three buddies, open plan', { ...small, style: 'open' }],
   ];
   for (const [name, m] of offices) {
     for (const dpr of [1, 1.25, 1.5, 2]) {
       const cache = new Map();
       const layoutAt = (w) => {
-        if (!cache.has(w)) cache.set(w, buildLayout(m.teams, w, new Map(), { entities: m.entities, order: m.order }));
+        if (!cache.has(w)) cache.set(w, buildLayout(m.teams, w, new Map(), { entities: m.entities, order: m.order, style: m.style }));
         return cache.get(w);
       };
       let prev = null;

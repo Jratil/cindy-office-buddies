@@ -4,6 +4,10 @@
 //   node scripts/shot.mjs --out docs/screenshots/demo-light.png [--dark] [--width 1440]
 //        [--height 900] [--wait 2500] [--dpr 2] [--url file:///...] [--eval "js"] [--click x,y]
 //        [--hover x,y] [--date 2026-12-04T15:00:00]
+//        [--upload "#lookFile=/path/picture.png" [--after 1500] [--then "js"]]
+//
+// --upload gives a file <input> a file as if it had been picked (after --eval), waits --after ms,
+// then runs --then (e.g. to print the page's state) before the screenshot.
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -130,6 +134,25 @@ async function main() {
     if (v && v.value !== undefined) console.log(typeof v.value === 'string' ? v.value : JSON.stringify(v.value));
     if (r.result && r.result.exceptionDetails) console.log('eval error:', JSON.stringify(r.result.exceptionDetails).slice(0, 400));
     await sleep(400);
+  }
+  const upload = opt('upload', null);
+  if (upload) {
+    const at = String(upload).lastIndexOf('=');
+    const selector = String(upload).slice(0, at);
+    const file = path.resolve(String(upload).slice(at + 1));
+    const doc = await send('DOM.getDocument', { depth: 0 });
+    const q = await send('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector });
+    if (q.result && q.result.nodeId) await send('DOM.setFileInputFiles', { nodeId: q.result.nodeId, files: [file] });
+    else console.log('no element', selector);
+    await sleep(Number(opt('after', 1500)));
+    const then = opt('then', null);
+    if (then) {
+      const r = await send('Runtime.evaluate', { expression: String(then), awaitPromise: true, returnByValue: true });
+      const v = r.result && r.result.result;
+      if (v && v.value !== undefined) console.log(typeof v.value === 'string' ? v.value : JSON.stringify(v.value));
+      if (r.result && r.result.exceptionDetails) console.log('then error:', JSON.stringify(r.result.exceptionDetails).slice(0, 400));
+      await sleep(400);
+    }
   }
   let clip;
   if (fullPage) {

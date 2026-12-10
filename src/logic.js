@@ -1,6 +1,8 @@
 // Logic page (main.js): reads companions, project tasks and other sessions through the host APIs
-// and broadcasts snapshots to the main view. Read-only: it never answers, approves, sends or
-// changes anything. Replies and titles live only in memory and are never written to storage.
+// and broadcasts snapshots to the main view; the view in Cindy's sidebar, which cannot hear the
+// broadcast, gets them through the office_view tool (viewtool.js). Read-only: it never answers,
+// approves, sends or changes anything. Replies and titles live only in memory and are never
+// written to storage.
 /* global cindy */
 
 import { truncateText, baseName } from './util.js';
@@ -16,6 +18,11 @@ import {
   SpecialistTracker,
 } from './sessions.js';
 import { readKv, updateKv, pageLocks } from './kvstore.js';
+import { buildModel } from './model.js';
+import { saveLook, looksFromStore } from './customstore.js';
+import { toBase64 } from './png.js';
+import { runLookTool, TOOL_NAMES } from './looktools.js';
+import { VIEW_TOOL, runViewTool, ViewLocks } from './viewtool.js';
 
 export const LOGIC_CHANNEL = 'office-buddies-v1';
 
@@ -122,6 +129,20 @@ export function withTimeout(p, ms, setT, clearT) {
   return Promise.race([p, timer]).finally(() => clearT(handle));
 }
 
+/** A picture's pixels, decoded by the browser (only called after its bytes were checked). */
+async function decodePicture(bytes) {
+  const bmp = await createImageBitmap(new Blob([bytes]));
+  try {
+    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
+    const g = canvas.getContext('2d');
+    g.drawImage(bmp, 0, 0);
+    const d = g.getImageData(0, 0, bmp.width, bmp.height);
+    return { width: d.width, height: d.height, data: d.data };
+  } finally {
+    if (typeof bmp.close === 'function') bmp.close();
+  }
+}
+
 export class LogicPage {
   constructor(host, channel, opts = {}) {
     this.host = host;
@@ -141,6 +162,12 @@ export class LogicPage {
     // The plugin's /kv (shared with the view's switches): read and written only in a browser page.
     this.fetch = opts.fetch !== undefined ? opts.fetch : typeof location !== 'undefined' && typeof fetch === 'function' ? fetch.bind(globalThis) : null;
     this.locks = opts.locks !== undefined ? opts.locks : pageLocks();
+    // The view in Cindy's sidebar (office_view): it asks for a snapshot only when snapRev moved on
+    // since the one it has, reads the looks again when looksRev does, and has the /kv lock taken
+    // here for it.
+    this.snapRev = 0; // up by one with every snapshot broadcast
+    this.looksRev = 0; // up by one whenever a look is changed from a chat
+    this.viewLocks = new ViewLocks({ locks: this.locks, setTimeout: (f, ms) => this.setTimeout(f, ms), clearTimeout: (h) => this.clearTimeout(h) });
     this.originsLoaded = false;
     this.originsSavedAt = 0;
     this.specialists = new SpecialistTracker();
@@ -206,28 +233,49 @@ export class LogicPage {
     if (m.viewId !== undefined && !id(m.viewId)) return;
     if (m.reqId !== undefined && !id(m.reqId)) return;
     if (m.type === 'hello' && id(m.viewId)) {
-      const isNew = !this.views.has(m.viewId);
-      if (isNew && this.views.size >= MAX_VIEWS) this.pruneViews();
-      if (isNew && this.views.size >= MAX_VIEWS) return;
-      this.views.set(m.viewId, { lastSeen: this.now(), visible: m.visible !== false });
-      if (isNew) this.post({ type: 'welcome', viewId: m.viewId });
-      const wasRunning = this.running;
-      this.ensureRunning();
-      if (isNew) this.broadcastNow();
-      if (wasRunning) this.pump();
+      this.viewHello(m.viewId, m.visible !== false, true);
     } else if (m.type === 'bye' && id(m.viewId)) {
-      this.views.delete(m.viewId);
-      this.maybeStop();
+      this.viewBye(m.viewId);
     } else if (m.type === 'open' && id(m.reqId)) {
       this.open(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'retry' && id(m.reqId)) {
-      // Explicit user action in the view: allow one fresh attempt after a refusal.
-      if (this.companions.state === 'denied') this.companions = { state: 'loading', items: [] };
-      if (this.observeState === 'denied') this.observeState = 'ok';
-      if (this.discovery.state === 'denied' || this.discovery.state === 'error') this.discovery = { ...this.discovery, state: 'loading', retryAt: 0 };
-      if (this.sessions.state === 'denied') this.sessions.state = 'loading';
-      this.refreshAll(true).then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
+      this.retryRefused().then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
     }
+  }
+
+  /**
+   * A view says it is there: a page on the channel (onChannel), or the view in Cindy's sidebar
+   * through office_view. Either is kept for its TTL, which keeps the work running. A page new on
+   * the channel is welcomed and sent a snapshot at once; the sidebar's view gets its snapshot in
+   * the tool's answer instead. Returns whether the view is new, or null when there is no room for
+   * another (it is not added).
+   */
+  viewHello(viewId, visible, onChannel) {
+    const isNew = !this.views.has(viewId);
+    if (isNew && this.views.size >= MAX_VIEWS) this.pruneViews();
+    if (isNew && this.views.size >= MAX_VIEWS) return null;
+    this.views.set(viewId, { lastSeen: this.now(), visible });
+    if (isNew && onChannel) this.post({ type: 'welcome', viewId });
+    const wasRunning = this.running;
+    this.ensureRunning();
+    if (isNew && onChannel) this.broadcastNow();
+    if (wasRunning) this.pump();
+    return isNew;
+  }
+
+  /** A view is closing: the work stops when no other view is left. */
+  viewBye(viewId) {
+    this.views.delete(viewId);
+    this.maybeStop();
+  }
+
+  /** Explicit user action in a view: allow one fresh attempt after a refusal. Settles after the refresh. */
+  retryRefused() {
+    if (this.companions.state === 'denied') this.companions = { state: 'loading', items: [] };
+    if (this.observeState === 'denied') this.observeState = 'ok';
+    if (this.discovery.state === 'denied' || this.discovery.state === 'error') this.discovery = { ...this.discovery, state: 'loading', retryAt: 0 };
+    if (this.sessions.state === 'denied') this.sessions.state = 'loading';
+    return this.refreshAll(true);
   }
 
   anyVisible() {
@@ -357,6 +405,10 @@ export class LogicPage {
   }
 
   onHostMessage(msg) {
+    if (msg && msg.type === 'tool-call') {
+      this.onToolCall(msg);
+      return;
+    }
     if (!msg || msg.type !== 'companions-changed') return;
     if (this.watchId && msg.subscriptionId !== this.watchId) return;
     if (!this.running || this.timers.companionsSoon) return;
@@ -364,6 +416,89 @@ export class LogicPage {
       delete this.timers.companionsSoon;
       this.refreshCompanions();
     }, 250);
+  }
+
+  // ── Tools: custom looks from a chat (looktools.js), the sidebar's view (viewtool.js) ─────────
+
+  /** A tool call: run it and hand in the result (always answered, even when something breaks). */
+  async onToolCall(msg) {
+    const callId = msg.callId;
+    let out;
+    try {
+      if (msg.tool === VIEW_TOOL) out = await runViewTool(msg.args, this.viewDeps());
+      else if (TOOL_NAMES.includes(msg.tool)) out = await runLookTool(msg.tool, msg.args, this.lookDeps(callId));
+      else out = { ok: false, errorCode: 'UNKNOWN_TOOL', message: `Unknown tool ${String(msg.tool).slice(0, 40)}` };
+    } catch (_) {
+      out = { ok: false, errorCode: 'TOOL_FAILED', message: 'Something went wrong in Office Buddies; please try again.' };
+    }
+    const reply = out.ok ? { type: 'tool-result', callId, ok: true, result: out.result } : { type: 'tool-result', callId, ok: false, errorCode: out.errorCode, message: out.message };
+    try {
+      await this.host.send(reply);
+    } catch (_) { /* the call is gone */ }
+  }
+
+  /** What the tools need from the host and this page (see runLookTool). */
+  lookDeps(callId) {
+    const kvOpts = { fetchFn: this.fetch, locks: this.locks };
+    return {
+      // The buddies and areas as the office has them; read now when no office is open.
+      model: async () => {
+        if (!this.running || this.companions.state !== 'ok') await this.refreshAll(true);
+        if (this.companions.state !== 'ok' && !this.projects.size) throw new Error('NO_DATA');
+        return buildModel(this.snapshot(), { now: this.now() });
+      },
+      deposit: async (bytes, label) => {
+        const r = await this.host.send({ type: 'cindy-request', kind: 'deposit_media', data: toBase64(bytes), label, callId });
+        if (!r || r.ok === false || typeof r.url !== 'string') throw Object.assign(new Error((r && (r.errorCode || r.message)) || 'DEPOSIT_FAILED'), { code: r && r.errorCode });
+        return { url: r.url, hash: r.hash };
+      },
+      release: async (hash) => {
+        await this.host.send({ type: 'cindy-request', kind: 'release_media', hash });
+      },
+      // An attachment the host handed over: its bytes from this plugin's own media address.
+      readPicture: async (ref) => {
+        const names = /\.[a-z0-9]{2,5}$/i.test(ref) ? [ref] : ['.png', '.webp', '.jpg', '.jpeg'].map((ext) => ref + ext);
+        for (const name of names) {
+          const r = await this.fetch('/media/' + name);
+          if (r && r.ok) return new Uint8Array(await r.arrayBuffer());
+        }
+        throw new Error('NO_PICTURE');
+      },
+      decode: decodePicture,
+      library: async () => looksFromStore(await readKv(this.fetch)),
+      saveLook: (key, input) => saveLook(key, input, kvOpts),
+      previews: async () => {
+        const kv = await readKv(this.fetch);
+        return kv.lookPreviews && typeof kv.lookPreviews === 'object' && !Array.isArray(kv.lookPreviews) ? kv.lookPreviews : {};
+      },
+      setPreview: (key, hash) => updateKv((cur) => {
+        const p = cur.lookPreviews && typeof cur.lookPreviews === 'object' && !Array.isArray(cur.lookPreviews) ? { ...cur.lookPreviews } : {};
+        if (hash) p[key] = hash;
+        else delete p[key];
+        return { lookPreviews: p };
+      }, kvOpts),
+      notify: () => this.looksChanged(),
+    };
+  }
+
+  /** A look was changed from a chat: the pages read the looks again, and the sidebar's view on its next hello. */
+  looksChanged() {
+    this.looksRev++;
+    this.post({ type: 'looks' });
+  }
+
+  /** What the view in Cindy's sidebar does through office_view, as a page on the channel would (see runViewTool). */
+  viewDeps() {
+    return {
+      hello: (viewId, visible) => this.viewHello(viewId, visible, false),
+      bye: (viewId) => this.viewBye(viewId),
+      revs: () => ({ rev: this.snapRev, looksRev: this.looksRev }),
+      snapshot: () => this.snapshot(),
+      open: (target) => this.open(target),
+      retry: () => this.retryRefused(),
+      fetch: this.fetch,
+      locks: this.viewLocks,
+    };
   }
 
   async refreshCompanions() {
@@ -960,6 +1095,7 @@ export class LogicPage {
 
   broadcastNow() {
     if (!this.views.size) return;
+    this.snapRev++; // the sidebar's view, which cannot hear this, sees the number move and asks
     this.post({ type: 'snapshot', snapshot: this.snapshot() });
   }
 

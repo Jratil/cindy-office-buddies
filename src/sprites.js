@@ -352,6 +352,40 @@ function santaHat(b, dy, facing, grey) {
 }
 
 /**
+ * The December hat alone, where a standing code-drawn person wears it (tip on row 2, brim on rows
+ * 7–8 across columns 6–17): for people not painted here (custom looks, render.js), who get the very
+ * same hat moved onto their own head. Facing right is the mirror of facing left, as for the people.
+ */
+export function paintSantaHat(facing, grey) {
+  if (facing === 'right') return paintSantaHat('left', grey).flipX();
+  const b = new PixelBuffer(CHAR_W, CHAR_H);
+  santaHat(b, 1, facing, grey);
+  return b;
+}
+
+/**
+ * The offline (grey) treatment for a picture rather than a look: every pixel greyed as greyLook
+ * greys a look's colours (greyHex), its own outline and eyes included. In place; returns buf.
+ */
+export function greyPixels(buf, theme) {
+  const d = buf.data;
+  const memo = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    const c = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+    let v = memo.get(c);
+    if (v === undefined) {
+      v = parseInt(greyHex('#' + (0x1000000 | c).toString(16).slice(1), theme).slice(1, 3), 16);
+      memo.set(c, v);
+    }
+    d[i] = v;
+    d[i + 1] = v;
+    d[i + 2] = v;
+  }
+  return buf;
+}
+
+/**
  * Paint a character. pose: 'stand' | 'walk' | 'sitBack' | 'sitFront' | 'sitSide' | 'reach' |
  * 'stretch' | 'nap' | 'chat'. facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
  */

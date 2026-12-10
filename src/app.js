@@ -1,6 +1,7 @@
-// Page controller: data source (logic page over BroadcastChannel, or demo), status bar, hover
-// card, click → one-sentence bubble, side panel with "open in Cindy", theme and preferences,
-// and the 8 fps loop. Rendering itself lives in render.js.
+// Page controller: data source (the logic page over BroadcastChannel in the plugin's own pages, over
+// the plugin's office_view tool in the title-bar view (apphost.js), or demo), status bar, hover card,
+// click → one-sentence bubble, side panel with "open in Cindy", theme and preferences, and the 8 fps
+// loop. Rendering itself lives in render.js.
 
 import { truncateText, formatDuration, formatAgo, isDecember, xmasOn } from './util.js';
 import { makeT, resolveLang, hasString } from './i18n.js';
@@ -13,9 +14,14 @@ import { demoSnapshot } from './demo.js';
 import { Renderer, pickScale, blockName } from './render.js';
 import { placeCard } from './placement.js';
 import { validateOrder, rememberOrder, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './arrange.js';
-import { TIP_FOR, chipTip, statTip, placeTip } from './tips.js';
+import { TIP_FOR, MORE_ITEMS, chipTip, menuItem, statTip, placeTip } from './tips.js';
 import { planHelpers } from './helpers.js';
-import { updateKv, pageLocks } from './kvstore.js';
+import { convertPicture, frameFor, templateFromFrames, STAND, MAX_SIDE } from './custom.js';
+import { PRESETS, PRESET_REF, TEMPLATE_PRESET } from './lookpresets.js';
+import { updateKv, readKv, pageLocks } from './kvstore.js';
+import { encodeLook, decodeLook, looksFromStore, resolveLook, saveLook, deleteLibraryLook, renameLibraryLook, LOOKS_BUDGET, LIBRARY_REF } from './customstore.js';
+import { MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, LOOK_NAME_MAX, pictureProblem, pickPictureFile, lookTarget, lookWords, lookMessages, recognisedText, budgetText, lookPrompt, copyKeys, looksBackend, localKvFetch, lookRev, libraryTiles, ownerNames, inUseText, cindyMessage, nextLookName, libraryUseText, previewRows, walkLoop, previewTile } from './customui.js';
+import { AppBridge, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables } from './apphost.js';
 
 export const CHANNEL_NAME = 'office-buddies-v1';
 
@@ -48,11 +54,11 @@ function validSeen(x) {
 
 /**
  * The one-time note to show when the office opens, if any: the new office style (owner,
- * 2026-12-08: "选过的用户能在进去后提示有新样式吗，只提示一次，类似引导的功能"), in Cindy (not in the
- * standalone preview), until it has been shown once.
+ * 2026-12-08: "选过的用户能在进去后提示有新样式吗，只提示一次，类似引导的功能"), in Cindy (the full
+ * page or the title-bar view; not in the standalone preview), until it has been shown once.
  */
 export function newsToShow(prefs, mode) {
-  return mode === 'plugin' && !validSeen(prefs && prefs.seen).includes('openPlan') ? 'openPlan' : null;
+  return (mode === 'plugin' || mode === 'app') && !validSeen(prefs && prefs.seen).includes('openPlan') ? 'openPlan' : null;
 }
 
 /**
@@ -94,6 +100,33 @@ export function prefsToStore(prefs) {
 
 function $(id) {
   return document.getElementById(id);
+}
+
+/** Icons of the top-bar buttons and of the switches in the More menu (stroked, 16 × 16). */
+const CHIP_ICONS = {
+  // A portrait in a frame: the looks people wear.
+  library: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.5"/><circle cx="8" cy="6.6" r="2"/><path d="M4.6 12.1c.6-1.6 1.9-2.5 3.4-2.5s2.8.9 3.4 2.5"/></svg>',
+  more: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/></svg>',
+  // Four arrows, the usual "move" sign.
+  arrangeToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75v12.5M1.75 8h12.5M6.1 3.65 8 1.75l1.9 1.9M6.1 12.35 8 14.25l1.9-1.9M3.65 6.1 1.75 8l1.9 1.9M12.35 6.1 14.25 8l-1.9 1.9"/></svg>',
+  styleToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M4.25 6.25h2.5M9.25 6.25h2.5M4.25 10.25h2.5M9.25 10.25h2.5"/></svg>',
+  xmasToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.6 8 4.2l1.8-1.6M6.2 13.4 8 11.8l1.8 1.6"/></svg>',
+  demoToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="3.25" width="11.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.75V14M6.75 5.75 9.75 7.5 6.75 9.25z"/></svg>',
+  langToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>',
+};
+
+/** Resolves once the page has had a chance to paint (so a "working…" line shows before a long step). */
+function afterPaint() {
+  return new Promise((resolve) => {
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      setTimeout(resolve, 0);
+    };
+    requestAnimationFrame(go);
+    setTimeout(go, 100);
+  });
 }
 
 /**
@@ -151,6 +184,7 @@ export function readTokens(doc, win) {
 export function validLogicMessage(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return false;
   if (m.type === 'welcome') return true;
+  if (m.type === 'looks') return true; // a custom look was changed from a chat: read them again
   if (m.type === 'result') return typeof m.reqId === 'string' && m.reqId.length <= 120;
   if (m.type !== 'snapshot') return false;
   const snap = m.snapshot;
@@ -176,7 +210,8 @@ function safeColor(c, fallback = '#888888') {
 }
 
 class Bridge {
-  // Talks to the plugin logic page (main.js) over a same-origin BroadcastChannel.
+  // Talks to the plugin logic page (main.js) over a same-origin BroadcastChannel (the plugin's own
+  // pages; the title-bar view, on an origin of its own, has AppBridge in apphost.js instead).
   constructor(onSnapshot, onState) {
     this.viewId = Math.random().toString(36).slice(2) + Date.now().toString(36);
     this.ch = new BroadcastChannel(CHANNEL_NAME);
@@ -237,14 +272,33 @@ class Bridge {
     } else if (m.type === 'welcome') {
       this.connected = true;
       this.onState('connected');
+    } else if (m.type === 'looks' && this.onLooks) {
+      this.onLooks();
     }
   }
 }
 
 export class App {
   constructor(opts) {
-    this.mode = opts.mode; // 'plugin' | 'standalone'
+    // 'plugin': a page of the plugin's own in Cindy (the full page); 'app': the same office as the
+    // MCP Apps view Cindy opens from its window title bar, alike in everything but how it reaches the
+    // plugin (apphost.js); 'standalone': the preview on demo data, without Cindy.
+    this.mode = opts.mode;
+    this.host = opts.host || null; // app: the connected MCP Apps App
     this.fixedSnapshot = opts.snapshot || null; // standalone: render a given snapshot instead of demo
+    // How this page reads and writes the plugin's /kv (the switches, the order, the custom looks) and
+    // the lock the plugin's pages share around it: Cindy's endpoint and Web Locks in a plugin page,
+    // both through the plugin's tool in the title-bar view, which can reach neither; none without Cindy.
+    if (this.mode === 'app') {
+      this.kvFetch = toolKvFetch(this.host);
+      this.kvLocks = toolLocks(this.host);
+    } else if (this.mode === 'plugin') {
+      this.kvFetch = (...a) => fetch(...a);
+      this.kvLocks = pageLocks();
+    } else {
+      this.kvFetch = null;
+      this.kvLocks = null;
+    }
     this.lang = 'zh-CN';
     this.t = makeT(this.lang);
     // Three switches, the owner's order of blocks (arrange.js), the interface language the owner
@@ -274,12 +328,32 @@ export class App {
     this.renderer = null;
     this.bridge = null;
     this.problemsShown = '';
+    // Custom looks (customstore.js): who wears which (look key → reference: a buddy's companion id,
+    // or 'area:…' for an area, model.js lookKeyOf), the owner's look library, the pictures decoded
+    // from every look there and from the presets (by version, each decoded once), and the custom look
+    // window while it is open.
+    this.lookAssign = {};
+    this.lookLibrary = {};
+    this.lookCache = new Map();
+    this.looksSeq = 0;
+    this.lookOpen = false;
+    this.lookUi = null;
+    this.lookJob = 0;
+    this.lookTpl = new Map();
   }
 
   async start() {
     this.canvas = $('office');
     this.reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.renderer = new Renderer(this.canvas);
+    if (this.mode === 'app') {
+      // The host context has the theme and the language at once; the saved switches come through the
+      // plugin's tool, which may first have to wake the plugin: no light flash in a dark sidebar, and
+      // say what it is waiting for.
+      await this._loadLang();
+      this._applyTheme();
+      this._showNotice(this.t('loading'));
+    }
     await this._loadPrefs();
     await this._loadLang();
     this._applyTheme();
@@ -287,8 +361,14 @@ export class App {
     this._renderBrand();
     this._renderStatic();
     this._renderChrome();
-    if (this.mode === 'plugin') {
-      this.bridge = new Bridge((s) => this._onLive(s), (st) => this._onBridgeState(st));
+    if (this.mode === 'plugin' || this.mode === 'app') {
+      const onSnapshot = (s) => this._onLive(s);
+      const onState = (st) => this._onBridgeState(st);
+      this.bridge = this.mode === 'app'
+        ? new AppBridge(this.host, onSnapshot, onState, { validSnapshot: (s) => validLogicMessage({ type: 'snapshot', snapshot: s }) })
+        : new Bridge(onSnapshot, onState);
+      // A look changed from a chat (set_look): read the saved looks again.
+      this.bridge.onLooks = () => this._loadLooks(null);
       this.bridge.start();
       this._showNotice(this.t('loading'));
       window.addEventListener('pagehide', () => this.bridge && this.bridge.stop());
@@ -299,13 +379,16 @@ export class App {
     } else if (this.prefs.demo || this.mode === 'standalone') this._useDemo();
     this._resize();
     this._loop();
-    // The new office style, said once, a moment after the office shows.
-    if (newsToShow(this.prefs, this.mode)) this.newsTimer = setTimeout(() => this._showStyleNews(), 1500);
+    this.ready = true; // from here on a change of the host context is applied (hostContextChanged)
+    // The new office style, said once, a moment after the office shows; never when the saved
+    // switches could not be read (saving that it was seen would write the defaults over them).
+    if (this.prefsRead && newsToShow(this.prefs, this.mode)) this.newsTimer = setTimeout(() => this._showStyleNews(), 1500);
   }
 
   /**
-   * The interface language: the one the owner picked with the language switch, else Cindy's
-   * (the standalone preview: `?lang=en`, else Chinese).
+   * The interface language: the one the owner picked with the language switch, else Cindy's (from
+   * /app-context in a plugin page, the host context's locale in the title-bar view; the standalone
+   * preview: `?lang=en`, else Chinese).
    */
   async _loadLang() {
     let auto = 'zh-CN';
@@ -315,6 +398,9 @@ export class App {
         const ctx = (r && r.context) || {};
         auto = resolveLang(ctx.uiLocale || ctx.locale);
       } catch (_) { /* keep the default */ }
+    } else if (this.mode === 'app') {
+      const locale = hostLocale(this._hostContext());
+      if (locale) auto = resolveLang(locale);
     } else {
       const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('lang') : null;
       if (q) auto = resolveLang(q);
@@ -334,6 +420,11 @@ export class App {
     if (lang !== 'zh-CN' && lang !== 'en') return;
     this.prefs.lang = lang;
     this._savePrefs();
+    this._switchLang(lang);
+  }
+
+  /** Everything on screen in another language at once (the switch, or Cindy's when it was never used). */
+  _switchLang(lang) {
     if (lang === this.lang) return;
     this.lang = lang;
     this._applyLang();
@@ -365,10 +456,16 @@ export class App {
 
   async _loadPrefs() {
     let stored = {};
-    if (this.mode === 'plugin') {
+    this.prefsRead = true; // false: /kv could not be read, the defaults stand in for what is saved
+    if (this.kvFetch) {
       try {
-        stored = (await (await fetch('/kv')).json()) || {};
-      } catch (_) { stored = {}; }
+        const r = await this.kvFetch('/kv');
+        if (r && r.ok === false) throw new Error('KV_READ_' + r.status);
+        stored = (await r.json()) || {};
+      } catch (_) {
+        stored = {};
+        this.prefsRead = false;
+      }
     } else {
       try {
         stored = JSON.parse(localStorage.getItem('office-buddies-prefs') || '{}');
@@ -376,15 +473,18 @@ export class App {
     }
     this.prefs = prefsFromStore(stored, this.prefs);
     if (this.mode === 'standalone') this.prefs.demo = true;
+    // Saved custom looks: in this same /kv object in Cindy (read again when it could not be read
+    // here), in this page's own storage without it.
+    this.looksLoaded = this._loadLooks(this._looksWhere() === 'kv' && this.prefsRead ? stored : null);
   }
 
   async _savePrefs() {
     const data = prefsToStore(this.prefs);
-    if (this.mode === 'plugin') {
+    if (this.kvFetch) {
       // The same /kv object also keeps the logic page's "who sent this task" results: change only
       // these fields, under the lock the plugin's pages share.
       try {
-        await updateKv(data, { fetchFn: (...a) => fetch(...a), locks: pageLocks() });
+        await updateKv(data, { fetchFn: this.kvFetch, locks: this.kvLocks });
       } catch (_) { /* best effort */ }
     } else {
       try {
@@ -394,9 +494,11 @@ export class App {
   }
 
   _applyTheme() {
-    const dark = detectDark(document, window);
+    const dark = this.mode === 'app' ? this._applyHostStyles() : detectDark(document, window);
     document.documentElement.classList.toggle('theme-dark', dark);
-    const tokens = this.mode === 'plugin' ? readTokens(document, window) : {};
+    // Cindy's colours: the page's own tokens in plugin mode; in the title-bar view the same tokens,
+    // mapped from the host's --color-* variables (office.css), so the canvas follows the theme there too.
+    const tokens = this.mode === 'plugin' || this.mode === 'app' ? readTokens(document, window) : {};
     const sig = `${dark}|${tokens.surface}|${tokens.error}|${tokens.success}|${tokens.info}|${tokens.elevated}|${tokens.accent}`;
     if (sig !== this.themeSig || !this.theme) {
       this.themeSig = sig;
@@ -405,6 +507,14 @@ export class App {
       this.renderer.setTheme(this.theme);
       this._renderBrand();
       this._renderChrome();
+      if (this.lookOpen) {
+        // The custom look window follows: the template's outline, the floor of the library and previews.
+        this._renderLookLib();
+        this._renderLookPick();
+        this._renderLookKind();
+        this._renderLookResult();
+      }
+      if (this.galleryOpen) this._renderGallery();
     }
     // Wallpaper or desktop background: Cindy makes the page transparent; let it show through.
     if (this.mode === 'plugin') {
@@ -413,7 +523,59 @@ export class App {
     }
   }
 
+  /** The title-bar view's host context (MCP Apps), {} when there is none. */
+  _hostContext() {
+    try {
+      const ctx = this.host && typeof this.host.getHostContext === 'function' ? this.host.getHostContext() : null;
+      return ctx && typeof ctx === 'object' ? ctx : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /**
+   * The title-bar view's light or dark and colours, as Cindy hands them over in the host context
+   * (Cindy injects no theme into a page on an origin of its own): the theme as data-host-theme (the
+   * stylesheet sets color-scheme by it), the host's style variables on the root, where
+   * html[data-surface="app"] maps them onto the tokens this page reads. A host that says no theme:
+   * the system's. Returns whether it is dark.
+   */
+  _applyHostStyles() {
+    const root = document.documentElement;
+    const ctx = this._hostContext();
+    const theme = hostTheme(ctx) || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    if (root.getAttribute('data-host-theme') !== theme) root.setAttribute('data-host-theme', theme);
+    const vars = hostStyleVariables(ctx);
+    const sig = JSON.stringify(vars);
+    if (sig !== this.hostVarsSig) {
+      // A variable the host no longer gives goes, so the stylesheet's fallback shows again.
+      const names = new Set(vars.map(([name]) => name));
+      for (const name of this.hostVarNames || []) if (!names.has(name)) root.style.removeProperty(name);
+      for (const [name, value] of vars) root.style.setProperty(name, value);
+      this.hostVarsSig = sig;
+      this.hostVarNames = names;
+    }
+    return theme === 'dark';
+  }
+
+  /**
+   * Cindy's host context changed (the title-bar view; its module script calls this through
+   * hostContextChanged()): the theme and colours again, and the language too unless the owner picked
+   * one with the switch. Before the office is up there is nothing to do: start() reads the context.
+   */
+  hostContextChanged() {
+    if (this.mode !== 'app' || !this.ready) return;
+    this._applyTheme();
+    const locale = hostLocale(this._hostContext());
+    if (!locale) return;
+    this.autoLang = resolveLang(locale);
+    if (!this.prefs.lang) this._switchLang(this.autoLang);
+  }
+
   _bindUi() {
+    this._bindLook();
+    this._bindGallery();
+    this._bindMenu();
     const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
     if (mq && mq.addEventListener) mq.addEventListener('change', () => this._applyTheme());
     // Cindy re-injects its theme CSS without touching the DOM, so a mutation observer would never
@@ -428,6 +590,7 @@ export class App {
       this._fitTopbar();
       if (this.tipId) this._placeTip();
       if (this.newsOpen) this._placeStyleNews();
+      if (this.menuOpen) this._placeMenu();
     });
     if (window.ResizeObserver) new ResizeObserver(() => this._resize()).observe($('stage'));
     document.addEventListener('visibilitychange', () => {
@@ -449,7 +612,6 @@ export class App {
     c.addEventListener('pointerup', (ev) => this._onPointerUp(ev));
     c.addEventListener('pointercancel', (ev) => this._onPointerCancel(ev));
     c.addEventListener('lostpointercapture', (ev) => this._onPointerCancel(ev));
-    $('arrangeToggle').addEventListener('click', () => this._setArrange(!this.arrange.on));
     $('arrangeDone').addEventListener('click', () => this._setArrange(false));
     $('arrangeReset').addEventListener('click', () => this._resetOrder());
     this._bindTips();
@@ -459,39 +621,11 @@ export class App {
       if (id) this._select(id, true);
     });
     $('spOpen').addEventListener('click', () => this._openSelected());
-    $('demoToggle').addEventListener('click', () => {
-      if (this.mode === 'standalone') return;
-      this.prefs.demo = !this.prefs.demo;
-      this._savePrefs();
-      // Another set of people, not people arriving: start a fresh office so everyone is already
-      // at their desk or in the lounge (as on first open), instead of all walking in at the door.
-      this._freshOffice();
-      if (this.prefs.demo) this._useDemo();
-      else this._useLive();
-      this._renderChrome();
-    });
     $('styleNewsOk').addEventListener('click', () => this._closeStyleNews());
-    // A click anywhere else closes the note too (the switch itself switches and closes it).
+    // A click anywhere else closes the note too.
     document.addEventListener('pointerdown', (ev) => {
-      if (this.newsOpen && !$('styleNews').contains(ev.target) && !$('styleToggle').contains(ev.target)) this._closeStyleNews();
+      if (this.newsOpen && !$('styleNews').contains(ev.target)) this._closeStyleNews();
     }, true);
-    $('styleToggle').addEventListener('click', () => {
-      this._closeStyleNews();
-      this.prefs.style = this.prefs.style === 'open' ? 'rooms' : 'open';
-      this.prefs.styleChosen = true; // from now on the owner's choice is kept
-      this._savePrefs();
-      // Another floor plan: a fresh office (everyone already at a desk or in the lounge, as on
-      // first open), like switching to demo data, instead of the whole cast walking across.
-      this._freshOffice();
-      if (this.snapshot) this._ingest(this.snapshot);
-      this._renderChrome();
-    });
-    $('xmasToggle').addEventListener('click', () => {
-      this.prefs.xmas = !this.prefs.xmas;
-      this._savePrefs();
-      this._renderChrome();
-      this.renderer.invalidate();
-    });
     const setHideQuiet = (on) => {
       this.prefs.hideQuiet = on;
       this._savePrefs();
@@ -499,8 +633,8 @@ export class App {
       this._renderChrome();
     };
     $('quietToggle').addEventListener('click', () => setHideQuiet(!this.prefs.hideQuiet));
-    $('langToggle').addEventListener('click', () => this._setLang(this.lang === 'en' ? 'zh-CN' : 'en'));
     $('quietShow').addEventListener('click', () => setHideQuiet(false));
+    $('libraryToggle').addEventListener('click', () => this._openGallery());
     $('stats').addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-stat]');
       if (!btn || !this.model) return;
@@ -509,6 +643,39 @@ export class App {
       if (key === 'busy') this._cycleStatus('running');
       if (key === 'done') this._cycleStatus('done');
     });
+  }
+
+  /** Demo data on or off (not in the standalone preview, where it is all there is). */
+  _toggleDemo() {
+    if (this.mode === 'standalone') return;
+    this.prefs.demo = !this.prefs.demo;
+    this._savePrefs();
+    // Another set of people, not people arriving: start a fresh office so everyone is already
+    // at their desk or in the lounge (as on first open), instead of all walking in at the door.
+    this._freshOffice();
+    if (this.prefs.demo) this._useDemo();
+    else this._useLive();
+    this._renderChrome();
+  }
+
+  /** The open plan or a room for each buddy; from now on the owner's choice is kept. */
+  _toggleStyle() {
+    this._closeStyleNews();
+    this.prefs.style = this.prefs.style === 'open' ? 'rooms' : 'open';
+    this.prefs.styleChosen = true;
+    this._savePrefs();
+    // Another floor plan: a fresh office (everyone already at a desk or in the lounge, as on
+    // first open), like switching to demo data, instead of the whole cast walking across.
+    this._freshOffice();
+    if (this.snapshot) this._ingest(this.snapshot);
+    this._renderChrome();
+  }
+
+  _toggleXmas() {
+    this.prefs.xmas = !this.prefs.xmas;
+    this._savePrefs();
+    this._renderChrome();
+    this.renderer.invalidate();
   }
 
   /** Forget who is where (switching between real and demo data): the next snapshot places everyone. */
@@ -822,20 +989,12 @@ export class App {
       const aria = `${it.label} ${it.n}`;
       if (b.getAttribute('aria-label') !== aria) b.setAttribute('aria-label', aria);
     }
-    // Top-bar switches. No native `title` (Cindy does not always show it, and it would sit on
-    // top of the page's own tip): each one has a drawn tip (tips.js) that says what it does.
-    const demo = $('demoToggle');
-    const demoHtml = `<span class="chip-dot${this.prefs.demo ? ' is-on' : ''}" aria-hidden="true"></span><span class="chip-label">${this._esc(this.prefs.demo ? t('demoOn') : t('demo'))}</span>`;
-    setHtml(demo, demoHtml);
-    demo.setAttribute('aria-label', t('demo'));
-    demo.setAttribute('aria-pressed', String(this.prefs.demo));
-    demo.hidden = this.mode === 'standalone';
-    // Arrange: four arrows, the usual "move" sign.
-    const ar = $('arrangeToggle');
-    const move = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75v12.5M1.75 8h12.5M6.1 3.65 8 1.75l1.9 1.9M6.1 12.35 8 14.25l1.9-1.9M3.65 6.1 1.75 8l1.9 1.9M12.35 6.1 14.25 8l-1.9 1.9"/></svg>';
-    setHtml(ar, `${move}<span class="chip-label">${this._esc(t('arrange'))}</span>`);
-    ar.setAttribute('aria-pressed', String(this.arrange.on));
-    ar.setAttribute('aria-label', t('arrange'));
+    // Top-bar buttons: the look library, hide quiet projects, and More (the switches used less
+    // often). No native `title` on them (Cindy does not always show it, and it would sit on top of
+    // the page's own tip): the library and the eye have a drawn tip (tips.js) that says what they do.
+    const lib = $('libraryToggle');
+    setHtml(lib, `${CHIP_ICONS.library}<span class="chip-label">${this._esc(t('custom_lib_title'))}</span>`);
+    lib.setAttribute('aria-label', t('custom_lib_title'));
     const bar = $('arrangeBar');
     bar.hidden = !this.arrange.on;
     if (this.arrange.on) {
@@ -863,24 +1022,10 @@ export class App {
       if ($('quietNoteText').textContent !== txt) $('quietNoteText').textContent = txt;
       if ($('quietShow').textContent !== t('showQuiet')) $('quietShow').textContent = t('showQuiet');
     }
-    // Office style: an open floor plan (on) or a room for each buddy (off).
-    const so = $('styleToggle');
-    const plan = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M4.25 6.25h2.5M9.25 6.25h2.5M4.25 10.25h2.5M9.25 10.25h2.5"/></svg>';
-    setHtml(so, `${plan}<span class="chip-label">${this._esc(t('openPlan'))}</span>`);
-    so.setAttribute('aria-pressed', String(this.prefs.style === 'open'));
-    so.setAttribute('aria-label', t('openPlan'));
-    const x = $('xmasToggle');
-    x.hidden = !isDecember(new Date());
-    const flake = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.6 8 4.2l1.8-1.6M6.2 13.4 8 11.8l1.8 1.6"/></svg>';
-    const xHtml = `${flake}<span class="chip-label">${this._esc(t('xmas'))}</span>`;
-    setHtml(x, xHtml);
-    x.setAttribute('aria-pressed', String(this.prefs.xmas));
-    x.setAttribute('aria-label', t('xmas'));
-    // Language: a globe with the current language (just "中" / "EN" in narrow windows).
-    const lg = $('langToggle');
-    const globe = '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>';
-    setHtml(lg, `${globe}<span class="chip-code" aria-hidden="true">${this._esc(t('langShort'))}</span><span class="chip-label">${this._esc(t('langName'))}</span>`);
-    lg.setAttribute('aria-label', `${t('lang')}: ${t('langName')}`);
+    const more = $('moreToggle');
+    setHtml(more, `${CHIP_ICONS.more}<span class="chip-label">${this._esc(t('more'))}</span>`);
+    more.setAttribute('aria-label', t('more'));
+    if (this.menuOpen) this._renderMenu();
     this._renderTips(hidden);
     this._fitTopbar();
   }
@@ -895,7 +1040,8 @@ export class App {
     const brand = tb && tb.querySelector('.brand');
     if (!brand) return;
     tb.classList.remove('is-split');
-    if (window.innerWidth <= 640) return;
+    // In Cindy's right sidebar the title is not shown; the counters and switches share a row there.
+    if (window.innerWidth <= 640 || !brand.getClientRects().length) return;
     if ($('tools').getBoundingClientRect().top > brand.getBoundingClientRect().top + 8) tb.classList.add('is-split');
   }
 
@@ -912,6 +1058,7 @@ export class App {
       open: this.prefs.style === 'open',
       arranging: this.arrange.on,
       arranged: this.prefs.order.length > 0,
+      looks: PRESETS.length + Object.keys(this.lookLibrary || {}).length,
     };
   }
 
@@ -1005,13 +1152,13 @@ export class App {
   }
 
   /**
-   * The new office style, said once: a note under the style switch the first time the office
-   * opens after the update, saying what the open plan is and how to switch to it or back, with the
-   * switch lit up. It counts as seen as soon as it shows, so it never comes back; it closes with
-   * its button, the switch itself, Esc or a click elsewhere.
+   * The new office style, said once: a note under More (where the style switch is) the first time
+   * the office opens after the update, saying what the open plan is and how to switch to it or
+   * back, with More lit up. It counts as seen as soon as it shows, so it never comes back; it closes
+   * with its button, Esc, opening More or a click elsewhere.
    */
   _showStyleNews() {
-    const btn = $('styleToggle');
+    const btn = $('moreToggle');
     const el = $('styleNews');
     if (!btn || !el || btn.hidden || this.newsOpen) return;
     this._hideTip();
@@ -1034,7 +1181,7 @@ export class App {
   }
 
   _placeStyleNews() {
-    const btn = $('styleToggle');
+    const btn = $('moreToggle');
     const el = $('styleNews');
     if (!btn || !el || btn.hidden) return this._closeStyleNews();
     const a = btn.getBoundingClientRect();
@@ -1051,7 +1198,137 @@ export class App {
     if (!this.newsOpen) return;
     this.newsOpen = false;
     $('styleNews').hidden = true;
-    $('styleToggle').classList.remove('is-news');
+    $('moreToggle').classList.remove('is-news');
+  }
+
+  // ── More: the switches used less often ─────────────────────────────────────────────────────
+  // Owner, 2026-12-10: 「右上角按钮有点多了，不常用的按钮可以变成点击后按展开再点击的」. A menu button
+  // (Enter, Space or the down arrow opens it on the first item, the up arrow on the last); arrows,
+  // Home and End move, Enter or Space picks, Esc closes (focus back on More), Tab closes and moves
+  // on, a click elsewhere closes. Each item says how its switch is set (on or off, the language);
+  // its title holds the switch's tip.
+
+  _bindMenu() {
+    const btn = $('moreToggle');
+    const menu = $('moreMenu');
+    btn.addEventListener('click', () => (this.menuOpen ? this._closeMenu(true) : this._openMenu('first')));
+    btn.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+      ev.preventDefault();
+      this._openMenu(ev.key === 'ArrowUp' ? 'last' : 'first');
+    });
+    menu.addEventListener('click', (ev) => {
+      const item = ev.target.closest('[data-item]');
+      if (item) this._menuPick(item.dataset.item);
+    });
+    menu.addEventListener('keydown', (ev) => this._menuKey(ev));
+    document.addEventListener('pointerdown', (ev) => {
+      if (this.menuOpen && !menu.contains(ev.target) && !btn.contains(ev.target)) this._closeMenu(false);
+    }, true);
+    document.addEventListener('keydown', (ev) => {
+      if (!this.menuOpen || ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      this._closeMenu(true);
+    }, true);
+    window.addEventListener('blur', () => this._closeMenu(false));
+  }
+
+  /** Open the menu with focus on its first (or last) item. */
+  _openMenu(where) {
+    if (this.menuOpen) return;
+    this._hideTip();
+    this._closeStyleNews();
+    this.menuOpen = true;
+    $('moreToggle').setAttribute('aria-expanded', 'true');
+    this._renderMenu();
+    $('moreMenu').hidden = false;
+    this._placeMenu();
+    const items = this._menuItems();
+    const first = where === 'last' ? items[items.length - 1] : items[0];
+    if (first) first.focus();
+  }
+
+  _closeMenu(refocus) {
+    if (!this.menuOpen) return;
+    this.menuOpen = false;
+    $('moreMenu').hidden = true;
+    $('moreToggle').setAttribute('aria-expanded', 'false');
+    if (refocus) $('moreToggle').focus();
+  }
+
+  /** Which switches the menu has here: holiday decor only in December, demo data only in Cindy. */
+  _menuHas(id) {
+    if (id === 'xmasToggle') return isDecember(new Date());
+    if (id === 'demoToggle') return this.mode !== 'standalone';
+    return true;
+  }
+
+  /** The items, each with how its switch is set; made again only when that changes (focus stays). */
+  _renderMenu() {
+    const menu = $('moreMenu');
+    const st = this._tipState();
+    const items = MORE_ITEMS.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean);
+    const sig = JSON.stringify(items);
+    if (menu.__sig === sig) return;
+    const had = document.activeElement && menu.contains(document.activeElement) ? document.activeElement.dataset.item : null;
+    menu.__sig = sig;
+    menu.textContent = '';
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'menu-item' + (it.id === 'langToggle' ? ' is-lang' : '');
+      b.setAttribute('role', it.role);
+      if (it.role === 'menuitemcheckbox') b.setAttribute('aria-checked', String(it.checked));
+      b.tabIndex = -1;
+      b.dataset.item = it.id;
+      b.title = it.title;
+      // An on/off switch says so with aria-checked; the language is part of the item's name.
+      const state = it.state ? `<span class="menu-state"${it.role === 'menuitemcheckbox' ? ' aria-hidden="true"' : ''}>${this._esc(it.state)}</span>` : '';
+      b.innerHTML = `${CHIP_ICONS[it.id] || ''}<span class="menu-label">${this._esc(it.label)}</span>${state}`;
+      menu.append(b);
+    }
+    const back = had && this._menuItems().find((b) => b.dataset.item === had);
+    if (back) back.focus();
+  }
+
+  _menuItems() {
+    return [...$('moreMenu').querySelectorAll('[data-item]')];
+  }
+
+  /** Under More, its right edge on More's, kept inside the window. */
+  _placeMenu() {
+    const btn = $('moreToggle');
+    const menu = $('moreMenu');
+    const a = btn.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const x = Math.max(8, Math.min(vw - 8 - menu.offsetWidth, a.right - menu.offsetWidth));
+    menu.style.left = Math.round(x) + 'px';
+    menu.style.top = Math.round(a.bottom + 6) + 'px';
+  }
+
+  _menuKey(ev) {
+    const items = this._menuItems();
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement);
+    const to = { ArrowDown: (i + 1) % items.length, ArrowUp: (i - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[ev.key];
+    if (ev.key === 'Tab') {
+      this._closeMenu(true); // Tab goes on from More
+      return;
+    }
+    if (to === undefined) return;
+    ev.preventDefault();
+    items[to].focus();
+  }
+
+  /** An item picked: the menu closes (focus back on More) and its switch switches. */
+  _menuPick(id) {
+    this._closeMenu(true);
+    if (id === 'arrangeToggle') this._setArrange(!this.arrange.on);
+    else if (id === 'styleToggle') this._toggleStyle();
+    else if (id === 'xmasToggle') this._toggleXmas();
+    else if (id === 'demoToggle') this._toggleDemo();
+    else if (id === 'langToggle') this._setLang(this.lang === 'en' ? 'zh-CN' : 'en');
   }
 
   _tipButton(id) {
@@ -1060,7 +1337,7 @@ export class App {
 
   _showTip(id) {
     clearTimeout(this.tipTimer);
-    if (this.newsOpen && id === 'styleTip') return; // the note already says it
+    if (this.menuOpen) return; // the menu says it
     const btn = this._tipButton(id);
     if (!btn || btn.hidden) return;
     if (this.tipId && this.tipId !== id) this._hideTip();
@@ -1805,6 +2082,16 @@ export class App {
     const open = $('spOpen');
     setText('spOpen', t('openInCindy'));
     open.disabled = !e.open;
+    // The owner's own character as a buddy's little person; on anyone else's card, as everyone's in
+    // the area they sit in (the button's accessible name says which).
+    const look = lookTarget(e, team, { mode: this.mode, demo: this.prefs.demo });
+    const lookBtn = $('spLook');
+    lookBtn.hidden = !look;
+    if (look) {
+      setText('spLook', t('custom_open'));
+      const label = lookWords(look, t).title;
+      if (lookBtn.getAttribute('aria-label') !== label) lookBtn.setAttribute('aria-label', label);
+    }
     if (wasHidden) $('spError').hidden = true;
     this.renderer.drawPortrait($('spPortrait'), e, this.office && this.office.actors.get(e.id));
     this._announce(e);
@@ -1824,6 +2111,1334 @@ export class App {
     const p = focus.anchor;
     const y = p.y - sc.scrollTop;
     if (y < 24 || y > sc.clientHeight - h - 24) this._scrollTo(p);
+  }
+
+  // ── Custom look window (换形象) ───────────────────────────────────────────────────────────
+  // A buddy's little person drawn from the owner's own character (owner, 2026-12-10); opened from
+  // anyone else, the little people of the whole area they sit in, now and later (a project, the
+  // standalone conversations, another computer, a buddy's own conversations; owner, 2026-12-10:
+  // "换的是整个项目或区域，以后来的新任务也用这一身"). Three ways, in this order (owner, 2026-12-10:
+  // 「应该变成点击后弹出来提示词和怎么换，让用户给 AI……换形象时也要能看到历史上传过的形象，可以直接选择换上来」):
+  //   1. put on a look kept in the library, or one that comes with the plugin (lookpresets.js):
+  //      pick a tile, see it in the office, Put on;
+  //   2. have Cindy draw a new one: a message to send with a picture of the character, naming whom
+  //      it is for as the chat tools find them (looktools.js); Cindy draws, shows it and asks first;
+  //   3. by hand (folded): a template (雨衣女孩) and a prompt for any image AI, the AI's picture
+  //      chosen, dropped or pasted, what the converter (custom.js) made of it, a name, Save.
+  // A picture is read and converted in this page and let go right after; only the frames are kept
+  // (customstore.js), in the library, with the switches in /kv, or in this page's own storage
+  // without Cindy. Nothing in the office changes until the owner puts a look on or saves.
+
+  _looksWhere() {
+    return looksBackend(this.mode, typeof location !== 'undefined' ? location.protocol : '');
+  }
+
+  /**
+   * How looks are read and saved: Cindy's /kv under the pages' shared lock (the way this page
+   * reaches them: kvFetch, kvLocks), or this page's storage.
+   */
+  _lookKv() {
+    if (this._looksWhere() === 'kv') return { fetchFn: this.kvFetch, locks: this.kvLocks };
+    return { fetchFn: localKvFetch(window.localStorage, LOOKS_LOCAL_KEY), locks: null };
+  }
+
+  /**
+   * The saved looks: at start-up from the /kv object the switches came from (else this page's
+   * storage), read again when a chat changed one. When they cannot be read, what is shown stays.
+   */
+  async _loadLooks(stored) {
+    let state = null;
+    try {
+      state = looksFromStore(stored || (await readKv(this._lookKv().fetchFn)));
+    } catch (_) { /* everyone keeps what they wear (at start-up, the office's own little people) */ }
+    await this._useLooks(state ? state.assign : this.lookAssign, state ? state.library : this.lookLibrary);
+  }
+
+  /**
+   * Keep who wears which look and the owner's library, and give the office the pictures: look key
+   * (a buddy's companion id, or an area's 'area:…') → { rev, frames, outlined }. Every look the
+   * window can show is decoded here, once per version: the presets (雨衣女孩 is also the template),
+   * the library, whatever is worn. A look that cannot be read is left out; whoever wears it keeps the
+   * office's own little person (and the window can still restore it).
+   */
+  async _useLooks(assign, library) {
+    const seq = ++this.looksSeq;
+    const plainObj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+    const worn = plainObj(assign);
+    const lib = plainObj(library);
+    const decoded = new Map(); // rev → { kind, outlined, frames }, or null when it cannot be read
+    const decode = async (ref) => {
+      const obj = resolveLook(ref, lib);
+      if (!obj) return null;
+      const rev = lookRev(obj);
+      if (!decoded.has(rev)) decoded.set(rev, this.lookCache.has(rev) ? this.lookCache.get(rev) : await decodeLook(obj)); // never throws
+      return decoded.get(rev) ? { rev, d: decoded.get(rev) } : null;
+    };
+    for (const p of PRESETS) await decode(PRESET_REF + p.id);
+    for (const id of Object.keys(lib)) await decode(LIBRARY_REF + id);
+    const shown = new Map();
+    for (const [key, ref] of Object.entries(worn)) {
+      const x = await decode(ref);
+      if (x) shown.set(key, { rev: x.rev, frames: x.d.frames, outlined: Boolean(x.d.outlined) });
+    }
+    if (seq !== this.looksSeq) return;
+    this.lookAssign = worn;
+    this.lookLibrary = lib;
+    this.lookCache = decoded;
+    if (this.renderer) this.renderer.setCustomLooks(shown);
+    if (this.lookOpen) this._lookLibChanged();
+    if (this.galleryOpen) this._renderGallery();
+    this._renderTips(); // the library button's tip counts the looks
+    this._renderPanel();
+    this._paint();
+  }
+
+  /** The reference of the look someone wears (by look key), or null. */
+  _lookWorn(key) {
+    return Object.prototype.hasOwnProperty.call(this.lookAssign, key) ? this.lookAssign[key] : null;
+  }
+
+  /** A look by reference: { rev, d (its pictures, decoded) }, or null (unknown, not decoded yet, unreadable). */
+  _lookOf(ref) {
+    const obj = resolveLook(ref, this.lookLibrary);
+    const rev = obj ? lookRev(obj) : '';
+    const d = rev ? this.lookCache.get(rev) : null;
+    return d ? { rev, d } : null;
+  }
+
+  _bindLook() {
+    const layer = $('lookLayer');
+    $('spLook').addEventListener('click', () => this._openLook());
+    $('lookClose').addEventListener('click', () => this._closeLook());
+    $('lookCancel').addEventListener('click', () => this._closeLook());
+    $('lookSave').addEventListener('click', () => this._saveLook());
+    $('lookRestore').addEventListener('click', () => this._restoreLook());
+    $('lookCopy').addEventListener('click', () => this._copyField('lookPrompt', 'prompt'));
+    $('lookAskCopy').addEventListener('click', () => this._copyField('lookAsk', 'ask'));
+    $('lookPick').addEventListener('click', () => $('lookFile').click());
+    $('lookFile').addEventListener('change', (ev) => {
+      const f = pickPictureFile(ev.target.files);
+      ev.target.value = ''; // the same file picked again still counts
+      if (f) this._lookTake(f);
+    });
+    // The library: a tile picks its look (a click on a picked one puts it back), the corner button
+    // asks to delete one of the owner's; arrows go from tile to tile.
+    const lib = $('lookLibList');
+    lib.addEventListener('click', (ev) => {
+      const del = ev.target.closest('.look-lib-del');
+      if (del) return this._lookAskDelete(del.dataset.id);
+      const tile = ev.target.closest('.look-lib-tile');
+      if (tile) this._lookPick(tile.dataset.ref, ev.detail > 0);
+    });
+    lib.addEventListener('keydown', (ev) => this._lookLibKey(ev));
+    $('lookLibAskNo').addEventListener('click', () => this._lookAskClose(true));
+    $('lookLibAskYes').addEventListener('click', () => this._lookDelete());
+    const name = $('lookName');
+    name.addEventListener('input', () => {
+      if (this.lookUi) this.lookUi.name = name.value;
+    });
+    name.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' || ev.isComposing) return; // Enter that ends a word being typed in Chinese is not Save
+      ev.preventDefault();
+      this._saveLook();
+    });
+    for (const id of ['lookKindThree', 'lookKindFull']) {
+      $(id).addEventListener('change', (ev) => {
+        const L = this.lookUi;
+        if (!L || !ev.target.checked) return;
+        L.kind = ev.target.value === 'full' ? 'full' : 'three';
+        L.notes.prompt = '';
+        this._renderLookKind();
+        this._renderLookCopy();
+      });
+    }
+    // The template dragged out (into the AI's chat) is not a picture dropped in.
+    const tpl = $('lookTemplate');
+    tpl.addEventListener('dragstart', () => { this.lookDragOut = true; });
+    tpl.addEventListener('dragend', () => { this.lookDragOut = false; });
+    const hasFiles = (ev) => Boolean(ev.dataTransfer) && Array.from(ev.dataTransfer.types || []).includes('Files');
+    layer.addEventListener('dragover', (ev) => {
+      ev.preventDefault(); // a file let go anywhere over the window never opens in the page
+      const ok = this.lookOpen && !this.lookDragOut && hasFiles(ev) && !(this.lookUi && this.lookUi.saving);
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = ok ? 'copy' : 'none';
+      $('lookDrop').classList.toggle('is-over', ok);
+    });
+    layer.addEventListener('dragleave', (ev) => {
+      if (!ev.relatedTarget || !layer.contains(ev.relatedTarget)) $('lookDrop').classList.remove('is-over');
+    });
+    layer.addEventListener('drop', (ev) => {
+      ev.preventDefault();
+      $('lookDrop').classList.remove('is-over');
+      if (!this.lookOpen || this.lookDragOut) return;
+      const f = pickPictureFile(ev.dataTransfer && ev.dataTransfer.files);
+      if (f) this._lookTake(f);
+    });
+    document.addEventListener('paste', (ev) => {
+      if (!this.lookOpen) return;
+      const f = pickPictureFile(ev.clipboardData && ev.clipboardData.files);
+      if (!f) return;
+      ev.preventDefault();
+      this._lookTake(f);
+    });
+    // Esc closes (the delete question first, if one is open); Tab goes round inside the window (the
+    // office behind it is inert meanwhile).
+    document.addEventListener('keydown', (ev) => {
+      if (!this.lookOpen) return;
+      if (ev.key === 'Escape') {
+        if (ev.isComposing) return; // Esc that drops a word being typed in Chinese
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (this.lookUi && this.lookUi.ask && !this.lookUi.deleting) this._lookAskClose(true);
+        else this._closeLook();
+      } else if (ev.key === 'Tab') this._lookTrap(ev);
+    }, true);
+    document.addEventListener('focusin', (ev) => {
+      if (!this.lookOpen || layer.contains(ev.target)) return;
+      const first = this._lookFocusables()[0];
+      if (first) first.focus();
+    });
+  }
+
+  /** Open the window for the one in the side panel: a buddy's own look, or their whole area's. */
+  _openLook() {
+    const e = this.selectedId && this.model ? this.model.entities.get(this.selectedId) : null;
+    const team = e ? this.model.teams.find((x) => x.id === e.teamId) : null;
+    const target = lookTarget(e, team, { mode: this.mode, demo: this.prefs.demo });
+    if (!target || this.lookOpen) return;
+    this._hideTip();
+    this._hideLabelTip();
+    this._closeStyleNews();
+    this._setHover(null);
+    this.lookReturn = document.activeElement;
+    this.lookOpen = true;
+    this.lookJob++;
+    this.lookUi = { id: target.key, target, entity: e, kind: 'three', result: null, busy: false, saving: false, saveMsg: '', fileName: '', notes: { prompt: '', ask: '' }, tiles: [], pick: null, name: '', ask: null, deleting: false };
+    $('lookManual').open = false;
+    this._renderLook();
+    $('lookLayer').hidden = false;
+    $('app').inert = true;
+    $('lookBody').scrollTop = 0;
+    // Focus starts in the library: on the look worn now, else the first one.
+    const tiles = [...$('lookLibList').querySelectorAll('.look-lib-tile')];
+    (tiles.find((b) => b.dataset.current) || tiles[0] || $('lookClose')).focus();
+  }
+
+  /** Close without changing anything (a picture still being read is dropped); focus goes back. */
+  _closeLook() {
+    if (!this.lookOpen) return;
+    this.lookOpen = false;
+    this.lookJob++;
+    this.lookUi = null;
+    this.lookDragOut = false;
+    clearInterval(this.lookWalkTimer);
+    clearInterval(this.lookPickTimer);
+    for (const k of Object.keys(this.lookCopyTimers || {})) clearTimeout(this.lookCopyTimers[k]);
+    clearTimeout(this.lookNoteTimer);
+    $('lookLayer').hidden = true;
+    $('app').inert = false;
+    $('lookFile').value = '';
+    $('lookName').value = '';
+    $('lookPreview').textContent = '';
+    $('lookPickPreview').textContent = '';
+    $('lookChecks').textContent = '';
+    const lib = $('lookLibList');
+    lib.textContent = '';
+    lib.__sig = '';
+    $('lookLibNote').textContent = '';
+    $('lookLibAsk').hidden = true;
+    $('lookDrop').classList.remove('is-over');
+    this.lookTpl.clear();
+    // Back to the button that opened it (or whatever had focus, or the office if both are gone).
+    const back = [$('spLook'), this.lookReturn, this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
+    this.lookReturn = null;
+    if (back) back.focus({ preventScroll: true });
+  }
+
+  _renderLook() {
+    const L = this.lookUi;
+    const t = this.t;
+    const text = (id, s) => {
+      const el = $(id);
+      if (el.textContent !== s) el.textContent = s;
+    };
+    const words = lookWords(L.target, t);
+    text('lookTitle', words.title);
+    text('lookWho', words.who);
+    $('lookWho').hidden = !words.who;
+    text('lookIntro', words.intro);
+    $('lookClose').setAttribute('aria-label', t('a11y_close'));
+    text('lookLibTitleText', t('custom_put_title'));
+    text('lookLibHint', t('custom_put_hint'));
+    text('lookLibEmpty', t('custom_lib_empty'));
+    $('lookLibList').setAttribute('aria-label', t('custom_lib_title'));
+    text('lookCindyTitleText', t('custom_cindy_title'));
+    for (const n of [1, 2, 3]) text('lookCindyStep' + n, t('custom_cindy_step' + n));
+    text('lookAskLabel', t('custom_cindy_label'));
+    $('lookAsk').value = cindyMessage(L.target, t);
+    text('lookAskCopy', t('custom_copyMessage'));
+    text('lookCindyAfter', t('custom_cindy_after'));
+    text('lookManualTitle', t('custom_manual_title'));
+    text('lookManualHint', t('custom_manual_hint'));
+    text('lookStep1Text', t('custom_step1'));
+    text('lookStep2Text', t('custom_step2'));
+    text('lookStep3Text', t('custom_step3'));
+    text('lookKindLabel', t('custom_kind'));
+    text('lookKindThreeText', t('custom_kind_three'));
+    text('lookKindFullText', t('custom_kind_full'));
+    text('lookTemplateHint', t('custom_templateHint'));
+    text('lookPromptLabel', t('custom_promptLabel'));
+    text('lookCopy', t('custom_copy'));
+    text('lookAdvice', t('custom_advice'));
+    text('lookDropText', t('custom_drop'));
+    text('lookPick', t('custom_pick'));
+    text('lookNameLabel', t('custom_name_label'));
+    $('lookName').maxLength = LOOK_NAME_MAX;
+    $('lookPreview').setAttribute('aria-label', t('custom_preview'));
+    this.renderer.drawPortrait($('lookPortrait'), L.entity, this.office && this.office.actors.get(L.entity.id));
+    this._renderLookLib();
+    this._renderLookPick();
+    this._renderLookKind();
+    this._renderLookFile();
+    this._renderLookResult();
+    this._renderLookCopy();
+    this._renderLookFoot();
+  }
+
+  /** The library changed while the window is open (saved, deleted, or changed from elsewhere). */
+  _lookLibChanged() {
+    if (!this.lookUi) return;
+    this._renderLookLib();
+    this._renderLookPick();
+    this._renderLookKind(); // the template, once 雨衣女孩 is decoded
+    this._renderLookResult(); // the name field's "My look N"
+    this._renderLookFoot();
+  }
+
+  /**
+   * The look library: a tile per look (the presets, then the owner's, newest first) with its front
+   * picture, the one worn now tagged, the one picked pressed; how much of the room it takes; the
+   * delete question. The tiles are made again only when what they show changes (focus stays put).
+   */
+  _renderLookLib() {
+    const L = this.lookUi;
+    if (!L) return;
+    const t = this.t;
+    const th = this.theme;
+    const state = { assign: this.lookAssign, library: this.lookLibrary };
+    const tiles = libraryTiles(state, L.id, t, this.lang);
+    L.tiles = tiles;
+    // A look deleted meanwhile (from another window, or a chat) can no longer be picked or asked about.
+    const refs = new Set(tiles.map((x) => x.ref));
+    if (L.pick && !refs.has(L.pick)) L.pick = null;
+    if (L.ask && !L.deleting && !refs.has(LIBRARY_REF + L.ask.id)) L.ask = null;
+    const use = libraryUseText(state, t, LOOKS_BUDGET);
+    const useEl = $('lookLibUse');
+    if (useEl.textContent !== use.text) useEl.textContent = use.text;
+    useEl.classList.toggle('is-high', use.high);
+    $('lookLibEmpty').hidden = tiles.some((x) => !x.preset);
+    const list = $('lookLibList');
+    const sig = JSON.stringify([th.floor, th.outline, tiles.map((x) => { const o = this._lookOf(x.ref); return [x.ref, x.name, x.kind, x.current, o ? o.rev : '']; })]);
+    if (list.__sig !== sig) {
+      const active = document.activeElement;
+      const had = active && list.contains(active) ? { ref: active.dataset.ref, cls: active.className } : null;
+      list.__sig = sig;
+      list.textContent = '';
+      for (const x of tiles) list.append(this._lookLibItem(x));
+      const back = had && [...list.querySelectorAll('button')].find((b) => b.dataset.ref === had.ref && b.className === had.cls);
+      if (back) back.focus({ preventScroll: true });
+    }
+    for (const b of list.querySelectorAll('.look-lib-tile')) b.setAttribute('aria-pressed', String(b.dataset.ref === L.pick));
+    this._renderLookAsk();
+  }
+
+  /**
+   * One tile: the look's front picture at 2× on the office floor (outlined like the office's people
+   * unless it has its own outline), its name, built-in or how many poses; "in use" when worn here;
+   * for the owner's own, a delete button on the corner.
+   */
+  _lookLibItem(x) {
+    const t = this.t;
+    const th = this.theme;
+    const li = document.createElement('li');
+    li.className = 'look-lib-item';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'look-lib-tile';
+    btn.dataset.ref = x.ref;
+    if (x.current) btn.dataset.current = '1';
+    const meta = x.preset ? t('custom_lib_builtin') : t('custom_lib_kind_' + x.kind);
+    btn.setAttribute('aria-label', [x.name, meta, x.current ? t('custom_lib_current') : ''].filter(Boolean).join(this._l() === 'zh' ? '，' : ', '));
+    const o = this._lookOf(x.ref);
+    const buf = previewTile(o ? frameFor(o.d.frames, STAND.down) : null, { floor: th.floor, outline: th.outline, outlined: Boolean(o && o.d.outlined) });
+    const c = document.createElement('canvas');
+    c.width = buf.w;
+    c.height = buf.h;
+    c.setAttribute('aria-hidden', 'true');
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf.data), buf.w, buf.h), 0, 0);
+    const name = document.createElement('span');
+    name.className = 'look-lib-name';
+    name.textContent = x.name;
+    const kind = document.createElement('span');
+    kind.className = 'look-lib-meta';
+    kind.textContent = meta;
+    btn.append(c, name, kind);
+    li.append(btn);
+    if (x.current) {
+      const now = this._lookSpan('look-lib-now');
+      now.textContent = t('custom_lib_current');
+      li.append(now);
+    }
+    if (!x.preset) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'look-lib-del';
+      del.dataset.ref = x.ref;
+      del.dataset.id = x.id;
+      const label = t('custom_lib_delete', { name: x.name });
+      del.setAttribute('aria-label', label);
+      del.title = label;
+      del.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 4.25h10.5M6.25 4.25v-1.5h3.5v1.5M4.25 4.25l.55 8.3c.05.7.6 1.2 1.25 1.2h3.9c.65 0 1.2-.5 1.25-1.2l.55-8.3M6.75 7v4M9.25 7v4"/></svg>';
+      li.append(del);
+    }
+    return li;
+  }
+
+  /** Keys on a tile: arrows (Home, End) go from tile to tile; Delete asks to delete one of the owner's. */
+  _lookLibKey(ev) {
+    const btn = ev.target.closest('.look-lib-tile');
+    const L = this.lookUi;
+    if (!btn || !L || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    if (ev.key === 'Delete' || ev.key === 'Backspace') {
+      const x = L.tiles.find((y) => y.ref === btn.dataset.ref);
+      if (!x || x.preset) return;
+      ev.preventDefault();
+      this._lookAskDelete(x.id);
+      return;
+    }
+    const tiles = [...$('lookLibList').querySelectorAll('.look-lib-tile')];
+    const i = tiles.indexOf(btn);
+    const top = (b) => Math.round(b.getBoundingClientRect().top);
+    const cols = Math.max(1, tiles.filter((b) => top(b) === top(tiles[0])).length);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + cols, ArrowUp: i - cols, Home: 0, End: tiles.length - 1 }[ev.key];
+    if (to === undefined) return;
+    ev.preventDefault();
+    if (to >= 0 && to < tiles.length) tiles[to].focus();
+  }
+
+  /**
+   * A tile picked: how it looks in the office shows under the tiles, and Save puts it on. Picked
+   * again: nothing is. The newest choice wins: a picture uploaded before is dropped (as a pick is
+   * when a picture comes). Clicked, the preview scrolls into view; picked with the keyboard, the
+   * page stays where it is (the preview is said, not seen).
+   */
+  _lookPick(ref, clicked) {
+    const L = this.lookUi;
+    if (!L || L.saving || L.deleting || !L.tiles.some((x) => x.ref === ref)) return;
+    L.ask = null;
+    L.saveMsg = '';
+    if (L.pick === ref) L.pick = null;
+    else {
+      L.pick = ref;
+      this.lookJob++; // a picture still being read is dropped
+      L.busy = false;
+      L.result = null;
+      L.fileName = '';
+      L.name = '';
+    }
+    this._renderLookLib();
+    this._renderLookPick();
+    this._renderLookFile();
+    this._renderLookResult();
+    this._renderLookFoot();
+    if (L.pick && clicked) this._lookReveal($('lookPickPreview'), 'nearest');
+  }
+
+  /** Scroll part of the window into view, unless all of it is. */
+  _lookReveal(el, block) {
+    const body = $('lookBody').getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (!r.height || (r.top >= body.top && r.bottom <= body.bottom)) return;
+    el.scrollIntoView({ block, behavior: this.reducedMotion ? 'auto' : 'smooth' });
+  }
+
+  /** Under the tiles: the look picked, walking round and in a few poses on the office floor. */
+  _renderLookPick() {
+    const L = this.lookUi;
+    const state = $('lookPickState');
+    const box = $('lookPickPreview');
+    clearInterval(this.lookPickTimer);
+    box.textContent = '';
+    box.hidden = true;
+    const picked = L && L.pick ? L.tiles.find((x) => x.ref === L.pick) : null;
+    const s = picked ? this.t(picked.current ? 'custom_pickedNow' : 'custom_picked', { name: picked.name }) : '';
+    state.hidden = !s;
+    state.className = 'look-state' + (s ? ' is-ready' : '');
+    if (state.textContent !== s) state.textContent = s;
+    const o = picked ? this._lookOf(picked.ref) : null;
+    // From the library: checked when it was kept, so just how it looks (the poses of a three-view).
+    if (o) this._renderLookPreview({ kind: 'three', frames: o.d.frames, outlined: o.d.outlined }, box, 'lookPickTimer', true);
+  }
+
+  /** The delete button on one of the owner's looks: refused while anyone wears it (saying who), else asked here first. */
+  _lookAskDelete(id) {
+    const L = this.lookUi;
+    const x = L && L.tiles.find((y) => !y.preset && y.id === id);
+    if (!x || L.saving || L.deleting) return;
+    L.ask = x.users.length ? { what: 'inUse', id, name: x.name, users: x.users } : { what: 'confirm', id, name: x.name, error: '' };
+    this._renderLookAsk();
+    $('lookLibAskNo').focus();
+  }
+
+  _renderLookAsk() {
+    const L = this.lookUi;
+    const ask = L && L.ask;
+    const box = $('lookLibAsk');
+    box.hidden = !ask;
+    if (!ask) return;
+    const t = this.t;
+    const refused = ask.what === 'inUse';
+    box.classList.toggle('is-refused', refused);
+    const s = refused ? inUseText(ask.name, ask.users, this.model, t, this._l()) : t('custom_lib_confirm', { name: ask.name });
+    const text = $('lookLibAskText');
+    if (text.textContent !== s) text.textContent = s;
+    const err = $('lookLibAskErr');
+    err.hidden = !ask.error;
+    err.textContent = ask.error || '';
+    const no = $('lookLibAskNo');
+    no.textContent = refused ? t('custom_lib_ok') : t('custom_cancel');
+    no.disabled = Boolean(L.deleting);
+    const yes = $('lookLibAskYes');
+    yes.hidden = refused;
+    yes.textContent = L.deleting ? t('custom_lib_deleting') : t('custom_lib_deleteYes');
+    yes.disabled = Boolean(L.deleting);
+    yes.setAttribute('aria-busy', String(Boolean(L.deleting)));
+  }
+
+  /** Close the question; focus goes back to the delete button it came from (or its tile). */
+  _lookAskClose(refocus) {
+    const L = this.lookUi;
+    if (!L || !L.ask || L.deleting) return;
+    const ref = LIBRARY_REF + L.ask.id;
+    L.ask = null;
+    this._renderLookAsk();
+    if (!refocus) return;
+    const btns = [...$('lookLibList').querySelectorAll('button')].filter((b) => b.dataset.ref === ref);
+    const back = btns.find((b) => b.classList.contains('look-lib-del')) || btns[0];
+    if (back) back.focus();
+  }
+
+  /** Delete the look asked about (nobody wears it); focus then goes to the tile after it. */
+  async _lookDelete() {
+    const L = this.lookUi;
+    const ask = L && L.ask;
+    if (!ask || ask.what !== 'confirm' || L.deleting || L.saving) return;
+    const t = this.t;
+    const ref = LIBRARY_REF + ask.id;
+    const order = L.tiles.map((x) => x.ref);
+    const at = order.indexOf(ref);
+    const next = order[at + 1] || order[at - 1] || null;
+    L.deleting = true;
+    ask.error = '';
+    this._renderLookAsk();
+    const r = await this._deleteFromLibrary(ask.id);
+    if (this.lookUi !== L) return;
+    L.deleting = false;
+    if (r && r.ok) {
+      L.ask = null;
+      this._lookLibChanged();
+      this._lookNote(t('custom_lib_deleted', { name: ask.name }));
+      const tiles = [...$('lookLibList').querySelectorAll('.look-lib-tile')];
+      const to = tiles.find((b) => b.dataset.ref === next) || tiles[0];
+      if (to) to.focus();
+      return;
+    }
+    if (r && r.code === 'inUse') {
+      // Put on meanwhile (in another window, or from a chat): say who wears it now.
+      L.ask = { what: 'inUse', id: ask.id, name: ask.name, users: Array.isArray(r.targets) ? r.targets : [] };
+      this._loadLooks(null);
+    } else ask.error = t('custom_lib_deleteFailed');
+    this._renderLookAsk();
+    $('lookLibAskNo').focus();
+  }
+
+  /**
+   * Delete one of the owner's looks (the store refuses while anyone wears it): its answer, with the
+   * library (window, gallery, office) updated when it went.
+   */
+  async _deleteFromLibrary(id) {
+    let r = null;
+    try {
+      r = await deleteLibraryLook(id, this._lookKv());
+    } catch (_) { r = null; }
+    if (r && r.ok) await this._useLooks(r.assign, r.library);
+    return r;
+  }
+
+  /** A short line under the library (what was deleted), gone after a few seconds. */
+  _lookNote(s) {
+    const el = $('lookLibNote');
+    clearTimeout(this.lookNoteTimer);
+    el.textContent = s;
+    this.lookNoteTimer = setTimeout(() => { el.textContent = ''; }, 4000);
+  }
+
+  /** Step 1 for the kind picked: its template and prompt (the converter itself tells the kinds apart). */
+  _renderLookKind() {
+    const L = this.lookUi;
+    const t = this.t;
+    $('lookKindThree').checked = L.kind === 'three';
+    $('lookKindFull').checked = L.kind === 'full';
+    $('lookKindHint').textContent = t('custom_kindHint_' + L.kind);
+    const img = $('lookTemplate');
+    const url = this._lookTemplateUrl(L.kind);
+    if (!url) img.removeAttribute('src');
+    else if (img.getAttribute('src') !== url) img.src = url;
+    img.className = L.kind === 'full' ? 'is-full' : 'is-three';
+    img.alt = t('custom_template_alt', { n: L.kind === 'full' ? 28 : 3 });
+    $('lookPrompt').value = lookPrompt(L.kind, t);
+  }
+
+  /**
+   * The template, the same for everyone (owner, 2026-12-10: 「默认的形象参考图……换成雨衣女孩」): her own
+   * pictures (lookpresets.js) in the 3 or 28 poses on magenta (custom.js templateFromFrames), as a
+   * PNG at 8 screen pixels per art pixel, never smoothed; a data: address, so it can be dragged out.
+   * '' until she is decoded (_useLooks).
+   */
+  _lookTemplateUrl(kind) {
+    const th = this.theme;
+    const tpl = this._lookOf(PRESET_REF + TEMPLATE_PRESET);
+    if (!tpl) return '';
+    const key = `${kind}|${th.outline}|${tpl.rev}`;
+    if (this.lookTpl.has(key)) return this.lookTpl.get(key);
+    const sheet = templateFromFrames(tpl.d.frames, tpl.d.outlined, kind, th.outline);
+    const k = 8;
+    const art = document.createElement('canvas');
+    art.width = sheet.w;
+    art.height = sheet.h;
+    art.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(sheet.data), sheet.w, sheet.h), 0, 0);
+    const big = document.createElement('canvas');
+    big.width = sheet.w * k;
+    big.height = sheet.h * k;
+    const g = big.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(art, 0, 0, big.width, big.height);
+    const url = big.toDataURL('image/png');
+    this.lookTpl.set(key, url);
+    return url;
+  }
+
+  _renderLookFile() {
+    const L = this.lookUi;
+    const el = $('lookFileName');
+    const s = L.fileName ? this.t('custom_file', { name: truncateText(L.fileName, 60) }) : '';
+    el.hidden = !s;
+    if (el.textContent !== s) el.textContent = s;
+    $('lookDrop').setAttribute('aria-busy', String(Boolean(L.busy)));
+  }
+
+  /**
+   * The way by hand, step 3: working, nothing yet, or the check of the picture (what was
+   * recognised, errors, warnings), its preview and the name field.
+   */
+  _renderLookResult() {
+    const L = this.lookUi;
+    const t = this.t;
+    const state = $('lookState');
+    const list = $('lookChecks');
+    const preview = $('lookPreview');
+    clearInterval(this.lookWalkTimer);
+    state.className = 'look-state';
+    state.textContent = '';
+    list.textContent = '';
+    preview.textContent = '';
+    preview.hidden = true;
+    this._renderLookName();
+    const r = L.result;
+    if (L.busy) {
+      state.append(this._lookSpan('sico sico-live'), document.createTextNode(t('custom_working')));
+      return;
+    }
+    if (!r) {
+      state.textContent = t('custom_empty');
+      return;
+    }
+    state.classList.add(r.ok ? 'is-ready' : 'is-failed');
+    state.textContent = t(r.ok ? 'custom_ready' : 'custom_failed');
+    const item = (cls, icon, s) => {
+      const li = document.createElement('li');
+      if (cls) li.className = cls;
+      const words = document.createElement('span');
+      words.textContent = s;
+      li.append(this._lookSpan(icon), words);
+      list.append(li);
+    };
+    const seen = recognisedText(r, t);
+    if (seen) item('', r.ok ? 'sico sico-done' : 'look-dot', seen);
+    const said = lookMessages(r, t, this._l());
+    for (const s of said.errors) item('is-error', 'sico sico-error', s);
+    for (const s of said.warnings) item('', 'look-dot is-warn', s);
+    if (r.ok) this._renderLookPreview(r, preview, 'lookWalkTimer', false);
+  }
+
+  /** The name field, under the preview of an uploaded picture that can be saved ("My look N" when left empty). */
+  _renderLookName() {
+    const L = this.lookUi;
+    const row = $('lookNameRow');
+    row.hidden = !(L && !L.pick && !L.busy && L.result && L.result.ok);
+    if (row.hidden) return;
+    const input = $('lookName');
+    if (input.value !== L.name) input.value = L.name;
+    input.placeholder = nextLookName(this.lookLibrary, this.t);
+  }
+
+  _lookSpan(cls) {
+    const s = document.createElement('span');
+    s.className = cls;
+    s.setAttribute('aria-hidden', 'true');
+    return s;
+  }
+
+  /**
+   * A little person on the office floor, with no smoothing (3×, or 2× when `small`), outlined like
+   * the office's own people unless the picture has its own outline: a small walk round first, then
+   * the three views and a few poses made from them, or all 28 in the template's rows. The walk runs
+   * on the timer named `timer`.
+   */
+  _renderLookPreview(r, box, timer, small) {
+    const th = this.theme;
+    const tile = (frame, flip) => previewTile(frame, { floor: th.floor, outline: th.outline, outlined: Boolean(r.outlined), flip });
+    const canvasOf = (buf) => {
+      const c = document.createElement('canvas');
+      c.width = buf.w;
+      c.height = buf.h;
+      c.className = small ? 'look-tile is-small' : 'look-tile';
+      c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf.data), buf.w, buf.h), 0, 0);
+      return c;
+    };
+    const steps = walkLoop().map((s) => tile(frameFor(r.frames, s.slot), s.flip));
+    const walk = canvasOf(steps[0]);
+    box.append(walk);
+    const rows = previewRows(r.kind);
+    for (const row of rows) {
+      if (rows.length > 1) box.append(this._lookSpan('look-break')); // the full set: the template's rows
+      for (const s of row) box.append(canvasOf(tile(frameFor(r.frames, s), false)));
+    }
+    box.hidden = false;
+    if (this.reducedMotion) return;
+    const g = walk.getContext('2d');
+    const images = steps.map((b) => new ImageData(new Uint8ClampedArray(b.data), b.w, b.h));
+    let i = 0;
+    this[timer] = setInterval(() => {
+      i = (i + 1) % images.length;
+      g.putImageData(images[i], 0, 0);
+    }, TICK_MS);
+  }
+
+  /** What copying the prompt (by hand) or the message for Cindy said. */
+  _renderLookCopy() {
+    const notes = (this.lookUi && this.lookUi.notes) || {};
+    for (const [id, key] of [['lookCopyNote', 'prompt'], ['lookAskNote', 'ask']]) {
+      const el = $(id);
+      const s = notes[key] || '';
+      if (el.textContent !== s) el.textContent = s;
+    }
+  }
+
+  /** The footer: Save (a picture: into the library and on; a look picked in the library: Put on), Restore, the message. */
+  _renderLookFoot() {
+    const L = this.lookUi;
+    if (!L) return;
+    const t = this.t;
+    const worn = this._lookWorn(L.id);
+    const putOn = Boolean(L.pick);
+    const save = $('lookSave');
+    save.textContent = L.saving === 'save' ? t(putOn ? 'custom_puttingOn' : 'custom_saving') : t(putOn ? 'custom_putOn' : 'custom_save');
+    save.disabled = L.busy || !(putOn ? L.pick !== worn : L.result && L.result.ok);
+    save.setAttribute('aria-busy', String(L.saving === 'save'));
+    $('lookCancel').textContent = t('custom_cancel');
+    const restore = $('lookRestore');
+    restore.hidden = !worn;
+    restore.textContent = L.saving === 'restore' ? t('custom_restoring') : t('custom_restore');
+    restore.setAttribute('aria-busy', String(L.saving === 'restore'));
+    const msg = $('lookSaveMsg');
+    msg.hidden = !L.saveMsg;
+    if (msg.textContent !== L.saveMsg) msg.textContent = L.saveMsg;
+  }
+
+  /** A picture chosen, dropped or pasted: read it here, convert it, show the check. The newest wins. */
+  async _lookTake(file) {
+    const L = this.lookUi;
+    if (!L || !file || L.saving) return;
+    const job = ++this.lookJob;
+    L.fileName = typeof file.name === 'string' ? file.name : '';
+    L.result = null;
+    L.busy = true;
+    L.saveMsg = '';
+    L.pick = null; // a look picked in the library gives way to the new picture
+    L.ask = null;
+    L.name = '';
+    $('lookManual').open = true; // dropped or pasted anywhere: the check is in there
+    this._renderLookLib();
+    this._renderLookPick();
+    this._renderLookFile();
+    this._renderLookResult();
+    this._renderLookFoot();
+    const failed = (error) => ({ ok: false, kind: null, outlined: false, frames: null, errors: [error], warnings: [] });
+    let result;
+    try {
+      const read = await this._readPicture(file);
+      if (job !== this.lookJob) return;
+      if (read.error) result = failed(read.error);
+      else {
+        await afterPaint(); // the conversion holds the page for a moment: let "converting…" show first
+        if (job !== this.lookJob) return;
+        result = convertPicture(read.img, 'auto');
+      }
+    } catch (_) {
+      if (job !== this.lookJob) return;
+      result = failed({ code: 'unreadable' });
+    }
+    L.busy = false;
+    L.result = result;
+    this._renderLookFile();
+    this._renderLookResult();
+    this._renderLookFoot();
+    this._lookReveal($('lookResult'), 'start');
+  }
+
+  /**
+   * The picture's pixels ({ width, height, data }) or { error }: only PNG, JPEG and WebP, at most
+   * 20 MB and MAX_SIDE across (checked from the header before decoding), decoded by the browser.
+   * Only pixels are read; nothing is kept.
+   */
+  async _readPicture(file) {
+    if (!(file.size <= MAX_PICTURE_BYTES)) return { error: { code: 'fileTooBig' } };
+    const head = new Uint8Array(await file.slice(0, 512 * 1024).arrayBuffer());
+    const problem = pictureProblem(file.size, head);
+    if (problem) return { error: problem };
+    let bmp;
+    try {
+      bmp = await createImageBitmap(file);
+    } catch (_) {
+      return { error: { code: 'unreadable' } };
+    }
+    try {
+      const { width, height } = bmp;
+      if (!width || !height) return { error: { code: 'unreadable' } };
+      if (width > MAX_SIDE || height > MAX_SIDE) return { error: { code: 'tooBig', width, height, max: MAX_SIDE } };
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(bmp, 0, 0);
+      const px = g.getImageData(0, 0, width, height);
+      c.width = 0;
+      c.height = 0;
+      return { img: { width, height, data: px.data } };
+    } finally {
+      bmp.close();
+    }
+  }
+
+  /**
+   * Save: a look picked in the library is put on (by reference); a converted picture goes into the
+   * library under the name typed (else "My look N") and is put on.
+   */
+  async _saveLook() {
+    const L = this.lookUi;
+    if (!L || L.saving || L.busy) return;
+    if (L.pick) {
+      const ref = L.pick;
+      if (ref === this._lookWorn(L.id)) return;
+      await this._lookStore(L, 'save', () => saveLook(L.id, { ref }, this._lookKv()));
+      return;
+    }
+    const r = L.result;
+    if (!r || !r.ok) return;
+    const name = L.name.trim() || nextLookName(this.lookLibrary, this.t); // the store tidies it
+    await this._lookStore(L, 'save', async () => {
+      const look = await encodeLook(r.frames, r.kind, { outlined: Boolean(r.outlined) });
+      // Null when it cannot be kept (more than 255 colours); never handed on.
+      return look ? saveLook(L.id, { look, name }, this._lookKv()) : { ok: false, code: 'look' };
+    });
+  }
+
+  async _restoreLook() {
+    const L = this.lookUi;
+    if (!L || L.saving || !this._lookWorn(L.id)) return;
+    await this._lookStore(L, 'restore', () => saveLook(L.id, null, this._lookKv()));
+  }
+
+  /**
+   * Save or restore; on success every saved look goes to the office and the window closes. A save
+   * refused for room says so (the library is full); a look deleted meanwhile says so and the library
+   * shows what is there now; anything else ('kv': /kv could not be read or written, or a look or id
+   * the store will not take) is "couldn't save, try again".
+   */
+  async _lookStore(L, what, run) {
+    L.saving = what;
+    L.saveMsg = '';
+    L.ask = null;
+    this._renderLookAsk();
+    this._renderLookFoot();
+    let msg = this.t('custom_saveFailed');
+    try {
+      const r = await run();
+      if (r && r.ok) {
+        if (r.assign && r.library) await this._useLooks(r.assign, r.library);
+        else await this._loadLooks(null);
+        if (this.lookUi === L) this._closeLook();
+        this._say(lookWords(L.target, this.t)[what === 'save' ? 'saved' : 'restored']);
+        return;
+      }
+      if (r && r.code === 'budget') msg = budgetText(r, this.t, LOOKS_BUDGET);
+      else if (r && r.code === 'ref') {
+        msg = this.t('custom_lib_gone');
+        this._loadLooks(null);
+      }
+    } catch (_) { /* said below */ }
+    if (this.lookUi !== L) return;
+    L.saving = false;
+    L.saveMsg = msg;
+    this._renderLookFoot();
+  }
+
+  /**
+   * Copy a field's text (the prompt, or the message for Cindy; `key` names its note): the clipboard
+   * API, else the copy command on a hidden field (Cindy refuses clipboard permission to plugin
+   * pages), else select it and say which keys copy.
+   */
+  async _copyField(fieldId, key) {
+    const L = this.lookUi;
+    if (!L) return;
+    const text = $(fieldId).value;
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (_) { ok = false; }
+    if (!ok) ok = this._copyByCommand(text);
+    if (this.lookUi !== L) return;
+    this.lookCopyTimers = this.lookCopyTimers || {};
+    clearTimeout(this.lookCopyTimers[key]);
+    if (ok) {
+      L.notes[key] = this.t('custom_copied');
+      this.lookCopyTimers[key] = setTimeout(() => {
+        if (this.lookUi !== L) return;
+        L.notes[key] = '';
+        this._renderLookCopy();
+      }, 2500);
+    } else {
+      const field = $(fieldId);
+      field.focus();
+      field.select();
+      L.notes[key] = this.t('custom_copyKeys', { keys: copyKeys(navigator.platform) });
+    }
+    this._renderLookCopy();
+  }
+
+  _copyByCommand(text) {
+    const back = document.activeElement;
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.setAttribute('aria-hidden', 'true');
+    field.tabIndex = -1;
+    field.className = 'look-clip';
+    $('lookDialog').appendChild(field);
+    field.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch (_) { ok = false; }
+    field.remove();
+    if (back && back.focus) back.focus();
+    return Boolean(ok);
+  }
+
+  /** Tab and Shift+Tab go round inside a dialog (the custom look window, or the look library). */
+  _lookTrap(ev, dialog = $('lookDialog')) {
+    const els = this._lookFocusables(dialog);
+    if (!els.length) return;
+    const first = els[0];
+    const last = els[els.length - 1];
+    const active = document.activeElement;
+    const inside = dialog.contains(active);
+    if (ev.shiftKey && (!inside || active === first)) {
+      ev.preventDefault();
+      last.focus();
+    } else if (!ev.shiftKey && (!inside || active === last)) {
+      ev.preventDefault();
+      first.focus();
+    }
+  }
+
+  _lookFocusables(dialog = $('lookDialog')) {
+    return [...dialog.querySelectorAll('button, input, textarea, summary, [tabindex]')].filter((el) => !el.disabled && el.tabIndex >= 0 && !el.closest('[hidden]') && el.getClientRects().length > 0);
+  }
+
+  // ── The look library (形象库, top bar) ───────────────────────────────────────────────────────
+  // Owner, 2026-12-10: 「页面右上角展示一个按钮，点击会展示所有上传过的形象以及已有的形象」. Every look:
+  // the ones that come with the plugin, then the owner's, newest first; each with its front picture,
+  // name, kind and who wears it now. The owner's own can be renamed (in place) and deleted (asked
+  // first, here; refused while anyone wears it, saying who). Nothing is put on from here: that is
+  // done from someone's card, and the window says so.
+
+  _bindGallery() {
+    const layer = $('galleryLayer');
+    $('galleryClose').addEventListener('click', () => this._closeGallery());
+    const list = $('galleryList');
+    list.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-role]');
+      const G = this.galleryUi;
+      const x = b && G ? G.tiles.find((y) => y.ref === b.dataset.ref) : null;
+      if (!x) return;
+      if (b.dataset.role === 'rename') this._galleryRename(x);
+      else if (b.dataset.role === 'delete') this._galleryAskDelete(x);
+      else if (b.dataset.role === 'askNo') this._galleryAskClose(true);
+      else if (b.dataset.role === 'askYes') this._galleryDelete();
+    });
+    list.addEventListener('input', (ev) => {
+      if (ev.target.dataset.role === 'name' && this.galleryUi && this.galleryUi.rename) this.galleryUi.rename.value = ev.target.value;
+    });
+    list.addEventListener('keydown', (ev) => {
+      if (ev.target.dataset.role !== 'name' || ev.key !== 'Enter' || ev.isComposing) return;
+      ev.preventDefault();
+      this._galleryRenameDone(true);
+    });
+    // Leaving the name field keeps what was typed (Esc, above, puts the old name back).
+    list.addEventListener('focusout', (ev) => {
+      if (ev.target.dataset.role === 'name' && this.galleryOpen) this._galleryRenameDone(false);
+    });
+    // Esc: the name being typed or the question first, then the library; Tab goes round inside.
+    document.addEventListener('keydown', (ev) => {
+      if (!this.galleryOpen) return;
+      if (ev.key === 'Escape') {
+        if (ev.isComposing) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const G = this.galleryUi;
+        if (G && G.rename && !G.rename.saving) this._galleryRenameCancel();
+        else if (G && G.ask && !G.deleting) this._galleryAskClose(true);
+        else this._closeGallery();
+      } else if (ev.key === 'Tab') this._lookTrap(ev, $('galleryDialog'));
+    }, true);
+    document.addEventListener('focusin', (ev) => {
+      if (!this.galleryOpen || layer.contains(ev.target)) return;
+      const first = this._lookFocusables($('galleryDialog'))[0];
+      if (first) first.focus();
+    });
+  }
+
+  _openGallery() {
+    if (this.galleryOpen || this.lookOpen) return;
+    this._hideTip();
+    this._hideLabelTip();
+    this._closeStyleNews();
+    this._closeMenu(false);
+    this._setHover(null);
+    this.galleryReturn = document.activeElement;
+    this.galleryOpen = true;
+    this.galleryUi = { tiles: [], ask: null, deleting: false, rename: null };
+    this._renderGallery();
+    $('galleryLayer').hidden = false;
+    $('app').inert = true;
+    $('galleryBody').scrollTop = 0;
+    $('galleryClose').focus();
+  }
+
+  _closeGallery() {
+    if (!this.galleryOpen) return;
+    this.galleryOpen = false;
+    this.galleryUi = null;
+    clearTimeout(this.galleryNoteTimer);
+    $('galleryLayer').hidden = true;
+    $('app').inert = false;
+    const list = $('galleryList');
+    list.textContent = '';
+    list.__sig = '';
+    $('galleryNote').textContent = '';
+    const back = [$('libraryToggle'), this.galleryReturn, this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
+    this.galleryReturn = null;
+    if (back) back.focus({ preventScroll: true });
+  }
+
+  /** The cards, made again only when what they show changes (focus stays on the same control). */
+  _renderGallery() {
+    const G = this.galleryUi;
+    if (!G) return;
+    const t = this.t;
+    const th = this.theme;
+    const state = { assign: this.lookAssign, library: this.lookLibrary };
+    const tiles = libraryTiles(state, null, t, this.lang);
+    G.tiles = tiles;
+    // A look deleted meanwhile (another window, a chat): nothing left to rename or ask about.
+    const refs = new Set(tiles.map((x) => x.ref));
+    if (G.ask && !G.deleting && !refs.has(LIBRARY_REF + G.ask.id)) G.ask = null;
+    if (G.rename && !G.rename.saving && !refs.has(LIBRARY_REF + G.rename.id)) G.rename = null;
+    const text = (id, s) => {
+      const el = $(id);
+      if (el.textContent !== s) el.textContent = s;
+    };
+    text('galleryTitle', t('custom_lib_title'));
+    const use = libraryUseText(state, t, LOOKS_BUDGET);
+    text('galleryUse', use.text);
+    $('galleryUse').classList.toggle('is-high', use.high);
+    text('galleryHint', t('custom_gallery_hint'));
+    $('galleryClose').setAttribute('aria-label', t('a11y_close'));
+    const list = $('galleryList');
+    list.setAttribute('aria-label', t('custom_lib_title'));
+    const who = tiles.map((x) => ownerNames(x.users, this.model, t, this._l()));
+    const sig = JSON.stringify([th.floor, th.outline, this.lang, tiles.map((x, i) => { const o = this._lookOf(x.ref); return [x.ref, x.name, x.kind, who[i], o ? o.rev : '']; }), G.ask, G.deleting, G.rename && [G.rename.id, G.rename.saving, G.rename.error]]);
+    if (list.__sig === sig) return;
+    const active = document.activeElement;
+    const had = active && list.contains(active) ? { ref: active.dataset.ref, role: active.dataset.role } : null;
+    list.__sig = sig;
+    list.textContent = '';
+    tiles.forEach((x, i) => list.append(this._galleryItem(x, who[i], i)));
+    const back = had && [...list.querySelectorAll('[data-role]')].find((el) => el.dataset.ref === had.ref && el.dataset.role === had.role);
+    if (back) back.focus({ preventScroll: true });
+  }
+
+  /** One card: the front picture at 2× on the office floor, the name (or its field), kind, who wears it, delete. */
+  _galleryItem(x, who, i) {
+    const G = this.galleryUi;
+    const t = this.t;
+    const th = this.theme;
+    const make = (tag, cls, s) => {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (s !== undefined) el.textContent = s;
+      return el;
+    };
+    const li = make('li', 'gallery-item');
+    li.dataset.ref = x.ref;
+    const o = this._lookOf(x.ref);
+    const buf = previewTile(o ? frameFor(o.d.frames, STAND.down) : null, { floor: th.floor, outline: th.outline, outlined: Boolean(o && o.d.outlined) });
+    const c = document.createElement('canvas');
+    c.width = buf.w;
+    c.height = buf.h;
+    c.setAttribute('aria-hidden', 'true');
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf.data), buf.w, buf.h), 0, 0);
+    const info = make('div', 'gallery-info');
+    const row = make('div', 'gallery-name-row');
+    const renaming = G.rename && G.rename.id === x.id && !x.preset;
+    if (renaming) {
+      const input = make('input', 'gallery-name-input');
+      input.type = 'text';
+      input.value = G.rename.value;
+      input.maxLength = LOOK_NAME_MAX;
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      input.disabled = Boolean(G.rename.saving);
+      input.dataset.ref = x.ref;
+      input.dataset.role = 'name';
+      input.setAttribute('aria-label', t('custom_lib_nameLabel'));
+      row.append(input);
+    } else {
+      row.append(make('span', 'gallery-name', x.name));
+      if (!x.preset) {
+        const b = make('button', 'icon-btn');
+        b.type = 'button';
+        b.dataset.ref = x.ref;
+        b.dataset.role = 'rename';
+        const label = t('custom_lib_rename', { name: x.name });
+        b.setAttribute('aria-label', label);
+        b.title = label;
+        b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.9a1.5 1.5 0 0 1 2.1 2.1L6 11.7l-3 .9.9-3z"/></svg>';
+        row.append(b);
+      }
+    }
+    info.append(row);
+    if (renaming && G.rename.error) info.append(make('p', 'gallery-err', G.rename.error));
+    const meta = make('div', 'gallery-meta');
+    if (x.preset) meta.append(make('span', 'gallery-badge', t('custom_lib_builtin')));
+    meta.append(make('span', 'gallery-badge', t('custom_lib_kind_' + x.kind)));
+    info.append(meta);
+    info.append(make('div', 'gallery-users ' + (x.users.length ? 'is-worn' : 'is-free'), x.users.length ? t('custom_lib_usedBy', { who }) : t('custom_lib_unused')));
+    if (!x.preset) {
+      const ask = G.ask && G.ask.id === x.id ? G.ask : null;
+      if (ask) info.append(this._galleryAsk(x, ask, who, i));
+      else {
+        const actions = make('div', 'gallery-actions');
+        const del = make('button', 'secondary is-small look-danger', t('custom_lib_deleteYes'));
+        del.type = 'button';
+        del.dataset.ref = x.ref;
+        del.dataset.role = 'delete';
+        del.setAttribute('aria-label', t('custom_lib_delete', { name: x.name }));
+        actions.append(del);
+        info.append(actions);
+      }
+    }
+    li.append(c, info);
+    return li;
+  }
+
+  /** The delete question inside a card: confirm, or refused while worn (saying who). */
+  _galleryAsk(x, ask, who, i) {
+    const G = this.galleryUi;
+    const t = this.t;
+    const refused = ask.what === 'inUse';
+    const box = document.createElement('div');
+    box.className = 'look-lib-ask' + (refused ? ' is-refused' : '');
+    box.setAttribute('role', 'group');
+    const p = document.createElement('p');
+    p.className = 'look-lib-ask-text';
+    p.id = 'galleryAsk' + i;
+    p.textContent = refused ? t('custom_lib_inUse', { name: x.name, who: ownerNames(ask.users, this.model, t, this._l()) }) : t('custom_lib_confirm', { name: x.name });
+    box.setAttribute('aria-labelledby', p.id);
+    box.append(p);
+    if (ask.error) {
+      const err = document.createElement('p');
+      err.className = 'look-lib-ask-err';
+      err.textContent = ask.error;
+      box.append(err);
+    }
+    const buttons = document.createElement('div');
+    buttons.className = 'look-lib-ask-buttons';
+    const button = (cls, s, role) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = cls;
+      b.textContent = s;
+      b.dataset.ref = x.ref;
+      b.dataset.role = role;
+      b.disabled = Boolean(G.deleting);
+      return b;
+    };
+    buttons.append(button('secondary is-small', refused ? t('custom_lib_ok') : t('custom_cancel'), 'askNo'));
+    if (!refused) {
+      const yes = button('secondary is-small look-danger', G.deleting ? t('custom_lib_deleting') : t('custom_lib_deleteYes'), 'askYes');
+      yes.setAttribute('aria-busy', String(Boolean(G.deleting)));
+      buttons.append(yes);
+    }
+    box.append(buttons);
+    return box;
+  }
+
+  _galleryFocus(ref, roles) {
+    const els = [...$('galleryList').querySelectorAll('[data-role]')].filter((el) => el.dataset.ref === ref);
+    const el = roles.map((r) => els.find((e) => e.dataset.role === r)).find(Boolean);
+    if (el) el.focus();
+    return Boolean(el);
+  }
+
+  _galleryAskDelete(x) {
+    const G = this.galleryUi;
+    if (!G || x.preset || G.deleting || (G.rename && G.rename.saving)) return;
+    G.rename = null;
+    G.ask = x.users.length ? { what: 'inUse', id: x.id, users: x.users } : { what: 'confirm', id: x.id, error: '' };
+    this._renderGallery();
+    this._galleryFocus(x.ref, ['askNo']);
+  }
+
+  _galleryAskClose(refocus) {
+    const G = this.galleryUi;
+    if (!G || !G.ask || G.deleting) return;
+    const ref = LIBRARY_REF + G.ask.id;
+    G.ask = null;
+    this._renderGallery();
+    if (refocus) this._galleryFocus(ref, ['delete', 'rename']);
+  }
+
+  /** Delete the look asked about; focus then goes to the card after it (or the one before). */
+  async _galleryDelete() {
+    const G = this.galleryUi;
+    const ask = G && G.ask;
+    if (!ask || ask.what !== 'confirm' || G.deleting) return;
+    const t = this.t;
+    const x = G.tiles.find((y) => !y.preset && y.id === ask.id);
+    const name = x ? x.name : '';
+    const order = G.tiles.map((y) => y.ref);
+    const at = order.indexOf(LIBRARY_REF + ask.id);
+    const next = order[at + 1] || order[at - 1] || null;
+    G.deleting = true;
+    ask.error = '';
+    this._renderGallery();
+    const r = await this._deleteFromLibrary(ask.id);
+    if (this.galleryUi !== G) return;
+    G.deleting = false;
+    if (r && r.ok) {
+      G.ask = null;
+      this._renderGallery();
+      this._galleryNote(t('custom_lib_deleted', { name }));
+      if (!next || !this._galleryFocus(next, ['rename', 'delete'])) $('galleryClose').focus();
+      return;
+    }
+    if (r && r.code === 'inUse') {
+      // Put on meanwhile (in the window, or from a chat): say who wears it now.
+      G.ask = { what: 'inUse', id: ask.id, users: Array.isArray(r.targets) ? r.targets : [] };
+      this._loadLooks(null);
+    } else ask.error = t('custom_lib_deleteFailed');
+    this._renderGallery();
+    this._galleryFocus(LIBRARY_REF + ask.id, ['askNo']);
+  }
+
+  /** Rename one of the owner's looks: its name becomes a field (Enter or leaving it keeps the name typed, Esc puts it back). */
+  _galleryRename(x) {
+    const G = this.galleryUi;
+    if (!G || x.preset || G.deleting || (G.rename && G.rename.saving)) return;
+    G.ask = null;
+    G.rename = { id: x.id, ref: x.ref, value: x.named ? x.name : '', before: x.named ? x.name : '', saving: false, error: '' };
+    this._renderGallery();
+    const input = [...$('galleryList').querySelectorAll('input[data-role="name"]')].find((el) => el.dataset.ref === x.ref);
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  _galleryRenameCancel() {
+    const G = this.galleryUi;
+    if (!G || !G.rename || G.rename.saving) return;
+    const ref = G.rename.ref;
+    G.rename = null;
+    this._renderGallery();
+    this._galleryFocus(ref, ['rename']);
+  }
+
+  /** Keep the name typed (Enter, or the field left); unchanged, the field just closes. */
+  async _galleryRenameDone(byKey) {
+    const G = this.galleryUi;
+    const rn = G && G.rename;
+    if (!rn || rn.saving) return;
+    const t = this.t;
+    const name = rn.value.trim();
+    if (name === rn.before) {
+      G.rename = null;
+      this._renderGallery();
+      if (byKey) this._galleryFocus(rn.ref, ['rename']);
+      return;
+    }
+    rn.saving = true;
+    let r = null;
+    try {
+      r = await renameLibraryLook(rn.id, name, this._lookKv());
+    } catch (_) { r = null; }
+    if (r && r.ok) await this._useLooks(r.assign, r.library);
+    if (this.galleryUi !== G) return;
+    if (r && r.ok) {
+      G.rename = null;
+      this._renderGallery();
+      const x = G.tiles.find((y) => y.ref === rn.ref);
+      this._galleryNote(t('custom_lib_renamed', { name: x ? x.name : name }));
+      if (byKey) this._galleryFocus(rn.ref, ['rename']);
+      return;
+    }
+    rn.saving = false;
+    rn.error = r && r.code === 'budget' ? budgetText(r, t, LOOKS_BUDGET) : t('custom_lib_renameFailed');
+    this._renderGallery();
+    const input = [...$('galleryList').querySelectorAll('input[data-role="name"]')].find((el) => el.dataset.ref === rn.ref);
+    if (input) input.focus();
+  }
+
+  _galleryNote(s) {
+    const el = $('galleryNote');
+    clearTimeout(this.galleryNoteTimer);
+    el.textContent = s;
+    this.galleryNoteTimer = setTimeout(() => { el.textContent = ''; }, 4000);
   }
 
   _esc(s) {
@@ -1855,12 +3470,23 @@ export class App {
   }
 }
 
-/** Entry point used by boot.js (plugin) and the standalone preview. */
+let booted = null; // the page boot() started, for hostContextChanged()
+
+/**
+ * Entry point used by boot.js (plugin), the title-bar view's module script ({ mode: 'app', app: the
+ * connected MCP Apps App }) and the standalone preview.
+ */
 export function boot(opts = {}) {
-  const app = new App({ mode: opts.mode || 'plugin', snapshot: opts.snapshot || null });
+  const app = new App({ mode: opts.mode || 'plugin', snapshot: opts.snapshot || null, host: opts.app || null });
+  booted = app;
   if (typeof window !== 'undefined') window.CindyOfficeApp = app; // for screenshots and debugging
   const go = () => app.start();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
   else go();
   return app;
+}
+
+/** The title-bar view's host context changed (theme, colours, language): its module script calls this. */
+export function hostContextChanged() {
+  if (booted) booted.hostContextChanged();
 }

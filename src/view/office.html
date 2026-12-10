@@ -16,12 +16,10 @@
     </div>
     <nav class="stats" id="stats" aria-label="summary"></nav>
     <div class="tools" id="tools">
-      <button type="button" class="chip" id="arrangeToggle" data-tip="arrangeTip" aria-pressed="false" aria-describedby="arrangeTip"></button>
-      <button type="button" class="chip" id="styleToggle" data-tip="styleTip" aria-pressed="false" aria-describedby="styleTip"></button>
+      <button type="button" class="chip" id="libraryToggle" data-tip="libraryTip" aria-haspopup="dialog" aria-describedby="libraryTip"></button>
       <button type="button" class="chip" id="quietToggle" data-tip="quietTip" aria-pressed="false" aria-describedby="quietTip"></button>
-      <button type="button" class="chip" id="xmasToggle" data-tip="xmasTip" hidden aria-pressed="true" aria-describedby="xmasTip"></button>
-      <button type="button" class="chip" id="demoToggle" data-tip="demoTip" aria-pressed="false" aria-describedby="demoTip"></button>
-      <button type="button" class="chip" id="langToggle" data-tip="langTip" aria-describedby="langTip"></button>
+      <!-- The switches used less often (arrange, office style, holiday decor, demo data, language) are in this menu. -->
+      <button type="button" class="chip" id="moreToggle" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu"></button>
     </div>
   </header>
   <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
@@ -62,22 +60,156 @@
       <dl class="sp-fields" id="spFields"></dl>
       <div class="sp-actions">
         <button type="button" class="primary" id="spOpen"></button>
+        <button type="button" class="secondary" id="spLook" aria-haspopup="dialog" hidden></button>
       </div>
       <p class="sp-error" id="spError" hidden></p>
     </aside>
   </div>
-  <!-- Tips for the top-bar switches (drawn by the page; also read through aria-describedby). -->
-  <div class="tip" id="arrangeTip" role="tooltip" hidden></div>
-  <div class="tip" id="styleTip" role="tooltip" hidden></div>
+  <!-- Tips for the top-bar buttons (drawn by the page; also read through aria-describedby). -->
+  <div class="tip" id="libraryTip" role="tooltip" hidden></div>
   <div class="tip" id="quietTip" role="tooltip" hidden></div>
-  <div class="tip" id="xmasTip" role="tooltip" hidden></div>
-  <div class="tip" id="demoTip" role="tooltip" hidden></div>
-  <div class="tip" id="langTip" role="tooltip" hidden></div>
+  <!-- More: the switches used less often, each saying how it is set (items made by the page). -->
+  <div class="menu" id="moreMenu" role="menu" aria-labelledby="moreToggle" hidden></div>
   <div class="tip tip-name" id="labelTip" role="tooltip" hidden></div>
   <div class="tip coach" id="styleNews" role="dialog" aria-labelledby="styleNewsTitle" aria-describedby="styleNewsBody" hidden>
     <div class="tip-title" id="styleNewsTitle"></div>
     <div class="tip-body" id="styleNewsBody"></div>
     <div class="coach-actions"><button type="button" class="primary is-small" id="styleNewsOk"></button></div>
+  </div>
+</div>
+<!-- The custom look window (换形象): over the whole page, the office behind it inert while it is open.
+     For a buddy their own look; for anyone else the look of the whole area they sit in (lookWho says who wears it).
+     1: put on a look kept in the library (or one that comes with the plugin); 2: the message that has Cindy draw a
+     new one; 3 (folded): the way by hand, with a picture already drawn from the template. -->
+<div class="look-layer" id="lookLayer" hidden>
+  <div class="look" id="lookDialog" role="dialog" aria-modal="true" aria-labelledby="lookTitle" aria-describedby="lookWho">
+    <div class="look-head">
+      <canvas class="sp-portrait" id="lookPortrait" width="80" height="80" aria-hidden="true"></canvas>
+      <div class="look-titles">
+        <h2 class="look-title" id="lookTitle"></h2>
+        <p class="look-who" id="lookWho" hidden></p>
+      </div>
+      <button type="button" class="icon-btn" id="lookClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="look-body" id="lookBody">
+      <section class="look-step look-lib" aria-labelledby="lookLibTitle">
+        <div class="look-lib-head">
+          <h3 class="look-step-title" id="lookLibTitle"><span class="look-num" aria-hidden="true"><svg class="look-num-ico" viewBox="0 0 16 16"><rect x="2.25" y="2.25" width="4.75" height="4.75" rx="1.25"/><rect x="9" y="2.25" width="4.75" height="4.75" rx="1.25"/><rect x="2.25" y="9" width="4.75" height="4.75" rx="1.25"/><rect x="9" y="9" width="4.75" height="4.75" rx="1.25"/></svg></span><span id="lookLibTitleText"></span></h3>
+          <span class="look-lib-hint" id="lookLibHint"></span>
+          <span class="look-lib-use" id="lookLibUse"></span>
+        </div>
+        <ul class="look-lib-list" id="lookLibList"></ul>
+        <p class="look-hint" id="lookLibEmpty" hidden></p>
+        <p class="look-lib-note" id="lookLibNote" role="status" aria-live="polite"></p>
+        <!-- Deleting one of the owner's looks: asked here, not in a native confirm(); refused while someone wears it. -->
+        <div class="look-lib-ask" id="lookLibAsk" role="group" aria-labelledby="lookLibAskText" hidden>
+          <p class="look-lib-ask-text" id="lookLibAskText"></p>
+          <p class="look-lib-ask-err" id="lookLibAskErr" hidden></p>
+          <div class="look-lib-ask-buttons">
+            <button type="button" class="secondary is-small" id="lookLibAskNo"></button>
+            <button type="button" class="secondary is-small look-danger" id="lookLibAskYes"></button>
+          </div>
+        </div>
+        <!-- The look picked: how it looks in the office. -->
+        <div class="look-check" role="status" aria-live="polite"><p class="look-state" id="lookPickState"></p></div>
+        <div class="look-preview" id="lookPickPreview" role="img" hidden></div>
+      </section>
+      <section class="look-step look-cindy" aria-labelledby="lookCindyTitle">
+        <h3 class="look-step-title" id="lookCindyTitle"><span class="look-num" aria-hidden="true"><svg class="look-num-ico" viewBox="0 0 16 16"><path d="M2.75 4.25c0-.83.67-1.5 1.5-1.5h7.5c.83 0 1.5.67 1.5 1.5v5c0 .83-.67 1.5-1.5 1.5H7.5l-2.75 2.5v-2.5h-.5c-.83 0-1.5-.67-1.5-1.5z"/><path d="M8 4.9v2.7M6.65 6.25h2.7"/></svg></span><span id="lookCindyTitleText"></span></h3>
+        <ol class="look-cindy-steps">
+          <li><span class="look-cindy-n" aria-hidden="true">1</span><span id="lookCindyStep1"></span></li>
+          <li><span class="look-cindy-n" aria-hidden="true">2</span><span id="lookCindyStep2"></span></li>
+          <li><span class="look-cindy-n" aria-hidden="true">3</span><span id="lookCindyStep3"></span></li>
+        </ol>
+        <label class="look-label" for="lookAsk" id="lookAskLabel"></label>
+        <textarea class="look-prompt look-ask" id="lookAsk" rows="3" readonly spellcheck="false"></textarea>
+        <div class="look-row">
+          <button type="button" class="secondary is-small" id="lookAskCopy"></button>
+          <span class="look-copy-note" id="lookAskNote" role="status" aria-live="polite"></span>
+        </div>
+        <p class="look-advice"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="lookCindyAfter"></span></p>
+      </section>
+      <details class="look-manual" id="lookManual">
+        <summary class="look-manual-sum">
+          <span class="look-num" aria-hidden="true"><svg class="look-num-ico" viewBox="0 0 16 16"><path d="M8 10.25V2.75M5.25 5.5 8 2.75l2.75 2.75M2.75 10.25v1.75c0 .69.56 1.25 1.25 1.25h8c.69 0 1.25-.56 1.25-1.25v-1.75"/></svg></span>
+          <span class="look-manual-titles"><span class="look-manual-title" id="lookManualTitle"></span><span class="look-manual-hint" id="lookManualHint"></span></span>
+          <svg class="look-manual-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.75 10.25 8 6 12.25"/></svg>
+        </summary>
+        <div class="look-manual-body">
+          <p class="look-intro" id="lookIntro"></p>
+          <section class="look-step" aria-labelledby="lookStep1">
+            <h4 class="look-sub-title" id="lookStep1"><span class="look-sub-n" aria-hidden="true">1</span><span id="lookStep1Text"></span></h4>
+            <div class="look-kinds" role="radiogroup" aria-labelledby="lookKindLabel">
+              <span class="sr-only" id="lookKindLabel"></span>
+              <input type="radio" class="look-radio" name="lookKind" id="lookKindThree" value="three" checked>
+              <label class="look-kind" for="lookKindThree"><span class="chip-dot" aria-hidden="true"></span><span id="lookKindThreeText"></span></label>
+              <input type="radio" class="look-radio" name="lookKind" id="lookKindFull" value="full">
+              <label class="look-kind" for="lookKindFull"><span class="chip-dot" aria-hidden="true"></span><span id="lookKindFullText"></span></label>
+            </div>
+            <p class="look-hint" id="lookKindHint"></p>
+            <figure class="look-template">
+              <img id="lookTemplate" alt="" draggable="true">
+              <figcaption class="look-hint" id="lookTemplateHint"></figcaption>
+            </figure>
+            <label class="look-label" for="lookPrompt" id="lookPromptLabel"></label>
+            <textarea class="look-prompt" id="lookPrompt" rows="6" readonly spellcheck="false"></textarea>
+            <div class="look-row">
+              <button type="button" class="secondary is-small" id="lookCopy"></button>
+              <span class="look-copy-note" id="lookCopyNote" role="status" aria-live="polite"></span>
+            </div>
+            <p class="look-advice"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="lookAdvice"></span></p>
+          </section>
+          <section class="look-step" aria-labelledby="lookStep2">
+            <h4 class="look-sub-title" id="lookStep2"><span class="look-sub-n" aria-hidden="true">2</span><span id="lookStep2Text"></span></h4>
+            <div class="look-drop" id="lookDrop">
+              <svg class="look-drop-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.25V2.75M5.25 5.5 8 2.75l2.75 2.75M2.75 10.25v1.75c0 .69.56 1.25 1.25 1.25h8c.69 0 1.25-.56 1.25-1.25v-1.75"/></svg>
+              <p class="look-drop-text" id="lookDropText"></p>
+              <button type="button" class="secondary is-small" id="lookPick"></button>
+              <input type="file" id="lookFile" accept="image/png,image/jpeg,image/webp" tabindex="-1" aria-hidden="true" hidden>
+              <p class="look-file" id="lookFileName" hidden></p>
+            </div>
+          </section>
+          <section class="look-step" id="lookResult" aria-labelledby="lookStep3">
+            <h4 class="look-sub-title" id="lookStep3"><span class="look-sub-n" aria-hidden="true">3</span><span id="lookStep3Text"></span></h4>
+            <div class="look-check" role="status" aria-live="polite">
+              <p class="look-state" id="lookState"></p>
+              <ul class="look-checks" id="lookChecks"></ul>
+            </div>
+            <div class="look-preview" id="lookPreview" role="img" hidden></div>
+            <div class="look-name" id="lookNameRow" hidden>
+              <label class="look-label" for="lookName" id="lookNameLabel"></label>
+              <input type="text" class="look-name-input" id="lookName" maxlength="40" autocomplete="off" spellcheck="false">
+            </div>
+          </section>
+        </div>
+      </details>
+    </div>
+    <div class="look-foot">
+      <p class="look-save-msg" id="lookSaveMsg" role="alert" hidden></p>
+      <button type="button" class="secondary look-restore" id="lookRestore" hidden></button>
+      <span class="look-foot-buttons">
+        <button type="button" class="secondary" id="lookCancel"></button>
+        <button type="button" class="primary" id="lookSave"></button>
+      </span>
+    </div>
+  </div>
+</div>
+<!-- The look library (top bar): every look, who wears it, rename and delete. Putting one on is done from someone's card. -->
+<div class="look-layer" id="galleryLayer" hidden>
+  <div class="look gallery" id="galleryDialog" role="dialog" aria-modal="true" aria-labelledby="galleryTitle" aria-describedby="galleryHint">
+    <div class="look-head">
+      <span class="look-num gallery-ico" aria-hidden="true"><svg class="look-num-ico" viewBox="0 0 16 16"><rect x="2.25" y="2.25" width="4.75" height="4.75" rx="1.25"/><rect x="9" y="2.25" width="4.75" height="4.75" rx="1.25"/><rect x="2.25" y="9" width="4.75" height="4.75" rx="1.25"/><rect x="9" y="9" width="4.75" height="4.75" rx="1.25"/></svg></span>
+      <div class="look-titles">
+        <h2 class="look-title" id="galleryTitle"></h2>
+        <p class="look-who" id="galleryUse"></p>
+      </div>
+      <button type="button" class="icon-btn" id="galleryClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="look-body" id="galleryBody">
+      <p class="look-advice gallery-hint"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="galleryHint"></span></p>
+      <ul class="gallery-list" id="galleryList"></ul>
+      <p class="look-lib-note" id="galleryNote" role="status" aria-live="polite"></p>
+    </div>
   </div>
 </div>
 <!--SCRIPT-->

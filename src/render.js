@@ -3,8 +3,9 @@
 // Pixel art is drawn at an integer device-pixel factor; text is drawn at CSS resolution.
 
 import { hashStr, makeRng, truncateText } from './util.js';
-import { lookFor, mixHex } from './palette.js';
-import { paintCharacter, paintStatusIcon, paintPhaseIcon, paintFoldBadge, paintLeisureIcon, paintCat, SpriteCache, PixelBuffer, greyLook, CHAR_W, CHAR_H, CHAR_FOOT_Y } from './sprites.js';
+import { lookFor, mixHex, greyHex } from './palette.js';
+import { paintCharacter, paintStatusIcon, paintPhaseIcon, paintFoldBadge, paintLeisureIcon, paintCat, paintSantaHat, greyPixels, SpriteCache, PixelBuffer, greyLook, CHAR_W, CHAR_H, CHAR_FOOT_Y } from './sprites.js';
+import { SLOTS, SLOT_COUNT, STAND, slotOf, frameFor, headDrop } from './custom.js';
 import { paintFurniture, paintWreath, paintHeldGuitar, FLAT_TYPES, BENCH_DROP } from './furniture.js';
 import { TILE } from './behavior.js';
 import { dropTarget, tierOfKey } from './arrange.js';
@@ -209,6 +210,119 @@ export function blockName(z, t) {
   return z.team ? z.team.title : '';
 }
 
+// ── Custom looks: the owner's own character (custom.js) on a buddy, or on everyone in an area ──
+
+/**
+ * A look's frames as 28 pictures of 24×36 (null where not given), or null when they are not that
+ * (say, a look kept by another version of the plugin): whoever would wear it stays code-drawn.
+ */
+function customFrames(frames) {
+  if (!Array.isArray(frames) || frames.length !== SLOT_COUNT) return null;
+  const out = [];
+  for (const f of frames) {
+    if (!f) {
+      out.push(null);
+      continue;
+    }
+    if (f.w !== CHAR_W || f.h !== CHAR_H || !f.data || f.data.length !== CHAR_W * CHAR_H * 4) return null;
+    if (f instanceof PixelBuffer) out.push(f);
+    else {
+      const b = new PixelBuffer(CHAR_W, CHAR_H);
+      b.data.set(f.data);
+      out.push(b);
+    }
+  }
+  return out.some(Boolean) ? out : null;
+}
+
+/** Whether frameFor has a picture for the slot: its own, or the standing one it is made from. */
+function hasPicture(frames, slot) {
+  return Boolean(frames[slot] || frames[STAND[SLOTS[slot].facing]]);
+}
+
+/**
+ * Where a custom figure's head is: the top row of its fill (under the picture's own outline when
+ * it kept one) and its middle column (from the figure's top quarter, as custom.js lines poses up).
+ */
+function customHead(buf, outlined) {
+  const b = buf && buf.bounds();
+  if (!b) return null;
+  const rows = Math.max(2, Math.round(b.h * 0.25));
+  let sx = 0;
+  let n = 0;
+  for (let y = b.y; y < b.y + rows; y++) for (let x = b.x; x < b.x + b.w; x++) if (buf.alpha(x, y)) { sx += x; n++; }
+  return { top: b.y + (outlined ? 1 : 0), cx: n ? sx / n : b.x + (b.w - 1) / 2 };
+}
+
+/** The head of a look's standing picture facing that way (worked out once per look). */
+function lookHead(look, facing) {
+  if (!(facing in look.heads)) look.heads[facing] = customHead(look.frames[STAND[facing]], look.outlined);
+  return look.heads[facing];
+}
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/**
+ * The December hat on a custom figure (b: the slot's picture, being painted): the code-drawn
+ * people's hat, moved over this head's middle. Their head starts on row 6 and the hat's tip is on
+ * row 2; a custom figure is taller (its head usually starts on row 2), so its hat goes no higher
+ * and covers more of the head: it then stays in the frame, outline and all, on a walking hop (a
+ * row up) too. The hat moves with the pose as theirs does (seated: lower). Above the brim there is
+ * only the hat: no hair over the crown, nor a cut-off line of the head's own outline beside it.
+ * A picture that kept its own outline gets the office's round the hat only.
+ */
+function wearHat(b, look, slot, grey, ink) {
+  const s = SLOTS[slot];
+  const stand = look.frames[STAND[s.facing]];
+  const head = customHead(stand || b, look.outlined);
+  if (!head) return;
+  const hat = paintSantaHat(s.facing, grey);
+  const hb = hat.bounds();
+  const tip = Math.max(hb.y, head.top - 4) + (stand ? headDrop(look.frames, slot) : 0);
+  const dy = clamp(tip - hb.y, 1 - hb.y, CHAR_H - 2 - (hb.y + hb.h - 1));
+  const dx = clamp(Math.round(head.cx - 11.5), 1 - hb.x, CHAR_W - 2 - (hb.x + hb.w - 1));
+  const brim = hb.y + hb.h - 2 + dy; // the brim's top row
+  b.data.fill(0, 0, brim * CHAR_W * 4);
+  const onHat = new Uint8Array(CHAR_W * CHAR_H);
+  for (let y = hb.y; y < hb.y + hb.h; y++) for (let x = hb.x; x < hb.x + hb.w; x++) {
+    const i = (y * CHAR_W + x) * 4;
+    if (!hat.data[i + 3]) continue;
+    const p = (y + dy) * CHAR_W + x + dx;
+    b.data.set(hat.data.subarray(i, i + 4), p * 4);
+    onHat[p] = 1;
+  }
+  if (!look.outlined) return; // outlined with the rest of the figure
+  const opaque = (x, y) => b.alpha(x, y) > 40;
+  const hatAt = (x, y) => x >= 0 && y >= 0 && x < CHAR_W && y < CHAR_H && onHat[y * CHAR_W + x] === 1;
+  const edge = [];
+  for (let y = 0; y < CHAR_H; y++) for (let x = 0; x < CHAR_W; x++) {
+    if (opaque(x, y)) continue;
+    const near = (f) => f(x - 1, y) || f(x + 1, y) || f(x, y - 1) || f(x, y + 1);
+    if (near(hatAt) || (y < brim && near(opaque))) edge.push([x, y]);
+  }
+  for (const [x, y] of edge) b.px(x, y, ink);
+}
+
+/**
+ * A custom look in one pose: the slot's picture (custom.js frameFor), grey when offline like the
+ * code-drawn people, the December hat on its head, outlined as the office's people unless the
+ * picture kept its own outline, mirrored for facing right. Null without a picture for the slot.
+ * look: { frames, outlined }.
+ */
+export function paintCustomLook(look, slot, { mirror = false, grey = false, hat = false, theme }) {
+  const fill = frameFor(look.frames, slot);
+  if (!fill) return null;
+  const b = new PixelBuffer(CHAR_W, CHAR_H);
+  b.data.set(fill.data);
+  if (grey) greyPixels(b, theme);
+  // Offline: the office's grey outline, or round the hat of a picture that kept its own outline,
+  // the office's outline greyed as that one is.
+  const ink = !grey ? theme.outline : look.outlined ? greyHex(theme.outline, theme) : mixHex(theme.outline, '#888888', 0.4);
+  if (hat) wearHat(b, look, slot, grey, ink);
+  if (!look.outlined) b.outline(ink);
+  return mirror ? b.flipX() : b;
+}
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -221,6 +335,7 @@ export class Renderer {
     this.bg = null;
     this.bgKey = '';
     this.companionIndex = new Map();
+    this.customLooks = new Map(); // look key (model.js lookKey) → custom look (setCustomLooks)
     this.portraitImages = new Map();
     this.hits = [];
   }
@@ -288,11 +403,54 @@ export class Renderer {
     return lookFor(entity.seed, entity.kind);
   }
 
+  /**
+   * The owner's own characters (custom.js): Map<look key, { rev, frames, outlined }>. The keys are
+   * the model's look keys (model.js lookKeyOf): a buddy's companion id, or 'area:' and the key of an
+   * area (a project, the standalone conversations, another computer, a buddy's own conversations),
+   * worn by everyone sitting there. frames as convertPicture makes them (28 pictures of 24×36, null
+   * where not given; outlined: they kept the picture's own outline). Whoever wears a look is drawn
+   * with it wherever they are drawn; its key and rev are in the sprite keys, so a new picture shows
+   * at once. Empty or missing: everyone is code-drawn.
+   */
+  setCustomLooks(map) {
+    const next = new Map();
+    for (const [key, look] of map instanceof Map ? map : []) {
+      const frames = customFrames(look && look.frames);
+      if (!key || !frames) continue;
+      const rev = String(look.rev ?? '');
+      const outlined = Boolean(look.outlined);
+      next.set(key, { key: JSON.stringify([key, rev, outlined]), frames, outlined, heads: {} });
+    }
+    this.customLooks = next;
+  }
+
+  /**
+   * Which picture of someone's custom look shows a pose ({ look, slot, mirror }); null: code-drawn.
+   * Everyone of every kind wears the look under their own lookKey and no other: a buddy's look never
+   * reaches the buddy's conversations or the specialists helping the buddy (they sit in the buddy's
+   * area, 'area:c:…'), nor that area's look the buddy; a task a buddy sent into a project and the
+   * specialists on its stools wear the project's. No lookKey (not from the model): code-drawn.
+   */
+  customPose(entity, pose, facing, frame) {
+    if (!this.customLooks.size || !entity || !entity.lookKey) return null;
+    const look = this.customLooks.get(entity.lookKey);
+    if (!look) return null;
+    const slot = slotOf(pose, facing === 'right' ? 'left' : facing, frame);
+    return hasPicture(look.frames, slot) ? { look, slot, mirror: facing === 'right' } : null;
+  }
+
   charSprite(entity, pose, facing, frame, xmas) {
     const th = this.theme;
     const grey = entity.status === 'offline';
     const coat = entity.kind === 'worker';
     const hat = Boolean(xmas); // December: a red Santa hat for everyone (owner, 2026-12-07)
+    // A custom look as it is, on whoever wears it: no specialist's coat over the owner's character.
+    // Its sprites are shared by everyone wearing it (the look's key names it, not the person).
+    const own = this.customPose(entity, pose, facing, frame);
+    if (own) {
+      const ownKey = `u|${own.look.key}|${own.slot}|${own.mirror ? 1 : 0}|${grey ? 1 : 0}|${hat ? 1 : 0}|${th.name}`;
+      return this.cache.get(ownKey, () => paintCustomLook(own.look, own.slot, { mirror: own.mirror, grey, hat, theme: th }));
+    }
     const key = `c|${entity.seed}|${entity.kind}|${this.companionIndex.get(entity.open && entity.open.companionId) ?? ''}|${pose}|${facing}|${frame}|${grey ? 1 : 0}|${hat ? 1 : 0}|${th.name}`;
     return this.cache.get(key, () => {
       let look = this.lookOf(entity);
@@ -1840,6 +1998,7 @@ export class Renderer {
     const e = a.entity;
     const { pose, facing, frame } = this.poseOf(a, tick);
     const sprite = this.charSprite(e, pose, facing, frame, xmas);
+    const top = this.headRow(e, pose, facing, frame, xmas);
     const sx = pos.x - CHAR_W / 2;
     const sy = pos.y + FOOT - CHAR_FOOT_Y;
     const selected = state.selectedId === a.id;
@@ -1866,13 +2025,32 @@ export class Renderer {
     ctx.globalAlpha = 1;
     if ((selected || hovered) && seated) {
       // Pixel corner brackets around a seated person.
-      this.brackets(sx + 2, sy + 4, sx + CHAR_W - 3, sy + CHAR_H - 6, selected ? 0.9 : 0.75);
+      this.brackets(sx + 2, sy + Math.min(4, top - 1), sx + CHAR_W - 3, sy + CHAR_H - 6, selected ? 0.9 : 0.75);
     }
-    // Hit box (world px), topmost wins when tested in reverse.
-    this.hits.push({ id: a.id, x: sx + 4, y: sy + 3, w: CHAR_W - 8, h: CHAR_H - 5, z: pos.z });
-    a.spriteRect = { x: sx + 3, y: sy + 2, w: CHAR_W - 6, h: CHAR_H - 3 };
+    // Hit box (world px), topmost wins when tested in reverse; a taller custom figure's head too.
+    const hitTop = Math.min(3, top);
+    this.hits.push({ id: a.id, x: sx + 4, y: sy + hitTop, w: CHAR_W - 8, h: CHAR_H - 2 - hitTop, z: pos.z });
+    const rectTop = Math.min(2, top);
+    a.spriteRect = { x: sx + 3, y: sy + rectTop, w: CHAR_W - 6, h: CHAR_H - 1 - rectTop };
     a.screenX = pos.x;
     a.screenY = sy + 5;
+    a.headY = sy + top;
+  }
+
+  /**
+   * The row of someone's sprite where the room over their head starts (their marker, tag and bubble
+   * go above it): 5 for the code-drawn people, just over their hair; drawIcon allows for their
+   * December hat. A custom figure's head is where its standing picture has it, usually higher (the
+   * figure is taller); in December its hat is where theirs is, or lower with a lower head.
+   */
+  headRow(entity, pose, facing, frame, xmas) {
+    const own = this.customPose(entity, pose, facing, frame);
+    const head = own && lookHead(own.look, SLOTS[own.slot].facing);
+    if (!head) return 5;
+    // A stool pose made from a standing picture folds the legs, bringing the head lower than the
+    // pose's own drop: the marker comes down with it rather than floating over a gap.
+    const fold = headDrop(own.look.frames, own.slot) - SLOTS[own.slot].dy;
+    return (xmas ? Math.max(5, head.top - 1) : head.top - 1) + fold;
   }
 
   /** Four pixel corner brackets (world px, inclusive corners). */
@@ -1893,7 +2071,7 @@ export class Renderer {
       const d = this.layout.desks.get(a.id);
       if (d) return d.desk.y * TILE - 19;
     }
-    return a.screenY;
+    return a.headY ?? a.screenY;
   }
 
   /**
@@ -2151,6 +2329,9 @@ export class Renderer {
         h = 15;
         x = Math.round((plate.desk.x + plate.desk.w / 2) * TILE * s - w / 2);
         y = Math.round((plate.desk.y * TILE + 22) * s - h / 2);
+        // Kept on the desk where it has no end on that side (closed up to the next desk, layout.js).
+        const bench = L.furniture.find((f) => f.type === 'buddyBench' && f.y === plate.desk.y && plate.desk.x >= f.x && plate.desk.x < f.x + f.w);
+        if (bench) x = Math.max(Math.round((bench.x * TILE + 3) * s), Math.min(x, Math.round(((bench.x + bench.w) * TILE - 3) * s) - w));
       }
       this.chip(x, y, w, h, plate ? 6 : 8);
       if (dot) {
@@ -2263,6 +2444,15 @@ export class Renderer {
     if (this.layout.style === 'open') {
       for (const pid of (this.foldRects || new Map()).keys()) taken.push(this.foldBox(pid));
       for (const r of (this.sentRects || new Map()).values()) taken.push(r);
+      // No tag or bubble on a buddies' desk (top and front, furniture.js buddyBench): the desks
+      // their conversations sit at are close in front of them (owner, 2026-12-08: "间距太宽了").
+      for (const f of this.layout.furniture) if (f.type === 'buddyBench') taken.push({ x: f.x * TILE * s, y: (f.y * TILE - 13) * s, w: f.w * TILE * s, h: 43 * s });
+      // Nor on a desk in front of a buddy, from its monitor to its chair (a row of buddies may sit
+      // right under it in a narrow window: owner, 2026-12-08).
+      const buddyTeams = new Set(this.layout.zones.filter((z) => z.kind === 'room').map((z) => z.teamId));
+      for (const d of this.layout.desks.values()) {
+        if (d.facing === 'up' && buddyTeams.has(d.teamId)) taken.push({ x: d.desk.x * TILE * s, y: (d.desk.y * TILE - 25) * s, w: d.desk.w * TILE * s, h: (25 + 2 * TILE) * s });
+      }
     }
     const free = (r) => !taken.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
     const clampX = (x, w) => Math.max(4, Math.min(this.layout.w * TILE * s - w - 4, x));
@@ -2307,9 +2497,10 @@ export class Renderer {
       const pinned = state.hoverId === a.id || state.selectedId === a.id;
       // Open plan, at a shared desk: the project's name is just above the first row's markers, so
       // a tag that cannot go above its marker goes under the chair, in the aisle (under the "X派"
-      // tag when there is one), instead of out to the side over a neighbour's monitor.
+      // tag when there is one), instead of out to the side over a neighbour's monitor. The same at
+      // a desk in front of a buddy, whose own desk is just above.
       const sd = !onBreak && a.mode === 'sitting' && a.target && a.target.kind === 'desk' ? this.layout.desks.get(a.id) : null;
-      const under = sd && sd.cellW ? Math.round(((sd.seat.y + 1) * TILE + 3) * s) : null;
+      const under = sd && (sd.cellW || (this.layout.style === 'open' && sd.facing === 'up')) ? Math.round(((sd.seat.y + 1) * TILE + 3) * s) : null;
       for (const candidate of [full, fitChars(ctx, full, 5)]) {
         const w = Math.ceil(ctx.measureText(candidate).width) + 20;
         const x = clampX(Math.round(a.screenX * s - w / 2), w);
@@ -2318,7 +2509,9 @@ export class Renderer {
         const spots = onBreak ? [{ x, y, w, h }] : [{ x, y, w, h }, { x, y: y - h - 3, w, h }];
         if (under != null) spots.push({ x, y: under, w, h }, { x, y: under + h + 3, w, h });
         for (const rr of spots) {
-          if (free(rr) && (!onBreak || pinned || clearOfPeople(rr, a.id))) {
+          // Under the chair is the next row's floor, where someone may sit (a row of buddies).
+          const belowChair = under != null && rr.y >= under;
+          if (free(rr) && (!onBreak || pinned || clearOfPeople(rr, a.id)) && (!belowChair || clearOfPeople(rr, a.id))) {
             r = rr;
             name = candidate;
             break;
@@ -2436,7 +2629,12 @@ export class Renderer {
       // rotating "done" bubbles are only shown right above or below their speaker, over nobody
       // (the ✓ and the hover card carry the reply otherwise).
       const auto = b.kind === 'done';
-      const spots = (auto ? [y0, Math.round((a.screenY + 33) * s)] : [y0, Math.round((a.screenY + 33) * s), y0 - h - 6])
+      // A buddy at their desk in the open plan: right below its front too (the feet are behind the
+      // desk), where nothing sits, when the floor above them is taken (owner, 2026-12-08: a row of
+      // buddies right under the desks in front of the row above).
+      const own = this.layout.style === 'open' && a.mode === 'sitting' && a.target && a.target.kind === 'desk' ? this.layout.desks.get(a.id) : null;
+      const belowDesk = own && own.facing === 'down' ? [Math.round(((own.desk.y + 1) * TILE + BENCH_DROP + 3) * s)] : [];
+      const spots = (auto ? [y0, Math.round((a.screenY + 33) * s), ...belowDesk] : [y0, Math.round((a.screenY + 33) * s), ...belowDesk, y0 - h - 6])
         .map((y) => ({ x, y, w, h }))
         .filter((r) => r.y > 2 && r.y + r.h <= bottom);
       let placed = spots.find((r) => free(r) && clearOfPeople(r, a.id)) || (auto ? null : spots.find(free)) || null;
@@ -2860,7 +3058,20 @@ export class Renderer {
     if (!sprite) return;
     ctx.imageSmoothingEnabled = false;
     // Head-and-shoulders crop (20×20 art px), scaled by a whole number.
-    ctx.drawImage(sprite, 2, 2, 20, 20, 0, 0, size, size);
+    const at = this.portraitCrop(entity);
+    ctx.drawImage(sprite, at.x, at.y, 20, 20, 0, 0, size, size);
+  }
+
+  /**
+   * Where the portrait's 20×20 crop of the standing front sprite starts: (2, 2) for the code-drawn
+   * people; round the head of a custom look's front picture, with as much room over the head as
+   * theirs (their head starts on row 6), as far as the frame allows.
+   */
+  portraitCrop(entity) {
+    const own = this.customPose(entity, 'stand', 'down', 0);
+    const head = own && lookHead(own.look, 'down');
+    if (!head) return { x: 2, y: 2 };
+    return { x: clamp(Math.round(head.cx + 0.5 - 10), 0, CHAR_W - 20), y: clamp(head.top - 4, 0, CHAR_H - 20) };
   }
 }
 

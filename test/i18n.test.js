@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeT, resolveLang, hasString, LANGS, stringKeys } from '../src/i18n.js';
-import { chipTip, TIP_FOR } from '../src/tips.js';
+import { chipTip, menuItem, MORE_ITEMS } from '../src/tips.js';
 import { demoSnapshot } from '../src/demo.js';
 import { firstLine } from '../src/util.js';
 
@@ -39,7 +39,11 @@ test('the language follows Cindy until the owner picks one', () => {
 });
 
 test('the language switch has a tip in both languages: what it is, how it is set, what a click does', () => {
-  assert.ok(TIP_FOR.langToggle);
+  assert.ok(MORE_ITEMS.includes('langToggle'), 'in the More menu');
+  // In the menu: the language it is in now, and what a click does in its title.
+  assert.deepEqual([menuItem('langToggle', {}, makeT('zh-CN')).label, menuItem('langToggle', {}, makeT('zh-CN')).state], ['界面语言', '中文']);
+  assert.deepEqual([menuItem('langToggle', {}, makeT('en')).label, menuItem('langToggle', {}, makeT('en')).state], ['Language', 'English']);
+  assert.match(menuItem('langToggle', {}, makeT('en')).title, /中文/);
   const zh = chipTip('langToggle', {}, makeT('zh-CN'));
   assert.match(zh.title, /界面语言/);
   assert.match(zh.now, /中文/);

@@ -258,13 +258,15 @@ function buddyBench(th, f) {
   b.rect(1, 49, W - 2, 1, sh(th.woodDark, 0.3));
   for (let i = 1; i < places.length; i++) buddyBetween(b, places[i - 1].e * T, places[i].s * T, th, places[i - 1].v + places[i].v);
   for (const p of places) if (p.c >= 0) buddyThings(b, p, th);
-  // A plant on each end, two different ones.
-  if (places.length && places[0].s >= 1) {
+  // A plant on each end, two different ones; a desk closed up to its neighbour (layout.js, narrow
+  // windows) has no end on that side, and no plant there.
+  if (places.length) {
     const seed = places.reduce((n, p) => n + (p.v % 1000), 0);
     const left = DESK_PLANTS[seed % DESK_PLANTS.length];
     const right = DESK_PLANTS[(seed + 1 + (Math.floor(seed / 7) % (DESK_PLANTS.length - 1))) % DESK_PLANTS.length];
-    deskPlant(b, left, Math.floor(places[0].s * T / 2), 31, th, -1);
-    deskPlant(b, right, W - Math.ceil((W - places[places.length - 1].e * T) / 2), 31, th, 1);
+    const lastE = places[places.length - 1].e * T;
+    if (places[0].s >= 1) deskPlant(b, left, Math.floor(places[0].s * T / 2), 31, th, -1);
+    if (W - lastE >= T) deskPlant(b, right, W - Math.ceil((W - lastE) / 2), 31, th, 1);
   }
   b.outline(th.outline);
   return { buf: b, ox: 0, oy: 24 - BENCH_H + BENCH_DROP };

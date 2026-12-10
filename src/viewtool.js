@@ -1,0 +1,211 @@
+// The office in Cindy's right sidebar on every page, a new conversation too, opened from an icon at
+// the top right of Cindy's window (owner, 2026-12-10). Cindy 0.1.168 allows that only as an MCP Apps
+// view: a page served on an origin of its own (cindy-mcp-app://…). It cannot reach the plugin's /kv
+// or /wake, cannot hear the BroadcastChannel the plugin's pages use to talk to the logic page, and
+// cannot share their Web Locks; what it can do is call the plugin's app-only tools
+// (app.callServerTool), which reach the logic page as ordinary tool calls, with no approval prompt.
+// So it talks to the logic page through one such tool, office_view, with an op for each thing:
+//   hello / bye      the view is there, or gone, as a page on the channel says; hello brings back
+//                    the snapshot when the view is new or has an older one (rev), and looksRev,
+//                    which goes up when a look is changed from a chat (the view reads them again);
+//   open / retry     open a conversation in Cindy; try again after a refusal;
+//   kv-get / kv-put  /kv, through the logic page's own fetch;
+//   lock / unlock    the pages' /kv lock, held here on the view's behalf, so a write from the
+//                    sidebar and one from another page never overwrite each other.
+// The logic page runs it (logic.js) with what each op needs passed in; everything here is plain.
+
+import { KV_LOCK } from './kvstore.js';
+
+export const VIEW_TOOL = 'office_view';
+
+const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock'];
+const BODY_MAX = 60000; // the whole stored object as JSON text (the host itself takes at most 64 KB)
+const LOCK_WAIT_MS = 10000; // a tool call is not kept waiting longer: the view can try again
+const LOCK_HOLD_MS = 15000; // a view closed before it unlocked holds the other pages up no longer
+
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
+const coded = (code) => Object.assign(new Error(code), { code });
+
+/**
+ * An office_view call's arguments, checked: { op, … } with the fields that op takes, or { error }
+ * saying what is wrong. Fields an op does not take are left out.
+ */
+export function viewToolArgs(args) {
+  if (!isObj(args)) return { error: 'arguments must be an object' };
+  const op = args.op;
+  if (!OPS.includes(op)) return { error: `unknown op ${typeof op === 'string' ? op.slice(0, 40) : typeof op}` };
+  if (op === 'kv-get') return { op };
+  if (op === 'kv-put') {
+    const body = args.body;
+    if (typeof body !== 'string' || body.length > BODY_MAX) return { error: `body must be JSON text of at most ${BODY_MAX} characters` };
+    let value;
+    try {
+      value = JSON.parse(body);
+    } catch (_) {
+      return { error: 'body is not JSON' };
+    }
+    // /kv is one object, written whole: anything else would wipe what the other pages keep there.
+    return isObj(value) ? { op, body } : { error: 'body must be a JSON object' };
+  }
+  if (op === 'lock') return args.name === KV_LOCK ? { op, name: KV_LOCK } : { error: `name must be ${KV_LOCK}` };
+  if (op === 'unlock') return isId(args.token) ? { op, token: args.token } : { error: 'token must be a string of 1–80 characters' };
+  // hello, bye, open and retry: from a view, by its id (as on the channel).
+  if (!isId(args.viewId)) return { error: 'viewId must be a string of 1–80 characters' };
+  if (op === 'hello') {
+    if (typeof args.visible !== 'boolean') return { error: 'visible must be true or false' };
+    if (args.rev !== undefined && !(Number.isSafeInteger(args.rev) && args.rev >= 0)) return { error: 'rev must be a whole number, 0 or more' };
+    return { op, viewId: args.viewId, visible: args.visible, rev: args.rev };
+  }
+  // The target is checked by the logic page's open(), as one from a page on the channel.
+  if (op === 'open') return { op, viewId: args.viewId, target: args.target };
+  return { op, viewId: args.viewId };
+}
+
+/** A tool result: the data as JSON text (what any MCP client reads) and as structuredContent. */
+const answer = (data) => ({ ok: true, result: { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data } });
+const fail = (errorCode, message) => ({ ok: false, errorCode, message });
+
+/** fetch on /kv; a fetch that throws, or gives no response, is KV_FAILED. */
+async function kvFetch(fetchFn, init) {
+  let r = null;
+  try {
+    r = await (init ? fetchFn('/kv', init) : fetchFn('/kv'));
+  } catch (_) { /* below */ }
+  if (!r || typeof r !== 'object') throw coded('KV_FAILED');
+  return r;
+}
+
+const statusOf = (r) => (Number.isInteger(r.status) ? r.status : 0);
+
+/** One checked call: the data to answer with; throws a coded error when it cannot. */
+async function runOp(a, deps) {
+  if (a.op === 'hello') {
+    const isNew = deps.hello(a.viewId, a.visible);
+    if (isNew === null) throw coded('NO_ROOM');
+    const { rev, looksRev } = deps.revs();
+    // The snapshot only when the view has none or not the latest one: most hellos stay a few bytes.
+    return isNew || a.rev !== rev ? { rev, looksRev, snapshot: deps.snapshot() } : { rev, looksRev };
+  }
+  if (a.op === 'bye') {
+    deps.bye(a.viewId);
+    return {};
+  }
+  if (a.op === 'open') return deps.open(a.target);
+  if (a.op === 'retry') {
+    await deps.retry();
+    return { ok: true };
+  }
+  if (a.op === 'kv-get') {
+    const r = await kvFetch(deps.fetch);
+    // What is stored, as readKv reads it; a refusal or anything but one object gives null.
+    let value = null;
+    if (r.ok !== false) {
+      try {
+        const j = await r.json();
+        if (isObj(j)) value = j;
+      } catch (_) { /* not JSON */ }
+    }
+    return { status: statusOf(r), value };
+  }
+  if (a.op === 'kv-put') return { status: statusOf(await kvFetch(deps.fetch, { method: 'PUT', body: a.body })) };
+  if (a.op === 'lock') return { token: await deps.locks.take(a.name) };
+  if (a.op === 'unlock') {
+    deps.locks.release(a.token);
+    return {};
+  }
+  throw coded('UNKNOWN_OP');
+}
+
+/**
+ * Run one office_view call. deps (from the logic page):
+ *   hello(viewId, visible) → true for a view not seen before, false for one already there, null
+ *     when there is no room for another (it is not added); bye(viewId);
+ *   revs() → { rev, looksRev }; snapshot() → the snapshot, as the logic page broadcasts it;
+ *   open(target) → what a page on the channel gets back ({ ok: true } or { ok: false, error });
+ *   retry() → settles once the refresh is done;
+ *   fetch: the logic page's fetch (for /kv); locks: a ViewLocks.
+ * Returns { ok: true, result } (an MCP tool result) or { ok: false, errorCode, message }; never throws.
+ */
+export async function runViewTool(args, deps) {
+  const a = viewToolArgs(args);
+  if (a.error) return fail('INVALID_ARGS', a.error);
+  try {
+    return answer(await runOp(a, deps));
+  } catch (e) {
+    const code = e && e.code;
+    if (code === 'LOCK_TIMEOUT') return fail(code, `${KV_LOCK} stayed taken for ${LOCK_WAIT_MS / 1000} s; try again.`);
+    if (code === 'KV_FAILED') return fail(code, '/kv could not be reached.');
+    if (code === 'NO_ROOM') return fail('TOOL_FAILED', 'Too many offices are open at once; try again in a moment.');
+    return fail('TOOL_FAILED', 'Something went wrong in Office Buddies; please try again.');
+  }
+}
+
+// ── The /kv lock, held for a view ───────────────────────────────────────────────────────────
+
+/** A token for a lock held for a view: random, so one view cannot let go of another's. */
+function newToken() {
+  const c = typeof crypto !== 'undefined' && crypto && typeof crypto.getRandomValues === 'function' ? crypto : null;
+  if (c) return Array.from(c.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  return Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+
+/**
+ * The pages' /kv lock (kvstore.js), taken in the logic page for a view that cannot take Web Locks
+ * itself (the sidebar's view is on an origin of its own) and held until that view unlocks it. A
+ * view is not kept waiting more than 10 s (LOCK_TIMEOUT; a grant that comes after that is let go at
+ * once), and one that never unlocks (closed half-way) holds the other pages up 15 s at most. With
+ * no Web Locks here the token holds nothing, as the pages then write without a lock too (updateKv).
+ * opts: { locks, setTimeout, clearTimeout } (the logic page's, so tests can run the clock).
+ */
+export class ViewLocks {
+  constructor(opts = {}) {
+    this.locks = opts.locks && typeof opts.locks.request === 'function' ? opts.locks : null;
+    this.setTimeout = opts.setTimeout || ((f, ms) => setTimeout(f, ms));
+    this.clearTimeout = opts.clearTimeout || ((h) => clearTimeout(h));
+    this.held = new Map(); // token → let the lock go
+  }
+
+  /** Resolves with a token once the lock is held; rejects with code LOCK_TIMEOUT after 10 s. */
+  take(name) {
+    const token = newToken();
+    if (!this.locks) return Promise.resolve(token);
+    return new Promise((resolve, reject) => {
+      let waiting = true;
+      let timer = null;
+      const giveUp = (code) => {
+        if (!waiting) return;
+        waiting = false;
+        this.clearTimeout(timer);
+        reject(coded(code));
+      };
+      timer = this.setTimeout(() => giveUp('LOCK_TIMEOUT'), LOCK_WAIT_MS);
+      const granted = () => {
+        // Granted after the view was told it timed out: returning at once lets the lock go.
+        if (!waiting) return undefined;
+        waiting = false;
+        this.clearTimeout(timer);
+        return new Promise((letGo) => {
+          const auto = this.setTimeout(() => this.release(token), LOCK_HOLD_MS);
+          this.held.set(token, () => {
+            this.held.delete(token);
+            this.clearTimeout(auto);
+            letGo();
+          });
+          resolve(token);
+        });
+      };
+      try {
+        Promise.resolve(this.locks.request(name, granted)).catch(() => giveUp('LOCK_FAILED'));
+      } catch (_) {
+        giveUp('LOCK_FAILED');
+      }
+    });
+  }
+
+  /** Let a lock go. A token that holds nothing (unknown, or let go already) is fine. */
+  release(token) {
+    const letGo = this.held.get(token);
+    if (letGo) letGo();
+  }
+}

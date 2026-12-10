@@ -130,6 +130,3746 @@ function xmasOn(pref, date = new Date()) {
 return { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn };
 })();
 
+// ---- arrange.js ----
+const { MAX_ORDER, blockKey, validateOrder, mergeOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome } = (function () {
+// The owner's arrangement of the office: an order of blocks (buddy rooms, project areas, the
+// conversation area, other computers). The floor plan still wraps by window width; only the order
+// is the owner's. Since the three-tier layout (owner, 2026-12-07) a block moves only within its
+// own tier: buddy rooms on top, project areas below; the lounge in the middle is fixed. Pure
+// functions so they can be tested.
+//
+// Block keys never contain local paths or raw ids: rooms, projects and other computers are
+// stored as short hashes, so the saved order says nothing about the machine it came from.
+
+
+
+const MAX_ORDER = 100; // saved keys, including blocks that are away for now
+const KEY_RE = /^(?:[cpr]:[0-9a-z]{1,8}|lounge|standalone)$/;
+
+const h = (s) => (hashStr(String(s)) >>> 0).toString(36);
+
+/** The stable key of a team's block (or 'lounge'). */
+function blockKey(team) {
+  if (team === 'lounge') return 'lounge';
+  if (!team) return '';
+  if (team.kind === 'companion') return 'c:' + h(team.companionId || team.id);
+  if (team.kind === 'project') return 'p:' + h(team.path || team.id);
+  if (team.kind === 'remote') return 'r:' + h(team.deviceId || team.id);
+  if (team.kind === 'standalone') return 'standalone';
+  return '';
+}
+
+/** A saved order as loaded from storage: only well-formed keys, no repeats, bounded. */
+function validateOrder(x) {
+  if (!Array.isArray(x)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const k of x) {
+    if (typeof k !== 'string' || k.length > 16 || !KEY_RE.test(k) || seen.has(k)) continue;
+    if (k === 'lounge') continue; // saved before the lounge was fixed in the middle tier (2026-12-07)
+    seen.add(k);
+    out.push(k);
+    if (out.length >= MAX_ORDER) break;
+  }
+  return out;
+}
+
+/**
+ * The order to draw: blocks the owner placed keep the owner's order (it beats the automatic one,
+ * so a quiet project can stay on top); a block the owner never placed goes next to its neighbour
+ * in the automatic order, without moving the ones already placed. Keys of blocks that are away
+ * are skipped here and kept in the saved list.
+ */
+function mergeOrder(auto, saved) {
+  if (!saved || !saved.length) return auto.slice();
+  const present = new Set(auto);
+  const out = saved.filter((k) => present.has(k));
+  const placed = new Set(out);
+  for (let i = 0; i < auto.length; i++) {
+    const k = auto[i];
+    if (placed.has(k)) continue;
+    let at = -1;
+    for (let j = i - 1; j >= 0 && at < 0; j--) {
+      const p = out.indexOf(auto[j]);
+      if (p >= 0) at = p + 1;
+    }
+    if (at < 0) {
+      for (let j = i + 1; j < auto.length && at < 0; j++) {
+        const p = out.indexOf(auto[j]);
+        if (p >= 0) at = p;
+      }
+    }
+    out.splice(at < 0 ? out.length : at, 0, k);
+    placed.add(k);
+  }
+  return out;
+}
+
+/**
+ * The list to save after the owner moved something: the new order of what is on the floor, with
+ * the blocks that are away (a quiet project hidden for now, a computer that is off) kept right
+ * after the block they used to follow, so they come back to their place. At most MAX_ORDER keys;
+ * the oldest away blocks go first.
+ */
+function rememberOrder(current, oldSaved, max = MAX_ORDER) {
+  const present = new Set(current);
+  const out = current.slice();
+  let prev = null;
+  for (const k of oldSaved || []) {
+    if (present.has(k)) {
+      prev = k;
+      continue;
+    }
+    if (out.includes(k)) continue;
+    const at = prev ? out.indexOf(prev) + 1 : 0;
+    out.splice(at, 0, k);
+    prev = k;
+  }
+  while (out.length > max) {
+    let i = out.length - 1;
+    while (i >= 0 && present.has(out[i])) i--;
+    if (i < 0) break;
+    out.splice(i, 1);
+  }
+  return out.slice(0, max);
+}
+
+/** The tier of a block key: 'rooms' (buddy rooms, on top), 'teams' (everything below) or 'lounge'. */
+function tierOfKey(key) {
+  if (key === 'lounge') return 'lounge';
+  return typeof key === 'string' && key.startsWith('c:') ? 'rooms' : 'teams';
+}
+
+/** Where a block stands within its tier: { pos (1-based), n }. */
+function tierPosition(order, key) {
+  const tier = tierOfKey(key);
+  const list = (order || []).filter((k) => tierOfKey(k) === tier);
+  return { pos: list.indexOf(key) + 1, n: list.length, tier };
+}
+
+/**
+ * Move one key by `delta` places among the blocks of its own tier (keyboard: arrow keys, Home and
+ * End). Blocks of the other tier keep their places in the list.
+ */
+function moveInTier(order, key, delta) {
+  const tier = tierOfKey(key);
+  const at = [];
+  order.forEach((k, i) => {
+    if (tierOfKey(k) === tier) at.push(i);
+  });
+  const moved = moveBy(at.map((i) => order[i]), key, delta);
+  const out = order.slice();
+  at.forEach((i, j) => (out[i] = moved[j]));
+  return out;
+}
+
+/** Move one key by `delta` places (keyboard: arrow keys). */
+function moveBy(order, key, delta) {
+  const i = order.indexOf(key);
+  if (i < 0 || !delta) return order.slice();
+  const j = Math.max(0, Math.min(order.length - 1, i + delta));
+  const out = order.slice();
+  out.splice(i, 1);
+  out.splice(j, 0, key);
+  return out;
+}
+
+/** Move `key` right before (or after) `target` (drag and drop). */
+function moveNextTo(order, key, target, after) {
+  if (key === target || !order.includes(key) || !order.includes(target)) return order.slice();
+  const out = order.filter((k) => k !== key);
+  const t = out.indexOf(target);
+  out.splice(after ? t + 1 : t, 0, key);
+  return out;
+}
+
+/**
+ * Where a dragged block would land, for a point in tiles: next to the block under the point, or
+ * the nearest block when the point is in a corridor; the left or right half of that block decides
+ * before / after. Whether that puts it in the same row is up to the floor plan (blocks share a row
+ * when they fit); the page works that out and says so. Null over the dragged block itself.
+ * Over a block of the other tier, or over the lounge, nothing can land: { blocked, tier } says
+ * which tier the point is in, so the page can say why. Returns { key, after }.
+ */
+function dropTarget(zones, tx, ty, dragKey) {
+  const tier = tierOfKey(dragKey);
+  const all = (zones || []).filter((z) => z.key || z.kind === 'lounge');
+  if (!all.length) return null;
+  const tierOfZone = (z) => (z.key ? tierOfKey(z.key) : 'lounge');
+  const inside = all.find((b) => tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.h);
+  if (inside && tierOfZone(inside) !== tier) return { blocked: true, tier: tierOfZone(inside) };
+  if (!inside) {
+    // In a corridor: refused only within another tier's band (from its top row to its bottom row).
+    for (const t of ['rooms', 'lounge', 'teams']) {
+      if (t === tier) continue;
+      const band = all.filter((z) => tierOfZone(z) === t);
+      if (!band.length) continue;
+      const top = Math.min(...band.map((z) => z.y));
+      const bottom = Math.max(...band.map((z) => z.y + z.h));
+      if (ty >= top && ty < bottom) return { blocked: true, tier: t };
+    }
+  }
+  let z = inside;
+  if (!z) {
+    let best = Infinity;
+    for (const b of all) {
+      if (tierOfZone(b) !== tier) continue;
+      const dx = tx < b.x ? b.x - tx : tx > b.x + b.w ? tx - b.x - b.w : 0;
+      const dy = ty < b.y ? b.y - ty : ty > b.y + b.h ? ty - b.y - b.h : 0;
+      const d = dx * dx + dy * dy;
+      if (d < best) {
+        best = d;
+        z = b;
+      }
+    }
+  }
+  if (!z || z.key === dragKey) return null;
+  return { key: z.key, after: tx >= z.x + z.w / 2 };
+}
+
+/**
+ * Which row a moved block ends up in, relative to the block it was dropped next to, from the
+ * zones of the floor plan built with the new order: 'same', 'above' or 'below'.
+ */
+function rowOutcome(zones, key, target) {
+  const a = (zones || []).find((z) => z.key === key);
+  const b = (zones || []).find((z) => z.key === target);
+  if (!a || !b) return null;
+  return a.y === b.y ? 'same' : a.y < b.y ? 'above' : 'below';
+}
+
+return { MAX_ORDER, blockKey, validateOrder, mergeOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome };
+})();
+
+// ---- i18n.js ----
+const { resolveLang, makeT, hasString, LANGS, stringKeys } = (function () {
+// UI strings. The plugin language follows the Cindy host language (/app-context uiLocale);
+// languages we do not ship fall back to English.
+
+const STRINGS = {
+  'zh-CN': {
+    appTitle: 'Cindy 伙伴办公室',
+    teams: '团队',
+    companions: '伙伴',
+    busy: '在忙',
+    waiting: '等你处理',
+    errors: '出错',
+    off_errors: '{n} 出错',
+    off_errors_one: '{n} 出错',
+    off_waiting: '{n} 等你处理',
+    off_waiting_one: '{n} 等你处理',
+    done: '做完',
+    demo: '演示数据',
+    demoOn: '正在看演示数据',
+    realData: '真实数据',
+    xmas: '圣诞装饰',
+    openPlan: '开放式办公室',
+    legend: '图例',
+    openInCindy: '在 Cindy 里打开',
+    close: '关闭',
+    status_running: '工作中',
+    status_awaiting: '等你处理',
+    status_error: '出错了',
+    status_done: '做完了',
+    status_unread: '有新回复',
+    status_idle: '空闲',
+    status_offline: '离线',
+    kind_companion: '伙伴',
+    kind_task: '项目任务',
+    kind_session: '对话',
+    kind_worker: '专家',
+    team_companion: '{name} 的房间',
+    team_companion_open: '{name} 的工位',
+    team_project: '{name}',
+    team_standalone: '独立对话',
+    team_remote: '{name}（其他电脑）',
+    lounge: '休息区',
+    phase_thinking: '思考',
+    phase_replying: '写回复',
+    'phase_reading-file': '读文件',
+    'phase_saving-file': '写文件',
+    phase_searching: '搜索',
+    'phase_searching-files': '找文件',
+    'phase_reading-web': '看网页',
+    phase_testing: '跑测试',
+    phase_checking: '做检查',
+    phase_compacting: '整理上下文',
+    phase_processing: '处理中',
+    field_status: '状态',
+    field_doing: '在做',
+    field_since: '已持续',
+    field_last: '最近动静',
+    field_team: '所在',
+    field_device: '电脑',
+    field_engine: '引擎',
+    field_requests: '等你处理的请求',
+    field_reply: '最后一条回复',
+    field_specialists: '专家',
+    field_chats: 'IM 会话',
+    more_n: '还有 {n} 位',
+    field_error: '出错原因',
+    field_waiting: '已等',
+    field_delegated: '派出去的任务',
+    field_helping: '协助',
+    field_project: '项目',
+    usage_limit: '撞到用量上限',
+    inferred: '（按最近的工具调用推断）',
+    hc_waited: '已等 {d}',
+    req_question: '提问',
+    req_permission: '工具确认',
+    req_plan: '计划审阅',
+    req_other: 'Cindy 确认',
+    untitled: '未命名任务',
+    noData: '还没有人上班。',
+    loading: '正在叫醒办公室…',
+    permissionDenied: '没有拿到查看权限。可以在插件详情页重新确认后再打开。',
+    unsupported: '当前 Cindy 版本不支持这项查看能力。',
+    partial: '部分数据暂时读不到：{what}',
+    hostDown: '连不上插件后台，正在重试…',
+    more: '还有 {n} 位',
+    hiddenTeams: '已隐藏 {n} 个安静的项目（超过 6 小时没动静）',
+    showQuiet: '显示出来',
+    hideQuiet: '隐藏安静的项目',
+    more: '更多',
+    menu_on: '开',
+    menu_off: '关',
+    menu_arrangeDone: '完成整理',
+    arrange: '整理布局',
+    arrangeBar: '拖动伙伴或区域调整位置，各在自己那一段里',
+    arrangeKeys: '也可以按 Tab 选中一块，用方向键移动',
+    arrangeDone: '完成',
+    arrangeReset: '恢复自动排列',
+    arrangeOn: '整理布局：拖动伙伴或项目区调整位置，各在自己那一段里，休息区固定在中间。也可以按 Tab 选中一块，用方向键移动，按 Enter 完成。',
+    arrangeOff: '已退出整理布局',
+    arrangeSelected: '已选中{name}，{tier}里第 {pos} 个，共 {n} 个',
+    arrangeMoved: '{name}现在是{tier}里第 {pos} 个，共 {n} 个',
+    arrangeBlocked_rooms: '伙伴只能在上面这一段里调整',
+    arrangeBlocked_teams: '项目区只能在下面这一段里调整',
+    tier_rooms: '伙伴',
+    tier_teams: '项目区',
+    arrangeResetDone: '已恢复自动排列',
+    tip_hideQuiet: '打开后，6 小时以上没动静的项目和空工位不显示。',
+    tip_library: '你传过的形象和插件自带的形象都在这里：看谁在用，改名，删除。',
+    tip_now_looks: '现在：{n} 个形象',
+    tip_now_looks_one: '现在：{n} 个形象',
+    tip_click_library: '点一下：打开形象库',
+    tip_now_allShown: '现在：全部显示',
+    tip_now_hidden: '现在：已隐藏 {n} 个项目',
+    tip_now_hiddenNone: '现在：已打开，暂时没有要隐藏的项目',
+    tip_click_hideQuiet: '点一下：把它们隐藏起来',
+    tip_click_showQuiet: '点一下：全部显示',
+    tip_xmas: '红色圣诞帽、彩灯花环、大圣诞树和礼物、壁炉袜子、外墙上的积雪，只在 12 月出现。',
+    tip_openPlan: '默认的样式：不分房间，整层是一个大开间。北墙整面是玻璃窗，窗外的天色跟着时间变；伙伴们三人一张木桌坐在窗下，中间是休息区，下面每个项目坐三人连排的桌子，空地上放些花草、饮水机和游戏机。关掉就是每位伙伴一间房，选过会记住。',
+    tip_now_openPlan: '现在：开放式',
+    tip_now_rooms: '现在：每位伙伴一间房',
+    tip_click_rooms: '点一下：换成每位伙伴一间房',
+    tip_click_openPlan: '点一下：换成开放式',
+    news_openPlan_title: '新样式：开放式办公室',
+    news_openPlan_open: '现在默认是整层一个大开间：北墙整面是玻璃窗，伙伴们三人一张木桌坐在窗下，项目坐连排的工位。想换回每位伙伴一间房，点上面的「更多」，再点「开放式办公室」，选过会记住。',
+    news_openPlan_rooms: '新加了开放式办公室：整层一个大开间，北墙整面是玻璃窗，伙伴们三人一张木桌坐在窗下，项目坐连排的工位。点上面的「更多」，再点「开放式办公室」就能换过去，随时能换回来。',
+    news_ok: '知道了',
+    tip_now_on: '现在：开',
+    tip_now_off: '现在：关',
+    tip_click_off: '点一下：关掉',
+    tip_click_on: '点一下：打开',
+    tip_demo: '换成内置的假伙伴和假项目看效果，不影响真实任务。',
+    tip_now_live: '现在：真实数据',
+    tip_now_demo: '现在：演示数据',
+    tip_click_demo: '点一下：换成演示数据，再点一下切回来',
+    tip_click_live: '点一下：切回真实数据',
+    tip_arrange: '拖动伙伴或项目区调整位置，各在自己那一段里，位置会记住。休息区固定在中间。',
+    tip_now_autoOrder: '现在：自动排列（等你的在前，安静的在后）',
+    tip_now_ownOrder: '现在：按你排的顺序',
+    tip_now_arranging: '现在：正在整理',
+    tip_click_arrange: '点一下：开始整理',
+    tip_click_arrangeDone: '点一下：完成整理',
+    status_quiet: '安静',
+    openFailed: '没能打开：{why}',
+    retry: '重新读取',
+    demoNoOpen: '这是演示数据，不会打开真实对话。关掉「演示数据」后再试。',
+    tipb_waiting: '在等你回答、批准或确认的人：伙伴，以及项目和对话里的任务。',
+    tipb_errors: '出错卡住、需要你看一眼的人。',
+    tipb_busy: '正在工作的人，包括伙伴、任务和专家（子 agent）。',
+    tipb_done: '最近做完、头顶还挂着 ✓ 的人（做完后 30 分钟内）。',
+    tipb_teams: '画在办公室里的项目团队（包括最近 7 天只剩空工位的）、独立对话区和其他电脑。',
+    tipb_companions: '你的伙伴，在办公室最上面一层。',
+    tip_now_people: '现在：{n} 位',
+    tip_now_teams: '现在：{n} 个',
+    tip_click_waiting: '点一下：依次跳到在等你的人',
+    tip_click_errors: '点一下：依次跳到出错的人',
+    tip_click_busy: '点一下：依次跳到在忙的人',
+    tip_click_done: '点一下：依次跳到做完的人',
+    tip_click_nobody: '现在没有这样的人，点了不会跳转',
+    helpers_of: '{name} 的专家',
+    helpers_n: '{n} 位',
+    helpers_click: '点一下在侧栏查看，可打开被帮的那段对话',
+    helpers_sr: '{n} 位专家在帮忙',
+    arrangeSameRow: '放在同一排',
+    arrangeRowAbove: '放到上一排',
+    arrangeRowBelow: '放到下一排',
+    arrangeRowMates: '，和{names}在同一排',
+    source_companions: '伙伴',
+    source_projects: '项目任务',
+    source_project: '某个项目',
+    source_sessions: '其他会话',
+    via: '{name}派的',
+    sentTag: '{name}派',
+    in_workspace: '在 {name} 的工作区',
+    activity_coffee: '喝咖啡',
+    activity_tea: '泡茶',
+    activity_fire: '烤火',
+    activity_books: '看书',
+    activity_arcade: '打电玩',
+    activity_music: '听唱片',
+    activity_fish: '看鱼',
+    activity_snack: '买零食',
+    activity_chat: '闲聊',
+    activity_daydream: '发呆',
+    activity_cat: '撸猫',
+    activity_foosball: '踢桌上足球',
+    activity_chess: '下棋',
+    activity_nap: '打盹',
+    activity_guitar: '弹吉他',
+    on_break: '在{what}',
+    lounge_games: '游戏角',
+    lounge_tea: '茶室',
+    cat_meow: '喵～',
+    lang: '界面语言',
+    langName: '中文',
+    langShort: '中',
+    langOther: 'English',
+    langChanged: '界面语言：{name}',
+    tip_lang: '切换界面文字：中文或英文。会记住你的选择；没选过时跟随 Cindy 的语言。',
+    tip_now_lang: '现在：{name}',
+    tip_click_lang: '点一下：换成 {name}',
+    a11y_canvas: '伙伴办公室画面',
+    a11y_staff: '办公室里的人',
+    a11y_summary: '概况',
+    a11y_close: '关闭',
+    // The custom look window (换形象): the owner's own character, redrawn by an image AI, as a buddy,
+    // or as everyone in an area (a project, the standalone conversations, another computer, a buddy's
+    // own conversations), now and later.
+    custom_open: '换形象',
+    custom_title: '给 {name} 换形象',
+    custom_title_project: '给「{name}」项目换形象',
+    custom_title_standalone: '给独立对话换形象',
+    custom_title_remote: '给「{name}」上的会话换形象',
+    custom_title_buddyArea: '给 {name} 开的对话换形象',
+    custom_who_project: '这个项目里的所有人都会换成这个形象，以后新来的任务和来帮忙的专家也一样。',
+    custom_who_standalone: '所有独立对话都会换成这个形象，以后新开的对话和来帮忙的专家也一样。',
+    custom_who_remote: '这台电脑上的所有会话都会换成这个形象，以后新开的会话和来帮忙的专家也一样。',
+    custom_who_buddyArea: '{name} 开的所有对话都会换成这个形象，以后新开的对话和来帮忙的专家也一样；{name} 自己的形象不变。',
+    custom_intro: '用你自己的卡通角色当 {name} 的小人：让图像 AI 照着模板画好，再把图传回来。图片只在这台电脑上转换，不会传出去，也不保存，只把转换出的小人放进形象库。',
+    custom_intro_area: '用你自己的卡通角色当这里的小人：让图像 AI 照着模板画好，再把图传回来。图片只在这台电脑上转换，不会传出去，也不保存，只把转换出的小人放进形象库。',
+    custom_step1: '让 AI 画',
+    custom_step2: '上传 AI 画好的图',
+    custom_step3: '检查结果',
+    custom_kind: '画几个',
+    custom_kind_three: '三视图（3 个，最少）',
+    custom_kind_full: '全套动作（28 个）',
+    custom_kindHint_three: '正面、背面和朝左的侧面，其他姿势由这三个自动生成。',
+    custom_kindHint_full: '每个姿势都由 AI 画，走路、坐着、打盹都更像你的角色。',
+    custom_template_alt: '模板：{n} 个姿势的像素小人，品红色背景',
+    custom_templateHint: '把这张图和你的角色图一起拖到 AI 的对话框里，或截图发给它',
+    custom_promptLabel: '提示词',
+    custom_copy: '复制提示词',
+    custom_copied: '已复制',
+    custom_copyKeys: '按 {keys} 复制',
+    custom_advice: '角色身上有品红色的话，把提示词里的背景改成纯绿色 #00FF00',
+    custom_drop: '把 AI 画好的图拖到这里，或直接粘贴',
+    custom_pick: '选择图片',
+    custom_file: '图片：{name}',
+    custom_empty: '选一个形象或传上图片后，在这里看它在办公室里的样子',
+    custom_working: '正在读取和转换图片…',
+    custom_ready: '转换好了，下面是在办公室里的样子',
+    custom_failed: '这张图用不了',
+    custom_seen_three: '认出了三视图',
+    custom_seen_full: '认出了全套 28 个动作',
+    custom_preview: '在办公室里的样子',
+    custom_save: '保存',
+    custom_saving: '正在保存…',
+    custom_cancel: '取消',
+    custom_restore: '恢复默认形象',
+    custom_restoring: '正在恢复…',
+    custom_saved: '{name} 换上了新形象',
+    custom_saved_project: '「{name}」项目换上了新形象',
+    custom_saved_standalone: '独立对话换上了新形象',
+    custom_saved_remote: '「{name}」上的会话换上了新形象',
+    custom_saved_buddyArea: '{name} 开的对话换上了新形象',
+    custom_restored: '{name} 恢复了默认形象',
+    custom_restored_project: '「{name}」项目恢复了默认形象',
+    custom_restored_standalone: '独立对话恢复了默认形象',
+    custom_restored_remote: '「{name}」上的会话恢复了默认形象',
+    custom_restored_buddyArea: '{name} 开的对话恢复了默认形象',
+    custom_saveFailed: '没能保存，请再试一次',
+    custom_lib_title: '形象库',
+    custom_put_title: '直接换上',
+    custom_put_hint: '选一个，再点「换上」',
+    custom_cindy_title: '让 Cindy 画一个新的',
+    custom_cindy_step1: '新开一个 Cindy 对话',
+    custom_cindy_step2: '附上你的角色图',
+    custom_cindy_step3: '把这段话发过去',
+    custom_cindy_label: '发给 Cindy 的话',
+    custom_cindy_after: 'Cindy 会先画好、把效果给你看，问你要不要换上，你同意后才换（换的时候还会弹一次确认）。',
+    custom_copyMessage: '复制这段话',
+    custom_ask_cindy: '用「伙伴办公室」给「{target}」换形象：我附上了我的角色图。请先用 look_template 取模板图，照模板把我的角色画成像素小人，再用 check_look 检查并把效果图给我看；我说可以之后，再用 set_look 换上。',
+    custom_manual_title: '已经有画好的图？',
+    custom_manual_hint: '传上来在这台电脑上转换；也可以照模板自己找图像 AI 画。',
+    custom_gallery_hint: '给某人换上：点他，再点「换形象」',
+    custom_lib_usedBy: '在用：{who}',
+    custom_lib_unused: '没人在用',
+    custom_lib_rename: '给「{name}」改名',
+    custom_lib_nameLabel: '形象的名字',
+    custom_lib_renameFailed: '没能改名，请再试一次',
+    custom_lib_renamed: '改名为「{name}」',
+    custom_lib_used: '已用 {used} / {max} KB',
+    custom_lib_builtin: '自带',
+    custom_lib_kind_three: '三视图',
+    custom_lib_kind_full: '全套',
+    custom_lib_current: '正在用',
+    custom_lib_unnamed: '未命名',
+    custom_lib_empty: '让 Cindy 画的、自己传的形象都会放进形象库，下次直接选。',
+    custom_lib_delete: '删除「{name}」',
+    custom_lib_confirm: '删除「{name}」？删掉后找不回来。',
+    custom_lib_deleteYes: '删除',
+    custom_lib_deleting: '正在删除…',
+    custom_lib_deleted: '删掉了「{name}」',
+    custom_lib_deleteFailed: '没能删除，请再试一次',
+    custom_lib_inUse: '「{name}」正在被 {who} 使用，删不了。先给他们换一个形象或恢复默认形象，再删除。',
+    custom_lib_ok: '知道了',
+    custom_lib_gone: '这个形象已经不在形象库里了',
+    custom_owner_project: '「{name}」项目',
+    custom_owner_standalone: '独立对话',
+    custom_owner_remote: '「{name}」上的会话',
+    custom_owner_buddyArea: '{name} 开的对话',
+    custom_owner_other: '{n} 个现在不在办公室里的伙伴或区域',
+    custom_owner_other_one: '{n} 个现在不在办公室里的伙伴或区域',
+    custom_picked: '「{name}」在办公室里的样子',
+    custom_pickedNow: '现在用的就是「{name}」',
+    custom_putOn: '换上',
+    custom_puttingOn: '正在换上…',
+    custom_name_label: '给这个形象起个名字（可选）',
+    custom_name_default: '我的形象 {n}',
+    custom_tool_buddyArea: '{name} 开的对话',
+    custom_tool_standalone: '独立对话',
+    custom_tool_scope_buddy: '伙伴',
+    custom_tool_scope_buddyArea: '伙伴开的对话',
+    custom_tool_scope_project: '项目',
+    custom_tool_scope_standalone: '独立对话',
+    custom_tool_scope_remote: '其他电脑',
+    custom_tool_needTarget: '请在 target 里写要给谁换形象：伙伴的名字、项目名、「独立对话」、其他电脑的名字，或「某某开的对话」。',
+    custom_tool_noData: '现在读不到伙伴和项目列表（可能还没授权伙伴办公室读取），请先在 Cindy 里打开一次伙伴办公室再试。',
+    custom_tool_notFound: '办公室里没有「{target}」。可以换形象的有：{list}。请用其中一个名字再调用。',
+    custom_tool_ambiguous: '「{target}」对得上好几个：{list}。请问清用户是哪一个，用完整名字（可加「项目」或「开的对话」）再调用。',
+    custom_tool_noMedia: '模板图没能存进媒体库（{reason}），请稍后再试。',
+    custom_tool_next: '下一步：用图像工具（比如 Art 的 edit_image）把两张图一起交给 AI，图 1 是用户的角色图，图 2 是这张模板图，提示词用 prompt；画好后先调用 check_look（target 仍写「{target}」，把画好的图放进 ghost_call 的 attachments）检查并把效果图给用户看，问用户要不要换上；用户同意后再调用 set_look（同样的 target，附上同一张图，可用 name 给它起名，存进形象库）。如果用户要的是 saved_looks 里已有的形象，不用画，直接调用 set_look 并传 look=它的名字。set_look 每次都会请用户确认。',
+    custom_tool_noPicture: '没有收到画好的图：把图放进 ghost_call 顶层的 attachments 再调用 set_look。',
+    custom_tool_rejected: '这张图用不了：{reasons}。图没有换上，办公室没有变化。请照模板重画（三个小人分开、纯品红背景、照模板排列）后再调用 set_look。',
+    custom_tool_saved: '「{target}」换上了新形象，打开着的伙伴办公室已经更新。',
+    custom_tool_savedAs: '「{target}」换上了新形象，打开着的伙伴办公室已经更新。这个形象在形象库里叫「{look}」，以后可以直接换给别人（set_look 的 look 传这个名字）。',
+    custom_tool_restored: '「{target}」恢复了默认形象。',
+    custom_tool_reused: '「{target}」换上了形象库里的「{look}」，打开着的伙伴办公室已经更新。',
+    custom_tool_checked: '这张图可以用，上面是「{target}」换上后的样子（还没有换上）。请把效果图给用户看，问用户要不要换上；用户同意后调用 set_look，附上同一张图。',
+    custom_tool_lookNotFound: '形象库里没有「{look}」。现在有：{list}。请用其中一个名字，或者给一张新画好的图。',
+    custom_tool_lookAmbiguous: '「{look}」对得上好几个形象：{list}。请问清用户是哪一个，用完整名字再调用。',
+    custom_tool_builtIn: '自带',
+    custom_tool_kind_three: '三视图',
+    custom_tool_kind_full: '全套动作',
+    custom_budget: '形象库已经满了：一共 {used} KB，上限 {max} KB。删掉几个不用的形象再试',
+    custom_lookTooBig: '这个形象太大了，存不下（要 {need} KB，上限 {max} KB）。可以改用三视图，或请 AI 画得简单些',
+    custom_err_unreadable: '读不出这张图片，请换 PNG、JPG 或 WebP',
+    custom_err_fileTooBig: '文件太大了，不能超过 20 MB',
+    custom_err_tooBig: '图片太大了（{width}×{height}），边长不能超过 {max} 像素',
+    custom_err_background: '找不到背景：请让 AI 用纯色背景（推荐品红 #FF00FF）或透明背景',
+    custom_err_count: '要正好 3 个小人，现在找到 {found} 个（小人之间要分开）',
+    custom_err_rows: '要 4 排，每排 8、5、7、8 个小人，现在每排是 {found}',
+    custom_err_tiny: '小人太小了，请让 AI 画大一点',
+    custom_warn_extra: '多出 {ignored} 个小人，已忽略',
+    custom_warn_extra_one: '多出 {ignored} 个小人，已忽略',
+    custom_warn_edge: '有小人贴着图片边缘，可能被裁掉了一块',
+    custom_warn_heights: '三个方向的小人高矮不一，已各自缩放',
+    custom_warn_shrunk: '有 {n} 个姿势太大，已缩小',
+    custom_warn_shrunk_one: '有 {n} 个姿势太大，已缩小',
+    custom_warn_notPixel: '这张不太像像素画（颜色很多），已自动转换，可能偏糊',
+    custom_warn_clipped: '有 {n} 个姿势超出了格子，超出部分被裁掉',
+    custom_warn_clipped_one: '有 {n} 个姿势超出了格子，超出部分被裁掉',
+    custom_prompt_three: '图 1 是我的角色，图 2 是像素小人模板。把图 1 的角色画成游戏里的像素小人，版式和图 2 完全一样：一排三个站着的全身像，依次是正面、背面、朝左的侧面，顺序、大小、比例和姿势都照图 2。保留图 1 角色的发型、脸、颜色、衣服和配饰。像素画：大方块像素、硬边、平涂颜色、1 像素深色描边，不要渐变、抗锯齿和阴影。每个小人大约 24 像素宽、36 像素高，三个小人之间留开空隙。背景用纯品红色 #FF00FF，除此之外什么都不要：没有地面、文字和网格线。',
+    custom_prompt_full: '图 1 是我的角色，图 2 是像素小人动作模板：4 排共 28 个姿势（每排 8、5、7、8 个）。把图 1 的角色画成游戏里的像素小人，版式和图 2 完全一样：同样的 28 个姿势，排数、顺序、大小和比例都照图 2。第 1 排：面朝前走路（4 步），坐在桌前打字（4）。第 2 排：坐在沙发上，举手聊天（2），在沙发上打盹，睡着。第 3 排：背对着走路（3），背对着坐在桌前（3），伸手够东西。第 4 排：朝左走路（3），坐在凳子上，聊天（2），蹲下（2）。每个姿势里角色的发型、脸、颜色、衣服和配饰都和图 1 一样。像素画：大方块像素、硬边、平涂颜色、1 像素深色描边，不要渐变、抗锯齿和阴影。每个小人之间都留开空隙。背景用纯品红色 #FF00FF，除此之外什么都不要：没有家具、地面、文字和网格线。',
+  },
+  en: {
+    appTitle: 'Cindy Office Buddies',
+    teams: 'Teams',
+    companions: 'Buddies',
+    busy: 'Busy',
+    waiting: 'Need you',
+    errors: 'Errors',
+    off_errors: '{n} errors',
+    off_errors_one: '{n} error',
+    off_waiting: '{n} need you',
+    off_waiting_one: '{n} needs you',
+    done: 'Done',
+    demo: 'Demo data',
+    demoOn: 'Showing demo data',
+    realData: 'Live data',
+    xmas: 'Holiday decor',
+    openPlan: 'Open plan',
+    legend: 'Legend',
+    openInCindy: 'Open in Cindy',
+    close: 'Close',
+    status_running: 'Working',
+    status_awaiting: 'Needs you',
+    status_error: 'Error',
+    status_done: 'Done',
+    status_unread: 'New reply',
+    status_idle: 'Idle',
+    status_offline: 'Offline',
+    kind_companion: 'Buddy',
+    kind_task: 'Project task',
+    kind_session: 'Conversation',
+    kind_worker: 'Specialist',
+    team_companion: "{name}'s room",
+    team_companion_open: "{name}'s desk",
+    team_project: '{name}',
+    team_standalone: 'Conversations',
+    team_remote: '{name} (other computer)',
+    lounge: 'Lounge',
+    phase_thinking: 'Thinking',
+    phase_replying: 'Writing a reply',
+    'phase_reading-file': 'Reading files',
+    'phase_saving-file': 'Editing files',
+    phase_searching: 'Searching',
+    'phase_searching-files': 'Finding files',
+    'phase_reading-web': 'Reading the web',
+    phase_testing: 'Running tests',
+    phase_checking: 'Checking',
+    phase_compacting: 'Tidying context',
+    phase_processing: 'Processing',
+    field_status: 'Status',
+    field_doing: 'Doing',
+    field_since: 'For',
+    field_last: 'Last activity',
+    field_team: 'Where',
+    field_device: 'Computer',
+    field_engine: 'Engine',
+    field_requests: 'Waiting for you',
+    field_reply: 'Last reply',
+    field_specialists: 'Specialists',
+    field_chats: 'Chats',
+    more_n: '+{n} more',
+    field_error: 'Error',
+    field_waiting: 'Waiting for',
+    field_delegated: 'Tasks sent out',
+    field_helping: 'Helping',
+    field_project: 'Project',
+    usage_limit: 'Hit the usage limit',
+    inferred: '(inferred from the latest tool call)',
+    hc_waited: 'waiting {d}',
+    req_question: 'Question',
+    req_permission: 'Tool approval',
+    req_plan: 'Plan review',
+    req_other: 'Cindy confirmation',
+    untitled: 'Untitled task',
+    noData: 'Nobody is in yet.',
+    loading: 'Waking up the office…',
+    permissionDenied: 'Viewing permission was not granted. Re-confirm it on the plugin details page, then reopen.',
+    unsupported: 'This Cindy version does not support this view.',
+    partial: 'Some data is unavailable right now: {what}',
+    hostDown: 'Cannot reach the plugin backend; retrying…',
+    more: '+{n} more',
+    hiddenTeams: '{n} quiet projects hidden (no activity for over 6 hours)',
+    showQuiet: 'Show them',
+    hideQuiet: 'Hide quiet projects',
+    more: 'More',
+    menu_on: 'On',
+    menu_off: 'Off',
+    menu_arrangeDone: 'Finish arranging',
+    arrange: 'Arrange',
+    arrangeBar: 'Drag buddies or areas to move them, each within its band',
+    arrangeKeys: 'Or press Tab to pick one and use the arrow keys',
+    arrangeDone: 'Done',
+    arrangeReset: 'Back to automatic order',
+    arrangeOn: 'Arrange: drag buddies or project areas to move them, each within its own band; the lounge stays in the middle. Or press Tab to pick one, move it with the arrow keys and press Enter when done.',
+    arrangeOff: 'Arranging finished',
+    arrangeSelected: '{name} picked, {pos} of {n} {tier}',
+    arrangeMoved: '{name} is now {pos} of {n} {tier}',
+    arrangeBlocked_rooms: 'Buddies stay in the top band',
+    arrangeBlocked_teams: 'Project areas stay in the bottom band',
+    tier_rooms: 'buddies',
+    tier_teams: 'project areas',
+    arrangeResetDone: 'Back to the automatic order',
+    tip_hideQuiet: 'When on, projects and empty desks with no activity for over 6 hours are not shown.',
+    tip_library: 'The looks you have uploaded and the ones that come with the plugin: who wears each, rename, delete.',
+    tip_now_looks: 'Now: {n} looks',
+    tip_now_looks_one: 'Now: {n} look',
+    tip_click_library: 'Click: open the look library',
+    tip_now_allShown: 'Now: showing everything',
+    tip_now_hidden: 'Now: {n} projects hidden',
+    tip_now_hiddenNone: 'Now: on, nothing to hide at the moment',
+    tip_click_hideQuiet: 'Click: hide them',
+    tip_click_showQuiet: 'Click: show everything',
+    tip_xmas: 'Red Santa hats, garlands with lights, a big tree with presents, stockings by the fire and snow on the outer walls. December only.',
+    tip_openPlan: "The default: one big open floor instead of rooms. The north wall is glass from end to end, the sky outside following the time of day; buddies at wooden desks for three under the windows, the lounges in the middle, projects below at shared desks for three, with a few plants, water coolers and games in the free space. Off: a room for each buddy; your choice is remembered.",
+    tip_now_openPlan: 'Now: open plan',
+    tip_now_rooms: 'Now: a room for each buddy',
+    tip_click_rooms: 'Click: a room for each buddy',
+    tip_click_openPlan: 'Click: switch to the open plan',
+    news_openPlan_title: 'New: the open plan',
+    news_openPlan_open: 'The office is now one big open floor by default: a glass north wall, buddies at wooden desks for three under the windows, projects at shared desks. To go back to a room for each buddy, click More above, then Open plan; your choice is remembered.',
+    news_openPlan_rooms: 'There is a new open plan: one big open floor, a glass north wall, buddies at wooden desks for three under the windows, projects at shared desks. Click More above, then Open plan, to try it; you can switch back any time.',
+    news_ok: 'Got it',
+    tip_now_on: 'Now: on',
+    tip_now_off: 'Now: off',
+    tip_click_off: 'Click: turn off',
+    tip_click_on: 'Click: turn on',
+    tip_demo: 'Swap in built-in sample buddies and projects to see how it looks. Your real tasks are not affected.',
+    tip_now_live: 'Now: real data',
+    tip_now_demo: 'Now: demo data',
+    tip_click_demo: 'Click: switch to demo data (click again to come back)',
+    tip_click_live: 'Click: back to real data',
+    tip_arrange: 'Drag buddies or project areas to move them, each within its own band. The order is remembered; the lounge stays in the middle.',
+    tip_now_autoOrder: 'Now: automatic order (waiting first, quiet last)',
+    tip_now_ownOrder: 'Now: your order',
+    tip_now_arranging: 'Now: arranging',
+    tip_click_arrange: 'Click: start arranging',
+    tip_click_arrangeDone: 'Click: done',
+    status_quiet: 'Quiet',
+    openFailed: 'Could not open: {why}',
+    retry: 'Try again',
+    demoNoOpen: 'This is demo data, so nothing opens. Turn off Demo data and try again.',
+    tipb_waiting: 'People waiting for your answer, approval or confirmation: buddies, and tasks in projects and conversations.',
+    tipb_errors: 'People stuck on an error who need a look from you.',
+    tipb_busy: 'People working right now: buddies, tasks and specialists (sub-agents).',
+    tipb_done: 'People who finished recently and still show a ✓ (for 30 minutes after finishing).',
+    tipb_teams: 'Project teams on the floor (including ones with only empty desks from the last 7 days), the conversations area and other computers.',
+    tipb_companions: 'Your buddies, along the top of the office.',
+    tip_now_people: 'Now: {n}',
+    tip_now_teams: 'Now: {n}',
+    tip_click_waiting: 'Click: jump to each person waiting for you, in turn',
+    tip_click_errors: 'Click: jump to each person with an error, in turn',
+    tip_click_busy: 'Click: jump to each person working, in turn',
+    tip_click_done: 'Click: jump to each person who finished, in turn',
+    tip_click_nobody: 'Nobody right now, so a click does nothing',
+    helpers_of: "{name}'s specialists",
+    helpers_n: '{n}',
+    helpers_click: 'Click for details; you can open the conversation they help with',
+    helpers_sr: '{n} specialists helping',
+    arrangeSameRow: 'Same row',
+    arrangeRowAbove: 'Goes to the row above',
+    arrangeRowBelow: 'Goes to the row below',
+    arrangeRowMates: ', in a row with {names}',
+    source_companions: 'buddies',
+    source_projects: 'project tasks',
+    source_project: 'a project',
+    source_sessions: 'other conversations',
+    via: 'Sent by {name}',
+    sentTag: 'by {name}',
+    in_workspace: "In {name}'s workspace",
+    activity_coffee: 'having a coffee',
+    activity_tea: 'making tea',
+    activity_fire: 'warming up by the fire',
+    activity_books: 'reading',
+    activity_arcade: 'playing video games',
+    activity_music: 'listening to records',
+    activity_fish: 'watching the fish',
+    activity_snack: 'grabbing a snack',
+    activity_chat: 'chatting',
+    activity_daydream: 'daydreaming',
+    activity_cat: 'petting the cat',
+    activity_foosball: 'playing foosball',
+    activity_chess: 'playing Go',
+    activity_nap: 'taking a nap',
+    activity_guitar: 'playing the guitar',
+    on_break: '{what}',
+    lounge_games: 'Game corner',
+    lounge_tea: 'Tea room',
+    cat_meow: 'Meow!',
+    lang: 'Language',
+    langName: 'English',
+    langShort: 'EN',
+    langOther: '中文',
+    langChanged: 'Language: {name}',
+    tip_lang: "Switch the interface between Chinese and English. Your choice is remembered; until you choose, it follows Cindy's language.",
+    tip_now_lang: 'Now: {name}',
+    tip_click_lang: 'Click: switch to {name}',
+    a11y_canvas: 'Office Buddies view',
+    a11y_staff: 'People in the office',
+    a11y_summary: 'Summary',
+    a11y_close: 'Close',
+    custom_open: 'Custom look',
+    custom_title: 'Custom look for {name}',
+    custom_title_project: 'Custom look for the {name} project',
+    custom_title_standalone: 'Custom look for standalone conversations',
+    custom_title_remote: 'Custom look for conversations on {name}',
+    custom_title_buddyArea: "Custom look for {name}'s conversations",
+    custom_who_project: 'Everyone in this project wears it, including tasks that start later and the specialists who help.',
+    custom_who_standalone: 'All standalone conversations wear it, including ones that start later and the specialists who help.',
+    custom_who_remote: 'All conversations on this computer wear it, including ones that start later and the specialists who help.',
+    custom_who_buddyArea: "All of {name}'s conversations wear it, including ones that start later and the specialists who help; {name} keeps their own look.",
+    custom_intro: 'Use your own cartoon character as {name}: have an image AI redraw it from the template, then upload the result. The picture is converted on this computer; it is neither sent anywhere nor kept, only the little person made from it, which goes into the look library.',
+    custom_intro_area: 'Use your own cartoon character for everyone here: have an image AI redraw it from the template, then upload the result. The picture is converted on this computer; it is neither sent anywhere nor kept, only the little person made from it, which goes into the look library.',
+    custom_step1: 'Ask an image AI',
+    custom_step2: "Upload the AI's picture",
+    custom_step3: 'Check',
+    custom_kind: 'How many to draw',
+    custom_kind_three: 'Three views (minimum)',
+    custom_kind_full: 'Full set (28 poses)',
+    custom_kindHint_three: 'Front, back and facing left; the other poses are made from these three.',
+    custom_kindHint_full: 'The AI draws every pose, so walking, sitting and napping look more like your character.',
+    custom_template_alt: 'Template: a pixel sprite in {n} poses on a magenta background',
+    custom_templateHint: 'Drag this picture and your character into the AI chat, or send a screenshot',
+    custom_promptLabel: 'Prompt',
+    custom_copy: 'Copy prompt',
+    custom_copied: 'Copied',
+    custom_copyKeys: 'Press {keys} to copy',
+    custom_advice: 'If your character has magenta in it, change the background in the prompt to pure green #00FF00',
+    custom_drop: "Drop the AI's picture here, or paste it",
+    custom_pick: 'Choose picture',
+    custom_file: 'Picture: {name}',
+    custom_empty: 'Pick a look or upload a picture to see how it looks in the office',
+    custom_working: 'Reading and converting the picture…',
+    custom_ready: 'Converted. This is how it looks in the office:',
+    custom_failed: "This picture can't be used",
+    custom_seen_three: 'Recognised: three views',
+    custom_seen_full: 'Recognised: the full set of 28 poses',
+    custom_preview: 'How it looks in the office',
+    custom_save: 'Save',
+    custom_saving: 'Saving…',
+    custom_cancel: 'Cancel',
+    custom_restore: 'Restore default look',
+    custom_restoring: 'Restoring…',
+    custom_saved: '{name} has a new look',
+    custom_saved_project: 'The {name} project has a new look',
+    custom_saved_standalone: 'Standalone conversations have a new look',
+    custom_saved_remote: 'Conversations on {name} have a new look',
+    custom_saved_buddyArea: "{name}'s conversations have a new look",
+    custom_restored: "{name}'s default look is back",
+    custom_restored_project: 'The default look is back for the {name} project',
+    custom_restored_standalone: 'The default look is back for standalone conversations',
+    custom_restored_remote: 'The default look is back for conversations on {name}',
+    custom_restored_buddyArea: "The default look is back for {name}'s conversations",
+    custom_saveFailed: "Couldn't save; please try again",
+    custom_lib_title: 'Look library',
+    custom_put_title: 'Put on a saved look',
+    custom_put_hint: 'Pick one, then Put on',
+    custom_cindy_title: 'Have Cindy draw a new one',
+    custom_cindy_step1: 'Start a new Cindy conversation',
+    custom_cindy_step2: 'Attach a picture of your character',
+    custom_cindy_step3: 'Send this message',
+    custom_cindy_label: 'Message for Cindy',
+    custom_cindy_after: 'Cindy draws it first, shows you how it looks and asks whether to put it on; nothing changes until you agree (and you confirm once more when it is put on).',
+    custom_copyMessage: 'Copy message',
+    custom_ask_cindy: 'Use Office Buddies to give "{target}" a custom look: I\'ve attached my character. First get the template with look_template, draw my character as a little pixel person from it, then check it with check_look and show me the preview; once I say yes, put it on with set_look.',
+    custom_manual_title: 'Already have a drawn picture?',
+    custom_manual_hint: 'Upload it to be converted on this computer, or have an image AI draw one from the template.',
+    custom_gallery_hint: 'To put one on someone, click them, then Custom look',
+    custom_lib_usedBy: 'Worn by {who}',
+    custom_lib_unused: 'Not in use',
+    custom_lib_rename: 'Rename "{name}"',
+    custom_lib_nameLabel: 'Name of the look',
+    custom_lib_renameFailed: "Couldn't rename; please try again",
+    custom_lib_renamed: 'Renamed to "{name}"',
+    custom_lib_used: '{used} of {max} KB used',
+    custom_lib_builtin: 'Built-in',
+    custom_lib_kind_three: 'Three views',
+    custom_lib_kind_full: 'Full set',
+    custom_lib_current: 'In use',
+    custom_lib_unnamed: 'Untitled',
+    custom_lib_empty: 'Looks Cindy draws or you upload are kept here too, ready to pick next time.',
+    custom_lib_delete: 'Delete "{name}"',
+    custom_lib_confirm: 'Delete "{name}"? It can\'t be brought back.',
+    custom_lib_deleteYes: 'Delete',
+    custom_lib_deleting: 'Deleting…',
+    custom_lib_deleted: 'Deleted "{name}"',
+    custom_lib_deleteFailed: "Couldn't delete; please try again",
+    custom_lib_inUse: '"{name}" is in use by {who}. Give them another look or restore their default look first, then delete it.',
+    custom_lib_ok: 'OK',
+    custom_lib_gone: 'This look is no longer in the library.',
+    custom_owner_project: 'the {name} project',
+    custom_owner_standalone: 'standalone conversations',
+    custom_owner_remote: 'conversations on {name}',
+    custom_owner_buddyArea: "{name}'s conversations",
+    custom_owner_other: '{n} buddies or areas not in the office now',
+    custom_owner_other_one: '{n} buddy or area not in the office now',
+    custom_picked: 'How "{name}" looks in the office:',
+    custom_pickedNow: '"{name}" is the look in use now',
+    custom_putOn: 'Put on',
+    custom_puttingOn: 'Putting on…',
+    custom_name_label: 'Name this look (optional)',
+    custom_name_default: 'My look {n}',
+    custom_tool_buddyArea: "{name}'s conversations",
+    custom_tool_standalone: 'standalone conversations',
+    custom_tool_scope_buddy: 'buddy',
+    custom_tool_scope_buddyArea: "a buddy's conversations",
+    custom_tool_scope_project: 'project',
+    custom_tool_scope_standalone: 'standalone conversations',
+    custom_tool_scope_remote: 'another computer',
+    custom_tool_needTarget: "Put who the look is for in target: a buddy's name, a project's name, 'standalone conversations', another computer's name, or '<buddy>'s conversations'.",
+    custom_tool_noData: "Can't read the buddies and projects right now (Office Buddies may not have been allowed to read them yet); open Office Buddies in Cindy once and try again.",
+    custom_tool_notFound: 'There is no "{target}" in the office. These can get a custom look: {list}. Call again with one of these names.',
+    custom_tool_ambiguous: '"{target}" matches several: {list}. Ask the user which one, then call again with the full name (add "project" or "\'s conversations" if needed).',
+    custom_tool_noMedia: "The template couldn't be stored in the media library ({reason}); please try again later.",
+    custom_tool_next: 'Next: give an image tool (e.g. Art edit_image) both pictures — image 1 the user\'s character, image 2 this template — with prompt; then call check_look with target "{target}" and the drawn picture in ghost_call\'s attachments, show the user the preview and ask whether to put it on; once they agree, call set_look with the same target and the same picture (name gives it a name in the look library). If the user wants a look already in saved_looks, no drawing is needed: call set_look with look set to its name. set_look asks the user to confirm every time.',
+    custom_tool_noPicture: "No drawn picture came with the call: put it in ghost_call's top-level attachments and call set_look again.",
+    custom_tool_rejected: "This picture can't be used: {reasons}. Nothing was changed. Redraw it from the template (figures apart, solid magenta background, laid out as the template) and call set_look again.",
+    custom_tool_saved: '"{target}" has a new look; any open Office Buddies has updated.',
+    custom_tool_savedAs: '"{target}" has a new look; any open Office Buddies has updated. It is kept in the look library as "{look}", so it can be put on others later (set_look with look set to that name).',
+    custom_tool_restored: '"{target}" is back to the default look.',
+    custom_tool_reused: '"{target}" now wears "{look}" from the look library; any open Office Buddies has updated.',
+    custom_tool_checked: 'This picture works; above is how "{target}" would look (nothing has been put on yet). Show the user this preview and ask whether to put it on; once they agree, call set_look with the same picture.',
+    custom_tool_lookNotFound: 'There is no "{look}" in the look library. It has: {list}. Use one of these names, or hand over a newly drawn picture.',
+    custom_tool_lookAmbiguous: '"{look}" matches several looks: {list}. Ask the user which one and call again with its full name.',
+    custom_tool_builtIn: 'built in',
+    custom_tool_kind_three: 'three views',
+    custom_tool_kind_full: 'full set',
+    custom_budget: 'The look library is full: {used} KB of {max} KB used. Delete a few looks you no longer use and try again.',
+    custom_lookTooBig: 'This look is too big to keep ({need} KB; the limit is {max} KB). Use three views instead, or ask the AI for a simpler drawing.',
+    custom_err_unreadable: "Can't read this picture; use PNG, JPG or WebP.",
+    custom_err_fileTooBig: 'The file is over 20 MB.',
+    custom_err_tooBig: 'The picture is too large ({width}×{height}); sides must be at most {max} px.',
+    custom_err_background: 'No background found: ask the AI for a solid background (magenta #FF00FF works best) or a transparent one.',
+    custom_err_count: 'Needs exactly 3 figures; found {found} (keep them apart).',
+    custom_err_rows: 'Needs 4 rows of 8, 5, 7 and 8 figures; the rows have {found}.',
+    custom_err_tiny: 'The figures are too small; ask the AI to draw them bigger.',
+    custom_warn_extra: '{ignored} extra figures were left out.',
+    custom_warn_extra_one: '{ignored} extra figure was left out.',
+    custom_warn_edge: 'A figure touches the edge of the picture and may be cut off.',
+    custom_warn_heights: 'The three views differ in height; each was scaled on its own.',
+    custom_warn_shrunk: '{n} poses were too big and were shrunk.',
+    custom_warn_shrunk_one: '{n} pose was too big and was shrunk.',
+    custom_warn_notPixel: "This doesn't look like pixel art (many colours); it was converted and may look soft.",
+    custom_warn_clipped: '{n} poses went past their cell and were cut.',
+    custom_warn_clipped_one: '{n} pose went past its cell and was cut.',
+    custom_prompt_three: "Image 1 is my character. Image 2 is a pixel-art sprite template. Redraw the character from image 1 as a tiny pixel-art game sprite in exactly the layout of image 2: three full-body standing views in one row — front, back, and facing left — in the same order, size, proportions and pose as image 2. Keep the character's hairstyle, face, colours, outfit and accessories from image 1. Pixel art with big square pixels, hard edges, flat colours and a 1-pixel dark outline; no gradients, no anti-aliasing, no shadows. Each figure is about 24 pixels wide and 36 pixels tall. Keep the three figures apart. Solid magenta #FF00FF background and nothing else: no ground, no text, no grid lines.",
+    custom_prompt_full: "Image 1 is my character. Image 2 is a pixel-art sprite sheet template: 28 poses in 4 rows (8, 5, 7 and 8 figures). Redraw the character from image 1 as a tiny pixel-art game sprite in exactly the layout of image 2 — the same 28 poses in the same rows, order, size and proportions. Row 1: walking toward the viewer (4 steps), then sitting at a desk typing (4). Row 2: sitting on a sofa, talking with a raised hand (2), dozing on the sofa, asleep. Row 3: walking away from the viewer (3), sitting at a desk seen from behind (3), reaching up. Row 4: walking to the left (3), sitting on a stool, chatting (2), kneeling (2). Keep the character's hairstyle, face, colours, outfit and accessories from image 1 the same in every pose. Pixel art with big square pixels, hard edges, flat colours and a 1-pixel dark outline; no gradients, no anti-aliasing, no shadows. Keep every figure apart from the others. Solid magenta #FF00FF background and nothing else: no furniture, no ground, no text, no grid lines.",
+  },
+};
+
+/** Map a host uiLocale to the string table we ship. */
+function resolveLang(uiLocale) {
+  const l = String(uiLocale || '').toLowerCase();
+  if (l.startsWith('zh')) return 'zh-CN';
+  return 'en';
+}
+
+function makeT(lang) {
+  const table = STRINGS[lang] || STRINGS.en;
+  return function t(key, params) {
+    let s = table[key];
+    if (s == null) s = STRINGS.en[key];
+    if (s == null) return key;
+    if (params) s = s.replace(/\{(\w+)\}/g, (_, k) => (params[k] == null ? '' : String(params[k])));
+    return s;
+  };
+}
+
+function hasString(lang, key) {
+  return Boolean((STRINGS[lang] || {})[key]);
+}
+
+const LANGS = Object.keys(STRINGS);
+
+/** Every key of a language's table (tests check that both languages have the same keys). */
+function stringKeys(lang) {
+  return Object.keys(STRINGS[lang] || {});
+}
+
+return { resolveLang, makeT, hasString, LANGS, stringKeys };
+})();
+
+// ---- model.js ----
+const { STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
+// Snapshot → office model. A snapshot is what the logic page (or the demo generator) sends:
+// raw host fields with light pre-processing. The model groups characters into teams (companion
+// rooms, project teams, conversations, other computers), normalizes status, and counts the
+// headline numbers for the status bar.
+
+
+
+
+const STATUSES = ['awaiting', 'error', 'running', 'done', 'idle', 'offline'];
+
+/** Lower = more urgent. Used for sorting and for picking which desks survive a cap. */
+const STATUS_PRIORITY = { awaiting: 0, error: 1, running: 2, done: 3, idle: 4, offline: 5 };
+
+const MODEL_DEFAULTS = {
+  recentIdleMs: 6 * 3600 * 1000, // after this long without activity a task's person goes home
+  recentDoneMs: 24 * 3600 * 1000, // "hide quiet projects": finished tasks older than this stay off the floor
+  recentProjectMs: 7 * 24 * 3600 * 1000, // projects keep their (empty) desks for tasks active this recently
+  maxDesksPerTeam: 12,
+  hideQuiet: false, // the old behaviour: no empty desks, projects without visible tasks are hidden
+};
+
+const SESSION_PHASE_TO_STATUS = {
+  provisioning: 'running',
+  running: 'running',
+  'waiting-permission': 'awaiting',
+  'waiting-answer': 'awaiting',
+  errored: 'error',
+  'usage-limit': 'error',
+  finished: 'done',
+  idle: 'idle',
+};
+
+/** A buddy's own workspace is registered as a project: `<data>/bots/<companionId>/workspace`. */
+function companionOfWorkspace(path) {
+  const m = typeof path === 'string' && path.match(/[\\/]bots[\\/]([^\\/]+)[\\/]workspace[\\/]?$/);
+  return m ? m[1] : null;
+}
+
+/** Companion status → visual status + unread flag. */
+function normalizeCompanionStatus(c) {
+  const raw = c && c.status;
+  const offline = raw === 'offline' || (c && c.home && c.home.online === false);
+  if (offline) return { status: 'offline', unread: false };
+  const unread = c.unread === true || raw === 'unread';
+  switch (raw) {
+    case 'awaiting':
+    case 'error':
+    case 'running':
+      return { status: raw, unread };
+    case 'done':
+    case 'unread':
+      return { status: 'done', unread };
+    case 'idle':
+      return unread ? { status: 'done', unread: true } : { status: 'idle', unread: false };
+    default:
+      return { status: 'idle', unread };
+  }
+}
+
+function normalizeTaskStatus(s) {
+  return ['running', 'awaiting', 'error', 'done', 'idle'].includes(s) ? s : 'idle';
+}
+
+function sessionStatus(item) {
+  if (item.status && STATUS_PRIORITY[item.status] != null) return item.status;
+  if (item.phase && SESSION_PHASE_TO_STATUS[item.phase]) return SESSION_PHASE_TO_STATUS[item.phase];
+  return 'idle';
+}
+
+/** A buddy's picture, only as an inline data: image (never an address the page would fetch). */
+function safeAvatar(a) {
+  if (!a || typeof a !== 'object') return null;
+  const src = typeof a.src === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a.src) && a.src.length < 300000 ? a.src : null;
+  const fallback = typeof a.fallback === 'string' ? Array.from(a.fallback)[0] || '' : '';
+  return src || fallback ? { src, fallback } : null;
+}
+
+function replyInfo(reply) {
+  if (!reply || typeof reply.text !== 'string') return null;
+  return {
+    firstLine: firstLine(reply.text, 80),
+    text: truncateText(reply.text, 600),
+    createdAt: reply.createdAt || 0,
+    truncated: Boolean(reply.truncated),
+  };
+}
+
+function isVisibleTask(e, now, opts) {
+  if (e.archived) return false;
+  if (e.status === 'awaiting' || e.status === 'error' || e.status === 'running') return true;
+  const age = now - (e.lastActivityAt || 0);
+  if (e.status === 'done') return age <= opts.recentDoneMs;
+  return age <= opts.recentIdleMs;
+}
+
+/**
+ * Project tasks, default view: 'active' (someone is there: working, waiting, or idle / done for
+ * under 6 hours), 'quiet' (no activity for longer, but within 7 days: the desk stays, empty) or
+ * null (archived or older: off the floor).
+ */
+function projectTaskPresence(e, now, opts) {
+  if (e.archived) return null;
+  if (e.status === 'awaiting' || e.status === 'error' || e.status === 'running') return 'active';
+  const age = now - (e.lastActivityAt || 0);
+  if (age <= opts.recentIdleMs) return 'active';
+  return age <= opts.recentProjectMs ? 'quiet' : null;
+}
+
+function byUrgency(a, b) {
+  const pa = STATUS_PRIORITY[a.status] ?? 9;
+  const pb = STATUS_PRIORITY[b.status] ?? 9;
+  if (pa !== pb) return pa - pb;
+  return (b.lastActivityAt || 0) - (a.lastActivityAt || 0);
+}
+
+/**
+ * Build the model. Returns { teams, entities (Map), counts, hiddenTeams, staleTeams, problems }.
+ * Quiet project tasks are entities with `quiet: true`: they get a desk but no person.
+ * Team kinds: 'companion' | 'project' | 'standalone' | 'remote'.
+ */
+function buildModel(snapshot, options = {}) {
+  const opts = { ...MODEL_DEFAULTS, ...options };
+  const now = options.now || (snapshot && snapshot.observedAt) || Date.now();
+  const entities = new Map();
+  const teams = [];
+  const teamById = new Map();
+  const problems = [];
+  const snap = snapshot || {};
+
+  const addTeam = (team) => {
+    if (teamById.has(team.id)) return teamById.get(team.id);
+    const t = { members: [], overflow: 0, ...team };
+    teams.push(t);
+    teamById.set(t.id, t);
+    return t;
+  };
+
+  // 1. Companions: one room each, in host order.
+  const comp = snap.companions || {};
+  if (comp.state && comp.state !== 'ok') problems.push({ source: 'companions', state: comp.state, message: comp.message });
+  for (const c of comp.items || []) {
+    if (!c || !c.id) continue;
+    const { status, unread } = normalizeCompanionStatus(c);
+    const act = c.activity || {};
+    const teamId = `companion:${c.id}`;
+    addTeam({ id: teamId, kind: 'companion', title: c.name || '?', companionId: c.id, seed: hashStr(c.id) });
+    const e = {
+      id: `companion:${c.id}`,
+      kind: 'companion',
+      teamId,
+      name: c.name || '?',
+      title: c.name || '?',
+      description: c.description || '',
+      status,
+      unread,
+      phase: status === 'running' ? act.workingPhase || null : null,
+      // The host's one-line summary: what they are doing, or why they stopped.
+      summary: status === 'error' ? '' : typeof act.summary === 'string' ? act.summary : '',
+      errorText: status === 'error' && typeof act.summary === 'string' ? act.summary : '',
+      startedAt: act.startedAt || 0,
+      lastActivityAt: act.lastActivityAt || c.lastReplyAt || 0,
+      interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8) : [],
+      sideChats: [],
+      reply: replyInfo(c.reply),
+      device: c.home ? { name: c.home.deviceName || '', isSelf: c.home.isSelf !== false, online: c.home.online !== false } : null,
+      avatar: safeAvatar(c.avatar),
+      open: { kind: 'companion', companionId: c.id },
+      seed: hashStr(c.id),
+      parentId: null,
+    };
+    entities.set(e.id, e);
+    teamById.get(teamId).members.push(e.id);
+  }
+
+  // 2. Project teams from observe.projectTasks.
+  const proj = snap.projects || {};
+  if (proj.state && proj.state !== 'ok') problems.push({ source: 'projects', state: proj.state, message: proj.message });
+  let hiddenTeams = 0; // projects hidden by "hide quiet projects"
+  let staleTeams = 0; // projects with nothing in the last 7 days (default view)
+  const projectTeams = [];
+  for (let p of proj.items || []) {
+    if (!p || !p.path) continue;
+    if (p.state && p.state !== 'ok') problems.push({ source: 'project', path: p.path, state: p.state, message: p.message });
+    const ownerId = companionOfWorkspace(p.path);
+    const ownerRoom = ownerId ? teamById.get(`companion:${ownerId}`) || null : null;
+    const visible = [];
+    const quiet = [];
+    let ownTasks = 0; // tasks that would sit in this project's own team (not in a buddy's room)
+    let present = false; // ...and at least one of them has been active in the last 7 days
+    for (const t of p.tasks || []) {
+      if (!t || !t.id) continue;
+      const status = normalizeTaskStatus(t.status);
+      const d = t.detail || {};
+      const e = {
+        id: `task:${t.id}`,
+        kind: 'task',
+        teamId: `project:${p.path}`,
+        projectName: p.name || baseName(p.path),
+        name: t.title || '',
+        title: t.title || '',
+        status,
+        unread: false,
+        phase: status === 'running' ? t.workingPhase || null : null,
+        phaseInferred: Boolean(t.workingPhase),
+        summary: '',
+        startedAt: d.startedAt || 0,
+        lastActivityAt: t.lastActivityAt || 0,
+        archived: Boolean(t.archived),
+        agentKind: t.agentKind || '',
+        interactions: status === 'awaiting' && (d.question || d.waitingKind) ? [{ ref: null, kind: d.waitingKind || 'question', title: d.question || null }] : [],
+        errorText: status === 'error' ? (d.usageLimit ? '' : d.errorText || '') : '',
+        usageLimit: status === 'error' && Boolean(d.usageLimit),
+        reply: status === 'done' && d.replyText ? replyInfo({ text: d.replyText }) : null,
+        device: null,
+        open: { kind: 'task', taskId: t.id },
+        seed: hashStr(t.id),
+        parentId: null,
+      };
+      // Who handed the task out, when a buddy did (owner's rule, 2026-12-05): a task in a real
+      // project sits in that project's team whoever started it, with a tag naming the buddy.
+      const sender = t.companionId ? teamById.get(`companion:${t.companionId}`) : null;
+      if (sender) {
+        e.delegatedBy = sender.title;
+        e.delegatedById = t.companionId;
+      }
+      // Tasks in a buddy's own workspace (a folder of theirs, not a real project) sit in that
+      // buddy's room instead of a project team called "workspace". Rooms never keep empty desks.
+      if (ownerRoom) {
+        if (!isVisibleTask(e, now, opts)) continue;
+        e.teamId = ownerRoom.id;
+        e.inBuddyWorkspace = true;
+        entities.set(e.id, e);
+        ownerRoom.members.push(e.id);
+        continue;
+      }
+      const presence = projectTaskPresence(e, now, opts);
+      if (!e.archived) ownTasks++;
+      if (presence) present = true;
+      if (opts.hideQuiet) {
+        if (isVisibleTask(e, now, opts)) visible.push(e);
+        continue;
+      }
+      if (presence === 'active') visible.push(e);
+      else if (presence === 'quiet') {
+        e.quiet = true; // keeps an empty desk with a dimmed name tag; nobody is drawn
+        quiet.push(e);
+      }
+    }
+    if (!visible.length && !quiet.length) {
+      // Only count teams the office would otherwise draw (a buddy's workspace never is one).
+      if (opts.hideQuiet && present) hiddenTeams++;
+      else if (!opts.hideQuiet && ownTasks) staleTeams++;
+      continue;
+    }
+    visible.sort(byUrgency);
+    quiet.sort((a, b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0));
+    if (ownerId && !ownerRoom) p = { ...p, name: p.name && p.name !== 'workspace' ? p.name : `Buddy ${ownerId}` };
+    projectTeams.push({ p, visible, quiet });
+  }
+  // Alphabetical, so the floor plan stays put; projects where nobody is around come last.
+  projectTeams.sort((a, b) => (a.p.name || baseName(a.p.path)).localeCompare(b.p.name || baseName(b.p.path)));
+  for (const { p, visible, quiet } of projectTeams) {
+    const team = addTeam({ id: `project:${p.path}`, kind: 'project', title: p.name || baseName(p.path), path: p.path, seed: hashStr(p.path), quietOnly: !visible.length });
+    const all = visible.concat(quiet); // people first, then the most recently used empty desks
+    const kept = all.slice(0, opts.maxDesksPerTeam);
+    team.overflow = all.length - kept.length;
+    for (const e of kept) {
+      entities.set(e.id, e);
+      team.members.push(e.id);
+    }
+  }
+
+  // 3. Sessions the observe API cannot see (from the history host tools), already classified by
+  //    the logic page: standalone conversations, other computers, delegated tasks, workers.
+  const sess = snap.sessions || {};
+  if (sess.state && sess.state !== 'ok' && sess.state !== 'off') problems.push({ source: 'sessions', state: sess.state, message: sess.message });
+  const workers = [];
+  for (const s of sess.items || []) {
+    if (!s || !s.id) continue;
+    if (entities.has(`task:${s.sessionId || s.id}`) && s.role !== 'worker') continue; // already a project desk
+    const status = s.deviceOnline === false ? 'offline' : sessionStatus(s);
+    const e = {
+      id: `session:${s.id}`,
+      kind: s.role === 'worker' ? 'worker' : 'session',
+      teamId: null,
+      name: s.title || '',
+      title: s.title || '',
+      status,
+      unread: false,
+      phase: s.workingPhase || null,
+      summary: s.summary || '',
+      startedAt: s.startedAt || 0,
+      lastActivityAt: s.lastActivityAt || 0,
+      archived: Boolean(s.archived),
+      agentKind: s.agentKind || '',
+      interactions: Array.isArray(s.interactions) ? s.interactions : [],
+      errorText: status === 'error' && !s.usageLimit ? s.errorText || '' : '',
+      usageLimit: status === 'error' && Boolean(s.usageLimit),
+      reply: s.replyText ? replyInfo({ text: s.replyText }) : null,
+      device: s.deviceName ? { name: s.deviceName, isSelf: !s.deviceId || s.deviceId === 'local', online: s.deviceOnline !== false } : null,
+      open: { kind: 'session', sessionId: s.sessionId || s.id, deviceId: s.deviceId && s.deviceId !== 'local' ? s.deviceId : undefined },
+      seed: hashStr(s.id),
+      parentId: null,
+      delegatedBy: null,
+      sessionKind: s.kind || 'dialogue',
+    };
+    if (s.role === 'worker' && (s.parentId || s.parentCompanionId)) {
+      e.parentRef = s.parentId || null; // raw session/task id of the desk owner
+      e.parentCompanion = s.parentCompanionId || null;
+      e.inferred = Boolean(s.inferred);
+      e.subagentType = s.subagentType || '';
+      workers.push(e);
+      continue;
+    }
+    if (!isVisibleTask(e, now, opts) && status !== 'offline') continue;
+    const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`companion:${s.companionId}`) : null;
+    if (buddy) {
+      // A buddy chatting in an IM group is still that buddy: list the chat on them instead of
+      // drawing a second person in their room.
+      buddy.sideChats.push({ id: e.id, title: e.title, status, lastActivityAt: e.lastActivityAt, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit });
+      continue;
+    }
+    if (s.companionId && teamById.has(`companion:${s.companionId}`)) {
+      e.teamId = `companion:${s.companionId}`;
+      if (s.kind !== 'companionSide') {
+        // Not in a project: a conversation or task a buddy started sits in that buddy's room.
+        e.delegatedBy = teamById.get(e.teamId).title;
+        e.delegatedById = s.companionId;
+      }
+      // Buddy conversations open through the buddy; delegated sessions fall back to the buddy.
+      if (s.kind === 'companionSide') e.open = { kind: 'companion', companionId: s.companionId };
+      else e.open = { ...e.open, fallbackCompanionId: s.companionId };
+    } else if (s.deviceId && s.deviceId !== 'local') {
+      const tid = `remote:${s.deviceId}`;
+      addTeam({ id: tid, kind: 'remote', title: s.deviceName || s.deviceId, deviceId: s.deviceId, seed: hashStr(tid) });
+      e.teamId = tid;
+    } else {
+      addTeam({ id: 'standalone', kind: 'standalone', title: '', seed: hashStr('standalone') });
+      e.teamId = 'standalone';
+    }
+    entities.set(e.id, e);
+    teamById.get(e.teamId).members.push(e.id);
+  }
+
+  // A chat that needs the owner, or a buddy busy only in a chat, shows on the buddy.
+  for (const c of entities.values()) {
+    if (c.kind !== 'companion' || !c.sideChats.length) continue;
+    c.sideChats.sort(byUrgency);
+    const top = c.sideChats[0];
+    if (c.status === 'offline') continue;
+    if ((top.status === 'awaiting' || top.status === 'error') && STATUS_PRIORITY[top.status] < STATUS_PRIORITY[c.status]) {
+      c.status = top.status;
+      c.via = top.title;
+      if (top.status === 'awaiting') c.interactions = top.interactions && top.interactions.length ? top.interactions : [{ ref: null, kind: 'other', title: null }];
+      else {
+        c.errorText = top.errorText || '';
+        c.usageLimit = Boolean(top.usageLimit);
+      }
+      c.lastActivityAt = Math.max(c.lastActivityAt || 0, top.lastActivityAt || 0);
+    } else if (top.status === 'running' && c.status === 'idle') {
+      c.status = 'running';
+      c.via = top.title;
+    }
+  }
+
+  // Cap teams that grew from sessions (companion rooms keep the companion first).
+  for (const team of teams) {
+    if (team.kind === 'project') continue;
+    const lead = team.kind === 'companion' ? team.members.slice(0, 1) : [];
+    const rest = (team.kind === 'companion' ? team.members.slice(1) : team.members).map((id) => entities.get(id)).sort(byUrgency);
+    const cap = team.kind === 'companion' ? Math.max(0, opts.maxDesksPerTeam - 1) : opts.maxDesksPerTeam;
+    const kept = rest.slice(0, cap);
+    for (const e of rest.slice(cap)) entities.delete(e.id);
+    team.overflow = rest.length - kept.length;
+    team.members = lead.concat(kept.map((e) => e.id));
+  }
+
+  // 4. Workers (helpers) belong to their parent's desk when the parent is on the floor. All of
+  // them count: the page seats as many as there are stools and folds the rest into a "+N" badge
+  // (helpers.js). In order of arrival, so the same helpers keep the stools.
+  workers.sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0) || (a.id < b.id ? -1 : 1));
+  for (const w of workers) {
+    const parent = w.parentCompanion
+      ? entities.get(`companion:${w.parentCompanion}`)
+      : entities.get(`task:${w.parentRef}`) || entities.get(`session:${w.parentRef}`);
+    if (!parent || !parent.teamId) continue;
+    if (!(w.status === 'running' || w.status === 'awaiting' || w.status === 'error')) continue;
+    w.parentId = parent.id;
+    w.teamId = parent.teamId;
+    w.open = parent.open; // specialists open the conversation they are helping
+    entities.set(w.id, w);
+  }
+
+  // Order: companion rooms first, then project teams, conversations, other computers, and last
+  // the projects where nobody is around (only empty desks), so the first screen shows the work.
+  const order = { companion: 0, project: 1, standalone: 2, remote: 3 };
+  const rank = (t) => (t.quietOnly ? 4 : order[t.kind]);
+  teams.sort((a, b) => rank(a) - rank(b));
+  const shown = teams.filter((t) => t.kind === 'companion' || t.members.length);
+
+  // Whose custom look each person wears (owner, 2026-12-10: "换的是整个项目或区域，以后来的新任务也用这一身；
+  // 凳子上的专家跟着他帮的项目走").
+  for (const e of entities.values()) e.lookKey = lookKeyOf(e, teamById.get(e.teamId));
+
+  markCoveredRequests(entities);
+  const counts = { teams: 0, companions: 0, busy: 0, waiting: 0, errors: 0, done: 0, doneAll: 0, idle: 0, offline: 0, quiet: 0 };
+  for (const t of shown) if (t.kind !== 'companion') counts.teams++;
+  for (const e of entities.values()) {
+    if (e.kind === 'companion') counts.companions++;
+    if (e.quiet) {
+      counts.quiet++; // empty desks: not "done" or "idle" people
+      continue;
+    }
+    if (e.status === 'running') {
+      if (e.kind !== 'worker') counts.busy++; // specialists help someone already counted
+    } else if (e.status === 'awaiting') {
+      if (needsOwner(e, entities)) counts.waiting++;
+    } else if (e.status === 'error') {
+      if (needsOwner(e, entities)) counts.errors++;
+    }
+    else if (e.status === 'done') {
+      counts.doneAll++;
+      // The "done" chip counts what still wears a check mark: unread, or finished in 30 min.
+      if (e.unread || now - (e.lastActivityAt || 0) < 30 * 60000) counts.done++;
+    }
+    else if (e.status === 'idle') counts.idle++;
+    else if (e.status === 'offline') counts.offline++;
+  }
+  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now };
+}
+
+const normTitle = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * The host lists a delegated task's request on the buddy too. When every request on a waiting
+ * buddy is one of the waiting delegated tasks in their room, mark the buddy as covered so the
+ * same request is not counted twice.
+ */
+function markCoveredRequests(entities) {
+  for (const c of entities.values()) {
+    if (c.kind !== 'companion' || c.status !== 'awaiting' || c.via) continue;
+    // The buddy's delegated tasks: in their room, or (with a project) in the project's team.
+    const cid = c.open && c.open.companionId;
+    const tasks = [...entities.values()].filter((t) => (t.teamId === c.teamId || (cid && t.delegatedById === cid)) && t.kind !== 'companion' && t.kind !== 'worker' && t.status === 'awaiting');
+    if (!tasks.length) continue;
+    const titles = new Set(tasks.flatMap((t) => (t.interactions || []).map((i) => normTitle(i.title)).concat(normTitle(t.title))).filter(Boolean));
+    const reqs = c.interactions || [];
+    const untitled = reqs.filter((i) => !i.title);
+    const unmatched = reqs.filter((i) => i.title && !titles.has(normTitle(i.title)));
+    if (!unmatched.length && untitled.length <= tasks.length) c.coveredBy = tasks.map((t) => t.id);
+  }
+}
+
+/** Custom looks for an area (a project, the standalone conversations, another computer, a buddy's
+ * own conversations) are kept under this prefix and the area's arrange key: no path or id as text. */
+const AREA_LOOK = 'area:';
+
+/**
+ * The custom look a person wears: a buddy their own (their companion id); everyone else — tasks,
+ * conversations and the specialists helping them — the one set for the area they sit in (a task a
+ * buddy sent into a project belongs to the project; a specialist to the area of the one it helps).
+ * Null when there is no such area.
+ */
+function lookKeyOf(e, team) {
+  if (!e) return null;
+  if (e.kind === 'companion') return (e.open && e.open.companionId) || null;
+  const k = team ? blockKey(team) : '';
+  return k ? AREA_LOOK + k : null;
+}
+
+/** Counts toward "waiting for you" / "errors": not a duplicate of someone already counted. */
+function needsOwner(e, entities) {
+  if (e.status !== 'awaiting' && e.status !== 'error') return false;
+  if (e.coveredBy && e.coveredBy.length) return false;
+  if (e.kind === 'worker' && e.parentId) {
+    const p = entities.get(e.parentId);
+    if (p && p.status === e.status) return false; // the desk they help already shows it
+  }
+  return true;
+}
+
+/** Entities that need the owner, most urgent first (for the "need you" jump list). */
+function attentionList(model) {
+  return [...model.entities.values()].filter((e) => needsOwner(e, model.entities)).sort(byUrgency);
+}
+
+return { STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, lookKeyOf, needsOwner, attentionList };
+})();
+
+// ---- palette.js ----
+const { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex } = (function () {
+// Colour palettes for the office in Cindy's light and dark themes, plus per-character looks.
+// Light = a calm daytime studio; dark = the same office at night with warm lamps and glowing
+// screens. Status: amber waits (owner's choice), red errors and green done (Cindy tokens), blue runs.
+
+
+
+const THEMES = {
+  light: {
+    name: 'light',
+    outline: '#2e2c33',
+    floor: '#e9e4da',
+    floorAlt: '#e2dccf',
+    floorLine: '#d6cfc1',
+    corridor: '#f2f2ed', // Cindy --surface (light)
+    wallFace: '#fbfaf6',
+    wallFaceShade: '#ece8df',
+    wallTop: '#c9c2b5',
+    wallTrim: '#aea594',
+    wallBase: '#dcd5c8',
+    windowFrame: '#b7ab99',
+    sky: ['#cfe3f2', '#e6f1f7'],
+    skyDetail: '#ffffff',
+    carpets: ['#c6d3bd', '#dac7ba', '#c3d1dc', '#d6c5d1', '#d3cdb2', '#bdd2ce', '#d9ccb6'],
+    loungeFloor: '#e3cfab',
+    loungeFloorAlt: '#d7c19a',
+    rugs: ['#b9cbdb', '#e0bfa9', '#c3d6b9', '#dbbfcd'],
+    wood: '#b07e52',
+    woodLight: '#c99a6c',
+    woodDark: '#86603e',
+    desk: '#e7e1d6',
+    deskFront: '#d8cfc0',
+    deskTop: '#f8f6f1',
+    deskEdge: '#c5bbaa',
+    deskLeg: '#a39784',
+    metal: '#9aa3ad',
+    metalDark: '#6c7480',
+    screenOff: '#3b4250',
+    screenBezel: '#2d323d',
+    screenGlow: '#e9f2ff',
+    chair: '#5f6b7a',
+    chairDark: '#465160',
+    plant: '#679f68',
+    plantDark: '#4a8150',
+    pot: '#cf8a62',
+    potDark: '#ab6c49',
+    paper: '#ffffff',
+    textDark: '#2b2a33',
+    textSoft: '#6c6a73',
+    shadow: 'rgba(40, 32, 20, 0.18)',
+    groundShadow: 'rgba(40, 32, 20, 0.16)',
+    // Status: error/done follow Cindy (--error-fg, --status-success); waiting stays amber as the
+    // owner asked, so running uses Cindy's information blue (--focus-ring) instead of orange.
+    status: { running: '#417cdd', live: '#ea6b17', awaiting: '#d98a0b', error: '#d91f37', done: '#1f9d55', idle: '#9b978f', offline: '#a7a5a0' },
+    statusInk: { running: '#ffffff', awaiting: '#2e1d00', error: '#ffffff', done: '#ffffff', idle: '#ffffff', offline: '#ffffff' },
+    bubble: '#fdfdf8',
+    bubbleEdge: 'rgba(0,0,0,0.12)',
+    bubbleText: 'rgba(0,0,0,0.88)',
+    label: 'rgba(0,0,0,0.72)',
+    labelBg: 'rgba(253,253,248,0.94)',
+    labelEdge: 'rgba(0,0,0,0.10)',
+    selection: 'rgba(0,0,0,0.78)',
+    night: false,
+    dim: 0,
+  },
+  dark: {
+    name: 'dark',
+    outline: '#0c0c10',
+    floor: '#232327',
+    floorAlt: '#212125',
+    floorLine: '#1c1c20',
+    corridor: '#181818', // Cindy --surface (dark)
+    wallFace: '#2b2b2f',
+    wallFaceShade: '#262629',
+    wallTop: '#3b3b41',
+    wallTrim: '#4a4a52',
+    wallBase: '#222226',
+    windowFrame: '#4b4a55',
+    sky: ['#0f1730', '#1b2546'],
+    skyDetail: '#f3eecb',
+    carpets: ['#323d35', '#3e3433', '#303742', '#3b3239', '#3a372e', '#2e3b3a', '#39342f'],
+    loungeFloor: '#30271f',
+    loungeFloorAlt: '#2a221b',
+    rugs: ['#2c3d50', '#4d3a2e', '#344832', '#4a3442'],
+    wood: '#6f5138',
+    woodLight: '#86664a',
+    woodDark: '#4d3826',
+    desk: '#3a3a40',
+    deskFront: '#323238',
+    deskTop: '#46464d',
+    deskEdge: '#2c2c31',
+    deskLeg: '#26262b',
+    metal: '#6c7480',
+    metalDark: '#4b525c',
+    screenOff: '#16191f',
+    screenBezel: '#101216',
+    screenGlow: '#cfe0ff',
+    chair: '#3a4352',
+    chairDark: '#2b323e',
+    plant: '#4b8452',
+    plantDark: '#35663d',
+    pot: '#9b6447',
+    potDark: '#764b35',
+    paper: '#e6e3d8',
+    textDark: '#f1efe8',
+    textSoft: '#a9a6b3',
+    shadow: 'rgba(0, 0, 0, 0.35)',
+    groundShadow: 'rgba(0, 0, 0, 0.30)',
+    status: { running: '#6e9ef0', live: '#ea6b17', awaiting: '#f2b33d', error: '#f25563', done: '#2aae5b', idle: '#7f7c88', offline: '#5d5b66' },
+    statusInk: { running: '#0e1830', awaiting: '#2e1d00', error: '#ffffff', done: '#062814', idle: '#ffffff', offline: '#ffffff' },
+    bubble: '#1f1f1f',
+    bubbleEdge: 'rgba(255,255,255,0.12)',
+    bubbleText: 'rgba(255,255,255,0.86)',
+    label: 'rgba(255,255,255,0.78)',
+    labelBg: 'rgba(31,31,31,0.94)',
+    labelEdge: 'rgba(255,255,255,0.10)',
+    selection: 'rgba(255,255,255,0.82)',
+    night: true,
+    lampGlow: 'rgba(255, 210, 140, 0.10)',
+    dim: 0,
+  },
+};
+
+/**
+ * Overlay live Cindy tokens on a base theme: page surface for corridors (so the office blends into
+ * the page), and Cindy's status colours where the host provides them. Only opaque hex colours are
+ * taken; anything else keeps the built-in value.
+ */
+function themeWithTokens(base, tokens) {
+  const t = { ...base, status: { ...base.status } };
+  const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toLowerCase() : null);
+  if (hex(tokens.surface)) t.corridor = hex(tokens.surface);
+  if (hex(tokens.error)) t.status.error = hex(tokens.error);
+  if (hex(tokens.success)) t.status.done = hex(tokens.success);
+  if (hex(tokens.info)) t.status.running = hex(tokens.info);
+  if (hex(tokens.accent)) t.status.live = hex(tokens.accent); // Cindy's running orange (--status-bar-accent)
+  if (hex(tokens.elevated)) t.bubble = hex(tokens.elevated);
+  return t;
+}
+
+// Skin: two fair and two light-yellow tones (the owner's choice, 2026-12-08).
+const SKINS = ['#f8e0cf', '#f6d7bf', '#f3d6ab', '#edca9c'];
+const HAIRS = ['#2b2525', '#4a3426', '#6b4a2f', '#a5683b', '#d8b26a', '#7c7f87', '#3b3f63', '#8b3f3f'];
+const CLOTHES = ['#5b84c4', '#cf7d64', '#5c9a78', '#bf9c50', '#8a72b8', '#c46f8f', '#4f9daa', '#7a8291', '#b8735f', '#6b9455'];
+const PANTS = ['#3c4252', '#4a4036', '#2f3b4a', '#55505e'];
+const HAIR_STYLES = ['short', 'bob', 'spiky', 'bun', 'long', 'cap'];
+// Men and women: the hairstyle says which, and women also wear a small hair clip.
+const FEMALE_STYLES = ['bob', 'bun', 'long'];
+const HAIR_CLIP = '#e8577a';
+const ACCESSORIES = ['none', 'none', 'glasses', 'headphones', 'none', 'scarf'];
+
+/** 'f' for the women's hairstyles, 'm' otherwise. */
+function genderOf(style) {
+  return FEMALE_STYLES.includes(style) ? 'f' : 'm';
+}
+
+/** Signature looks for companions: richer, more distinct combos. */
+const COMPANION_LOOKS = [
+  { clothes: '#3f6fd1', trim: '#f2c14e', hair: '#2b2525', style: 'spiky', accessory: 'headphones' },
+  { clothes: '#e0703f', trim: '#ffffff', hair: '#6b4a2f', style: 'bun', accessory: 'glasses' },
+  { clothes: '#3f9e6f', trim: '#f6e3a1', hair: '#d8b26a', style: 'bob', accessory: 'scarf' },
+  { clothes: '#9a5fc9', trim: '#ffd6f0', hair: '#3b3f63', style: 'long', accessory: 'none' },
+  { clothes: '#c9475b', trim: '#ffe2c4', hair: '#4a3426', style: 'short', accessory: 'glasses' },
+  { clothes: '#2f8fa3', trim: '#d8f4f7', hair: '#a5683b', style: 'cap', accessory: 'none' },
+];
+
+/** Deterministic appearance from an id seed. Companions get a signature look by index. */
+function lookFor(seed, kind, companionIndex = -1) {
+  const r = makeRng(seed);
+  const skin = SKINS[Math.floor(r() * SKINS.length)];
+  const withGender = (look) => {
+    const gender = genderOf(look.style);
+    return { ...look, gender, clip: gender === 'f' ? HAIR_CLIP : null };
+  };
+  if (kind === 'companion' && companionIndex >= 0) {
+    const base = COMPANION_LOOKS[companionIndex % COMPANION_LOOKS.length];
+    return withGender({ skin, pants: '#2f3442', badge: true, ...base });
+  }
+  return withGender({
+    skin,
+    hair: HAIRS[Math.floor(r() * HAIRS.length)],
+    style: HAIR_STYLES[Math.floor(r() * HAIR_STYLES.length)],
+    clothes: CLOTHES[Math.floor(r() * CLOTHES.length)],
+    trim: null,
+    pants: PANTS[Math.floor(r() * PANTS.length)],
+    accessory: kind === 'worker' ? 'visor' : ACCESSORIES[Math.floor(r() * ACCESSORIES.length)],
+    badge: false,
+  });
+}
+
+/** Mix two hex colours (t = 0 → a, 1 → b). */
+function mixHex(a, b, t) {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ch = (p, s) => (p >> s) & 255;
+  const m = (s) => Math.round(ch(pa, s) + (ch(pb, s) - ch(pa, s)) * t);
+  return '#' + ((1 << 24) | (m(16) << 16) | (m(8) << 8) | m(0)).toString(16).slice(1);
+}
+
+/** Desaturate + lighten/darken toward grey for offline characters. */
+function greyHex(hex, theme) {
+  const p = parseInt(hex.slice(1), 16);
+  const r = (p >> 16) & 255;
+  const g = (p >> 8) & 255;
+  const b = p & 255;
+  const y = Math.round(0.3 * r + 0.59 * g + 0.11 * b);
+  const target = theme && theme.night ? Math.round(y * 0.55 + 40) : Math.round(y * 0.45 + 120);
+  const v = Math.max(0, Math.min(255, target));
+  return '#' + ((1 << 24) | (v << 16) | (v << 8) | v).toString(16).slice(1);
+}
+
+return { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex };
+})();
+
+// ---- sprites.js ----
+const { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintSantaHat, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintCat, bufferToCanvas, SpriteCache } = (function () {
+// Code-drawn pixel sprites. Everything is painted into a PixelBuffer (plain RGBA array, testable
+// without a canvas), outlined, and only then copied to an offscreen canvas in the browser.
+// No image files are loaded.
+
+
+
+const COLOR_CACHE = new Map();
+
+/** Parse #rgb, #rrggbb or rgba(r,g,b,a) into [r, g, b, a]. */
+function parseColor(c) {
+  if (COLOR_CACHE.has(c)) return COLOR_CACHE.get(c);
+  let out = [0, 0, 0, 0];
+  if (typeof c === 'string') {
+    if (c[0] === '#') {
+      let h = c.slice(1);
+      if (h.length === 3) h = h.split('').map((x) => x + x).join('');
+      const n = parseInt(h.slice(0, 6), 16);
+      const a = h.length >= 8 ? parseInt(h.slice(6, 8), 16) : 255;
+      out = [(n >> 16) & 255, (n >> 8) & 255, n & 255, a];
+    } else {
+      const m = c.match(/rgba?\(([^)]+)\)/);
+      if (m) {
+        const p = m[1].split(',').map((s) => parseFloat(s));
+        out = [p[0] | 0, p[1] | 0, p[2] | 0, p.length > 3 ? Math.round(p[3] * 255) : 255];
+      }
+    }
+  }
+  COLOR_CACHE.set(c, out);
+  return out;
+}
+
+class PixelBuffer {
+  constructor(w, h) {
+    this.w = w;
+    this.h = h;
+    this.data = new Uint8ClampedArray(w * h * 4);
+  }
+  px(x, y, color) {
+    if (!color || x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+    const [r, g, b, a] = parseColor(color);
+    const i = ((y | 0) * this.w + (x | 0)) * 4;
+    const d = this.data;
+    if (a >= 255 || d[i + 3] === 0) {
+      d[i] = r;
+      d[i + 1] = g;
+      d[i + 2] = b;
+      d[i + 3] = a;
+    } else {
+      const t = a / 255;
+      d[i] = d[i] + (r - d[i]) * t;
+      d[i + 1] = d[i + 1] + (g - d[i + 1]) * t;
+      d[i + 2] = d[i + 2] + (b - d[i + 2]) * t;
+      d[i + 3] = Math.max(d[i + 3], a);
+    }
+  }
+  rect(x, y, w, h, color) {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.px(i, j, color);
+  }
+  alpha(x, y) {
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h) return 0;
+    return this.data[(y * this.w + x) * 4 + 3];
+  }
+  /** Add a 1px outline around opaque pixels (4-neighbourhood). */
+  outline(color) {
+    const mask = new Uint8Array(this.w * this.h);
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) mask[y * this.w + x] = this.alpha(x, y) > 40 ? 1 : 0;
+    const at = (x, y) => x >= 0 && y >= 0 && x < this.w && y < this.h && mask[y * this.w + x] === 1;
+    for (let y = 0; y < this.h; y++) {
+      for (let x = 0; x < this.w; x++) {
+        if (mask[y * this.w + x]) continue;
+        if (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) this.px(x, y, color);
+      }
+    }
+    return this;
+  }
+  flipX() {
+    const out = new PixelBuffer(this.w, this.h);
+    for (let y = 0; y < this.h; y++) {
+      for (let x = 0; x < this.w; x++) {
+        const s = (y * this.w + x) * 4;
+        const d = (y * this.w + (this.w - 1 - x)) * 4;
+        for (let k = 0; k < 4; k++) out.data[d + k] = this.data[s + k];
+      }
+    }
+    return out;
+  }
+  /** Bounding box of opaque pixels, or null. */
+  bounds() {
+    let x0 = this.w, y0 = this.h, x1 = -1, y1 = -1;
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (this.alpha(x, y)) {
+      if (x < x0) x0 = x;
+      if (y < y0) y0 = y;
+      if (x > x1) x1 = x;
+      if (y > y1) y1 = y;
+    }
+    return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  }
+}
+
+// ── Characters ────────────────────────────────────────────────────────────────────────────
+// 24×36 frame (the art grid is 24 px per tile); feet on rows 32–33, centred between columns 11
+// and 12. Faces have 2×2 eyes with a catch light, ears, a mouth and blush; hair has a highlight
+// and a shadow line; clothes have a shaded side, a hem and a collar.
+
+const CHAR_W = 24;
+const CHAR_H = 36;
+const CHAR_FOOT_Y = 33;
+
+const EYE = '#2a2630';
+const EYE_HI = '#f4f2f7';
+const BLUSH = 'rgba(240,120,120,0.42)';
+const SHOE = '#2f2a30';
+const SHOE_HI = '#5a525e';
+const FRAME = '#3a3f58';
+const PHONES = '#3b3d46';
+
+function shade(hex, t) {
+  return mixHex(hex, '#000000', t);
+}
+function tint(hex, t) {
+  return mixHex(hex, '#ffffff', t);
+}
+
+/** Apply the offline (grey) treatment to a look. */
+function greyLook(look, theme) {
+  const g = (c) => (c ? greyHex(c, theme) : c);
+  return { ...look, skin: g(look.skin), hair: g(look.hair), clothes: g(look.clothes), trim: g(look.trim), pants: g(look.pants), clip: g(look.clip), grey: true };
+}
+
+// Heads (rows 8–17), three views.
+function headFront(b, S, dy) {
+  b.rect(8, 8 + dy, 8, 1, S);
+  b.rect(7, 9 + dy, 10, 8, S);
+  b.rect(8, 17 + dy, 8, 1, S);
+  b.rect(16, 10 + dy, 1, 6, shade(S, 0.07)); // soft shade on the right cheek
+  b.rect(6, 12 + dy, 1, 2, shade(S, 0.1)); // ears
+  b.rect(17, 12 + dy, 1, 2, shade(S, 0.1));
+}
+function headBack(b, S, dy) {
+  b.rect(8, 8 + dy, 8, 1, S);
+  b.rect(7, 9 + dy, 10, 8, S);
+  b.rect(9, 17 + dy, 6, 1, shade(S, 0.08)); // neck
+}
+function headSide(b, S, dy) {
+  // Facing left: face on the left, ear and the back of the head on the right.
+  b.rect(8, 8 + dy, 7, 1, S);
+  b.rect(7, 9 + dy, 9, 8, S);
+  b.rect(8, 17 + dy, 6, 1, S);
+  b.px(6, 13 + dy, S); // nose
+  b.rect(11, 12 + dy, 2, 2, shade(S, 0.12)); // ear
+}
+
+function face(b, S, dy, eyes, look) {
+  if (eyes === 'closed') {
+    b.rect(9, 13 + dy, 2, 1, EYE);
+    b.rect(13, 13 + dy, 2, 1, EYE);
+  } else if (eyes === 'blink') {
+    b.rect(9, 13 + dy, 2, 1, shade(S, 0.35));
+    b.rect(13, 13 + dy, 2, 1, shade(S, 0.35));
+  } else {
+    b.rect(9, 12 + dy, 2, 2, EYE);
+    b.rect(13, 12 + dy, 2, 2, EYE);
+    if (!look.grey) {
+      b.px(9, 12 + dy, EYE_HI);
+      b.px(13, 12 + dy, EYE_HI);
+    }
+  }
+  if (eyes === 'worried') {
+    b.px(9, 10 + dy, EYE);
+    b.px(14, 10 + dy, EYE);
+  }
+  b.rect(11, 16 + dy, 2, 1, shade(S, 0.38)); // mouth
+  if (!look.grey) {
+    b.rect(8, 15 + dy, 2, 1, BLUSH);
+    b.rect(14, 15 + dy, 2, 1, BLUSH);
+  }
+}
+
+function hairFront(b, look, dy) {
+  const H = look.hair;
+  const hi = tint(H, 0.22);
+  const lo = shade(H, 0.18);
+  const r = (x, y, w, h, c = H) => b.rect(x, y + dy, w, h, c);
+  switch (look.style) {
+    case 'bob':
+      r(9, 6, 6, 1); r(8, 7, 8, 1); r(7, 8, 10, 2);
+      r(6, 9, 2, 8); r(16, 9, 2, 8);
+      r(8, 10, 3, 1); r(13, 10, 3, 1);
+      r(6, 16, 2, 1, lo); r(16, 16, 2, 1, lo);
+      r(10, 7, 2, 1, hi); r(9, 8, 1, 1, hi);
+      break;
+    case 'spiky':
+      b.px(8, 5 + dy, H); b.px(10, 4 + dy, H); b.px(11, 4 + dy, H); b.px(13, 4 + dy, H); b.px(15, 5 + dy, H);
+      r(8, 5, 8, 1); r(7, 6, 10, 3); r(7, 9, 2, 2); r(15, 9, 2, 2);
+      r(10, 9, 1, 1); r(12, 9, 2, 1);
+      r(9, 6, 2, 1, hi); r(13, 7, 2, 1, lo);
+      break;
+    case 'bun':
+      r(10, 2, 4, 1); r(9, 3, 6, 3);
+      r(10, 3, 2, 1, hi); r(9, 5, 6, 1, lo);
+      r(8, 6, 8, 1); r(7, 7, 10, 2); r(7, 9, 2, 2); r(15, 9, 2, 2);
+      r(9, 9, 6, 1);
+      r(12, 7, 2, 1, hi);
+      break;
+    case 'long':
+      r(9, 6, 6, 1); r(8, 7, 8, 1); r(7, 8, 10, 2);
+      r(5, 9, 3, 13); r(16, 9, 3, 13);
+      r(8, 10, 2, 1); r(14, 10, 2, 1);
+      r(5, 21, 3, 1, lo); r(16, 21, 3, 1, lo);
+      r(6, 12, 1, 6, hi);
+      r(10, 7, 2, 1, hi);
+      break;
+    case 'cap': {
+      const C = look.trim || look.clothes;
+      r(8, 5, 8, 1, C); r(7, 6, 10, 3, C);
+      r(10, 6, 3, 1, tint(C, 0.3));
+      r(5, 9, 14, 1, shade(C, 0.25));
+      r(7, 10, 1, 3); r(16, 10, 1, 3);
+      break;
+    }
+    case 'short':
+    default:
+      r(9, 6, 6, 1); r(8, 7, 8, 1); r(7, 8, 10, 2);
+      r(7, 10, 1, 2); r(16, 10, 1, 2);
+      r(9, 10, 2, 1); r(13, 10, 1, 1);
+      r(12, 7, 2, 1, hi); r(8, 9, 1, 1, lo);
+  }
+  hairClip(b, look, dy, 'front');
+}
+
+/**
+ * Women's hair clip, on row 9 at the hairline: just below the December hat's trim, so it still
+ * shows when everyone wears one. A bun also gets a tie (hidden under the hat).
+ */
+function hairClip(b, look, dy, view) {
+  if (!look.clip || look.style === 'cap') return;
+  const C = look.clip;
+  const r = (x, y, w, h, c = C) => b.rect(x, y + dy, w, h, c);
+  const hi = tint(C, 0.4);
+  if (look.style === 'bun') {
+    if (view === 'side') r(13, 5, 4, 1);
+    else r(9, 5, 6, 1);
+  }
+  if (view === 'front') { r(7, 9, 3, 1); r(8, 9, 1, 1, hi); }
+  else if (view === 'side') { r(11, 9, 3, 1); r(12, 9, 1, 1, hi); }
+  else { r(8, 9, 3, 1); r(9, 9, 1, 1, hi); }
+}
+
+function hairBack(b, look, dy) {
+  const H = look.hair;
+  const lo = shade(H, 0.16);
+  const hi = tint(H, 0.16);
+  const r = (x, y, w, h, c = H) => b.rect(x, y + dy, w, h, c);
+  if (look.style === 'cap') {
+    const C = look.trim || look.clothes;
+    r(8, 5, 8, 1, C); r(7, 6, 10, 4, C); r(10, 6, 3, 1, tint(C, 0.25));
+    r(7, 10, 10, 5); r(8, 15, 8, 1, lo);
+    return;
+  }
+  if (look.style === 'bun') { r(10, 2, 4, 1); r(9, 3, 6, 3); r(10, 3, 2, 1, hi); }
+  if (look.style === 'spiky') { b.px(8, 5 + dy, H); b.px(10, 4 + dy, H); b.px(11, 4 + dy, H); b.px(13, 4 + dy, H); b.px(15, 5 + dy, H); }
+  r(9, 6, 6, 1); r(8, 7, 8, 1); r(7, 8, 10, 8);
+  if (look.style === 'long') { r(6, 12, 12, 10); r(6, 21, 12, 1, lo); r(11, 13, 2, 8, lo); }
+  else if (look.style === 'bob') { r(6, 10, 12, 7); r(6, 16, 12, 1, lo); }
+  r(8, 15, 8, 1, lo);
+  r(10, 8, 3, 1, hi);
+  hairClip(b, look, dy, 'back');
+}
+
+function hairSide(b, look, dy) {
+  const H = look.hair;
+  const hi = tint(H, 0.2);
+  const lo = shade(H, 0.16);
+  const r = (x, y, w, h, c = H) => b.rect(x, y + dy, w, h, c);
+  if (look.style === 'cap') {
+    const C = look.trim || look.clothes;
+    r(8, 5, 8, 1, C); r(7, 6, 9, 3, C); r(4, 9, 7, 1, shade(C, 0.25)); r(10, 9, 6, 1, C);
+    r(13, 10, 3, 4);
+    return;
+  }
+  if (look.style === 'bun') { r(13, 3, 4, 3); r(14, 3, 2, 1, hi); }
+  if (look.style === 'spiky') { b.px(9, 5 + dy, H); b.px(11, 4 + dy, H); b.px(13, 4 + dy, H); b.px(15, 5 + dy, H); }
+  r(9, 6, 6, 1); r(8, 7, 8, 1); r(7, 8, 9, 2);
+  r(7, 10, 2, 1);
+  r(13, 10, 3, 5);
+  if (look.style === 'long') { r(13, 15, 4, 7); r(13, 21, 4, 1, lo); }
+  if (look.style === 'bob') r(13, 15, 4, 2);
+  r(10, 7, 2, 1, hi);
+  r(14, 13, 1, 2, lo);
+  hairClip(b, look, dy, 'side');
+}
+
+function accessoryFront(b, look, dy) {
+  switch (look.accessory) {
+    case 'glasses':
+      for (const x0 of [8, 12]) {
+        b.rect(x0, 11 + dy, 4, 1, FRAME);
+        b.rect(x0, 14 + dy, 4, 1, FRAME);
+        b.rect(x0, 12 + dy, 1, 2, FRAME);
+        b.rect(x0 + 3, 12 + dy, 1, 2, FRAME);
+      }
+      break;
+    case 'headphones':
+      b.rect(7, 6 + dy, 10, 1, PHONES);
+      b.rect(5, 11 + dy, 2, 4, PHONES);
+      b.rect(17, 11 + dy, 2, 4, PHONES);
+      b.px(5, 12 + dy, '#e05a5a');
+      b.px(18, 12 + dy, '#e05a5a');
+      break;
+    case 'visor':
+      b.rect(7, 10 + dy, 10, 2, '#3cc7a6');
+      b.rect(9, 10 + dy, 2, 1, '#8fe8d2');
+      b.px(17, 11 + dy, '#2a9a80');
+      break;
+    default:
+  }
+}
+
+function santaHat(b, dy, facing, grey) {
+  // Classic Santa red with white fur trim and a white pompom (owner, 2026-12-07: "圣诞帽不是红色的
+  // 吗"). A deeper red than the "!" badge, always with its white trim and pompom, and the head icons
+  // sit above it, so a hat never reads as an error.
+  const R = grey ? '#9a9894' : '#a3242c';
+  const Rhi = grey ? '#b0aea9' : '#c4434b';
+  const Rsh = grey ? '#85837f' : '#771a20';
+  const W = grey ? '#d6d4cf' : '#fbf8f2';
+  const Wsh = grey ? '#c4c2bd' : '#e2dbcf';
+  b.rect(9, 2 + dy, 6, 1, R);
+  b.rect(8, 3 + dy, 8, 3, R);
+  b.rect(10, 3 + dy, 2, 1, Rhi);
+  b.rect(9, 4 + dy, 1, 1, Rhi);
+  if (facing === 'left') {
+    b.rect(8, 3 + dy, 1, 3, Rsh);
+    b.rect(6, 1 + dy, 4, 2, R);
+    b.rect(7, 1 + dy, 2, 1, Rhi);
+    b.rect(5, 2 + dy, 1, 2, Rsh);
+    b.rect(2, 2 + dy, 3, 3, W);
+    b.px(2, 4 + dy, Wsh);
+    b.px(4, 4 + dy, Wsh);
+  } else {
+    b.rect(15, 3 + dy, 1, 3, Rsh);
+    b.rect(14, 1 + dy, 4, 2, R);
+    b.rect(15, 1 + dy, 2, 1, Rhi);
+    b.rect(18, 2 + dy, 1, 2, Rsh);
+    b.rect(19, 2 + dy, 3, 3, W);
+    b.px(19, 4 + dy, Wsh);
+    b.px(21, 4 + dy, Wsh);
+  }
+  b.rect(6, 6 + dy, 12, 2, W);
+  b.rect(6, 7 + dy, 12, 1, Wsh);
+  b.px(7, 6 + dy, '#ffffff');
+}
+
+/**
+ * The December hat alone, where a standing code-drawn person wears it (tip on row 2, brim on rows
+ * 7–8 across columns 6–17): for people not painted here (custom looks, render.js), who get the very
+ * same hat moved onto their own head. Facing right is the mirror of facing left, as for the people.
+ */
+function paintSantaHat(facing, grey) {
+  if (facing === 'right') return paintSantaHat('left', grey).flipX();
+  const b = new PixelBuffer(CHAR_W, CHAR_H);
+  santaHat(b, 1, facing, grey);
+  return b;
+}
+
+/**
+ * The offline (grey) treatment for a picture rather than a look: every pixel greyed as greyLook
+ * greys a look's colours (greyHex), its own outline and eyes included. In place; returns buf.
+ */
+function greyPixels(buf, theme) {
+  const d = buf.data;
+  const memo = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    const c = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+    let v = memo.get(c);
+    if (v === undefined) {
+      v = parseInt(greyHex('#' + (0x1000000 | c).toString(16).slice(1), theme).slice(1, 3), 16);
+      memo.set(c, v);
+    }
+    d[i] = v;
+    d[i + 1] = v;
+    d[i + 2] = v;
+  }
+  return buf;
+}
+
+/**
+ * Paint a character. pose: 'stand' | 'walk' | 'sitBack' | 'sitFront' | 'sitSide' | 'reach' |
+ * 'stretch' | 'nap' | 'chat'. facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
+ */
+function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
+  if (facing === 'right') {
+    return paintCharacter(look, pose, 'left', frame, opts).flipX();
+  }
+  if (opts.hat && (look.style === 'cap' || look.accessory === 'visor')) {
+    look = { ...look, style: look.style === 'cap' ? 'short' : look.style, accessory: look.accessory === 'visor' ? 'none' : look.accessory };
+  }
+  const b = new PixelBuffer(CHAR_W, CHAR_H);
+  const S = look.skin;
+  const C = look.clothes;
+  const P = look.pants || '#3c4252';
+  const Ps = shade(P, 0.16);
+  const T = look.trim;
+  const coat = opts.coat; // specialists wear a light coat with a coloured collar
+  const body = coat ? (look.grey ? greyHex('#f1f1ee', opts.theme) : '#f1f1ee') : C;
+  const bodyShade = coat ? shade(body, 0.12) : shade(C, 0.18);
+  const bodyHi = tint(body, 0.14);
+  const collar = coat ? C : T;
+  const f = frame & 3;
+  let dy = 0;
+  if (pose === 'nap') dy = 4;
+  if (pose === 'sitBack' || pose === 'sitFront') dy = 1;
+  if (pose === 'sitSofa') dy = 2;
+  if (pose === 'kneel') dy = 3;
+  if ((pose === 'walk' && (f === 1 || f === 3)) || (pose === 'stretch' && f >= 2)) dy -= 1;
+  const swing = pose === 'walk' ? [0, 1, 0, -1][f] : 0;
+
+  const shoes = (x, y, w) => {
+    b.rect(x, y, w, 2, SHOE);
+    b.px(x + 1, y, SHOE_HI);
+  };
+
+  if (facing === 'left') {
+    // ── Side view ──
+    if (pose === 'sitSide') {
+      b.rect(6, 26 + dy, 8, 3, P); // thighs
+      b.rect(6, 28 + dy, 8, 1, Ps);
+      b.rect(5, 29 + dy, 3, 3, P); // shins
+      shoes(3, 32 + dy, 5);
+    } else if (pose === 'kneel') {
+      // Kneeling: the knee down in front, the lower leg along the floor behind.
+      b.rect(7, 27 + dy, 6, 2, P);
+      b.rect(6, 29 + dy, 10, 2, P);
+      b.rect(6, 30 + dy, 10, 1, Ps);
+      shoes(15, 29 + dy, 3);
+    } else {
+      const a = swing;
+      b.rect(12 - a, 27 + dy, 3, 5, Ps); // back leg
+      b.rect(9 + a, 27 + dy, 3, 5, P); // front leg
+      shoes(11 - a, 32 + dy, 4);
+      shoes(8 + a, 32 + dy, 4);
+    }
+    b.rect(9, 19 + dy, 7, 8, body);
+    b.rect(15, 19 + dy, 1, 8, bodyShade);
+    b.rect(9, 26 + dy, 7, 1, bodyShade);
+    b.rect(10, 20 + dy, 1, 5, bodyHi);
+    if (collar) b.rect(9, 19 + dy, 6, 1, collar);
+    if (coat) b.rect(9, 21 + dy, 1, 5, shade(C, 0.05));
+    if (pose === 'sitSide' || pose === 'chat' || pose === 'kneel') {
+      // Kneeling by the cat, the hand reaches down to it and strokes (frames 2–3 lift it a little).
+      const lift = (pose === 'chat' || pose === 'kneel') && f >= 2 ? -1 : 0;
+      const reach = pose === 'kneel' ? 2 : 0;
+      b.rect(6, 21 + dy + lift + reach, 5, 2, body);
+      b.rect(6, 22 + dy + lift + reach, 5, 1, bodyShade);
+      b.rect(4, 21 + dy + lift + reach, 2, 2, S);
+    } else {
+      b.rect(11 + swing, 19 + dy, 3, 6, bodyShade);
+      b.rect(11 + swing, 25 + dy, 3, 2, S);
+    }
+    headSide(b, S, dy);
+    hairSide(b, look, dy);
+    b.rect(8, 12 + dy, 2, 2, EYE);
+    if (!look.grey) b.px(8, 12 + dy, EYE_HI);
+    b.px(7, 16 + dy, shade(S, 0.38));
+    if (!look.grey) b.px(8, 15 + dy, BLUSH);
+    if (look.accessory === 'glasses') {
+      b.rect(7, 11 + dy, 4, 1, FRAME);
+      b.rect(7, 14 + dy, 4, 1, FRAME);
+      b.rect(10, 12 + dy, 1, 2, FRAME);
+      b.rect(11, 12 + dy, 2, 1, FRAME);
+    }
+    if (look.accessory === 'headphones') {
+      b.rect(8, 6 + dy, 8, 1, PHONES);
+      b.rect(11, 11 + dy, 3, 4, PHONES);
+      b.px(12, 12 + dy, '#e05a5a');
+    }
+    if (look.accessory === 'visor') b.rect(5, 10 + dy, 9, 2, '#3cc7a6');
+    if (look.accessory === 'scarf' && T) {
+      b.rect(9, 18 + dy, 7, 3, T);
+      b.rect(8, 21 + dy, 2, 3, T);
+    }
+    if (opts.hat) santaHat(b, dy + 1, 'left', opts.greyHat);
+  } else if (facing === 'up') {
+    // ── Back view ──
+    if (pose !== 'sitBack') {
+      const liftL = pose === 'walk' && f === 1 ? 1 : 0;
+      const liftR = pose === 'walk' && f === 3 ? 1 : 0;
+      b.rect(8, 27 + dy, 8, 1, P);
+      b.rect(8, 28 + dy, 3, 4 - liftL, P);
+      b.rect(13, 28 + dy, 3, 4 - liftR, Ps);
+      shoes(7, 32 + dy - liftL, 4);
+      shoes(13, 32 + dy - liftR, 4);
+    }
+    b.rect(7, 19 + dy, 10, 8, body);
+    b.rect(16, 19 + dy, 1, 8, bodyShade);
+    b.rect(7, 26 + dy, 10, 1, bodyShade);
+    b.rect(7, 19 + dy, 10, 1, shade(body, 0.06));
+    b.rect(11, 21 + dy, 2, 4, shade(body, 0.05)); // back seam
+    if (pose === 'sitBack') {
+      // Elbows out, hands on the keyboard; they move while typing.
+      const tl = f === 1 ? -1 : 0;
+      const tr = f === 3 ? -1 : 0;
+      b.rect(5, 19 + dy + tl, 2, 5, body);
+      b.rect(6, 24 + dy + tl, 2, 2, bodyShade);
+      b.rect(17, 19 + dy + tr, 2, 5, body);
+      b.rect(16, 24 + dy + tr, 2, 2, bodyShade);
+    } else if (pose === 'reach') {
+      const up = f < 2;
+      b.rect(5, 19 + dy, 2, 6, body);
+      b.rect(5, 25 + dy, 2, 2, S);
+      if (up) {
+        b.rect(17, 12 + dy, 2, 8, body);
+        b.rect(17, 10 + dy, 2, 2, S);
+      } else {
+        b.rect(17, 19 + dy, 2, 6, body);
+        b.rect(17, 25 + dy, 2, 2, S);
+      }
+    } else {
+      b.rect(5, 19 + dy + swing, 2, 6, body);
+      b.rect(17, 19 + dy - swing, 2, 6, body);
+      b.rect(5, 25 + dy + swing, 2, 2, S);
+      b.rect(17, 25 + dy - swing, 2, 2, S);
+    }
+    headBack(b, S, dy);
+    hairBack(b, look, dy);
+    if (look.style !== 'long' && look.style !== 'bob' && look.style !== 'cap') {
+      b.rect(6, 12 + dy, 1, 2, shade(S, 0.1));
+      b.rect(17, 12 + dy, 1, 2, shade(S, 0.1));
+    }
+    if (look.accessory === 'headphones') {
+      b.rect(7, 6 + dy, 10, 1, PHONES);
+      b.rect(5, 11 + dy, 2, 4, PHONES);
+      b.rect(17, 11 + dy, 2, 4, PHONES);
+    }
+    if (look.accessory === 'visor') b.rect(6, 10 + dy, 12, 1, '#2a9a80');
+    if (look.accessory === 'scarf' && T) b.rect(7, 17 + dy, 10, 3, T);
+    if (opts.hat) santaHat(b, dy + 1, 'up', opts.greyHat);
+  } else {
+    // ── Front view ──
+    if (pose === 'sitSofa') {
+      // On a sofa, seen from the front: knees forward (thighs foreshortened), shins down.
+      b.rect(7, 26 + dy, 10, 2, P);
+      b.rect(7, 27 + dy, 10, 1, Ps);
+      b.rect(8, 28 + dy, 3, 3, P);
+      b.rect(13, 28 + dy, 3, 3, P);
+      b.rect(10, 28 + dy, 1, 3, Ps);
+      shoes(7, 31 + dy, 4);
+      shoes(13, 31 + dy, 4);
+    } else if (pose !== 'sitFront') {
+      const liftL = pose === 'walk' && f === 1 ? 1 : 0;
+      const liftR = pose === 'walk' && f === 3 ? 1 : 0;
+      b.rect(8, 27 + dy, 8, 1, P);
+      b.rect(8, 28 + dy, 3, 4 - liftL, P);
+      b.rect(13, 28 + dy, 3, 4 - liftR, P);
+      b.rect(15, 28 + dy, 1, 4 - liftR, Ps);
+      b.rect(11, 28 + dy, 2, 1, Ps);
+      shoes(7, 32 + dy - liftL, 4);
+      shoes(13, 32 + dy - liftR, 4);
+    }
+    b.rect(10, 18 + dy, 4, 1, shade(S, 0.12)); // neck
+    b.rect(7, 19 + dy, 10, 8, body);
+    b.rect(16, 19 + dy, 1, 8, bodyShade);
+    b.rect(7, 26 + dy, 10, 1, bodyShade);
+    b.rect(8, 20 + dy, 1, 5, bodyHi);
+    if (coat) {
+      b.rect(11, 20 + dy, 2, 6, shade(C, 0.05)); // inner shirt down the open coat
+      b.rect(9, 19 + dy, 6, 1, C);
+    } else if (collar) {
+      b.rect(9, 19 + dy, 6, 1, collar);
+      b.rect(11, 20 + dy, 2, 1, collar);
+    }
+    if (look.badge && !coat) b.rect(14, 21 + dy, 2, 2, T || tint(C, 0.5));
+    if (pose === 'stretch') {
+      const wide = f % 2 === 1;
+      const lx = wide ? 3 : 4;
+      const rx = wide ? 19 : 18;
+      b.rect(lx, 10 + dy, 2, 10, body);
+      b.rect(rx, 10 + dy, 2, 10, body);
+      b.rect(lx, 8 + dy, 2, 2, S);
+      b.rect(rx, 8 + dy, 2, 2, S);
+    } else if (pose === 'sitSofa') {
+      // Hands on the knees; when chatting, one hand comes up now and then.
+      const talk = opts.gesture && f >= 2;
+      b.rect(17, 19 + dy, 2, 6, body);
+      b.rect(16, 25 + dy, 2, 2, S);
+      if (talk) {
+        b.rect(4, 17 + dy, 2, 5, body);
+        b.rect(4, 15 + dy, 2, 2, S);
+      } else {
+        b.rect(5, 19 + dy, 2, 6, body);
+        b.rect(6, 25 + dy, 2, 2, S);
+      }
+    } else if (pose === 'sitFront') {
+      // Forearms on the desk; one hand taps on frames 1 and 3.
+      b.rect(5, 19 + dy, 2, 5, body);
+      b.rect(17, 19 + dy, 2, 5, body);
+      b.rect(6, 24 + dy, 4, 2, body);
+      b.rect(14, 24 + dy, 4, 2, body);
+      b.rect(9, 25 + dy - (f === 1 ? 1 : 0), 2, 2, S);
+      b.rect(13, 25 + dy - (f === 3 ? 1 : 0), 2, 2, S);
+    } else {
+      b.rect(5, 19 + dy - swing, 2, 6, body);
+      b.rect(17, 19 + dy + swing, 2, 6, body);
+      b.rect(6, 19 + dy - swing, 1, 6, bodyHi);
+      b.rect(5, 25 + dy - swing, 2, 2, S);
+      b.rect(17, 25 + dy + swing, 2, 2, S);
+    }
+    headFront(b, S, dy);
+    hairFront(b, look, dy);
+    let eyes = 'open';
+    if (pose === 'nap' || opts.eyes === 'closed') eyes = 'closed';
+    else if (opts.blink && f === 2) eyes = 'blink';
+    else if (opts.mood === 'worried') eyes = 'worried';
+    face(b, S, dy, eyes, look);
+    accessoryFront(b, look, dy);
+    if (look.accessory === 'scarf' && T) {
+      b.rect(8, 18 + dy, 8, 3, T);
+      b.rect(14, 21 + dy, 2, 4, T);
+      b.rect(8, 20 + dy, 8, 1, shade(T, 0.15));
+    }
+    if (opts.hat) santaHat(b, dy + 1, 'down', opts.greyHat);
+  }
+  return b;
+}
+
+// ── Icons (status / phase), drawn above heads ─────────────────────────────────────────────
+
+/** A rounded speech badge with a tail; returns a buffer 16×19. */
+function badge(fill, edge) {
+  const b = new PixelBuffer(16, 19);
+  b.rect(2, 0, 12, 15, fill);
+  b.rect(1, 1, 14, 13, fill);
+  b.rect(0, 2, 16, 11, fill);
+  b.rect(2, 1, 12, 1, tint(fill, 0.25)); // top shine
+  b.rect(6, 15, 4, 1, fill);
+  b.rect(7, 16, 2, 1, fill);
+  b.outline(edge);
+  return b;
+}
+
+const GLYPHS = {
+  // 6×10 glyphs (# = ink), two-pixel strokes so they stay legible
+  '?': ['.####.', '##..##', '....##', '...##.', '..##..', '..##..', '......', '..##..', '..##..', '......'],
+  '!': ['..##..', '..##..', '..##..', '..##..', '..##..', '..##..', '......', '..##..', '..##..', '......'],
+};
+
+// 6×9 digits and plus for the "+N" helper badge, same two-pixel strokes.
+const DIGITS = {
+  '+': ['......', '......', '..##..', '..##..', '######', '######', '..##..', '..##..', '......'],
+  0: ['.####.', '##..##', '##..##', '##..##', '##..##', '##..##', '##..##', '##..##', '.####.'],
+  1: ['..##..', '.###..', '####..', '..##..', '..##..', '..##..', '..##..', '..##..', '######'],
+  2: ['.####.', '##..##', '....##', '....##', '...##.', '..##..', '.##...', '##....', '######'],
+  3: ['.####.', '##..##', '....##', '....##', '..###.', '....##', '....##', '##..##', '.####.'],
+  4: ['...##.', '..###.', '.####.', '##.##.', '##.##.', '######', '...##.', '...##.', '...##.'],
+  5: ['######', '##....', '##....', '#####.', '....##', '....##', '....##', '##..##', '.####.'],
+  6: ['..###.', '.##...', '##....', '#####.', '##..##', '##..##', '##..##', '##..##', '.####.'],
+  7: ['######', '....##', '....##', '...##.', '...##.', '..##..', '..##..', '.##...', '.##...'],
+  8: ['.####.', '##..##', '##..##', '##..##', '.####.', '##..##', '##..##', '##..##', '.####.'],
+  9: ['.####.', '##..##', '##..##', '##..##', '.#####', '....##', '....##', '...##.', '.###..'],
+};
+
+function glyph(b, name, x, y, color) {
+  const g = GLYPHS[name];
+  g.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '#') b.px(x + i, y + j, color); }));
+}
+
+/** Re-centre a buffer on a canvas 2px larger and add a light "sticker" ring around the outline. */
+function sticker(buf, color) {
+  const out = new PixelBuffer(buf.w + 2, buf.h + 2);
+  for (let y = 0; y < buf.h; y++) for (let x = 0; x < buf.w; x++) {
+    const i = (y * buf.w + x) * 4;
+    if (!buf.data[i + 3]) continue;
+    const j = ((y + 1) * out.w + (x + 1)) * 4;
+    for (let k = 0; k < 4; k++) out.data[j + k] = buf.data[i + k];
+  }
+  return out.outline(color);
+}
+
+/**
+ * The "+N" badge for helpers who did not get a stool: a small pill in the status-icon style
+ * (outline and light sticker ring). Neutral, or amber / red when a folded helper is waiting for
+ * the owner or hit an error, so they are never hidden. N is capped at 99.
+ */
+function paintFoldBadge(n, status, theme) {
+  const st = theme.status;
+  const ink = theme.statusInk;
+  const chars = ['+', ...String(Math.max(1, Math.min(99, Math.floor(n) || 1)))];
+  const w = chars.length * 6 + (chars.length - 1) + 6;
+  const h = 13;
+  const fill = status === 'awaiting' ? st.awaiting : status === 'error' ? st.error : theme.night ? '#3b3b44' : '#fdfdf8';
+  const fg = status === 'awaiting' ? ink.awaiting : status === 'error' ? ink.error : theme.night ? '#ececf1' : '#3b3a42';
+  const edge = status === 'awaiting' ? (theme.night ? theme.outline : '#7a4e00') : status === 'error' ? theme.outline : theme.night ? '#0c0c10' : '#8f8b84';
+  const b = new PixelBuffer(w, h);
+  b.rect(1, 0, w - 2, h, fill);
+  b.rect(0, 1, w, h - 2, fill);
+  b.rect(1, 1, w - 2, 1, tint(fill, status ? 0.25 : 0)); // top shine
+  chars.forEach((ch, i) => {
+    const g = DIGITS[ch];
+    g.forEach((row, j) => [...row].forEach((c, k) => { if (c === '#') b.px(3 + i * 7 + k, 2 + j, fg); }));
+  });
+  b.outline(edge);
+  return sticker(b, theme.night ? '#d9d9de' : '#fdfdf8');
+}
+
+function paintStatusIcon(kind, theme) {
+  const st = theme.status;
+  const ink = theme.statusInk;
+  const edge = theme.night ? '#d9d9de' : '#fdfdf8';
+  if (kind === 'awaiting') {
+    const b = badge(st.awaiting, theme.night ? theme.outline : '#7a4e00');
+    glyph(b, '?', 5, 2, ink.awaiting);
+    return sticker(b, edge);
+  }
+  if (kind === 'error') {
+    // Diamond warning sign, 18 px wide so the 2-px "!" sits exactly in the middle.
+    const b = new PixelBuffer(18, 18);
+    for (let y = 0; y < 18; y++) {
+      const hw = y < 9 ? y + 1 : 18 - y;
+      b.rect(9 - hw, y, hw * 2, 1, st.error);
+    }
+    for (let y = 2; y < 9; y++) b.px(9 - y + 1, y, tint(st.error, 0.22)); // upper-left shine
+    glyph(b, '!', 6, 4, ink.error);
+    b.outline(theme.outline);
+    return sticker(b, edge);
+  }
+  if (kind === 'done') {
+    // A free-standing check (no badge): a different silhouette from the ? bubble.
+    const b = new PixelBuffer(14, 12);
+    const c = st.done;
+    const pts = [[1, 6], [2, 7], [3, 8], [4, 9], [5, 8], [6, 7], [7, 6], [8, 5], [9, 4], [10, 3], [11, 2], [12, 1]];
+    for (const [x, y] of pts) {
+      b.px(x, y, c);
+      b.px(x, y + 1, c);
+      b.px(x + 1, y + 1, shade(c, 0.12));
+    }
+    b.outline(theme.outline);
+    return b;
+  }
+  if (kind === 'offline') {
+    // An unplugged plug: offline, not asleep.
+    const b = new PixelBuffer(19, 10);
+    const g = theme.night ? '#8a8894' : '#8f8d88';
+    const gl = theme.night ? '#a3a1ad' : '#a9a7a2';
+    b.rect(0, 4, 4, 2, g); // cable
+    b.rect(4, 1, 6, 8, g); // plug body
+    b.rect(5, 2, 4, 1, gl);
+    b.rect(10, 2, 3, 1, g); // pins
+    b.rect(10, 6, 3, 1, g);
+    b.rect(16, 1, 3, 8, g); // socket, apart from the plug
+    b.rect(17, 3, 1, 1, theme.night ? '#3a3a42' : '#6c6a66');
+    b.rect(17, 6, 1, 1, theme.night ? '#3a3a42' : '#6c6a66');
+    b.outline(theme.night ? '#0c0c10' : '#ffffff');
+    return b;
+  }
+  if (kind === 'unread') {
+    const b = new PixelBuffer(6, 6);
+    b.rect(1, 0, 4, 6, '#417cdd');
+    b.rect(0, 1, 6, 4, '#417cdd');
+    b.px(1, 1, '#8fb4ef');
+    b.outline(theme.night ? '#0c0c10' : '#ffffff');
+    return b;
+  }
+  return null;
+}
+
+/** 16×16 phase pictograms shown above working characters. */
+function paintPhaseIcon(phase, theme) {
+  const b = new PixelBuffer(16, 16);
+  const ink = theme.night ? '#e9e6f0' : '#4a4852';
+  const paper = theme.night ? '#e9e6dc' : '#f6f4ee';
+  const bg = theme.night ? '#2b2b31' : '#f3f1ea'; // only for "holes" inside a pictogram
+  const run = theme.status.running;
+  const runHi = tint(run, 0.45);
+  const P = (x, y, c = ink) => b.px(x, y, c);
+  const R = (x, y, w, h, c = ink) => b.rect(x, y, w, h, c);
+  switch (phase) {
+    case 'thinking': // thought cloud with three dots and two trailing puffs
+      R(4, 2, 8, 1, bg); R(2, 3, 12, 6, bg); R(3, 9, 10, 1, bg); R(1, 4, 14, 4, bg);
+      R(4, 5, 2, 2, run); R(7, 5, 2, 2, run); R(10, 5, 2, 2, run);
+      R(3, 11, 2, 2, bg); R(1, 14, 1, 1, bg);
+      break;
+    case 'replying': // pencil writing a line
+      for (let i = 0; i < 8; i++) { P(4 + i, 11 - i, run); P(5 + i, 11 - i, run); }
+      P(12, 3, runHi); P(13, 2, runHi);
+      P(3, 12); P(3, 13); P(4, 12);
+      R(7, 13, 7, 1);
+      break;
+    case 'reading-file': // document with a folded corner
+      R(4, 2, 8, 12, paper);
+      R(10, 2, 2, 2, bg); P(10, 3, ink); P(11, 4, ink);
+      R(4, 2, 6, 2, run);
+      R(5, 6, 6, 1); R(5, 8, 6, 1); R(5, 10, 4, 1); R(5, 12, 5, 1);
+      break;
+    case 'saving-file': // page with a pencil over it
+      R(2, 4, 8, 10, paper);
+      R(3, 6, 5, 1); R(3, 8, 5, 1); R(3, 10, 3, 1);
+      for (let i = 0; i < 6; i++) { P(8 + i, 11 - i, run); P(9 + i, 11 - i, run); }
+      P(7, 12, ink);
+      break;
+    case 'searching':
+    case 'searching-files': // magnifier (glass, ring, handle)
+      R(4, 2, 5, 1); R(4, 9, 5, 1); R(2, 4, 1, 5); R(10, 4, 1, 5);
+      P(3, 3); P(9, 3); P(3, 9); P(9, 9);
+      R(3, 4, 7, 5, theme.night ? '#2c3a55' : '#dbe9fb'); R(4, 3, 5, 1, theme.night ? '#2c3a55' : '#dbe9fb'); R(4, 9, 5, 0);
+      P(4, 4, '#ffffff');
+      for (let i = 0; i < 4; i++) { P(10 + i, 10 + i, run); P(11 + i, 10 + i, run); }
+      if (phase === 'searching-files') { R(11, 1, 4, 4, paper); R(11, 1, 4, 1, run); }
+      break;
+    case 'reading-web': { // globe with meridians
+      const g = theme.night ? '#bcd3fb' : '#e3edfd';
+      R(5, 2, 6, 12, run); R(3, 4, 10, 8, run); R(4, 3, 8, 10, run);
+      R(7, 2, 2, 12, g); R(3, 7, 10, 2, g);
+      P(5, 4, g); P(10, 4, g); P(5, 11, g); P(10, 11, g);
+      break;
+    }
+    case 'testing': // flask with liquid and bubbles (ink + running blue, never the status green)
+      R(6, 1, 4, 1); R(7, 2, 2, 4);
+      R(5, 6, 6, 1, run); R(4, 7, 8, 2, run); R(3, 9, 10, 4, run); R(4, 13, 8, 1, run);
+      P(5, 10, bg); P(8, 11, bg); P(10, 9, bg); P(6, 7, runHi);
+      break;
+    case 'checking': // checklist: two ticked boxes and an empty one
+      for (const y of [2, 7]) {
+        R(2, y, 4, 4, run);
+        P(3, y + 2, '#ffffff'); P(4, y + 3, '#ffffff'); P(5, y + 1, '#ffffff');
+        R(8, y + 1, 6, 1); R(8, y + 3, 4, 1);
+      }
+      R(2, 12, 4, 1); R(2, 15, 4, 1); R(2, 12, 1, 4); R(5, 12, 1, 4);
+      R(8, 13, 5, 1);
+      break;
+    case 'compacting': // a stack of pages pressed down (ink + blue, not the waiting amber)
+      R(7, 0, 2, 3, run); R(5, 2, 6, 1, run); R(6, 3, 4, 1, run);
+      R(2, 6, 12, 1); R(2, 9, 12, 1); R(2, 12, 12, 1);
+      R(1, 6, 1, 8); R(14, 6, 1, 8); R(1, 14, 14, 1);
+      break;
+    case 'processing':
+    default: { // gear with eight teeth
+      R(4, 4, 8, 8); R(5, 3, 6, 10); R(3, 5, 10, 6);
+      R(7, 1, 2, 2); R(7, 13, 2, 2); R(1, 7, 2, 2); R(13, 7, 2, 2);
+      R(3, 3, 2, 2); R(11, 3, 2, 2); R(3, 11, 2, 2); R(11, 11, 2, 2);
+      R(6, 6, 4, 4, run); R(7, 5, 2, 6, run); R(5, 7, 6, 2, run);
+      R(7, 7, 2, 2, bg);
+    }
+  }
+  b.outline(theme.outline);
+  return b;
+}
+
+// ── Leisure icons (what someone in the lounge is doing) ──────────────────────────────────────
+
+/**
+ * 16×16 pictograms above people in the lounge, in the same style as the work icons (outline, ink,
+ * one or two accent colours). Each has its own silhouette, and none uses a status colour's shape:
+ * no amber bubble, no red diamond, no green check.
+ */
+const LEISURE = ['coffee', 'tea', 'fire', 'books', 'arcade', 'music', 'fish', 'snack', 'chat', 'daydream', 'cat', 'foosball', 'chess', 'nap', 'guitar'];
+
+function paintLeisureIcon(activity, theme) {
+  const b = new PixelBuffer(16, 16);
+  const night = theme.night;
+  // A calm, muted set (reviewers, 2026-12-07): no amber, red, green or blue, which mean waiting,
+  // error, done and working; dimmer in the dark theme so white shapes do not glare.
+  const ink = night ? '#3a3842' : '#5a5862'; // marks drawn on the light fills: dark in both themes
+  const paper = night ? '#cfcbc2' : '#fbfaf6';
+  const soft = night ? '#8e8b98' : '#b4b1bb';
+  const brown = night ? '#8c6c52' : '#9c7656';
+  const mauve = night ? '#8a7aa6' : '#9a86b4';
+  const teal = night ? '#64898a' : '#6f9a98';
+  const rose = night ? '#ad8090' : '#c48e9e';
+  const slate = night ? '#727a89' : '#7d8696';
+  const sand = night ? '#bba27c' : '#d6bd8f';
+  const P = (x, y, c = ink) => b.px(x, y, c);
+  const R = (x, y, w, h, c = ink) => b.rect(x, y, w, h, c);
+  const disc = (cx, cy, r, c) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) P(x, y, c);
+  };
+  switch (activity) {
+    case 'coffee': { // a white mug of coffee with steam
+      P(6, 1, soft); P(5, 2, soft); P(6, 3, soft); P(9, 1, soft); P(8, 2, soft); P(9, 3, soft);
+      R(2, 5, 9, 9, paper); R(3, 6, 7, 2, brown); R(3, 6, 2, 1, tint(brown, 0.25));
+      R(2, 13, 9, 1, shade(paper, 0.14)); R(9, 8, 1, 5, shade(paper, 0.08));
+      R(11, 7, 2, 1, paper); R(13, 8, 1, 3, paper); R(11, 11, 2, 1, paper);
+      break;
+    }
+    case 'tea': { // a round teapot
+      P(7, 0, soft); P(8, 1, soft); P(7, 2, soft);
+      R(6, 3, 4, 1, teal); R(7, 2, 2, 1, shade(teal, 0.2));
+      disc(8, 9, 5.2, teal);
+      R(5, 6, 3, 1, tint(teal, 0.35));
+      R(13, 6, 1, 2, teal); R(14, 5, 1, 2, teal); R(12, 8, 1, 2, teal);
+      R(1, 7, 2, 1, teal); R(1, 8, 1, 3, teal); R(2, 11, 1, 1, teal);
+      R(4, 14, 8, 1, shade(teal, 0.25));
+      break;
+    }
+    case 'fire': { // a flame with a second tongue over two crossed logs (peach, not the waiting amber)
+      const flame = night ? '#bf9a84' : '#efbfa0';
+      const core = night ? '#e2d6c4' : '#fdf4e6';
+      R(7, 1, 1, 1, flame); R(6, 2, 2, 1, flame); R(6, 3, 3, 1, flame); R(11, 3, 1, 1, flame);
+      R(5, 4, 4, 1, flame); R(10, 4, 2, 1, flame); R(5, 5, 7, 1, flame); R(4, 6, 8, 1, flame);
+      R(3, 7, 10, 4, flame); R(4, 11, 8, 1, flame);
+      R(6, 7, 4, 4, core); R(7, 6, 2, 1, core); R(6, 5, 1, 1, core);
+      R(2, 12, 12, 1, brown); R(3, 13, 10, 1, shade(brown, 0.2)); R(2, 14, 3, 1, shade(brown, 0.3)); R(11, 14, 3, 1, shade(brown, 0.3));
+      R(5, 12, 1, 2, tint(brown, 0.3)); R(10, 12, 1, 2, tint(brown, 0.3));
+      break;
+    }
+    case 'books': { // a closed book with a coloured cover
+      R(2, 2, 11, 12, mauve); R(2, 2, 11, 1, tint(mauve, 0.3));
+      R(13, 3, 1, 11, paper); R(3, 14, 11, 1, paper); R(13, 14, 1, 1, shade(paper, 0.15));
+      R(2, 2, 2, 12, shade(mauve, 0.25));
+      R(6, 5, 5, 1, tint(mauve, 0.5)); R(6, 7, 4, 1, tint(mauve, 0.5));
+      break;
+    }
+    case 'arcade': { // a game pad
+      R(2, 5, 12, 6, slate); R(1, 6, 14, 5, slate); R(1, 10, 4, 3, slate); R(11, 10, 4, 3, slate);
+      R(2, 5, 12, 1, tint(slate, 0.3));
+      R(4, 7, 1, 3, paper); R(3, 8, 3, 1, paper);
+      P(11, 7, paper); P(12, 8, paper); P(10, 8, paper); P(11, 9, paper);
+      break;
+    }
+    case 'music': { // two beamed notes
+      R(6, 2, 7, 2, mauve); R(6, 4, 1, 7, mauve); R(12, 4, 1, 6, mauve);
+      R(3, 10, 4, 3, mauve); R(2, 11, 1, 1, mauve); R(9, 9, 4, 3, mauve); R(8, 10, 1, 1, mauve);
+      R(7, 2, 5, 1, tint(mauve, 0.35));
+      break;
+    }
+    case 'fish': { // a fish and a bubble
+      R(3, 6, 8, 5, rose); R(4, 5, 6, 7, rose); R(2, 7, 1, 3, rose);
+      R(11, 7, 1, 3, rose); R(12, 6, 1, 5, rose); R(13, 5, 1, 7, rose);
+      R(5, 10, 4, 1, tint(rose, 0.45)); R(7, 7, 1, 3, shade(rose, 0.18));
+      P(4, 7, ink);
+      R(2, 1, 2, 2, paper); P(5, 3, paper);
+      break;
+    }
+    case 'snack': { // a doughnut
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+        const d = Math.hypot(x + 0.5 - 8, y + 0.5 - 8.5);
+        if (d > 6.4 || d < 2.3) continue;
+        P(x, y, y < 9 || (x % 4 === 1 && y < 11) ? rose : sand);
+      }
+      P(5, 5, paper); P(9, 4, mauve); P(11, 7, paper); P(4, 8, mauve);
+      break;
+    }
+    case 'chat': { // two speech bubbles facing each other (no dots: that is the thinking sign)
+      const back = night ? '#a7a29a' : '#ddd8ce';
+      R(6, 1, 9, 6, back); R(7, 0, 7, 1, back); R(7, 7, 7, 0, back); P(12, 7, back); P(13, 8, back);
+      R(1, 6, 10, 6, paper); R(2, 5, 8, 1, paper); R(2, 12, 8, 1, paper); P(3, 13, paper); P(2, 14, paper);
+      break;
+    }
+    case 'daydream': { // a blank face: miles away
+      disc(8, 8, 6.4, paper);
+      P(5, 7, ink); P(10, 7, ink);
+      R(6, 11, 4, 1, ink);
+      R(3, 5, 3, 1, soft); R(10, 5, 3, 1, soft);
+      break;
+    }
+    case 'cat': { // a happy cat face (eyes shut)
+      R(3, 6, 10, 7, sand); R(4, 5, 8, 9, sand); R(2, 7, 12, 5, sand);
+      R(3, 2, 2, 4, sand); R(11, 2, 2, 4, sand); P(4, 3, rose); P(11, 3, rose);
+      R(6, 10, 4, 3, paper);
+      P(5, 8, ink); P(6, 7, ink); P(7, 8, ink); P(9, 8, ink); P(10, 7, ink); P(11, 8, ink);
+      P(8, 10, rose);
+      break;
+    }
+    case 'foosball': { // a football
+      disc(8, 8, 6.6, paper);
+      R(7, 6, 3, 3, ink); P(8, 5, ink); P(6, 7, ink); P(10, 7, ink);
+      R(2, 5, 2, 2, ink); R(12, 5, 2, 2, ink); R(3, 11, 2, 2, ink); R(11, 11, 2, 2, ink); R(7, 13, 2, 1, ink); R(7, 2, 2, 1, ink);
+      break;
+    }
+    case 'chess': { // a go board seen from above with a black and a white stone on it
+      R(1, 3, 14, 11, sand); R(1, 3, 14, 1, tint(sand, 0.35)); R(1, 13, 14, 1, shade(sand, 0.2));
+      for (const y of [5, 8, 11]) R(2, y, 12, 1, shade(sand, 0.32));
+      for (const x of [4, 8, 12]) R(x, 4, 1, 9, shade(sand, 0.32));
+      R(3, 4, 3, 3, ink); R(7, 7, 3, 3, paper); R(11, 10, 3, 3, ink);
+      break;
+    }
+    case 'nap': { // Zz
+      const z = night ? '#8484a6' : '#8f8fb3';
+      R(2, 7, 7, 2, z); R(6, 9, 2, 1, z); R(5, 10, 2, 1, z); R(4, 11, 2, 1, z); R(3, 12, 2, 1, z); R(2, 13, 7, 2, z);
+      R(10, 1, 5, 1, z); P(13, 2, z); P(12, 3, z); P(11, 4, z); R(10, 5, 5, 1, z);
+      break;
+    }
+    case 'guitar':
+    default: { // a guitar
+      R(2, 9, 6, 5, brown); R(3, 8, 4, 7, brown); R(1, 10, 8, 3, brown); R(4, 7, 3, 1, brown);
+      P(4, 11, shade(brown, 0.5)); P(5, 11, shade(brown, 0.5)); P(4, 10, shade(brown, 0.5));
+      for (let i = 0; i < 6; i++) { P(7 + i, 8 - i, shade(brown, 0.3)); P(8 + i, 8 - i, shade(brown, 0.3)); }
+      R(13, 1, 2, 2, shade(brown, 0.45));
+      R(2, 9, 2, 1, tint(brown, 0.3));
+    }
+  }
+  b.outline(theme.outline);
+  // A soft halo, so an icon over a busy background (the fire, a shelf) still reads.
+  return sticker(b, night ? '#34343b' : '#fdfdf8');
+}
+
+// ── The office cat (original design: a ginger-and-white cat) ───────────────────────────────
+
+const CAT_FRAMES = {
+  // f fur, s stripe, w white, e eye, k closed eye, n nose, p inner ear, . clear. Facing left; 18×13.
+  walk0: [
+    '...............f..',
+    '.f...f.........f..',
+    '.pf.fp.........f..',
+    '.fffff........f...',
+    'feffefsfsfs..ff...',
+    'fwwnwffsfsfsfff...',
+    '.wwwffffffffff....',
+    '..wffffffffffw....',
+    '...ff.ff..ff.ff...',
+    '...ff.ff..ff.ff...',
+    '...ww.ww..ww.ww...',
+    '..................',
+    '..................',
+  ],
+  walk1: [
+    '................f.',
+    '.f...f.........f..',
+    '.pf.fp.........f..',
+    '.fffff........f...',
+    'feffefsfsfs..ff...',
+    'fwwnwffsfsfsfff...',
+    '.wwwffffffffff....',
+    '..wffffffffffw....',
+    '....fff....fff....',
+    '....fff....fff....',
+    '....ww......ww....',
+    '..................',
+    '..................',
+  ],
+  sit0: [
+    '..................',
+    '....f...f.........',
+    '....pf.fp.........',
+    '....fffff.........',
+    '...fefffef........',
+    '...ffwnwff........',
+    '....fwwwf.........',
+    '....fwwwfs........',
+    '...ffwwwffs.......',
+    '...ffwwwfff...ff..',
+    '...fffffffffffff..',
+    '...wwfffffww......',
+    '..................',
+  ],
+  sit1: [
+    '..................',
+    '....f...f.........',
+    '....pf.fp.........',
+    '....fffff.........',
+    '...fefffef........',
+    '...ffwnwff........',
+    '....fwwwf.........',
+    '....fwwwfs........',
+    '...ffwwwffs...f...',
+    '...ffwwwfff...f...',
+    '...ffffffffffff...',
+    '...wwfffffww......',
+    '..................',
+  ],
+  // Curled up asleep: head tucked on the left (ears, shut eyes), tail wrapped round the front.
+  sleep0: [
+    '..................',
+    '..................',
+    '..................',
+    '.f...f............',
+    '.pf.fp..sfsfs.....',
+    '.fffffsfsfsfsff...',
+    'fkffkffffffffff...',
+    'fwwnwfffffffffff..',
+    '.wwwffffffffffff..',
+    '..fffffffffffff...',
+    '..wwsfsfsfsfsff...',
+    '...ffffffffff.....',
+    '..................',
+  ],
+  sleep1: [
+    '..................',
+    '..................',
+    '..................',
+    '..................',
+    '.f...f..sfsfs.....',
+    '.pf.fpsfsfsfsff...',
+    'fkffkffffffffff...',
+    'fwwnwfffffffffff..',
+    '.wwwffffffffffff..',
+    '..fffffffffffff...',
+    '..wwsfsfsfsfsff...',
+    '...ffffffffff.....',
+    '..................',
+  ],
+};
+
+/** The cat: pose 'walk' | 'sit' | 'sleep', facing 'left' | 'right', frame 0/1, opts { scarf, happy }. */
+function paintCat(pose, facing, frame, theme, opts = {}) {
+  const art = CAT_FRAMES[(pose === 'walk' ? 'walk' : pose === 'sleep' ? 'sleep' : 'sit') + (frame & 1)];
+  const night = theme.night;
+  const C = {
+    f: night ? '#d8924f' : '#e8a35a',
+    s: night ? '#b06d33' : '#c97c3a',
+    w: night ? '#e9e2d6' : '#fbf4e8',
+    e: '#2b2525',
+    k: '#6b4a3a', // closed eye
+    n: '#e07a9a',
+    p: '#f2a7b5',
+  };
+  const b = new PixelBuffer(18, 13);
+  art.forEach((row, y) => [...row].forEach((ch, x) => { if (C[ch]) b.px(x, y, opts.happy && ch === 'e' ? C.k : C[ch]); }));
+  if (opts.scarf) {
+    // A red Christmas scarf with a white stripe: a band at the neck and a short dangling end.
+    const red = '#a3242c';
+    if (pose === 'walk') { b.rect(1, 6, 5, 2, red); b.rect(3, 8, 2, 2, red); b.px(4, 9, '#fbf8f2'); }
+    else if (pose === 'sit') { b.rect(4, 6, 6, 2, red); b.rect(8, 8, 2, 2, red); b.px(8, 9, '#fbf8f2'); }
+    else { b.rect(2, 9, 4, 2, red); b.px(5, 10, '#fbf8f2'); }
+  }
+  b.outline(theme.outline);
+  return facing === 'right' ? b.flipX() : b;
+}
+
+// ── Canvas conversion + cache (browser only) ──────────────────────────────────────────────
+
+function bufferToCanvas(buf) {
+  const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(buf.w, buf.h) : document.createElement('canvas');
+  c.width = buf.w;
+  c.height = buf.h;
+  const ctx = c.getContext('2d');
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(buf.data), buf.w, buf.h), 0, 0);
+  return c;
+}
+
+class SpriteCache {
+  constructor() {
+    this.map = new Map();
+  }
+  clear() {
+    this.map.clear();
+  }
+  get(key, make) {
+    let c = this.map.get(key);
+    if (!c) {
+      const buf = make();
+      c = buf ? bufferToCanvas(buf) : null;
+      this.map.set(key, c);
+      if (this.map.size > 4000) this.map.delete(this.map.keys().next().value);
+    }
+    return c;
+  }
+}
+
+return { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintSantaHat, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintCat, bufferToCanvas, SpriteCache };
+})();
+
+// ---- custom.js ----
+const { SLOTS, SLOT_COUNT, ROW_SIZES, STAND, THREE, KINDS, slotOf, shifted, frameFor, STOOL_FOLD, headDrop, MAX_SIDE, convertPicture, KEY_COLOR, TEMPLATE_GAP, templateSheet, templateFromFrames } = (function () {
+// Custom looks (owner, 2026-12-10: "用户可能是想传自己的卡通人物进来"). The owner's own character,
+// redrawn by an image AI from our template, becomes a buddy's little person. The picture is read,
+// cut out, shrunk and checked on this computer, in this page; only the small office frames are kept,
+// never the picture. Pure: works on plain RGBA images ({ width, height, data }) so it can be tested
+// without a browser.
+
+
+
+// ── The 28 pictures of a person ─────────────────────────────────────────────────────────────
+// In template order: four rows (front; front on the sofa and asleep; from behind; facing left).
+// dy is how far the code-drawn person moves for that pose (a hop while walking, lower when
+// seated); seat marks poses whose height is set by the head rather than the feet.
+const SLOTS = [
+  { pose: 'walk', facing: 'down', frame: 0, dy: 0 },
+  { pose: 'walk', facing: 'down', frame: 1, dy: -1 },
+  { pose: 'walk', facing: 'down', frame: 2, dy: 0 },
+  { pose: 'walk', facing: 'down', frame: 3, dy: -1 },
+  { pose: 'sitFront', facing: 'down', frame: 0, dy: 1, seat: true },
+  { pose: 'sitFront', facing: 'down', frame: 1, dy: 1, seat: true },
+  { pose: 'sitFront', facing: 'down', frame: 2, dy: 1, seat: true },
+  { pose: 'sitFront', facing: 'down', frame: 3, dy: 1, seat: true },
+  { pose: 'sitSofa', facing: 'down', frame: 0, dy: 2, seat: true },
+  { pose: 'sitSofa', facing: 'down', frame: 2, dy: 2, seat: true, gesture: true },
+  { pose: 'sitSofa', facing: 'down', frame: 3, dy: 2, seat: true, gesture: true },
+  { pose: 'sitSofa', facing: 'down', frame: 0, dy: 2, seat: true, eyes: 'closed' },
+  { pose: 'nap', facing: 'down', frame: 0, dy: 4, seat: true },
+  { pose: 'walk', facing: 'up', frame: 0, dy: 0 },
+  { pose: 'walk', facing: 'up', frame: 1, dy: -1 },
+  { pose: 'walk', facing: 'up', frame: 3, dy: -1 },
+  { pose: 'sitBack', facing: 'up', frame: 0, dy: 1, seat: true },
+  { pose: 'sitBack', facing: 'up', frame: 1, dy: 1, seat: true },
+  { pose: 'sitBack', facing: 'up', frame: 3, dy: 1, seat: true },
+  { pose: 'reach', facing: 'up', frame: 0, dy: 0 },
+  { pose: 'walk', facing: 'left', frame: 0, dy: 0 },
+  { pose: 'walk', facing: 'left', frame: 1, dy: -1 },
+  { pose: 'walk', facing: 'left', frame: 3, dy: -1 },
+  { pose: 'sitSide', facing: 'left', frame: 0, dy: 0, seat: true },
+  { pose: 'chat', facing: 'left', frame: 0, dy: 0 },
+  { pose: 'chat', facing: 'left', frame: 2, dy: 0 },
+  { pose: 'kneel', facing: 'left', frame: 0, dy: 3, seat: true },
+  { pose: 'kneel', facing: 'left', frame: 2, dy: 3, seat: true },
+];
+const SLOT_COUNT = SLOTS.length;
+/** How many pictures each template row holds. */
+const ROW_SIZES = [8, 5, 7, 8];
+/** The standing picture for each direction (also the first walking step). */
+const STAND = { down: 0, up: 13, left: 20 };
+/** The three-view: front, back, facing left. */
+const THREE = [STAND.down, STAND.up, STAND.left];
+const KINDS = ['three', 'full'];
+
+/** Which of the 28 pictures shows a pose (facing 'right' is the mirror of 'left', asked as 'left'). */
+function slotOf(pose, facing, frame) {
+  const f = frame & 3;
+  let s;
+  switch (pose) {
+    case 'walk': s = facing === 'down' ? f : facing === 'up' ? [13, 14, 13, 15][f] : [20, 21, 20, 22][f]; break;
+    case 'sitFront': s = 4 + f; break;
+    case 'sitBack': s = [16, 17, 16, 18][f]; break;
+    case 'sitSide': s = 23; break;
+    case 'sitSofa': s = 8; break;
+    case 'sitSofaTalk': s = [8, 8, 9, 10][f]; break;
+    case 'sitSofaDoze': s = 11; break;
+    case 'nap': s = 12; break;
+    case 'reach': s = [19, 19, 13, 13][f]; break;
+    case 'chat': s = [24, 24, 25, 25][f]; break;
+    case 'kneel': s = [26, 26, 27, 27][f]; break;
+    default: s = STAND[facing] ?? STAND.down;
+  }
+  return SLOTS[s].facing === facing ? s : STAND[facing] ?? STAND.down;
+}
+
+// ── Frames: geometry helpers ────────────────────────────────────────────────────────────────
+
+function blank() {
+  return new PixelBuffer(CHAR_W, CHAR_H);
+}
+
+/** A copy moved by (dx, dy); what falls outside is dropped. */
+function shifted(buf, dx, dy) {
+  const out = blank();
+  for (let y = 0; y < CHAR_H; y++) {
+    const sy = y - dy;
+    if (sy < 0 || sy >= CHAR_H) continue;
+    for (let x = 0; x < CHAR_W; x++) {
+      const sx = x - dx;
+      if (sx < 0 || sx >= CHAR_W) continue;
+      const s = (sy * CHAR_W + sx) * 4;
+      if (!buf.data[s + 3]) continue;
+      const d = (y * CHAR_W + x) * 4;
+      for (let k = 0; k < 4; k++) out.data[d + k] = buf.data[s + k];
+    }
+  }
+  return out;
+}
+
+/** Where the legs start: a quarter of the way up from the feet. */
+function hipRow(b) {
+  return b.y + Math.round(b.h * 0.75);
+}
+
+/** Rows from the hips down cleared (a standing picture used for sitting: the legs go behind the desk). */
+function withoutLegs(buf) {
+  const b = buf.bounds();
+  if (!b) return buf;
+  const hip = hipRow(b);
+  const out = copyOf(buf);
+  for (let y = hip; y < CHAR_H; y++) for (let x = 0; x < CHAR_W; x++) out.data[(y * CHAR_W + x) * 4 + 3] = 0;
+  return out;
+}
+
+/**
+ * Sitting down facing us without a desk in front (on the sofa, asleep, kneeling): the thighs come
+ * towards us and look shorter, so n rows just under the hips go and everything above drops by n,
+ * the feet staying where they were — as the code-drawn people sit lower by the pose's drop.
+ */
+function folded(buf, n) {
+  const b = buf.bounds();
+  if (!b || n <= 0) return buf;
+  const hip = hipRow(b);
+  const out = new PixelBuffer(CHAR_W, CHAR_H);
+  for (let y = 0; y < CHAR_H; y++) {
+    const from = y >= hip + n ? y : y - n; // below the cut: as is; above it: from n rows higher
+    if (from < 0 || (y < hip + n && from >= hip)) continue;
+    for (let x = 0; x < CHAR_W; x++) {
+      const s = (from * CHAR_W + x) * 4;
+      if (!buf.data[s + 3]) continue;
+      const d = (y * CHAR_W + x) * 4;
+      for (let k = 0; k < 4; k++) out.data[d + k] = buf.data[s + k];
+    }
+  }
+  return out;
+}
+
+/**
+ * The picture for a slot: the uploaded one, or one made from the standing picture of that direction.
+ * Walking steps hop; at a desk (front or back) the legs go behind it and the person sits a little
+ * lower; on the sofa, asleep or kneeling the legs fold under by the pose's drop; on a stool (a
+ * specialist beside a desk, the chess board), seen from the side, they fold by STOOL_FOLD rows: the
+ * stool lifts whoever sits on it, so a standing picture would perch on it a head too tall with its
+ * legs dangling. Null without a standing picture.
+ */
+function frameFor(frames, slot) {
+  if (frames[slot]) return frames[slot];
+  const s = SLOTS[slot];
+  const base = frames[STAND[s.facing]];
+  if (!base) return null;
+  if (!s.seat) return s.dy ? shifted(base, 0, s.dy) : base;
+  if (s.pose === 'sitFront' || s.pose === 'sitBack') return shifted(withoutLegs(base), 0, s.dy);
+  if (s.pose === 'sitSide') return folded(base, STOOL_FOLD);
+  return s.dy ? folded(base, s.dy) : base;
+}
+
+/** How far a made-up stool pose folds the legs: the 4 px a stool lifts its sitter. */
+const STOOL_FOLD = 4;
+
+/**
+ * How far the head in a slot's picture sits below the standing head: the pose's drop, except for a
+ * stool pose made from a standing picture, whose folded legs bring the head STOOL_FOLD rows down
+ * (things worn on the head, such as the December hat, follow this).
+ */
+function headDrop(frames, slot) {
+  const s = SLOTS[slot];
+  return !frames[slot] && s.pose === 'sitSide' ? STOOL_FOLD : s.dy;
+}
+
+/** Top row of the head and the head's middle column (from the top quarter of the figure). */
+function headOf(buf) {
+  const b = buf.bounds();
+  if (!b) return null;
+  const rows = Math.max(2, Math.round(b.h * 0.25));
+  let sx = 0;
+  let n = 0;
+  for (let y = b.y; y < b.y + rows; y++) for (let x = b.x; x < b.x + b.w; x++) if (buf.alpha(x, y)) { sx += x; n++; }
+  return { top: b.y, cx: n ? sx / n : b.x + b.w / 2, bottom: b.y + b.h - 1 };
+}
+
+// ── Reading a picture ───────────────────────────────────────────────────────────────────────
+
+const MAX_SIDE = 4096; // longer pictures are refused
+const WORK_SIDE = 1600; // longer ones are first shrunk to about this (plenty for 24×36 frames)
+// A standing figure's size, about as tall as the code-drawn people (whose hair starts around row 5):
+// without an outline, rows 4–33 and up to 22 wide (the office adds the outline, as on its own
+// people); with its own outline, rows 3–34 and up to 24 wide.
+const FILL_H = 30;
+const FILL_W = 22;
+// Clean pixel art keeps its colours (up to KEEP_COLORS); a noisy picture is cut down to MAX_COLORS.
+const KEEP_COLORS = 48;
+const MAX_COLORS = 40;
+
+const luma = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b;
+const chroma = (r, g, b) => Math.max(r, g, b) - Math.min(r, g, b);
+const dist2 = (d, i, c) => {
+  const dr = d[i] - c[0];
+  const dg = d[i + 1] - c[1];
+  const db = d[i + 2] - c[2];
+  return dr * dr + dg * dg + db * db;
+};
+
+/** Nearest-sample shrink by a whole number (keeps hard pixel edges). */
+function shrink(img, k) {
+  const w = Math.floor(img.width / k);
+  const h = Math.floor(img.height / k);
+  const data = new Uint8ClampedArray(w * h * 4);
+  const o = Math.floor(k / 2);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const s = ((y * k + o) * img.width + x * k + o) * 4;
+    const d = (y * w + x) * 4;
+    data[d] = img.data[s];
+    data[d + 1] = img.data[s + 1];
+    data[d + 2] = img.data[s + 2];
+    data[d + 3] = img.data[s + 3];
+  }
+  return { width: w, height: h, data };
+}
+
+/**
+ * Find the background: transparent, one solid colour (a chroma key such as magenta, or white/grey),
+ * or the grey-and-white checkerboard some AIs paint instead of real transparency.
+ * Returns { mode: 'alpha' | 'key' | 'flood', colors } or null.
+ */
+function findBackground(img) {
+  const { width: w, height: h, data: d } = img;
+  const band = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (x > 1 && x < w - 2 && y > 1 && y < h - 2) {
+      x = w - 3; // jump to the right band
+      continue;
+    }
+    band.push((y * w + x) * 4);
+  }
+  const clear = band.filter((i) => d[i + 3] < 32).length;
+  if (clear >= band.length * 0.6) return { mode: 'alpha', colors: [] };
+  const bins = new Map();
+  for (const i of band) {
+    if (d[i + 3] < 128) continue;
+    const k = ((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4);
+    bins.set(k, (bins.get(k) || 0) + 1);
+  }
+  const top = [...bins.entries()].sort((a, b) => b[1] - a[1]);
+  const opaque = band.length - clear;
+  if (!top.length || !opaque) return null;
+  const mean = (k) => {
+    const c = [((k >> 8) & 15) * 16 + 8, ((k >> 4) & 15) * 16 + 8, (k & 15) * 16 + 8];
+    let r = 0, g = 0, b = 0, n = 0;
+    for (const i of band) if (d[i + 3] >= 128 && dist2(d, i, c) < 40 * 40) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+    return n ? [r / n, g / n, b / n] : c;
+  };
+  const near = (c) => band.filter((i) => d[i + 3] >= 128 && dist2(d, i, c) < 40 * 40).length / opaque;
+  const k1 = mean(top[0][0]);
+  if (near(k1) >= 0.6) return { mode: chroma(...k1) >= 80 ? 'key' : 'flood', colors: [k1] };
+  if (top.length > 1) {
+    const k2 = mean(top[1][0]);
+    const grey = (c) => chroma(...c) < 30 && luma(...c) > 150;
+    const both = band.filter((i) => d[i + 3] >= 128 && (dist2(d, i, k1) < 40 * 40 || dist2(d, i, k2) < 40 * 40)).length / opaque;
+    if (grey(k1) && grey(k2) && both >= 0.75) return { mode: 'flood', colors: [k1, k2] };
+  }
+  return null;
+}
+
+/** 1 where the picture shows the character, 0 for background. */
+function figureMask(img, bg) {
+  const { width: w, height: h, data: d } = img;
+  const n = w * h;
+  const mask = new Uint8Array(n);
+  if (bg.mode === 'alpha') {
+    for (let p = 0; p < n; p++) mask[p] = d[p * 4 + 3] >= 128 ? 1 : 0;
+    return mask;
+  }
+  if (bg.mode === 'key') {
+    // A chroma key is nowhere in the character, so it goes everywhere (also between arm and body).
+    const t = 90 * 90;
+    for (let p = 0; p < n; p++) mask[p] = d[p * 4 + 3] >= 128 && dist2(d, p * 4, bg.colors[0]) >= t ? 1 : 0;
+    return mask;
+  }
+  // White or grey: only what is joined to the edge, so a white shirt or eyes stay.
+  const t = 48 * 48;
+  const isBg = (p) => d[p * 4 + 3] < 128 || bg.colors.some((c) => dist2(d, p * 4, c) < t);
+  mask.fill(1);
+  const stack = new Int32Array(n);
+  let sp = 0;
+  const push = (p) => {
+    if (mask[p] && isBg(p)) {
+      mask[p] = 0;
+      stack[sp++] = p;
+    }
+  };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  while (sp) {
+    const p = stack[--sp];
+    const x = p % w;
+    if (x > 0) push(p - 1);
+    if (x < w - 1) push(p + 1);
+    if (p >= w) push(p - w);
+    if (p < n - w) push(p + w);
+  }
+  return mask;
+}
+
+/** Connected parts of the mask (8-neighbourhood): area, box and middle. */
+function parts(mask, w, h) {
+  const label = new Int32Array(w * h);
+  const out = [];
+  const stack = new Int32Array(w * h);
+  for (let p0 = 0; p0 < w * h; p0++) {
+    if (!mask[p0] || label[p0]) continue;
+    const id = out.length + 1;
+    let sp = 0;
+    stack[sp++] = p0;
+    label[p0] = id;
+    let area = 0, x0 = w, y0 = h, x1 = -1, y1 = -1;
+    while (sp) {
+      const p = stack[--sp];
+      const x = p % w;
+      const y = (p - x) / w;
+      area++;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const q = yy * w + xx;
+          if (mask[q] && !label[q]) {
+            label[q] = id;
+            stack[sp++] = q;
+          }
+        }
+      }
+    }
+    out.push({ id, area, x0, y0, x1, y1 });
+  }
+  return { label, list: out };
+}
+
+/**
+ * Parts stacked right above one another with only a sliver between are one figure (a head that only
+ * an outline would join to its body), then big parts are figures and small ones join the figure
+ * they sit on (a loose strand, a raised hand).
+ */
+function figures(found) {
+  const up = found.map((_, i) => i);
+  const root = (i) => (up[i] === i ? i : (up[i] = root(up[i])));
+  // A whole figure's height: the tallest of the big parts. A missing one-pixel row is about 3 % of
+  // it; rows of figures are further apart, and two figures stacked are far taller than one.
+  const largest = Math.max(0, ...found.map((p) => p.area));
+  const figH = Math.max(1, ...found.filter((p) => p.area >= largest * 0.25).map((p) => p.y1 - p.y0 + 1));
+  for (let i = 0; i < found.length; i++) for (let j = i + 1; j < found.length; j++) {
+    const a = found[i];
+    const b = found[j];
+    const overlap = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
+    const narrow = Math.min(a.x1 - a.x0, b.x1 - b.x0) + 1;
+    const gap = Math.max(a.y0, b.y0) - Math.min(a.y1, b.y1) - 1;
+    const span = Math.max(a.y1, b.y1) - Math.min(a.y0, b.y0) + 1;
+    if (overlap >= narrow * 0.5 && gap <= Math.max(2, figH * 0.04) && span <= figH * 1.3) up[root(j)] = root(i);
+  }
+  const groups = new Map();
+  for (let i = 0; i < found.length; i++) {
+    const p = found[i];
+    const g = groups.get(root(i));
+    if (!g) groups.set(root(i), { ids: [p.id], area: p.area, x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1 });
+    else {
+      g.ids.push(p.id);
+      g.area += p.area;
+      g.x0 = Math.min(g.x0, p.x0);
+      g.y0 = Math.min(g.y0, p.y0);
+      g.x1 = Math.max(g.x1, p.x1);
+      g.y1 = Math.max(g.y1, p.y1);
+    }
+  }
+  const all = [...groups.values()];
+  const big = Math.max(0, ...all.map((p) => p.area));
+  const majors = all.filter((p) => p.area >= big * 0.12);
+  for (const p of all) {
+    if (p.area >= big * 0.12 || p.area < 4) continue;
+    const cx = (p.x0 + p.x1) / 2;
+    const cy = (p.y0 + p.y1) / 2;
+    const host = majors.find((m) => {
+      const pad = (m.y1 - m.y0 + 1) * 0.08;
+      return cx >= m.x0 - pad && cx <= m.x1 + pad && cy >= m.y0 - pad && cy <= m.y1 + pad;
+    });
+    if (!host) continue;
+    host.ids.push(...p.ids);
+    host.area += p.area;
+    host.x0 = Math.min(host.x0, p.x0);
+    host.y0 = Math.min(host.y0, p.y0);
+    host.x1 = Math.max(host.x1, p.x1);
+    host.y1 = Math.max(host.y1, p.y1);
+  }
+  return majors;
+}
+
+/** Figures in rows (top to bottom), each row left to right. */
+function inRows(figs) {
+  const sorted = [...figs].sort((a, b) => a.y0 - b.y0);
+  const rows = [];
+  for (const f of sorted) {
+    const mid = (f.y0 + f.y1) / 2;
+    const row = rows.find((r) => mid >= r.y0 && mid <= r.y1);
+    if (row) {
+      row.items.push(f);
+      row.y0 = Math.min(row.y0, f.y0);
+      row.y1 = Math.max(row.y1, f.y1);
+    } else rows.push({ y0: f.y0, y1: f.y1, items: [f] });
+  }
+  rows.sort((a, b) => a.y0 - b.y0);
+  for (const r of rows) r.items.sort((a, b) => a.x0 + a.x1 - (b.x0 + b.x1));
+  return rows.map((r) => r.items);
+}
+
+/**
+ * Whether the figure is drawn with its own dark outline (most pixel art is): most of its edge is
+ * near-black. An image AI blends that line into the background, so the pixel just inside the edge
+ * counts too. Dark hair or trousers alone don't make an outline.
+ */
+function hasOutline(img, label, fig) {
+  const { width: w, height: h, data: d } = img;
+  const ids = new Set(fig.ids);
+  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h && ids.has(label[y * w + x]);
+  const black = (x, y) => {
+    const i = (y * w + x) * 4;
+    return luma(d[i], d[i + 1], d[i + 2]) < 60 && chroma(d[i], d[i + 1], d[i + 2]) < 60;
+  };
+  let edge = 0;
+  let dark = 0;
+  for (let y = fig.y0; y <= fig.y1; y++) for (let x = fig.x0; x <= fig.x1; x++) {
+    if (!inside(x, y)) continue;
+    const n = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]];
+    const outs = n.filter(([a, b]) => !inside(a, b));
+    if (!outs.length) continue;
+    edge++;
+    if (black(x, y)) {
+      dark++;
+      continue;
+    }
+    // One step inward, away from the outside neighbour(s).
+    if (outs.some(([a, b]) => inside(2 * x - a, 2 * y - b) && black(2 * x - a, 2 * y - b))) dark++;
+  }
+  return edge > 0 && dark / edge >= 0.6;
+}
+
+/**
+ * Shrink one figure to tw × th art pixels. Each art pixel takes the colour most of its area shows
+ * (not the average, which would blur an outline into the fill) and is kept when at least half of
+ * it is figure.
+ */
+function sample(img, label, fig, tw, th) {
+  const { width: w, data: d } = img;
+  const ids = new Set(fig.ids);
+  const bw = fig.x1 - fig.x0 + 1;
+  const bh = fig.y1 - fig.y0 + 1;
+  const out = new PixelBuffer(tw, th);
+  const sx = bw / tw;
+  const sy = bh / th;
+  const n = Math.max(1, Math.min(8, Math.round(Math.max(sx, sy))));
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+    const votes = new Map();
+    let hit = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = Math.min(fig.x1, Math.floor(fig.x0 + (tx + (i + 0.5) / n) * sx));
+      const y = Math.min(fig.y1, Math.floor(fig.y0 + (ty + (j + 0.5) / n) * sy));
+      const p = y * w + x;
+      if (!ids.has(label[p])) continue;
+      hit++;
+      const q = p * 4;
+      const k = ((d[q] >> 4) << 8) | ((d[q + 1] >> 4) << 4) | (d[q + 2] >> 4);
+      const v = votes.get(k) || { n: 0, r: 0, g: 0, b: 0 };
+      v.n++;
+      v.r += d[q];
+      v.g += d[q + 1];
+      v.b += d[q + 2];
+      votes.set(k, v);
+    }
+    if (hit * 2 < n * n) continue;
+    let best = null;
+    for (const v of votes.values()) if (!best || v.n > best.n) best = v;
+    const o = (ty * tw + tx) * 4;
+    out.data[o] = Math.round(best.r / best.n);
+    out.data[o + 1] = Math.round(best.g / best.n);
+    out.data[o + 2] = Math.round(best.b / best.n);
+    out.data[o + 3] = 255;
+  }
+  return out;
+}
+
+/** A copy of any size of buffer. */
+function copyOf(buf) {
+  const out = new PixelBuffer(buf.w, buf.h);
+  out.data.set(buf.data);
+  return out;
+}
+
+/**
+ * Keep the picture's own outline whole. Shrinking leaves a fill colour on the edge here and there,
+ * which reads as a gap in the line; those edge pixels take the outline's colour. (The outline is
+ * kept rather than replaced by the office's: narrow gaps such as between the legs are all outline,
+ * and dark hair would go with it.)
+ */
+function closeOutline(buf) {
+  const d = buf.data;
+  const dark = (i) => luma(d[i], d[i + 1], d[i + 2]) < 90 && chroma(d[i], d[i + 1], d[i + 2]) < 80;
+  const edge = [];
+  const votes = new Map();
+  for (let y = 0; y < buf.h; y++) for (let x = 0; x < buf.w; x++) {
+    if (!buf.alpha(x, y)) continue;
+    if (buf.alpha(x - 1, y) && buf.alpha(x + 1, y) && buf.alpha(x, y - 1) && buf.alpha(x, y + 1)) continue;
+    const i = (y * buf.w + x) * 4;
+    edge.push(i);
+    if (dark(i)) {
+      const c = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+      votes.set(c, (votes.get(c) || 0) + 1);
+    }
+  }
+  let ink = -1;
+  let most = 0;
+  for (const [c, n] of votes) if (n > most) { most = n; ink = c; }
+  if (ink < 0) return buf;
+  for (const i of edge) {
+    if (dark(i)) continue;
+    d[i] = ink >> 16;
+    d[i + 1] = (ink >> 8) & 255;
+    d[i + 2] = ink & 255;
+  }
+  return buf;
+}
+
+/** Into a 24×36 frame with its top-left at (x, y); returns whether anything fell outside. */
+function place(fig, x, y) {
+  const out = blank();
+  let clipped = false;
+  for (let j = 0; j < fig.h; j++) for (let i = 0; i < fig.w; i++) {
+    const s = (j * fig.w + i) * 4;
+    if (!fig.data[s + 3]) continue;
+    const X = x + i;
+    const Y = y + j;
+    if (X < 0 || Y < 0 || X >= CHAR_W || Y >= CHAR_H) {
+      clipped = true;
+      continue;
+    }
+    const o = (Y * CHAR_W + X) * 4;
+    for (let k = 0; k < 4; k++) out.data[o + k] = fig.data[s + k];
+  }
+  return { buf: out, clipped };
+}
+
+/**
+ * Fewer colours, so the frames stay crisp pixel art and small to keep. Clean pixel art (up to
+ * KEEP_COLORS colours) is left alone. Otherwise shades an image AI scatters around one colour (a few
+ * steps apart) become that colour, and if many colours are still left, they are
+ * grouped (k-means, seeded from the most used colour and then whichever colour is furthest from the
+ * chosen ones, weighed by use), which keeps a small but distinct patch such as blue jeans next to a
+ * green backpack, a tongue or the glint in an eye.
+ */
+function reduceColors(frames, max = MAX_COLORS) {
+  const counts = new Map();
+  for (const f of frames) {
+    if (!f) continue;
+    for (let i = 0; i < f.data.length; i += 4) {
+      if (!f.data[i + 3]) continue;
+      const c = (f.data[i] << 16) | (f.data[i + 1] << 8) | f.data[i + 2];
+      counts.set(c, (counts.get(c) || 0) + 1);
+    }
+  }
+  const before = counts.size;
+  if (before <= KEEP_COLORS) return { palette: [...counts.keys()].map((c) => [c >> 16, (c >> 8) & 255, c & 255]), before };
+  const rgb = (c) => [c >> 16, (c >> 8) & 255, c & 255];
+  const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+  // Snap near-identical shades to the most used one.
+  const reps = [];
+  const map = new Map();
+  for (const [c, n] of [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])) {
+    const col = rgb(c);
+    const rep = reps.find((r) => d2(r.col, col) <= 25);
+    if (rep) {
+      rep.n += n;
+      map.set(c, rep);
+    } else {
+      const r = { col, n };
+      reps.push(r);
+      map.set(c, r);
+    }
+  }
+  let palette = reps.map((r) => r.col);
+  if (reps.length > KEEP_COLORS) {
+    // Seeds: the most used, then the furthest (by distance² × use) from those chosen so far.
+    const centres = [reps[0].col.slice()];
+    const near = reps.map((r) => d2(r.col, centres[0]));
+    while (centres.length < max) {
+      let best = -1;
+      let score = 0;
+      reps.forEach((r, i) => {
+        const v = near[i] * r.n;
+        if (v > score) { score = v; best = i; }
+      });
+      if (best < 0) break;
+      centres.push(reps[best].col.slice());
+      reps.forEach((r, i) => { near[i] = Math.min(near[i], d2(r.col, centres[centres.length - 1])); });
+    }
+    for (let round = 0; round < 6; round++) {
+      const sum = centres.map(() => [0, 0, 0, 0]);
+      for (const r of reps) {
+        let k = 0;
+        let bd = Infinity;
+        centres.forEach((c, i) => { const v = d2(c, r.col); if (v < bd) { bd = v; k = i; } });
+        r.k = k;
+        sum[k][0] += r.col[0] * r.n;
+        sum[k][1] += r.col[1] * r.n;
+        sum[k][2] += r.col[2] * r.n;
+        sum[k][3] += r.n;
+      }
+      sum.forEach((t, i) => { if (t[3]) centres[i] = [Math.round(t[0] / t[3]), Math.round(t[1] / t[3]), Math.round(t[2] / t[3])]; });
+    }
+    for (const r of reps) {
+      let k = 0;
+      let bd = Infinity;
+      centres.forEach((c, i) => { const v = d2(c, r.col); if (v < bd) { bd = v; k = i; } });
+      r.col = centres[k];
+    }
+    palette = centres;
+  }
+  for (const f of frames) {
+    if (!f) continue;
+    for (let i = 0; i < f.data.length; i += 4) {
+      if (!f.data[i + 3]) continue;
+      const col = map.get((f.data[i] << 16) | (f.data[i + 1] << 8) | f.data[i + 2]).col;
+      f.data[i] = col[0];
+      f.data[i + 1] = col[1];
+      f.data[i + 2] = col[2];
+    }
+  }
+  return { palette, before };
+}
+
+/**
+ * The size of the picture's square pixels when it is clean pixel art (nearly every run of one colour,
+ * across and down, is a multiple of it), else 1.
+ */
+function pixelSize(img, label, figs) {
+  const { width: w, data: d } = img;
+  const runs = new Map(); // run length → pixels in runs of that length
+  let total = 0;
+  const add = (n) => {
+    runs.set(n, (runs.get(n) || 0) + n);
+    total += n;
+  };
+  const colour = (p, ids) => (ids.has(label[p]) ? (d[p * 4] << 16) | (d[p * 4 + 1] << 8) | d[p * 4 + 2] : -1);
+  for (const f of figs) {
+    const ids = new Set(f.ids);
+    for (let y = f.y0; y <= f.y1; y++) {
+      let prev = -2;
+      let n = 0;
+      for (let x = f.x0; x <= f.x1; x++) {
+        const c = colour(y * w + x, ids);
+        if (c === prev) n++;
+        else {
+          if (prev >= 0) add(n);
+          prev = c;
+          n = 1;
+        }
+      }
+      if (prev >= 0) add(n);
+    }
+    for (let x = f.x0; x <= f.x1; x++) {
+      let prev = -2;
+      let n = 0;
+      for (let y = f.y0; y <= f.y1; y++) {
+        const c = colour(y * w + x, ids);
+        if (c === prev) n++;
+        else {
+          if (prev >= 0) add(n);
+          prev = c;
+          n = 1;
+        }
+      }
+      if (prev >= 0) add(n);
+    }
+  }
+  for (let k = 32; k >= 2; k--) {
+    let ok = 0;
+    for (const [n, px] of runs) if (n % k === 0) ok += px;
+    if (total && ok >= total * 0.97) return k;
+  }
+  return 1;
+}
+
+/**
+ * Turn a picture into office frames. kind 'three': three standing figures in a row (front, back,
+ * facing left). kind 'full': the 28 pictures in the template's four rows (8, 5, 7 and 8). kind
+ * 'auto': whichever the picture is (20 or more figures: the full set); the result's kind says which.
+ * Returns { ok, kind, outlined, frames (28, null where not given), errors, warnings }: errors stop
+ * saving, warnings are worth a look in the preview. Each error/warning is { code, ...details }.
+ * outlined: the picture has its own dark outline, kept in the frames (the office then adds none);
+ * otherwise the frames are fill only and the office outlines them like its own people.
+ */
+function convertPicture(img, kind) {
+  const errors = [];
+  const warnings = [];
+  const frames = new Array(SLOT_COUNT).fill(null);
+  let outlined = false;
+  const done = () => ({ ok: errors.length === 0, kind, outlined, frames: errors.length ? new Array(SLOT_COUNT).fill(null) : frames, errors, warnings });
+  if (!KINDS.includes(kind) && kind !== 'auto') {
+    errors.push({ code: 'kind' });
+    return done();
+  }
+  if (!img || !img.width || !img.height || !img.data || img.data.length < img.width * img.height * 4) {
+    errors.push({ code: 'unreadable' });
+    return done();
+  }
+  if (img.width > MAX_SIDE || img.height > MAX_SIDE) {
+    errors.push({ code: 'tooBig', width: img.width, height: img.height, max: MAX_SIDE });
+    return done();
+  }
+  const longest = Math.max(img.width, img.height);
+  const work = longest > WORK_SIDE ? shrink(img, Math.ceil(longest / WORK_SIDE)) : img;
+  const bg = findBackground(work);
+  if (!bg) {
+    errors.push({ code: 'background' });
+    return done();
+  }
+  const mask = figureMask(work, bg);
+  const { label, list } = parts(mask, work.width, work.height);
+  const figs = figures(list);
+  // 'auto': the picture says which it is (the user need not match the switch to what they upload).
+  if (kind === 'auto') kind = figs.length >= 20 ? 'full' : 'three';
+  const minH = 16;
+  let chosen; // figure per slot
+  if (kind === 'three') {
+    if (figs.length < 3) {
+      errors.push({ code: 'count', want: 3, found: figs.length });
+      return done();
+    }
+    let use = figs;
+    if (figs.length > 3) {
+      use = [...figs].sort((a, b) => b.area - a.area).slice(0, 3);
+      warnings.push({ code: 'extra', ignored: figs.length - 3 });
+    }
+    use = [...use].sort((a, b) => a.x0 + a.x1 - (b.x0 + b.x1));
+    chosen = new Map(THREE.map((s, i) => [s, use[i]]));
+  } else {
+    const rows = inRows(figs);
+    const counts = rows.map((r) => r.length);
+    if (rows.length !== ROW_SIZES.length || counts.some((n, i) => n !== ROW_SIZES[i])) {
+      errors.push({ code: 'rows', want: ROW_SIZES, found: counts });
+      return done();
+    }
+    chosen = new Map();
+    let s = 0;
+    for (const r of rows) for (const f of r) chosen.set(s++, f);
+  }
+  for (const f of chosen.values()) {
+    if (f.y1 - f.y0 + 1 < minH) {
+      errors.push({ code: 'tiny' });
+      return done();
+    }
+  }
+  const touching = [...chosen.values()].some((f) => f.x0 === 0 || f.y0 === 0 || f.x1 === work.width - 1 || f.y1 === work.height - 1);
+  if (touching) warnings.push({ code: 'edge' });
+  outlined = hasOutline(work, label, chosen.get(STAND.down));
+  const targetH = outlined ? FILL_H + 2 : FILL_H;
+  const targetW = outlined ? FILL_W + 2 : FILL_W;
+  const maxH = outlined ? CHAR_H - 1 : CHAR_H - 3;
+  const floor = outlined ? CHAR_FOOT_Y + 1 : CHAR_FOOT_Y; // bottom row of a standing figure
+  // How big an art pixel is. Clean pixel art drawn at a whole-number size is read pixel for pixel
+  // when it fits the frame; anything else is scaled so the standing figures are as tall as the
+  // office's people. One scale for the whole set keeps the poses' sizes; when the three standing
+  // views clearly differ in height (an AI slip), a three-view scales each to the same height.
+  const standH = THREE.map((s) => chosen.get(s).y1 - chosen.get(s).y0 + 1);
+  const uneven = Math.max(...standH) > Math.min(...standH) * 1.15;
+  if (uneven) warnings.push({ code: 'heights' });
+  const k = pixelSize(work, label, [...chosen.values()]);
+  const fits = (scale) => [...chosen.values()].every((f) => (f.x1 - f.x0 + 1) / scale <= targetW && (f.y1 - f.y0 + 1) / scale <= maxH);
+  const native = k > 1 || standH.every((h) => h <= maxH) ? k : 0;
+  const sheetScale = native && !uneven && fits(native) ? native : [...standH].sort((a, b) => a - b)[1] / targetH;
+  const shrunk = [];
+  const sampled = new Map();
+  for (const [s, f] of chosen) {
+    const bw = f.x1 - f.x0 + 1;
+    const bh = f.y1 - f.y0 + 1;
+    let scale = kind === 'three' && uneven ? bh / targetH : sheetScale;
+    if (bw / scale > targetW || bh / scale > maxH) {
+      scale = Math.max(bw / targetW, bh / maxH);
+      if (kind === 'full') shrunk.push(s);
+    }
+    const tw = Math.max(1, Math.round(bw / scale));
+    const th = Math.max(1, Math.round(bh / scale));
+    let buf = sample(work, label, f, tw, th);
+    if (outlined) buf = closeOutline(buf);
+    sampled.set(s, buf);
+  }
+  if (shrunk.length) warnings.push({ code: 'shrunk', slots: shrunk });
+  const { before } = reduceColors([...sampled.values()]);
+  // AI pixel art carries a hundred or so shades of noise per figure; an ordinary drawing or photo
+  // has far more.
+  if (before > 400 * chosen.size) warnings.push({ code: 'notPixel', colors: before });
+  // Standing and walking figures stand on the floor line; seated ones keep their head where the
+  // standing figure's head is, moved by the pose's own drop. Every figure of a direction keeps its
+  // head over the same column as the standing one.
+  const ref = {};
+  const clipped = [];
+  for (const facing of ['down', 'up', 'left']) {
+    const s = STAND[facing];
+    const b = sampled.get(s);
+    const bb = b.bounds();
+    const x = Math.round(CHAR_W / 2 - (bb.x + bb.w / 2));
+    const y = floor - (bb.y + bb.h - 1);
+    const { buf, clipped: c } = place(b, x, y);
+    frames[s] = buf;
+    if (c) clipped.push(s);
+    ref[facing] = headOf(buf);
+  }
+  for (const [s, b] of sampled) {
+    if (THREE.includes(s)) continue;
+    const slot = SLOTS[s];
+    const r = ref[slot.facing];
+    const head = headOf(b);
+    if (!head || !r) continue;
+    const x = Math.round(r.cx - head.cx);
+    const y = slot.seat ? r.top + slot.dy - head.top : floor + slot.dy - head.bottom;
+    const { buf, clipped: c } = place(b, x, y);
+    frames[s] = buf;
+    if (c && (x < 0 || y < 0 || x + b.w > CHAR_W || y + b.h > CHAR_H + (slot.seat ? 2 : 0))) clipped.push(s);
+  }
+  if (clipped.length) warnings.push({ code: 'clipped', slots: clipped });
+  return done();
+}
+
+// ── Template ────────────────────────────────────────────────────────────────────────────────
+
+const KEY_COLOR = '#ff00ff';
+/** Space around and between the template's figures, in art pixels. */
+const TEMPLATE_GAP = 6;
+
+/** Which slots a template shows, row by row: the three views, or the 28 poses in their four rows. */
+function templateRows(kind) {
+  if (kind === 'three') return [THREE];
+  const rows = [];
+  let s = 0;
+  for (const n of ROW_SIZES) {
+    rows.push(Array.from({ length: n }, (_, i) => s + i));
+    s += n;
+  }
+  return rows;
+}
+
+/** A template from a picture per slot (24×36, outlined), on magenta with room between figures. */
+function drawTemplate(kind, pictureOf) {
+  const rows = templateRows(kind);
+  const G = TEMPLATE_GAP;
+  const cols = Math.max(...rows.map((r) => r.length));
+  const out = new PixelBuffer(G + cols * (CHAR_W + G), G + rows.length * (CHAR_H + G));
+  out.rect(0, 0, out.w, out.h, KEY_COLOR);
+  rows.forEach((row, ry) => row.forEach((s, cx) => {
+    const buf = pictureOf(s);
+    if (!buf) return;
+    for (let y = 0; y < CHAR_H; y++) for (let x = 0; x < CHAR_W; x++) {
+      const i = (y * CHAR_W + x) * 4;
+      if (buf.data[i + 3] < 128) continue;
+      const o = ((G + ry * (CHAR_H + G) + y) * out.w + G + cx * (CHAR_W + G) + x) * 4;
+      out.data[o] = buf.data[i];
+      out.data[o + 1] = buf.data[i + 1];
+      out.data[o + 2] = buf.data[i + 2];
+      out.data[o + 3] = 255;
+    }
+  }));
+  return out;
+}
+
+/**
+ * A template drawn with the office's own code-drawn person in the 3 or 28 poses, one art pixel each
+ * (the page shows it larger). paint(look, pose, facing, frame, opts) is sprites.paintCharacter
+ * (passed in, so this file stays free of the drawing code).
+ */
+function templateSheet(paint, look, kind, outlineColor) {
+  return drawTemplate(kind, (s) => {
+    const slot = SLOTS[s];
+    return paint(look, slot.pose, slot.facing, slot.frame, { gesture: slot.gesture, eyes: slot.eyes }).outline(outlineColor);
+  });
+}
+
+/**
+ * The template the image AI copies, drawn from a look's own pictures (owner, 2026-12-10: the template
+ * shows 雨衣女孩, lookpresets.js): frames as a saved look has them; poses it lacks are made as in the
+ * office (frameFor); outlined unless the pictures carry their own outline.
+ */
+function templateFromFrames(frames, outlined, kind, outlineColor) {
+  return drawTemplate(kind, (s) => {
+    const f = frameFor(frames, s);
+    if (!f) return null;
+    const b = new PixelBuffer(CHAR_W, CHAR_H);
+    b.data.set(f.data);
+    return outlined ? b : b.outline(outlineColor);
+  });
+}
+
+return { SLOTS, SLOT_COUNT, ROW_SIZES, STAND, THREE, KINDS, slotOf, shifted, frameFor, STOOL_FOLD, headDrop, MAX_SIDE, convertPicture, KEY_COLOR, TEMPLATE_GAP, templateSheet, templateFromFrames };
+})();
+
+// ---- lookpresets.js ----
+const { PRESET_REF, PRESETS, presetById, TEMPLATE_PRESET } = (function () {
+// Looks that come with the plugin (owner, 2026-12-10: 「默认的形象参考图……换成雨衣女孩把，把雨衣女孩也作为一个默认形象」).
+// 雨衣女孩 is an original character made for this plugin: an image AI (Cindy's Art) drew her from a
+// written description, then redrew her from the 28-pose template, and she was converted like any
+// uploaded picture. Kept in the saved-look format (customstore.js), so she is read the same way; she
+// takes no room in /kv. She is also who the template shows.
+
+/** Saved-look references to a preset are this prefix and the preset's id. */
+const PRESET_REF = 'preset:';
+
+const PRESETS = [
+  {
+    id: 'raincoat',
+    names: { 'zh-CN': '雨衣女孩', en: 'Raincoat girl' },
+    look: {"v": 1, "k": "full", "o": 1, "p": "0605040a02073a2d273e302a5b4941483a3342332cfbdbbc161f1b0a0903fbd8b5f9d0abf7e0c6030102140b08f9f9f9e54846e85852f7cb01fdd405f7cc0846774e406945ebb90233659b316195c4dde9d7e7f0f33434f43a3768554d3a6ca2b9989d987659ed2b28776009254361cbe3eeb52427a4bcbd", "m": 268435455, "f": "7VwNk9s4jvUjFVMtypQ6pOz2Z7Lpnb77/7/wCqA+CJJOdq8yl8zesKZSU7BMyWo8PuAB5G73swcAlFYFrZsm/wRo5iE/WM3yA3zak8kARti1MZ8+NQ3aFjq9BRpjXrrW9tamX1Cm0cChtT16mNWuaGYHWAu8wGi3zTKo0cG2wAinly/AoHc9zYPROrvOBHqI1trXV2t7QBu1fEHrprX951dr0Wi9PRB4tK2l2cUP9j6gBYKXbw7OwY/jFJxz8vLjcRzCGI7ep+8hdMfjiGnECdLen1xwCDi1QdgxhUA3DxD2IwLZ6R8n7OHtLSCEtzffiecPwcfrg3h+FULwbPfZH34dwrxT5/MZOF8uuR3XK3C7FS5Xn2a3U/eHc/fHv2G/A4+7y+1wzgGusP+8Qa5YTu8cgyLHkdEzXOQ3ZhwZ3axOuIueTtbGwhjIy798aczB2i79QKEhwFjbWpvaYYxBxIvFhi+YpsEY7Q5mw0sD68bleovlkciOvm9ba+0BCY6U6WAjjggw68uG0ZrtbQvT6OT5efQt/TuIHzZ5D0ve+CZeEF04juOYeQpCIKhP41H6LcLkMCKMJy/xBYfJIwR3nEKX2I/w3jNcYMVEDOwQ/JTZp2h3AcU6wNd7pH9HmuhyqTq6O1+Ar19zs8Lt5nAu7Dv84x/A7VraHw+ghNdupxTcXRXm+JWq3T1KeO3mt1ez/6JRXTZoUa/gTkHX+css9CXwpT4x7BoUuDOf9sYQMnT6QdMQTYAILOGpnaNpu0Nv285ioxHXmJW/Wmi90o5pEPFIztum/GXR9gdr0RMelw+Yv6y1nz/3vUXyRM5o3Vv7+pmeU+sNSXrG3QGSf3eK3NkB+TqP4P1E/CXt8NMJI/zoXMj4CG50fiL+kfwF5zFNgJ2cuF77yC6S704MMKajk8BvCG/eEX9NVdwFXzx/tFf4q6viEeeLc5fLubBfb7jdrteSYFDltR3uuN8rAMMdj8e9dFwHqGGoAcxVA7U/fdRpk3lNl6+tBqM0PtTpm8D+0xwf6kbYTfPpi2nQZoQHQ9BAb78BCXPCmK7GaxzArry2hXVGE3zYPhIi3WJHD9seiNh64rXFrrViXvtMfJcghngNhDtrDzqNDxXojm2PDkqslSAGgYX3k/RPAIcar3mLQzeNJ8lryvf2ZcIUTjJQY0f2zIZTkDgiSPjgnbMpI4HjxhAmfhvpnb0PjoPBLJD1IVAghYzXdjifCS9FBITzmfBSOsp4w/3xKK8H3L1GPO7hhqFmv1NwXZh3uL9X0UJPX7P/dqMOd9TzsoXW9DPcybwswV2Wl3350jQ4UPiW5WV7WNt/y+LJRsO2bdv3aV6GZsMdRDzZdHOcSY6+zuSI13qiTYwWdn3UhdcozpS8ps2MuxZIlxq1p29QXpbxGkC4A/4ZMncmD7c2z3eIFIhhgmQGIqPTyzhN4/Hkk28QsRyPo/fj8ehDUKkdiLQW5PUc3IYQ8brZKWaHB9repokccOBoAC0ll8lzMhKJwX4RN/yVB2oLAaLCUeZrdXy5xZzja74Ymb3ZM744HoOcHdCt/SaEEsrXNA6W48mE1/aNTnit2fClseRxI7D+CNd0K9+l+Zrb71n34EQOyRPR/4LzNcu54fZA2gCWo0wjVm5g9uUCX+T8hzzuAjqHaZwBsJrVEPwJYyDdI8ML2f00dgXuQKDM8KUC0fhAKaTt0usH9NZaz4tKmnA62BlH9D/pcyJCC+5PlQ7+I0eVaN0T/sITfEXcaS0DSuyjHZKmdqYxn77EvEzoIaSoaAztt2/CjqZhxYLxtaVHxHYJf21xY9Os+LLoVrxg5i8b+WtFqtNN5K+2J6La7oz4weur7TmE3B4o4su2cCbjrwiVkOPLh+APhwp/dSGMYwjk05t5COEE4i93ynjKH0H8FU4+TBm+/MxifntBLI8MIbAEmvAXcLB9T3bbp/iK+hGPA4b0Oefh6iL03+M742l8WMnL1KI3GiOvXtK1f42/XEN5mdnbNoHFrDfGWO2Q642cOfXW5ro9Fp7aMkLGl1vs3YoA7En3AOv5PcWHS16WxYcJEZoGtv/MuodYCMwP4sNCt6esCQdkegJTBeFI8hcQppMj++k0ZfwV48NOCJEzvnxEmbATXEII9MOy+JBXH/43zTeJ1zEwf4n0jmXv7m98/cRRTzejsqhUbl3wleVlekajxJfaL/UyneuNX0gPIZ1fO2E3xGutjCcdQ5dlDJGX7We9saVlOMnLiO7WuNHpTed3vGwTXKhetumNey4uRNy5DWDDnvUQwnurJa/N5QiKG2u8NhW4I/thCFIn4SAtTDFu3MwOnvIvF1wQBQCa/XSKeZkgyG5mNI4b03gvDERogfTVoNIbWGtdN4FxJ57HRmxJ+xCizk+aviRmdyGN5ELVsfT37vAHX+9yvVHdqF72cc2F/kibQ4FqvN8fwL3QPtTjwfZCQOEl4rdS9Ou8pqp6/hI3apOVWVZ8mQq+GqkasBL/5YsxhuMxoXvMen4WN8KwANG2thV1tE3Pl3U0A5fiK40bZ3wdkriRQcJFcHa3/XpnpRlfMS9L8MXLBTiL6xqs9TW+4ZyXpfiiJCjaozSxTWOZ17yXtMYseHKk85+EEEmh4XSiuls4ZTiKukfokOuTfc9JYou07jaQ3WEacnxNQx893VpZpwZwIYydZV4GRyVnXC6XzKFxeTkDlz/yejQ+PqgeXeBLRXwNRSB1JwyVgj5r+XjcC0Efc+F599sMPBE+qnHjgi+d4cs8iRv3c9wodUWYPeGL/vhSz48Xl7oHESb7f5/kZYru5qIvHJKJHBFms9TLYJYIiHXFlogQ/D9a4su2/8V6fpqXaQPbUv2a8bUGpojl9ANlcRu+HLHfmpcl5QgbZQe0Ic2aCF+0to1vU4GvEDZ8JXE1Ex3zV4mvLjBOn+DLDtLOnS2Erx6ZnQisQ98PGb5mHElm4JYOxyQmPUW93AhfRWjE1IXbR44v96xv5B75K2/gUI8ZdzV84bfDV2mtx4dbP1WGr6YaH8It8WFTxofNHB+W/NVneogzLNzz6LYbOJqVjS0lTvvlkZQx1EzF9paDv3l2jd4BXdRJUv6K9yz4C41Zbmvz+LDjO5R5WQVfHMCRk7tS93AO0xSyOpqivOw0Oj+eBF4Ugo/x4emUdmrQxFPU511qVwiML0+/Nmx/ZUQcTcxfUnCxs+zRC9y5tw1f2e+91PHF5Wjnvtbxdb1ei8RjmAvb2fUUH1KBLb/+Efumqvj6kxun/uRRbw/5fjz5pL/RNBmvfTJrvpa+0KiTNGgPeTxJdTRjs74RpkE36xhJvmY2uNiEICnjmnHKSsbiE66JIlv0uVbq/DWdRMXqQtT/tUkjQb7xgfGYKkZUreJ8TeqQjvtDXB2PpIdkOTN8cLW8jDqpXqYQxpdQiycr+RpYIEEv+c51pOhOnK+lcWMiNmJK/mCD51YPcNNi8pw7TtWcu5wLPL68vDj+ZyftM1rq+RrFiNLu7tzHWPDdTxzO1QgperopAKDrAFDVOnLSNyWhlNSdmwwYtYmUTuwJAFJz0jqS2VOBPvkkqWdRzSF+Ao0UkOQK/EnJO/PCJ1/QQEFX4P/ke4CLbUpehCKYK1Os72X+fOTApZt8EvCxPQ6fB3bRLPujEnsn63HLPPBJmjXrKnTbrA9K8bP7N5/1/T7t790pAsz5cskbm3A5f+By+++azoBaaOQej1ofLzcylulU7Ot4PEq4xIztJ8DoST8hiWoVvKyF4Wojb+qduwwXz/DyzJ70zaYwSr6gGjlcZZYUYGhSwKSCglmIEE2BF2j9kr8jIEShGRkuZljk/eRDhAWNpBy0c3PHBUsWoj8w4HRkZ0/9n+Zwx8XRU30mYLUn6z8o+1ns6fSkh1DNDHCZ3hhBXfQTKjwDhpsJoOhrYn2v0sdLPYO5Gjh74cfHR9k3db87vNcclOBSafBVCu81HMVb1PDy6/oMq7qEoTyoiHtXr60GankH4hPeeWp/gkcBsAQuko9WxsvxiLo9nWjDnVhR6C/VcOE85ylXd0TeyBGkvhevX+D4hKeQCXw4cvXoOHkJvBVfdZ46Zrr3au+y5/QLfLOGyBhn5oW32MjLLcHZehsDuy73IIWvX7+i7OOFu95u1INYxGk3ariv7EOh3KjSx6vAukRh5+bGeoH2dxIrvjOe8CDmJvfM/ASPK8C0FpdviDHVab6DR1edpmm2xoIMjwqVWVKcSjo1QliP3zGQEqjGEj9nca+ipT9ygPhdYW5jDz7lux1tQwklTjF3DIZAlbHE7j2OmDOwSeBxw12CDGK1JW4UGRumjQfFeuhn4pT9w/GBEHcG5OvMjMdnceOvoJK/xKC3WaHrjiPKIqyYXVrWhVOXRt0shcV/M/4UgJENvtvQ+kf4SrLERiwRSq/4EnrgTmPPv9gU9eIYXDkHJfx22SaS52Vug5fAUVjwJfMyH7oZX17ynd/wlSr6oVvxNYkNltv1WV7W1WhzR71UnG3mQOLukL/x9b8ZKDcp7JZ9Yc83ZGaB+4956hnu/iX+ql8v+SvdMFbHUWbf+qDAMWMEqdabJ6rGdPOlMr9jwS4W8MSLUNE7WRKRb3OJM6c8H1zzvlzH62bcpUJ8WPM+0Sm8xZlO8JpK4kzZCbLibpKJHN+A4sOskStGwrK9cTcTti/3Qf9/xF19bwHiol7kZU/0wyd52RNciAwpLxhXvpCazcYYEkfbDidJa3a1i7zMdH0y0RzvEdmlmQqiHkL9vMKzUqFZJFRhw0XaYLSmZcFBTB94J0reIcV52RGFHpjylLQz75xOuT3BUYaX6jw7fowuJmbC7n2Ygi8PCHiKF0U1rvO5UETUZfwg1b3YX8YrkCr0Q+D94d5rdav7AxX7zt0f7lE7IAA/S0D8SaPapzEv9UbluKvQSGyZMBW7YyWztFORyc699TLPArf85l9wOCDuEcl1zoMb6QyAJssIccBIIhyknSah6q+FbkSjVaxx9X1HnR/p/K+8hYOhJxxl4OoX7z/L3yZKGZKpxHNAWdjp7I2KJKVGd2T0ZY5Cx3JQdnbMA3f/hsl3FTs1FttSP/SByshF5EL2GusMeLL5y1XAxfbbx/hRsaua2rhjYbG6k5IEjlrViipaFXn+iZzwfzCe6IqqpmMs/U6NyfImsyrlAi/UXV7DkdZoUQKPOibskg2Jddj2tq9N1GLsbbyFwBFtNeG9JjJwJBttx6RCs8BR7N7g9qt0fvV5qQlLfWY38FujdvncP6l2NE0FXhxr94X+RtHDifoAc//HiGPgMlhmD+GIqt37qn3qPIptykvnvrUFjkjmd33lfBgu/pYL7vV6qeUR7nq94Y9ydu6jaMq3835/uEp34P3xqNlp8b9nOe76SWn7leNJMDwv8cUPXmhK6oRPeIrwZRaFQMyi3YIveT4Ab/0q+Iv7tw9zLiR4JOJI63yilu1VnmJ86cy+4EtLxAzUS0iblMXxUTMiHfa6cBXGUFd5o9wDVcHXP92JuuJV3ogwuif4mo7U1HSq4K7zdGJHZp+4NtAVds/bvMrn4bNzbMWh645CDRYo+Ui56/WKW2WaK/VRlOEe4ei9bMslgLl3DLmd23grwd5fKLOr9hlCVfcv756fe7PgTmVXV3mt0TgsEE7jQzo5o2J3cadSnddq8aFbcKfFFxTzGp+qY9KAT83dij01Gab6POIZVK7RkIIp90KCZJ7CU6r+CS44lUmNQ1g0i/RpWpbzJyo/S7ZmGY+KWqldkY7RDVx9y/BFG9J83k4So9goS8jwhPrgiR+LrneqOqs8rYH7+Kj3qNa9nw/kKO2xF74yzf1+f6/lUb9XfvWjUZUPd0/wtejz2XlualW+s+WfWvsquDOmO8xQFeGeQW+7SjyJ1rZWVwjywNu8mvxZZ76LFCniw7hNE3IirPgymU5Ieyv59EOtKvgyjdM5vlylSM1qPju6eHhLPbaezzkU2yttPysMQeIl7lHmfZRO5mXs0YMPBb7o6Co+OCC3D3xOTij+9BF3vi4blLS8o16PS62v4+MGCh0r87iafYf36jls1AdSy7+ICGvHSvEqUIsnf9mo42tQ0WfztGPBkfzKpthJ99fxbJsynmxW/hLurGEPXTUvs62rJX6kY8z4SoWPBV9ZXsb8ZdveukbsSItd8jEv68TG3Vc+XNHpZBdKnKmnXS6ku4rHJGGscETaEBPLs34SXbBtO4VQ8ldU7X0IXYGXWBIjdTLXPebDQgt9gzY0057mWh4X8mMMlnytlGeeynLufK4cL/odfCluk6+w2Hu1/dDd70/sj6HWrVtZ3v4zxrP0jiSGShmtlsbFExArOFU8RS2/a6h/vcQjnxtQyftAZ2aUvEk4XeUTER+CjuqY8zuxc4t2i/XWaZPpKjbqKtQln8arhFPaE9PJ/M7FncJmD53jJZJesfQpJh6fv2k1hsqxH7vdQEcuToOMMzntG3jT2UnyI3dmBu76EHzaD7EYl9nnE7F4hUjb5OOjdPUu4fLUxQ29uQvFTns4yMCSmorPl+v1TgPi8svlcr0+HtK+26osVTL5K4xqUzTncaayX2wJM7M2EPVDfTLHV3uo6ZO0Y7KC4Li/SVcIFbBzwCoOhFp2obginmR89aynCn60S/wpGxNfZ30yOwAo4ks32plKHucqpzWpjgO+Sn438HaW7PphnHeeZTqJGuOm6aPM4xwG2o3pXY4jpsdB4k7N+Op4D1uqFnFaWTaBUBg7xES0jq8ysL6cL7zM3O/pvk53Pl/OYHw9MnyxCnN/ZBkdkN/hfwA="},
+  },
+];
+
+/** The preset with this id, or null. */
+function presetById(id) {
+  return PRESETS.find((p) => p.id === id) || null;
+}
+
+/** The template's look (its 28 poses are what the image AI is asked to copy). */
+const TEMPLATE_PRESET = 'raincoat';
+
+return { PRESET_REF, PRESETS, presetById, TEMPLATE_PRESET };
+})();
+
 // ---- origins.js ----
 const { ORIGIN_MAX, ORIGIN_MAX_AGE_DAYS, originKey, OriginStore } = (function () {
 // Who sent each task (owner's choice, 2026-12-07: "要" — keep it), so the "X派" tags are there the
@@ -145,10 +3885,34 @@ const ORIGIN_MAX_AGE_DAYS = 30;
 const KEY_RE = /^[0-9a-z]{1,8}$/;
 const BUDDY_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
 const DAY_MS = 24 * 3600 * 1000;
-const MAX_JSON = 48000; // well under the 64 KB the host allows for the whole /kv object
+const MAX_BUDDIES = 200; // more and load() throws the whole list away
+// This list's share of /kv: the host takes at most 64 KB for the whole object, which also holds the
+// custom looks (customstore.js, at most 28000) and the view's switches and order. 500 entries cannot
+// get near it: an entry takes about 22 chars, and the worst case, 500 entries from 200 buddies with
+// 80-char ids, about 28 K.
+const MAX_JSON = 30000;
 
 const originKey = (id) => (hashStr(String(id)) >>> 0).toString(36);
 const dayOf = (ms) => Math.floor(ms / DAY_MS);
+
+/** The stored form of some entries ([key, entry], most recently seen first): each buddy id once. */
+function packOrigins(entries) {
+  const buddies = [];
+  const index = new Map();
+  const items = {};
+  for (const [k, e] of entries) {
+    let n = 0;
+    if (e.b) {
+      if (!index.has(e.b)) {
+        buddies.push(e.b);
+        index.set(e.b, buddies.length);
+      }
+      n = index.get(e.b);
+    }
+    items[k] = [n, e.d];
+  }
+  return { v: 1, buddies, items };
+}
 
 class OriginStore {
   constructor(max = ORIGIN_MAX, maxAgeDays = ORIGIN_MAX_AGE_DAYS) {
@@ -206,27 +3970,14 @@ class OriginStore {
 
   /** The stored form: { v: 1, buddies: [ids], items: { key: [buddy number (0 = not a buddy), day] } }. */
   toJSON() {
-    const buddies = [];
-    const index = new Map();
-    const items = {};
     const entries = [...this.items.entries()].sort((a, b) => b[1].d - a[1].d || (b[1].t || 0) - (a[1].t || 0));
-    for (const [k, e] of entries) {
-      let n = 0;
-      if (e.b) {
-        if (!index.has(e.b)) {
-          buddies.push(e.b);
-          index.set(e.b, buddies.length);
-        }
-        n = index.get(e.b);
-      }
-      items[k] = [n, e.d];
-    }
-    let out = { v: 1, buddies, items };
-    // Never let it grow past what the host accepts: keep the most recently seen.
-    while (JSON.stringify(out).length > MAX_JSON && Object.keys(out.items).length) {
-      const keys = Object.keys(out.items);
-      const keep = keys.slice(0, Math.floor(keys.length * 0.9));
-      out = { v: 1, buddies, items: Object.fromEntries(keep.map((k) => [k, out.items[k]])) };
+    // Never let it grow past its share of /kv, nor past the buddies load() takes: keep the most
+    // recently seen. The buddy list is made again each time, so it only names buddies still kept.
+    let n = entries.length;
+    let out = packOrigins(entries);
+    while (n > 0 && (out.buddies.length > MAX_BUDDIES || JSON.stringify(out).length > MAX_JSON)) {
+      n = Math.floor(n * 0.9);
+      out = packOrigins(entries.slice(0, n));
     }
     return out;
   }
@@ -240,7 +3991,7 @@ class OriginStore {
     this.dirty = false;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.v !== 1) return 0;
     const { buddies, items } = raw;
-    if (!Array.isArray(buddies) || buddies.length > 200 || !items || typeof items !== 'object' || Array.isArray(items)) return 0;
+    if (!Array.isArray(buddies) || buddies.length > MAX_BUDDIES || !items || typeof items !== 'object' || Array.isArray(items)) return 0;
     if (!buddies.every((b) => typeof b === 'string' && BUDDY_RE.test(b))) return 0;
     const today = dayOf(now);
     let n = 0;
@@ -665,14 +4416,16 @@ return { sessionsQuery, projectRootOf, deriveProjectRoots, sessionRows, classify
 })();
 
 // ---- kvstore.js ----
-const { readKv, updateKv, pageLocks } = (function () {
-// The plugin's one /kv object holds the page's switches and block order (written by the view) and
-// the "who sent this task" results (written by the logic page). The host stores the object whole
-// (last write wins, no merging), so every write reads the current object, changes only its own
-// fields and writes it back, inside a lock all the plugin's pages share (Web Locks, same origin):
-// a switch saved by the view and results saved by the logic page never overwrite each other.
+const { KV_LOCK, readKv, updateKv, pageLocks } = (function () {
+// The plugin's one /kv object holds the page's switches and block order and the custom looks
+// (written by the view) and the "who sent this task" results (written by the logic page). The host
+// stores the object whole (last write wins, no merging), so every write reads the current object,
+// changes only its own fields and writes it back, inside a lock all the plugin's pages share (Web
+// Locks, same origin): a switch saved by the view and results saved by the logic page never
+// overwrite each other. The view in Cindy's sidebar is on an origin of its own and cannot take this
+// lock itself: the logic page takes it on its behalf (viewtool.js), by this same name.
 
-const LOCK = 'office-buddies-kv';
+const KV_LOCK = 'office-buddies-kv';
 
 /** The stored object ({} when there is none). Throws when it cannot be read. */
 async function readKv(fetchFn) {
@@ -683,22 +4436,28 @@ async function readKv(fetchFn) {
 }
 
 /**
- * Change some fields of the stored object and keep all the others. Nothing is written when the
- * current object cannot be read (writing then would wipe what the other page saved).
- * Returns the object written.
+ * Change some fields of the stored object and keep all the others. `patch` holds the fields to
+ * change (undefined deletes one), or is a function of the current object that returns them, or
+ * null to write nothing: a choice that depends on what is stored is then made inside the lock
+ * (custom looks check their room this way). Nothing is written when the current object cannot be
+ * read (writing then would wipe what the other page saved); a write the host refuses throws, so
+ * the caller does not take it as saved. Returns the object written (null when nothing was).
  */
 async function updateKv(patch, { fetchFn, locks = null } = {}) {
   const run = async () => {
     const cur = await readKv(fetchFn);
+    const fields = typeof patch === 'function' ? patch(cur) : patch;
+    if (!fields) return null;
     const next = { ...cur };
-    for (const [k, v] of Object.entries(patch)) {
+    for (const [k, v] of Object.entries(fields)) {
       if (v === undefined) delete next[k];
       else next[k] = v;
     }
-    await fetchFn('/kv', { method: 'PUT', body: JSON.stringify(next) });
+    const r = await fetchFn('/kv', { method: 'PUT', body: JSON.stringify(next) });
+    if (r && r.ok === false) throw new Error('KV_WRITE_' + r.status);
     return next;
   };
-  if (locks && typeof locks.request === 'function') return locks.request(LOCK, run);
+  if (locks && typeof locks.request === 'function') return locks.request(KV_LOCK, run);
   return run();
 }
 
@@ -707,15 +4466,1662 @@ function pageLocks() {
   return typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function' ? navigator.locks : null;
 }
 
-return { readKv, updateKv, pageLocks };
+return { KV_LOCK, readKv, updateKv, pageLocks };
+})();
+
+// ---- customstore.js ----
+const { LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, deleteLibraryLook, renameLibraryLook } = (function () {
+// Custom looks kept in the plugin's one /kv object (owner, 2026-12-10: custom looks for buddies).
+// Only the office frames are kept, never the uploaded picture: per look its colours once and each
+// given frame as one colour number per pixel, deflated. Poses made from the standing pictures
+// (custom.js frameFor) are made again when drawing, so they are never kept. /kv can be edited by
+// hand and is shared with other code, so everything read back is checked before it is drawn.
+//
+// Every look kept is the owner's to put on anyone again (owner, 2026-12-10: 「现在上传过的形象展示不
+// 出来，比如我传了 10 个形象，当相对某个换形象时，希望能看到历史形象直接换上去……把雨衣女孩也作为一个默认
+// 形象」), next to the looks that come with the plugin (lookpresets.js). Two fields:
+//   lookLibrary: { [id]: look } — the owner's looks, each once: the stored form below, plus n (its
+//     name, at most 40 chars) and t (the day it was added, days since 1970) when there are. The id
+//     is made from the pictures (libraryId), so the same picture saved twice is one look.
+//   looks: { [look key]: ref } — who wears what (a buddy's companion id, or 'area:…', model.js
+//     lookKeyOf): 'u:<id>' for a look of the library, 'preset:<id>' for one that comes with the
+//     plugin. Until 2026-12-10 the value was the look itself; such a value is moved into the
+//     library when read (looksFromStore) and stored that way by the next change.
+// Taking a look off leaves it in the library; it goes only when deleted, and not while anyone wears
+// it. Both fields share LOOKS_BUDGET; the looks that come with the plugin take none of it.
+//
+// Stored form of a look: { v: 1, k: 'three' | 'full', o: 1 only when the frames carry the
+// picture's own outline (the office then adds none), p: 'rrggbb…' (the colours: pixel value 0 is
+// transparent, value i the i-th colour), m: which of the 28 pictures are kept (bit s for slot s),
+// f: base64 of the deflated (raw) pixel values of those pictures, 24×36 each, in slot order }.
+
+
+
+
+
+
+/**
+ * What all custom looks may take together: the JSON of both fields, in UTF-8 bytes (chars, but for
+ * a name that is not ASCII). With the logic page's "who sent this task" results (origins.js, at
+ * most 30000) and the view's switches and order (under 2 K), the whole /kv object stays well under
+ * the 64 KB the host accepts.
+ */
+const LOOKS_BUDGET = 28000;
+
+/** Saved-look references to a look of the owner's library are this prefix and its id. */
+const LIBRARY_REF = 'u:';
+
+const VERSION = 1;
+const FRAME_PX = CHAR_W * CHAR_H; // pixel values per picture
+const MAX_COLORS = 255; // pixel values are bytes and 0 is transparent
+const ID_RE = /^[A-Za-z0-9_.:-]{1,80}$/; // a look key or library id: the shape origins.js keeps for buddy ids
+const HEX_RE = /^(?:[0-9a-f]{6})+$/;
+const B64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const FIELDS = ['f', 'k', 'm', 'p', 'v']; // sorted; 'o' (only ever 1) may come too
+const META = ['n', 't']; // what a look of the library has besides the stored form
+const ALL_SLOTS = 2 ** SLOT_COUNT - 1;
+const STANDING = THREE.reduce((m, s) => m | (1 << s), 0);
+const NAME_MAX = 40; // chars (code points) of a look's name
+const DAY_MS = 24 * 3600 * 1000;
+const LONE_RE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g; // half a character
+const BIDI_RE = /[\u202a-\u202e\u2066-\u2069]/g; // would turn the text around it
+
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const isMap = (o) => Boolean(o) && typeof o === 'object' && !Array.isArray(o);
+
+/** A look key or library id ('__proto__' would set the object's prototype instead of a key). */
+function validId(id) {
+  return typeof id === 'string' && id !== '__proto__' && ID_RE.test(id);
+}
+
+/**
+ * Whether a stored look has exactly the stored form's fields and types, besides `extra` (checked
+ * by whoever allows them): a known version and kind, 1–255 colours, the three standing pictures
+ * kept (a three-view keeps only those), pixel data no longer than the budget. The pixels themselves
+ * are checked by decodeLook.
+ */
+function shapeOk(o, extra = []) {
+  if (!isMap(o)) return false;
+  const keys = Object.keys(o).filter((k) => k !== 'o' && !extra.includes(k)).sort();
+  if (keys.length !== FIELDS.length || keys.some((k, i) => k !== FIELDS[i])) return false;
+  if (Object.prototype.hasOwnProperty.call(o, 'o') && o.o !== 1) return false;
+  const { v, k, p, m, f } = o;
+  if (v !== VERSION || !KINDS.includes(k)) return false;
+  if (typeof p !== 'string' || !p.length || p.length > 6 * MAX_COLORS || p.length % 6 || !HEX_RE.test(p)) return false;
+  if (!Number.isInteger(m) || m < 0 || m > ALL_SLOTS || (m & STANDING) !== STANDING) return false;
+  if (k === 'three' && m !== STANDING) return false;
+  return typeof f === 'string' && f.length > 0 && f.length <= LOOKS_BUDGET && f.length % 4 === 0 && B64_RE.test(f);
+}
+
+/** A copy with the stored form's fields only, in its order. */
+function copyLook(o) {
+  return o.o === 1 ? { v: o.v, k: o.k, o: 1, p: o.p, m: o.m, f: o.f } : { v: o.v, k: o.k, p: o.p, m: o.m, f: o.f };
+}
+
+/** The slots a mask keeps, in slot order (the order their pixels are stored in). */
+function slotsIn(m) {
+  const out = [];
+  for (let s = 0; s < SLOT_COUNT; s++) if (m & (1 << s)) out.push(s);
+  return out;
+}
+
+/** Whether each standing picture is there and shows something (an empty one draws nobody). */
+function standingOk(px, slots) {
+  return THREE.every((s) => {
+    const n = slots.indexOf(s);
+    return n >= 0 && px.subarray(n * FRAME_PX, (n + 1) * FRAME_PX).some((v) => v !== 0);
+  });
+}
+
+function isFrame(f) {
+  return Boolean(f && f.w === CHAR_W && f.h === CHAR_H && f.data && f.data.length === FRAME_PX * 4);
+}
+
+function toBase64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function fromBase64(text) {
+  const s = atob(text);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+/**
+ * Bytes through a CompressionStream or DecompressionStream (in Chromium and Node alike). Null as
+ * soon as the output passes `max` bytes, so a small hostile input cannot inflate into a huge one.
+ */
+async function pump(stream, bytes, max) {
+  const writer = stream.writable.getWriter();
+  // Not awaited: reading below pulls the bytes through, and a failure shows there.
+  writer.write(bytes).catch(() => {});
+  writer.close().catch(() => {});
+  const reader = stream.readable.getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const part of parts) {
+    out.set(part, o);
+    o += part.length;
+  }
+  return out;
+}
+
+/**
+ * The stored form of a look: convertPicture's frames (28 slots, null where not given), kind and
+ * { outlined } (the frames carry the picture's own outline). Only the pictures given are kept,
+ * never made ones; a three-view keeps only its three. A pixel is opaque from alpha 128 (the frames
+ * hold 0 or 255). Null when it cannot be kept: an unknown kind, a standing picture missing or
+ * empty, a frame that is not 24×36, more than 255 colours.
+ */
+async function encodeLook(frames, kind, opts = {}) {
+  try {
+    const outlined = Boolean(opts) && opts.outlined === true;
+    if (!KINDS.includes(kind) || !Array.isArray(frames) || frames.length !== SLOT_COUNT) return null;
+    const slots = [];
+    for (let s = 0; s < SLOT_COUNT; s++) {
+      if (!frames[s] || (kind === 'three' && !THREE.includes(s))) continue;
+      if (!isFrame(frames[s])) return null;
+      slots.push(s);
+    }
+    const colors = new Map(); // 0xrrggbb → pixel value
+    const px = new Uint8Array(slots.length * FRAME_PX);
+    for (let n = 0; n < slots.length; n++) {
+      const d = frames[slots[n]].data;
+      for (let i = 0; i < FRAME_PX; i++) {
+        if (d[i * 4 + 3] < 128) continue;
+        const c = (d[i * 4] << 16) | (d[i * 4 + 1] << 8) | d[i * 4 + 2];
+        if (!colors.has(c)) {
+          if (colors.size === MAX_COLORS) return null;
+          colors.set(c, colors.size + 1);
+        }
+        px[n * FRAME_PX + i] = colors.get(c);
+      }
+    }
+    if (!standingOk(px, slots)) return null;
+    const p = [...colors.keys()].map((c) => c.toString(16).padStart(6, '0')).join('');
+    const m = slots.reduce((acc, s) => acc | (1 << s), 0);
+    const f = toBase64(await pump(new CompressionStream('deflate-raw'), px, Infinity));
+    return copyLook({ v: VERSION, k: kind, o: outlined ? 1 : 0, p, m, f });
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * A stored look back as { kind, outlined, frames } (28 slots, null where not kept; custom.js
+ * frameFor makes the rest), or null when anything about it is off: the shape, the pixel data's
+ * length once inflated, a colour number past the colours, an empty standing picture. Never throws:
+ * /kv is not trusted.
+ */
+async function decodeLook(obj) {
+  try {
+    if (!shapeOk(obj)) return null;
+    const slots = slotsIn(obj.m);
+    const want = slots.length * FRAME_PX;
+    const px = await pump(new DecompressionStream('deflate-raw'), fromBase64(obj.f), want);
+    if (!px || px.length !== want || !standingOk(px, slots)) return null;
+    const colors = [];
+    for (let i = 0; i < obj.p.length; i += 6) colors.push(parseInt(obj.p.slice(i, i + 6), 16));
+    const frames = new Array(SLOT_COUNT).fill(null);
+    for (let n = 0; n < slots.length; n++) {
+      const buf = new PixelBuffer(CHAR_W, CHAR_H);
+      for (let i = 0; i < FRAME_PX; i++) {
+        const v = px[n * FRAME_PX + i];
+        if (!v) continue;
+        if (v > colors.length) return null;
+        const c = colors[v - 1];
+        buf.data[i * 4] = c >> 16;
+        buf.data[i * 4 + 1] = (c >> 8) & 255;
+        buf.data[i * 4 + 2] = c & 255;
+        buf.data[i * 4 + 3] = 255;
+      }
+      frames[slots[n]] = buf;
+    }
+    return { kind: obj.k, outlined: obj.o === 1, frames };
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Chars a stored look takes in /kv (its JSON). */
+function lookSize(obj) {
+  return obj && typeof obj === 'object' ? JSON.stringify(obj).length : 0;
+}
+
+// ── The library ─────────────────────────────────────────────────────────────────────────────
+
+/** A look's name as kept: one line, trimmed, at most NAME_MAX chars; '' for none. */
+function cleanName(x) {
+  if (typeof x !== 'string') return '';
+  const s = x.slice(0, 1000).replace(LONE_RE, '\ufffd').replace(BIDI_RE, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return Array.from(s).slice(0, NAME_MAX).join('').trim();
+}
+
+/** A look of the library: the stored form, then its name and the day it was added when there are. */
+function entryOf(look, name, day) {
+  const e = copyLook(look);
+  if (name) e.n = name;
+  if (Number.isSafeInteger(day) && day >= 0) e.t = day;
+  return e;
+}
+
+/** A look of the library as read back, or null when the look is off (a bad name or day is only left out). */
+function readEntry(o) {
+  if (!shapeOk(o, META)) return null;
+  return entryOf(o, cleanName(own(o, 'n') ? o.n : ''), own(o, 't') ? o.t : null);
+}
+
+/** Whether two looks have the same pictures (names and days aside). */
+function sameLook(a, b) {
+  return a.v === b.v && a.k === b.k && (a.o === 1) === (b.o === 1) && a.p === b.p && a.m === b.m && a.f === b.f;
+}
+
+/** cyrb53 (bryc, public domain): a 53-bit hash of a string. */
+function hash53(str) {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
+/**
+ * The id of a look in the library: 'L' and 11 base-36 digits of a hash of its kind, outline flag,
+ * colours, which pictures and their pixels, so the same picture saved twice is one look. A look of
+ * the library gives the same id (its name and day do not count). Null for anything that is not a
+ * look. Never throws.
+ */
+function libraryId(obj) {
+  try {
+    if (!shapeOk(obj, META)) return null;
+    return 'L' + hash53([obj.k, obj.o === 1 ? 1 : 0, obj.p, obj.m, obj.f].join('|')).toString(36).padStart(11, '0');
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * The id a look takes in the library: that of the same pictures when they are there already (by
+ * their own id, or one given another way), else its own; should a different look hold that one
+ * (edited by hand, or a chance in 2^53) the first free `<id>-2`, `<id>-3`….
+ */
+function placeIn(library, look) {
+  const first = libraryId(look);
+  if (own(library, first) && sameLook(library[first], look)) return first;
+  const same = Object.keys(library).find((id) => sameLook(library[id], look));
+  if (same) return same;
+  let id = first;
+  for (let n = 2; own(library, id); n++) id = `${first}-${n}`;
+  return id;
+}
+
+/** The library id a ref names ('u:<id>'), or null. */
+function refId(ref) {
+  if (typeof ref !== 'string' || !ref.startsWith(LIBRARY_REF)) return null;
+  const id = ref.slice(LIBRARY_REF.length);
+  return validId(id) ? id : null;
+}
+
+/** The look that comes with the plugin a ref names ('preset:<id>'), or null. */
+function presetLook(ref) {
+  if (typeof ref !== 'string' || !ref.startsWith(PRESET_REF)) return null;
+  const p = presetById(ref.slice(PRESET_REF.length));
+  return p && shapeOk(p.look) ? p.look : null;
+}
+
+/**
+ * The stored look to decode (decodeLook) for a ref, { v, k, o?, p, m, f }: 'u:<id>' from the
+ * library given (as looksFromStore gives it), 'preset:<id>' from the looks that come with the
+ * plugin (no library needed). Null when there is no such look. Never throws.
+ */
+function resolveLook(ref, library) {
+  try {
+    const preset = presetLook(ref);
+    if (preset) return copyLook(preset);
+    const id = refId(ref);
+    if (!id || !isMap(library) || !own(library, id) || !shapeOk(library[id], META)) return null;
+    return copyLook(library[id]);
+  } catch (_) {
+    return null;
+  }
+}
+
+/** UTF-8 bytes of JSON text (well-formed: JSON.stringify writes half characters as \u escapes). */
+function bytesOf(json) {
+  let n = json.length;
+  for (let i = 0; i < json.length; i++) {
+    const c = json.charCodeAt(i);
+    if (c >= 0x80) n += c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 1 : 2;
+  }
+  return n;
+}
+
+/** What one field takes in /kv: its JSON, or nothing when it is empty (it is not written then). */
+const fieldSize = (o) => (Object.keys(o).length ? bytesOf(JSON.stringify(o)) : 0);
+
+/** What the looks take of LOOKS_BUDGET: who wears what and the library. */
+const roomOf = (assign, library) => fieldSize(assign) + fieldSize(library);
+
+/**
+ * The looks within LOOKS_BUDGET. Over it (edited by hand, or a later version allows less), who
+ * wears what comes first, in key order, each with its look while they fit; then the rest of the
+ * library, in id order while it fits. Every page keeps the same ones, whatever the stored order;
+ * they stay in that order.
+ */
+function fit(assign, library) {
+  if (roomOf(assign, library) <= LOOKS_BUDGET) return { assign, library };
+  const add = (count, key, value) => (count ? 1 : 2) + bytesOf(JSON.stringify(key)) + 1 + bytesOf(JSON.stringify(value));
+  const worn = new Set();
+  const kept = new Set();
+  let used = 0;
+  for (const key of Object.keys(assign).sort()) {
+    const id = refId(assign[key]);
+    let more = add(worn.size, key, assign[key]);
+    if (id && !kept.has(id)) more += add(kept.size, id, library[id]);
+    if (used + more > LOOKS_BUDGET) continue;
+    worn.add(key);
+    if (id) kept.add(id);
+    used += more;
+  }
+  for (const id of Object.keys(library).sort()) {
+    if (kept.has(id)) continue;
+    const more = add(kept.size, id, library[id]);
+    if (used + more > LOOKS_BUDGET) continue;
+    kept.add(id);
+    used += more;
+  }
+  const only = (o, keep) => Object.fromEntries(Object.entries(o).filter(([k]) => keep.has(k)));
+  return { assign: only(assign, worn), library: only(library, kept) };
+}
+
+/**
+ * The looks kept in /kv (the whole object), checked: { assign: { [look key]: ref }, library: { [id]:
+ * look with its n and t } }. Keys, ids and looks of the wrong shape are dropped (the pixels are
+ * checked when decoded), and so are refs to a look the library does not have or the plugin does not
+ * come with. A look stored the old way (the look itself under the key) is moved into the library —
+ * the same pictures once — and the key given its ref. Over the budget, the same ones are kept on
+ * every page (fit). Pure; never throws.
+ */
+function looksFromStore(kv) {
+  try {
+    if (!isMap(kv)) return { assign: {}, library: {} };
+    const rawLibrary = own(kv, 'lookLibrary') && isMap(kv.lookLibrary) ? kv.lookLibrary : {};
+    const rawAssign = own(kv, 'looks') && isMap(kv.looks) ? kv.looks : {};
+    const library = {};
+    for (const id of Object.keys(rawLibrary)) {
+      const e = validId(id) ? readEntry(rawLibrary[id]) : null;
+      if (e) library[id] = e;
+    }
+    // In key order, so every page gives the same pictures the same id.
+    const moved = new Map();
+    for (const key of Object.keys(rawAssign).sort()) {
+      if (!validId(key) || !shapeOk(rawAssign[key])) continue;
+      const look = copyLook(rawAssign[key]);
+      const id = placeIn(library, look);
+      if (!own(library, id)) library[id] = look;
+      moved.set(key, LIBRARY_REF + id);
+    }
+    const assign = {};
+    for (const key of Object.keys(rawAssign)) {
+      if (!validId(key)) continue;
+      const ref = moved.has(key) ? moved.get(key) : rawAssign[key];
+      const id = refId(ref);
+      if (id ? own(library, id) : presetLook(ref)) assign[key] = ref;
+    }
+    return fit(assign, library);
+  } catch (_) {
+    return { assign: {}, library: {} };
+  }
+}
+
+/**
+ * Change the looks inside the lock the plugin's pages share, against what is stored at that moment
+ * (two windows at once cannot pass the budget together): read /kv, take its looks as looksFromStore
+ * does, let fn(assign, library) change them, and write both fields back (an empty one is removed;
+ * the rest of /kv is kept) unless fn refuses: then nothing is written. Returns fn's result, or
+ * { ok: false, code: 'kv' } when /kv cannot be read or written.
+ */
+async function change(fn, { fetchFn, locks }) {
+  let res = null;
+  try {
+    await updateKv((cur) => {
+      const { assign, library } = looksFromStore(cur);
+      res = fn(assign, library);
+      if (!res.ok) return null;
+      return {
+        looks: Object.keys(assign).length ? assign : undefined,
+        lookLibrary: Object.keys(library).length ? library : undefined,
+      };
+    }, { fetchFn, locks });
+  } catch (_) {
+    return { ok: false, code: 'kv' };
+  }
+  return res || { ok: false, code: 'kv' };
+}
+
+/** What a save asks for, checked before /kv is read: { ok, ref } (null takes the look off) or { ok, look, name }. */
+function saveInput(input) {
+  if (input === null) return { ok: true, ref: null };
+  if (!isMap(input) || own(input, 'ref') === own(input, 'look')) return { ok: false, code: 'look' };
+  if (own(input, 'ref')) return refId(input.ref) || presetLook(input.ref) ? { ok: true, ref: input.ref } : { ok: false, code: 'ref' };
+  if (!shapeOk(input.look)) return { ok: false, code: 'look' };
+  return { ok: true, look: copyLook(input.look), name: cleanName(own(input, 'name') ? input.name : '') };
+}
+
+const budgetFull = (used, after) => ({ ok: false, code: 'budget', used, need: after - used, budget: LOOKS_BUDGET });
+
+/**
+ * Change what one look key wears, in /kv. input:
+ *   null — its look comes off (the office's own little person again); the look stays in the library.
+ *   { ref } — it puts on a look of the library ('u:<id>') or one that comes with the plugin ('preset:<id>').
+ *   { look, name? } — a look as encodeLook makes it goes into the library and is put on. The same
+ *     pictures as a look there already are that look: a name given replaces its name, an empty one
+ *     keeps it. A new look is dated `now` (ms; the day is kept).
+ * Done inside the lock the plugin's pages share (change); looks stored the old way are moved into
+ * the library on the way. Returns { ok: true, ref (null when taken off), assign, library } (as
+ * looksFromStore gives them), or { ok: false, code }: 'budget' (it would not fit: used = what the
+ * looks take without this key's ref, need = what this adds, budget), 'id' (a bad look key), 'look'
+ * (a bad input or look), 'ref' (a bad ref, or a library look that is not there now), 'kv' (/kv
+ * cannot be read or written). A bad input, or a look too big even for an empty store, never reaches
+ * /kv. Never throws.
+ */
+async function saveLook(targetKey, input, { fetchFn, locks = null, now } = {}) {
+  if (!validId(targetKey)) return { ok: false, code: 'id' };
+  let want;
+  try {
+    want = saveInput(input);
+  } catch (_) {
+    want = { ok: false, code: 'look' };
+  }
+  if (!want.ok) return want;
+  const day = Math.floor((Number.isFinite(now) ? now : Date.now()) / DAY_MS);
+  if (want.look) {
+    const id = libraryId(want.look);
+    const alone = roomOf({ [targetKey]: LIBRARY_REF + id }, { [id]: entryOf(want.look, want.name, day) });
+    if (alone > LOOKS_BUDGET) return budgetFull(0, alone);
+  }
+  return change((assign, library) => {
+    const others = { ...assign };
+    delete others[targetKey];
+    const used = roomOf(others, library);
+    let ref = want.ref;
+    if (want.look) {
+      const id = placeIn(library, want.look);
+      const old = own(library, id) ? library[id] : null;
+      library[id] = entryOf(want.look, want.name || (old && old.n), old && old.t !== undefined ? old.t : day);
+      ref = LIBRARY_REF + id;
+    } else if (refId(ref) && !own(library, refId(ref))) {
+      return { ok: false, code: 'ref' };
+    }
+    if (ref) assign[targetKey] = ref;
+    else delete assign[targetKey];
+    const after = roomOf(assign, library);
+    if (after > LOOKS_BUDGET) return budgetFull(used, after);
+    return { ok: true, ref, assign, library };
+  }, { fetchFn, locks });
+}
+
+/**
+ * Delete a look from the library — not while anyone wears it: then { ok: false, code: 'inUse',
+ * targets (the look keys wearing it, in order) } and nothing changes. One that is not there is
+ * fine (another window may have just deleted it). Returns { ok: true, assign, library }, or
+ * { ok: false, code: 'id' } for a bad id, 'kv' when /kv cannot be read or written. Inside the
+ * shared lock, like saveLook. Never throws.
+ */
+async function deleteLibraryLook(id, { fetchFn, locks = null } = {}) {
+  if (!validId(id)) return { ok: false, code: 'id' };
+  return change((assign, library) => {
+    const targets = Object.keys(assign).filter((k) => assign[k] === LIBRARY_REF + id).sort();
+    if (targets.length) return { ok: false, code: 'inUse', targets };
+    delete library[id];
+    return { ok: true, assign, library };
+  }, { fetchFn, locks });
+}
+
+/**
+ * Name a look of the library: one line, trimmed, at most 40 chars; an empty name takes its name
+ * away. Returns { ok: true, assign, library }, or { ok: false, code }: 'id' (a bad id, or no such
+ * look), 'budget' (a longer name that would not fit; used, need, budget as saveLook gives them),
+ * 'kv'. Inside the shared lock, like saveLook. Never throws.
+ */
+async function renameLibraryLook(id, name, { fetchFn, locks = null } = {}) {
+  if (!validId(id)) return { ok: false, code: 'id' };
+  const n = cleanName(name);
+  return change((assign, library) => {
+    if (!own(library, id)) return { ok: false, code: 'id' };
+    const used = roomOf(assign, library);
+    library[id] = entryOf(library[id], n, library[id].t);
+    const after = roomOf(assign, library);
+    if (after > LOOKS_BUDGET) return budgetFull(used, after);
+    return { ok: true, assign, library };
+  }, { fetchFn, locks });
+}
+
+return { LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, deleteLibraryLook, renameLibraryLook };
+})();
+
+// ---- customui.js ----
+const { MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, sniffPicture, pictureSize, pictureProblem, pickPictureFile, LOOK_SCOPES, lookTarget, lookWords, lookMessages, recognisedText, budgetText, lookPrompt, copyKeys, looksBackend, localKvFetch, lookRev, LOOK_NAME_MAX, libraryTiles, lookOwners, ownerNames, inUseText, cindyTarget, cindyMessage, nextLookName, libraryUseText, previewRows, walkLoop, previewTile } = (function () {
+// The custom look window (换形象, owner 2026-12-10): the plain parts — whose look it changes, which
+// file it takes, what it says about a picture, the prompt, where looks are kept, the look library
+// and the preview pictures — apart from the page so they can be tested. The picture itself is only
+// read in the page (app.js) and never kept.
+
+
+
+
+
+
+
+
+
+/** Picture files over this size are refused before anything is read. */
+const MAX_PICTURE_BYTES = 20 * 1024 * 1024;
+
+/** Where looks are kept without Cindy (the standalone preview and the dev harness). */
+const LOOKS_LOCAL_KEY = 'office-buddies-looks';
+
+const ascii = (b, i, n) => String.fromCharCode(...Array.prototype.slice.call(b, i, i + n));
+
+/**
+ * What the first bytes of a file say it is: 'png', 'jpeg', 'webp', or null for anything else (only
+ * these three are ever decoded, whatever name or type the file carries).
+ */
+function sniffPicture(bytes) {
+  const b = bytes;
+  if (!b || b.length < 12) return null;
+  if (b[0] === 0x89 && ascii(b, 1, 3) === 'PNG' && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
+  if (ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WEBP') return 'webp';
+  return null;
+}
+
+/**
+ * Width and height from a PNG, JPEG or WebP header, read before the picture is decoded (so a huge
+ * one is refused without unpacking it), or null when the header does not say.
+ */
+function pictureSize(bytes) {
+  const b = bytes;
+  const type = sniffPicture(b);
+  const u16 = (i) => (b[i] << 8) | b[i + 1];
+  const u32 = (i) => b[i] * 2 ** 24 + ((b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]);
+  const le16 = (i) => b[i] | (b[i + 1] << 8);
+  const le24 = (i) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+  if (type === 'png') return b.length >= 24 && ascii(b, 12, 4) === 'IHDR' ? { width: u32(16), height: u32(20) } : null;
+  if (type === 'jpeg') {
+    // Walk the markers to the frame header (SOF0–SOF15, except DHT, JPG and DAC).
+    let i = 2;
+    while (i + 8 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+      if (m === 0xd9 || m === 0xda) return null;
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: u16(i + 7), height: u16(i + 5) };
+      i += 2 + u16(i + 2);
+    }
+    return null;
+  }
+  if (type === 'webp') {
+    const chunk = ascii(b, 12, 4);
+    if (chunk === 'VP8 ' && b.length >= 30) return { width: le16(26) & 0x3fff, height: le16(28) & 0x3fff };
+    if (chunk === 'VP8L' && b.length >= 25) {
+      const n = (b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24)) >>> 0;
+      return { width: (n & 0x3fff) + 1, height: ((n >>> 14) & 0x3fff) + 1 };
+    }
+    if (chunk === 'VP8X' && b.length >= 30) return { width: le24(24) + 1, height: le24(27) + 1 };
+  }
+  return null;
+}
+
+/**
+ * Why a file cannot be used, from its size and first bytes, as an error of the check ({ code, … }),
+ * or null: over 20 MB, not a PNG, JPEG or WebP, or wider or taller than the converter takes.
+ */
+function pictureProblem(size, head) {
+  if (!(size <= MAX_PICTURE_BYTES)) return { code: 'fileTooBig' };
+  if (!sniffPicture(head)) return { code: 'unreadable' };
+  const s = pictureSize(head);
+  if (s && (s.width > MAX_SIDE || s.height > MAX_SIDE)) return { code: 'tooBig', width: s.width, height: s.height, max: MAX_SIDE };
+  return null;
+}
+
+/** The picture among dropped or pasted files: the first image, else the first file (refused later). */
+function pickPictureFile(files) {
+  const list = Array.from(files || []).filter(Boolean);
+  return list.find((f) => /^image\//.test(String(f.type || ''))) || list[0] || null;
+}
+
+/** Whose look the window changes: a buddy's own, or that of the area everyone else sits in. */
+const LOOK_SCOPES = ['buddy', 'project', 'standalone', 'remote', 'buddyArea'];
+
+// The area by the kind of team it is (a buddy's room holds the conversations that buddy started).
+const AREA_SCOPES = new Map([['project', 'project'], ['standalone', 'standalone'], ['remote', 'remote'], ['companion', 'buddyArea']]);
+
+/**
+ * Whose custom look the window changes for this person, as { key, scope, name }, or null. A buddy:
+ * their own (scope 'buddy', their name). Anyone else (a task, a conversation, a specialist): the
+ * look of the whole area they sit in, which tasks that start later and the specialists who help
+ * wear too (owner, 2026-12-10: "换的是整个项目或区域，以后来的新任务也用这一身"): 'project' (named
+ * by its title), 'standalone' (the standalone conversations), 'remote' (by the other computer's
+ * name) or 'buddyArea' (the conversations a buddy started, by the buddy's name). The key is the
+ * person's e.lookKey (model.js lookKeyOf); `team` is the team they sit in (model.teams by e.teamId).
+ * Not for the demo data inside Cindy (the full page, mode 'plugin', or the title-bar view, 'app'):
+ * a look for its made-up people would take room in the plugin's storage from the real ones (in the
+ * standalone preview, without Cindy, they are all there is, so there it is offered).
+ */
+function lookTarget(e, team, { mode = null, demo = false } = {}) {
+  if ((mode === 'plugin' || mode === 'app') && demo) return null;
+  const key = e && typeof e.lookKey === 'string' ? e.lookKey : '';
+  if (!key) return null;
+  if (e.kind === 'companion') return { key, scope: 'buddy', name: e.name || '' };
+  const scope = (team && AREA_SCOPES.get(team.kind)) || null;
+  if (!scope) return null;
+  return { key, scope, name: scope === 'standalone' ? '' : team.title || '' };
+}
+
+/**
+ * The window's words for whom it is for (a lookTarget): its title, the line under it (for an area:
+ * who wears the look, now and later; none for a buddy), the intro, and what is said once the look
+ * is saved or restored.
+ */
+function lookWords(target, t) {
+  const scope = target && LOOK_SCOPES.includes(target.scope) ? target.scope : 'buddy';
+  const p = { name: (target && target.name) || '' };
+  if (scope === 'buddy') return { title: t('custom_title', p), who: '', intro: t('custom_intro', p), saved: t('custom_saved', p), restored: t('custom_restored', p) };
+  return {
+    title: t('custom_title_' + scope, p),
+    who: t('custom_who_' + scope, p),
+    intro: t('custom_intro_area', p),
+    saved: t('custom_saved_' + scope, p),
+    restored: t('custom_restored_' + scope, p),
+  };
+}
+
+// ── The check, in words ─────────────────────────────────────────────────────────────────────
+
+const ERROR_CODES = ['unreadable', 'fileTooBig', 'tooBig', 'background', 'count', 'rows', 'tiny'];
+const WARNING_CODES = ['extra', 'edge', 'heights', 'shrunk', 'notPixel', 'clipped'];
+const whole = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
+
+function wordsFor(prefix, item, t, lang) {
+  const code = item.code;
+  let n = null;
+  let p = {};
+  if (code === 'tooBig') p = { width: whole(item.width), height: whole(item.height), max: whole(item.max || MAX_SIDE) };
+  else if (code === 'count') p = { found: whole(item.found) };
+  else if (code === 'rows') p = { found: Array.isArray(item.found) && item.found.length ? item.found.map(whole).join(lang === 'zh' ? '、' : ', ') : '0' };
+  else if (code === 'extra') p = { ignored: (n = whole(item.ignored)) };
+  else if (code === 'shrunk' || code === 'clipped') p = { n: (n = Array.isArray(item.slots) ? item.slots.length : whole(item.n)) };
+  return t(prefix + code + (n === 1 ? '_one' : ''), p);
+}
+
+/**
+ * The check as short sentences, one per code: errors (they stop saving) and warnings (worth a look).
+ * An error the page has no words for reads as "can't read this picture"; such a warning is left out.
+ * `lang` is 'zh' or 'en' (how a list of numbers is joined).
+ */
+function lookMessages(result, t, lang) {
+  const say = (items, known, prefix, fallback) => {
+    const seen = new Set();
+    const out = [];
+    for (const raw of items || []) {
+      const item = raw && known.includes(raw.code) ? raw : fallback ? { code: fallback } : null;
+      if (!item || seen.has(item.code)) continue;
+      seen.add(item.code);
+      out.push(wordsFor(prefix, item, t, lang));
+    }
+    return out;
+  };
+  const r = result || {};
+  return { errors: say(r.errors, ERROR_CODES, 'custom_err_', 'unreadable'), warnings: say(r.warnings, WARNING_CODES, 'custom_warn_', null) };
+}
+
+/** What the picture was taken for ("Recognised: three views"), or '' when it could not tell. */
+function recognisedText(result, t) {
+  return result && (result.kind === 'three' || result.kind === 'full') ? t('custom_seen_' + result.kind) : '';
+}
+
+/**
+ * A save refused for room ({ code: 'budget', used, need, budget }, as customstore.js counts them), in words with KB:
+ * the look library is full (delete a few looks first), or this look alone is more than the room
+ * (when even an empty library cannot take it, deleting others would not help).
+ */
+function budgetText(r, t, fallbackBudget = 0) {
+  const kb = (n) => Math.round(n / 1000);
+  const budget = whole((r && r.budget) || fallbackBudget);
+  const need = whole(r && r.need);
+  if (need && need + 2 > budget) return t('custom_lookTooBig', { need: Math.max(1, kb(need)), max: kb(budget) });
+  return t('custom_budget', { used: kb(whole(r && r.used)), max: kb(budget) });
+}
+
+/** The prompt for the image AI, for the template shown. */
+function lookPrompt(kind, t) {
+  return t(kind === 'full' ? 'custom_prompt_full' : 'custom_prompt_three');
+}
+
+/** The keys that copy on this computer. */
+function copyKeys(platform) {
+  return /mac|iphone|ipad/i.test(String(platform || '')) ? '⌘C' : 'Ctrl+C';
+}
+
+// ── Keeping looks ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * Where looks are kept: in Cindy's /kv with the switches; without Cindy (the standalone preview, or
+ * the dev harness opened from a file) in this page's own storage. The title-bar view ('app') reaches
+ * /kv through the plugin's tool whatever its own address, so it always keeps them in /kv.
+ */
+function looksBackend(mode, protocol) {
+  if (mode === 'app') return 'kv';
+  return mode === 'plugin' && protocol !== 'file:' ? 'kv' : 'local';
+}
+
+/**
+ * A stand-in for fetch('/kv') over this page's storage (one stored object under `key`), so a look is
+ * saved the same way, room check included, with or without Cindy.
+ */
+function localKvFetch(storage, key = LOOKS_LOCAL_KEY) {
+  return async (url, init = {}) => {
+    if (init && init.method === 'PUT') {
+      storage.setItem(key, String(init.body));
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+    let obj = {};
+    try {
+      const raw = storage.getItem(key);
+      obj = raw ? JSON.parse(raw) : {};
+    } catch (_) { obj = {}; }
+    return { ok: true, status: 200, json: async () => obj };
+  };
+}
+
+/** A short tag that changes whenever a saved look does (the office redraws whoever wears it then). */
+function lookRev(obj) {
+  const s = typeof obj === 'string' ? obj : JSON.stringify(obj) || '';
+  return `${hashStr(s).toString(36)}.${s.length.toString(36)}`;
+}
+
+// ── The look library ────────────────────────────────────────────────────────────────────────
+// Every look uploaded is kept, and any of them (or one that comes with the plugin, lookpresets.js)
+// can be put on again in one click (owner, 2026-12-10: 「现在上传过的形象展示不出来，比如我传了 10 个形象，
+// 当相对某个换形象时，希望能看到历史形象直接换上去」). In /kv (customstore.js): who wears which look, by
+// reference — LIBRARY_REF and the id of one of the owner's looks, or PRESET_REF and a preset's id —
+// and the owner's looks themselves, each with an optional name and the day it was added.
+
+/** Characters a look's name may have: as many as customstore.js keeps (the name fields take no more). */
+const LOOK_NAME_MAX = 40;
+
+const plain = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+
+/** A look's name as kept (customstore.js tidies it), or '' for none. */
+const nameOf = (e) => (typeof plain(e).n === 'string' ? plain(e).n.trim() : '');
+
+/** The day an own look was added, to sort by (newest first); unknown is oldest. */
+const addedDay = (e) => (Number.isFinite(e && e.t) ? e.t : -Infinity);
+
+/**
+ * The library as the window shows it ({ assign, library } as customstore.js reads them; `key` is
+ * whose look the window changes): the looks that come with the plugin first, then the owner's own,
+ * newest first (by the day added; on the same day, the one stored later first). Each tile: { ref,
+ * id, preset, name (a preset's in the interface language, `lang` 'zh-CN' or 'en'; an own look's
+ * name, or "Untitled"), named (false for "Untitled"), kind ('three' | 'full'), current (the one
+ * whose look the window changes wears it now; `key` null: nobody's), users (the look keys of
+ * everyone who wears it) }.
+ */
+function libraryTiles(state, key, t, lang, presets = PRESETS) {
+  const assign = plain(state && state.assign);
+  const library = plain(state && state.library);
+  const tile = (ref, id, preset, name, kind) => ({
+    ref,
+    id,
+    preset,
+    name: name || t('custom_lib_unnamed'),
+    named: Boolean(name),
+    kind: kind === 'full' ? 'full' : 'three',
+    current: Boolean(key) && assign[key] === ref,
+    users: Object.keys(assign).filter((k) => assign[k] === ref),
+  });
+  const out = presets.map((p) => tile(PRESET_REF + p.id, p.id, true, (p.names && (p.names[lang] || p.names.en)) || p.id, p.look && p.look.k));
+  const own = Object.keys(library).map((id, i) => ({ id, i, e: plain(library[id]) }));
+  own.sort((a, b) => addedDay(b.e) - addedDay(a.e) || b.i - a.i);
+  for (const { id, e } of own) out.push(tile(LIBRARY_REF + id, id, false, nameOf(e), e.k));
+  return out;
+}
+
+/**
+ * Who wears the looks under these look keys, named as lookTarget names them ({ key, scope, name }):
+ * the buddies and areas the office has now (model.teams: a buddy by their companion id, an area by
+ * AREA_LOOK and its arrange key, as model.js lookKeyOf gives them; the standalone conversations'
+ * area always). Keys the office does not know now (a project not shown, a buddy gone) are left out.
+ */
+function lookOwners(keys, model) {
+  const known = new Map([[AREA_LOOK + blockKey({ kind: 'standalone' }), { scope: 'standalone', name: '' }]]);
+  for (const team of (model && model.teams) || []) {
+    const scope = AREA_SCOPES.get(team.kind);
+    if (!scope) continue;
+    const name = scope === 'standalone' ? '' : String(team.title || '');
+    if (team.kind === 'companion' && team.companionId) known.set(team.companionId, { scope: 'buddy', name });
+    known.set(AREA_LOOK + blockKey(team), { scope, name });
+  }
+  const out = [];
+  for (const key of keys || []) if (known.has(key)) out.push({ key, ...known.get(key) });
+  return out;
+}
+
+/** Names in a sentence: 「A、B、C」 in Chinese, "A, B and C" in English (`lang` 'zh' or 'en'). */
+function joinNames(list, lang) {
+  if (lang === 'zh' || list.length < 2) return list.join('、');
+  return list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+}
+
+/**
+ * Everyone wearing a look, by name, in a sentence ('' for nobody): the buddies and areas the office
+ * shows now (lookOwners), then how many it does not. `keys` are their look keys; `lang` 'zh' or 'en'.
+ */
+function ownerNames(keys, model, t, lang) {
+  const owners = lookOwners(keys, model);
+  const names = owners.map((o) => (o.scope === 'buddy' ? o.name : t('custom_owner_' + o.scope, { name: o.name })));
+  const rest = (keys || []).length - owners.length;
+  if (rest > 0) names.push(t(rest === 1 ? 'custom_owner_other_one' : 'custom_owner_other', { n: rest }));
+  return joinNames(names, lang);
+}
+
+/**
+ * Why an own look cannot be deleted while someone wears it: everyone wearing it by name
+ * (ownerNames), and that they need another look or their default one first.
+ */
+function inUseText(name, keys, model, t, lang) {
+  return t('custom_lib_inUse', { name, who: ownerNames(keys, model, t, lang) });
+}
+
+/**
+ * Whom a look is for, as Cindy's chat tools find them (looktools.js lookTargets): a buddy, a project
+ * or another computer by name; the standalone conversations and a buddy's own conversations by the
+ * words the tools know them by.
+ */
+function cindyTarget(target, t) {
+  const name = (target && target.name) || '';
+  if (target && target.scope === 'standalone') return t('custom_tool_standalone');
+  if (target && target.scope === 'buddyArea') return t('custom_tool_buddyArea', { name });
+  return name;
+}
+
+/**
+ * The message to send Cindy with a picture of one's character (owner, 2026-12-10: 「点击后弹出来提示词
+ * 和怎么换，让用户给 AI，AI 根据提示词和规则调用插件的接口获取生成样例等，然后再问用户是否需要换上」): the
+ * tools to use in order, and that nothing is put on before the owner says yes.
+ */
+function cindyMessage(target, t) {
+  return t('custom_ask_cindy', { target: cindyTarget(target, t) });
+}
+
+/**
+ * The name a new look gets when none is typed (and the name field shows it): "My look N", N from one
+ * more than the owner's looks, the first that none of them is called already.
+ */
+function nextLookName(library, t) {
+  const lib = plain(library);
+  const taken = new Set(Object.values(lib).map(nameOf));
+  let n = Object.keys(lib).length + 1;
+  while (taken.has(t('custom_name_default', { n }))) n++;
+  return t('custom_name_default', { n });
+}
+
+/**
+ * How much of the looks' room the library takes, for the line in its section: who wears which look
+ * and the owner's looks, counted as customstore.js counts them against the budget (the JSON of each
+ * field kept, in UTF-8 bytes; the presets take none), in whole KB (at least 1 once anything is
+ * kept). high: 85 % or more.
+ */
+function libraryUseText(state, t, budget) {
+  const size = (o) => (Object.keys(plain(o)).length ? new TextEncoder().encode(JSON.stringify(o)).length : 0);
+  const used = size(state && state.assign) + size(state && state.library);
+  const kb = used ? Math.max(1, Math.round(used / 1000)) : 0;
+  return { text: t('custom_lib_used', { used: kb, max: Math.round(budget / 1000) }), used, high: used >= budget * 0.85 };
+}
+
+// ── Preview ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The poses the check shows, in rows: the three views with a walking step, seated and on the sofa
+ * (made from them), or all 28 in the template's rows, so they can be held against the AI's picture.
+ */
+function previewRows(kind) {
+  if (kind !== 'full') return [[...THREE, 1, 4, 8]];
+  const rows = [];
+  let s = 0;
+  for (const n of ROW_SIZES) {
+    rows.push(Array.from({ length: n }, (_, i) => s + i));
+    s += n;
+  }
+  return rows;
+}
+
+/** The little walking loop: two rounds of four steps each way (front, left, back, right mirrored). */
+function walkLoop() {
+  const out = [];
+  for (const facing of ['down', 'left', 'up', 'right']) {
+    for (let i = 0; i < 8; i++) out.push({ slot: slotOf('walk', facing === 'right' ? 'left' : facing, i & 3), flip: facing === 'right' });
+  }
+  return out;
+}
+
+/**
+ * One preview picture: a frame on a patch of office floor with `pad` art pixels round it, outlined
+ * in the theme's colour unless the picture brought its own outline, mirrored when `flip`.
+ */
+function previewTile(frame, { floor, outline, outlined = false, flip = false, pad = 2 }) {
+  const fw = frame ? frame.w : 24;
+  const fh = frame ? frame.h : 36;
+  const out = new PixelBuffer(fw + 2 * pad, fh + 2 * pad);
+  const [fr, fg, fb] = parseColor(floor);
+  for (let i = 0; i < out.data.length; i += 4) out.data.set([fr, fg, fb, 255], i);
+  if (!frame) return out;
+  let f = new PixelBuffer(fw, fh);
+  f.data.set(frame.data.subarray(0, f.data.length));
+  if (!outlined) f.outline(outline);
+  if (flip) f = f.flipX();
+  for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
+    const s = (y * fw + x) * 4;
+    const a = f.data[s + 3] / 255;
+    if (!a) continue;
+    const d = ((y + pad) * out.w + x + pad) * 4;
+    for (let k = 0; k < 3; k++) out.data[d + k] = Math.round(f.data[s + k] * a + out.data[d + k] * (1 - a));
+  }
+  return out;
+}
+
+return { MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, sniffPicture, pictureSize, pictureProblem, pickPictureFile, LOOK_SCOPES, lookTarget, lookWords, lookMessages, recognisedText, budgetText, lookPrompt, copyKeys, looksBackend, localKvFetch, lookRev, LOOK_NAME_MAX, libraryTiles, lookOwners, ownerNames, inUseText, cindyTarget, cindyMessage, nextLookName, libraryUseText, previewRows, walkLoop, previewTile };
+})();
+
+// ---- png.js ----
+const { encodePng, toBase64 } = (function () {
+// PNG bytes for the pictures the plugin hands to Cindy's agent (a custom look's template and the
+// preview of the result). Deflate through the page's CompressionStream (also in Node 18+); no
+// libraries. Encoding only: pictures coming in are decoded by the browser.
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+async function zlib(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+function chunk(type, data) {
+  const out = new Uint8Array(12 + data.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8);
+  view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+
+/** An 8-bit RGBA PNG of width × height pixels (rgba: width × height × 4 bytes). */
+async function encodePng(width, height, rgba) {
+  const stride = width * 4 + 1;
+  const raw = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) raw.set(rgba.subarray(y * width * 4, (y + 1) * width * 4), y * stride + 1); // filter 0
+  const ihdr = new Uint8Array(13);
+  const v = new DataView(ihdr.buffer);
+  v.setUint32(0, width);
+  v.setUint32(4, height);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  const parts = [Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', ihdr), chunk('IDAT', await zlib(raw)), chunk('IEND', new Uint8Array(0))];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** Base64 of bytes, in slices (a whole picture at once would overflow the argument list). */
+function toBase64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+return { encodePng, toBase64 };
+})();
+
+// ---- looktools.js ----
+const { TOOL_NAMES, toolLang, lookTargets, resolveTarget, candidateText, templatePixels, savedLooks, findSavedLook, previewPixels, runLookTool } = (function () {
+// Two tools Cindy's agent can call to give someone in the office a custom look from a chat (owner,
+// 2026-12-10: 「做成让 Cindy 自己画：插件提供「取模板图」和「换上形象」两个工具，我在新会话里附上角色图说一句
+// 就自动画好换上」, and 「「换上形象」设成每次都要我点确认」 — declared with approval "each-call").
+//   look_template: who (a buddy or an area, by the name the owner used) → the template picture,
+//     stored in Cindy's media library so the agent's image tool can use it, and the prompt.
+//   set_look: the picture the agent drew, handed over as an attachment → converted and checked as
+//     in the window, saved as that buddy's or area's look (or restored), with a preview.
+// The logic page runs them (logic.js) with the host's calls passed in; everything here is plain.
+
+
+
+
+
+
+
+
+
+
+
+
+const TOOL_NAMES = ['look_template', 'check_look', 'set_look'];
+/** Where the last check_look preview is remembered, among the previews kept for release. */
+const CHECK_KEY = '#check';
+const TEXT_MAX = 200; // a target as the owner said it
+
+/** 'zh' when asked for, or when the owner wrote the name in Chinese; else 'en'. */
+function toolLang(args) {
+  if (args && (args.language === 'zh' || args.language === 'en')) return args.language;
+  return /[㐀-鿿]/.test(String((args && args.target) || '')) ? 'zh' : 'en';
+}
+
+/**
+ * Everyone whose look can be changed, as in the window: each buddy, and each area the office shows —
+ * a project, the standalone conversations, another computer, a buddy's own conversations.
+ * { key, scope, name, label }: label is what a person would call it (matched and listed).
+ */
+function lookTargets(model, t) {
+  const out = [];
+  for (const team of (model && model.teams) || []) {
+    const name = String(team.title || '');
+    if (team.kind === 'companion' && team.companionId) {
+      out.push({ key: team.companionId, scope: 'buddy', name, label: name });
+      out.push({ key: AREA_LOOK + blockKey(team), scope: 'buddyArea', name, label: t('custom_tool_buddyArea', { name }) });
+    } else if (team.kind === 'project') out.push({ key: AREA_LOOK + blockKey(team), scope: 'project', name, label: name });
+    else if (team.kind === 'standalone') out.push({ key: AREA_LOOK + blockKey(team), scope: 'standalone', name: '', label: t('custom_tool_standalone') });
+    else if (team.kind === 'remote') out.push({ key: AREA_LOOK + blockKey(team), scope: 'remote', name, label: name });
+  }
+  // The standalone conversations have one fixed area, there or not: a look set now is worn by the
+  // next one started.
+  if (!out.some((x) => x.scope === 'standalone')) out.push({ key: AREA_LOOK + blockKey({ kind: 'standalone' }), scope: 'standalone', name: '', label: t('custom_tool_standalone') });
+  return out.filter((x) => x.label && x.key.length <= 80);
+}
+
+const norm = (s) => String(s || '').toLowerCase().replace(/[\s「」『』“”"'‘’《》()（）[\]【】.,，。:：!！?？]/g, '');
+const SCOPE_WORDS = [
+  ['standalone', /^(独立对话|独立会话|standaloneconversations?|standalone)$/],
+  ['buddyArea', /(开的对话|开的会话|的对话|的会话|sconversations?|conversations?)$/],
+  ['project', /(项目|project)$|^(项目|project)/],
+  ['remote', /(这台电脑|电脑上的会话|电脑上|电脑|computer|machine)$/],
+];
+
+/**
+ * Who the owner meant: { target } or { error: 'TARGET_NOT_FOUND' | 'TARGET_AMBIGUOUS', candidates }.
+ * A whole name wins; words such as 项目 / 开的对话 / 电脑 / project / conversations narrow it to that
+ * kind; then a part of a name, if only one has it.
+ */
+function resolveTarget(text, targets) {
+  const q = norm(String(text || '').slice(0, TEXT_MAX));
+  const none = { error: 'TARGET_NOT_FOUND', candidates: targets };
+  if (!q || !targets.length) return none;
+  const pick = (list) => (list.length === 1 ? { target: list[0] } : list.length > 1 ? { error: 'TARGET_AMBIGUOUS', candidates: list } : null);
+  const whole = targets.filter((x) => norm(x.label) === q);
+  if (whole.length) return pick(whole);
+  for (const [scope, re] of SCOPE_WORDS) {
+    if (!re.test(q)) continue;
+    if (scope === 'standalone') return pick(targets.filter((x) => x.scope === 'standalone')) || none;
+    const rest = q.replace(re, '');
+    const inScope = targets.filter((x) => x.scope === scope);
+    const named = inScope.filter((x) => norm(x.name) === rest);
+    if (named.length) return pick(named);
+    const part = rest ? inScope.filter((x) => norm(x.name).includes(rest)) : [];
+    if (part.length) return pick(part);
+  }
+  const part = targets.filter((x) => x.scope !== 'buddyArea' && (norm(x.label).includes(q) || (q.length >= 2 && q.includes(norm(x.label)) && norm(x.label).length >= 2)));
+  return pick(part) || none;
+}
+
+/** The candidates in words, for the agent to show or ask about. */
+function candidateText(list, t) {
+  return list.slice(0, 40).map((x) => `${x.label}（${t('custom_tool_scope_' + x.scope)}）`).join('、');
+}
+
+// ── Pictures ────────────────────────────────────────────────────────────────────────────────
+
+/** The code-drawn person, only if the built-in look cannot be read (it always can). */
+function fallbackLook() {
+  return lookFor(12345, 'companion', 1);
+}
+
+let presetFrames = null;
+/** 雨衣女孩's pictures (owner: the template shows her), decoded once. */
+async function templateFrames() {
+  if (!presetFrames) {
+    const p = presetById(TEMPLATE_PRESET);
+    presetFrames = p ? await decodeLook(p.look) : null;
+  }
+  return presetFrames;
+}
+
+/** A buffer scaled by a whole number, as { width, height, data } for encoding. */
+function scaled(buf, k) {
+  const width = buf.w * k;
+  const height = buf.h * k;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const s = (Math.floor(y / k) * buf.w + Math.floor(x / k)) * 4;
+    data.set(buf.data.subarray(s, s + 4), (y * width + x) * 4);
+  }
+  return { width, height, data };
+}
+
+/** The template picture for 'three' or 'full', 8 screen pixels per art pixel (as the window shows). */
+async function templatePixels(kind) {
+  const k = kind === 'full' ? 'full' : 'three';
+  const d = await templateFrames();
+  const sheet = d ? templateFromFrames(d.frames, d.outlined, k, THEMES.light.outline) : templateSheet(paintCharacter, fallbackLook(), k, THEMES.light.outline);
+  return scaled(sheet, 8);
+}
+
+// ── Saved looks (the built-in ones and the owner's library) ────────────────────────────────
+
+/**
+ * The looks that can be put on without a new picture: the built-in ones, then the owner's library,
+ * newest first. store = customstore.looksFromStore's { assign, library }.
+ * [{ ref, name, names (to match), kind, builtIn }]
+ */
+function savedLooks(store, lang) {
+  const out = PRESETS.map((p) => ({ ref: PRESET_REF + p.id, name: p.names[lang === 'zh' ? 'zh-CN' : 'en'] || p.id, names: [p.id, ...Object.values(p.names)], kind: p.look.k, builtIn: true }));
+  const lib = (store && store.library) || {};
+  const entries = Object.keys(lib).map((id) => [id, lib[id]]).sort((x, y) => (y[1].t || 0) - (x[1].t || 0));
+  for (const [id, e] of entries) out.push({ ref: 'u:' + id, name: e.n || id, names: [id, e.n].filter(Boolean), kind: e.k, builtIn: false });
+  return out;
+}
+
+/** Which saved look the owner meant: { look } or { error: 'LOOK_NOT_FOUND' | 'LOOK_AMBIGUOUS', candidates }. */
+function findSavedLook(text, list) {
+  const q = norm(String(text || '').slice(0, TEXT_MAX));
+  if (!q) return { error: 'LOOK_NOT_FOUND', candidates: list };
+  const whole = list.filter((x) => x.names.some((n) => norm(n) === q));
+  if (whole.length === 1) return { look: whole[0] };
+  if (whole.length > 1) return { error: 'LOOK_AMBIGUOUS', candidates: whole };
+  const part = list.filter((x) => x.names.some((n) => norm(n).includes(q)));
+  if (part.length === 1) return { look: part[0] };
+  return { error: part.length ? 'LOOK_AMBIGUOUS' : 'LOOK_NOT_FOUND', candidates: part.length ? part : list };
+}
+
+/** The stored look a saved-look ref stands for, or null. */
+function storedLook(ref, store) {
+  if (ref.startsWith(PRESET_REF)) {
+    const p = presetById(ref.slice(PRESET_REF.length));
+    return p ? p.look : null;
+  }
+  const lib = (store && store.library) || {};
+  const id = ref.slice(2);
+  if (!Object.prototype.hasOwnProperty.call(lib, id) || !lib[id] || typeof lib[id] !== 'object') return null;
+  return withoutMeta(lib[id]);
+}
+
+/** A library entry without the library's name and day, which are not part of the look. */
+function withoutMeta(entry) {
+  const { n: _name, t: _day, ...look } = entry;
+  return look;
+}
+
+const lookList = (list, t) => list.slice(0, 40).map((x) => `${x.name}（${t(x.builtIn ? 'custom_tool_builtIn' : x.kind === 'full' ? 'custom_tool_kind_full' : 'custom_tool_kind_three')}）`).join('、');
+
+// Front, back, side, a walking step, at a desk, on the sofa, on a stool.
+const PREVIEW_SLOTS = [STAND.down, STAND.up, STAND.left, 1, 4, 8, 23];
+
+/** The new little person in a few poses on the office floor, 4× — what set_look shows in the chat. */
+function previewPixels(frames, outlined) {
+  const gap = 4;
+  const th = THEMES.light;
+  const out = new PixelBuffer(gap + PREVIEW_SLOTS.length * (CHAR_W + gap), CHAR_H + 2 * gap);
+  out.rect(0, 0, out.w, out.h, th.floor || '#efe7da');
+  PREVIEW_SLOTS.forEach((slot, i) => {
+    const f = frameFor(frames, slot);
+    if (!f) return;
+    const b = new PixelBuffer(CHAR_W, CHAR_H);
+    b.data.set(f.data);
+    if (!outlined) b.outline(th.outline);
+    for (let y = 0; y < CHAR_H; y++) for (let x = 0; x < CHAR_W; x++) {
+      const s = (y * CHAR_W + x) * 4;
+      if (b.data[s + 3] < 128) continue;
+      const d = ((gap + y) * out.w + gap + i * (CHAR_W + gap) + x) * 4;
+      out.data.set([b.data[s], b.data[s + 1], b.data[s + 2], 255], d);
+    }
+  });
+  return scaled(out, 4);
+}
+
+// ── The tools ───────────────────────────────────────────────────────────────────────────────
+
+const fail = (errorCode, message) => ({ ok: false, errorCode, message });
+
+/** The attachment refs a tool call carries (host fingerprints), at most a few. */
+function refsOf(args) {
+  const a = args && args.attachments;
+  return Array.isArray(a) ? a.filter((x) => typeof x === 'string' && /^[A-Za-z0-9._-]{8,140}$/.test(x)).slice(0, 4) : [];
+}
+
+/**
+ * Run a tool. deps (all async unless said):
+ *   model() → the office model (fresh), or throws when the buddy and project lists can't be read;
+ *   deposit(bytes, label) → { url, hash }; release(hash);
+ *   readPicture(ref) → Uint8Array of the attachment's bytes; decode(bytes) → { width, height, data };
+ *   library() → customstore.looksFromStore of what is stored ({ assign, library });
+ *   saveLook(key, input) → customstore.saveLook(key, input): input null (restore), { ref } (a saved
+ *     look) or { look, name } (a new one, kept in the library);
+ *   previews() → { [key]: hash } kept for release; setPreview(key, hash | null);
+ *   notify() — tell open offices to load the looks again (sync).
+ * Returns { ok: true, result } or { ok: false, errorCode, message }.
+ */
+async function runLookTool(tool, args, deps) {
+  if (!TOOL_NAMES.includes(tool)) return fail('UNKNOWN_TOOL', `Unknown tool ${String(tool).slice(0, 40)}`);
+  const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+  const lang = toolLang(a);
+  const t = makeT(lang === 'zh' ? 'zh-CN' : 'en'); // the string tables are 'zh-CN' and 'en'
+  if (typeof a.target !== 'string' || !a.target.trim()) return fail('INVALID_ARGS', t('custom_tool_needTarget'));
+  let model;
+  try {
+    model = await deps.model();
+  } catch (_) {
+    return fail('DATA_UNAVAILABLE', t('custom_tool_noData'));
+  }
+  const found = resolveTarget(a.target, lookTargets(model, t));
+  if (found.error === 'TARGET_NOT_FOUND') return fail('TARGET_NOT_FOUND', t('custom_tool_notFound', { target: a.target.slice(0, TEXT_MAX), list: candidateText(found.candidates, t) }));
+  if (found.error) return fail('TARGET_AMBIGUOUS', t('custom_tool_ambiguous', { target: a.target.slice(0, TEXT_MAX), list: candidateText(found.candidates, t) }));
+  const target = found.target;
+  const who = { name: target.label, kind: target.scope };
+  if (tool === 'look_template') {
+    const kind = a.kind === 'full' ? 'full' : 'three';
+    const pic = await templatePixels(kind);
+    const bytes = await encodePng(pic.width, pic.height, pic.data);
+    let dep;
+    try {
+      dep = await deps.deposit(bytes, kind === 'full' ? 'office-buddies template (28 poses)' : 'office-buddies template (three views)');
+    } catch (e) {
+      return fail('MEDIA_UNAVAILABLE', t('custom_tool_noMedia', { reason: String((e && (e.code || e.message)) || e).slice(0, 80) }));
+    }
+    return {
+      ok: true,
+      result: {
+        target: who,
+        kind,
+        template: dep.url,
+        prompt: t(kind === 'full' ? 'custom_prompt_full' : 'custom_prompt_three'),
+        next: t('custom_tool_next', { target: target.label }),
+        // Looks that can be put on straight away (set_look with look: <name>), no drawing needed.
+        saved_looks: savedLooks(await deps.library(), lang).map((x) => ({ name: x.name, kind: x.kind, built_in: x.builtIn })),
+        xdt_image_urls: [dep.url],
+      },
+    };
+  }
+  // check_look and set_look
+  // A preview picture is let go only when nothing else still shows the same one (the same drawing
+  // put on two buddies or areas, or checked and then put on, is stored once).
+  const releaseUnshared = async (old, prevs, key) => {
+    if (old && !Object.entries(prevs).some(([k, h]) => k !== key && h === old)) await deps.release(old).catch(() => {});
+  };
+  if (tool === 'set_look' && a.restore === true) {
+    const r = await deps.saveLook(target.key, null);
+    if (!r || !r.ok) return fail('SAVE_FAILED', t('custom_saveFailed'));
+    const prevs = await deps.previews();
+    const old = prevs[target.key];
+    if (old) {
+      await releaseUnshared(old, prevs, target.key);
+      await deps.setPreview(target.key, null);
+    }
+    deps.notify();
+    return { ok: true, result: { target: who, restored: true, note: t('custom_tool_restored', { target: target.label }) } };
+  }
+  // A picture of the look for the chat, remembered under key (a target, or CHECK_KEY for a check)
+  // so the one it replaces can be let go.
+  const preview = async (frames, outlined, result, key = target.key) => {
+    try {
+      const pic = previewPixels(frames, outlined);
+      const dep = await deps.deposit(await encodePng(pic.width, pic.height, pic.data), 'office-buddies look preview');
+      const prevs = await deps.previews();
+      const old = prevs[key];
+      if (old && old !== dep.hash) await releaseUnshared(old, prevs, key);
+      await deps.setPreview(key, dep.hash);
+      result.preview = dep.url;
+      result.xdt_image_urls = [dep.url];
+    } catch (_) { /* the result stands; only the picture of it is missing */ }
+    return result;
+  };
+  const failed = (saved) => (saved && saved.code === 'budget' ? fail('NO_ROOM', budgetText(saved, t)) : fail('SAVE_FAILED', t('custom_saveFailed')));
+  // A look already saved (built in, or in the owner's library): put on as it is.
+  if (tool === 'set_look' && typeof a.look === 'string' && a.look.trim()) {
+    const store = await deps.library();
+    const list = savedLooks(store, lang);
+    const hit = findSavedLook(a.look, list);
+    if (hit.error) return fail(hit.error, t(hit.error === 'LOOK_AMBIGUOUS' ? 'custom_tool_lookAmbiguous' : 'custom_tool_lookNotFound', { look: a.look.slice(0, TEXT_MAX), list: lookList(hit.candidates, t) }));
+    const obj = storedLook(hit.look.ref, store);
+    const d = obj && (await decodeLook(obj));
+    if (!d) return fail('SAVE_FAILED', t('custom_saveFailed'));
+    const saved = await deps.saveLook(target.key, { ref: hit.look.ref });
+    if (!saved || !saved.ok) return failed(saved);
+    deps.notify();
+    return { ok: true, result: await preview(d.frames, d.outlined, { target: who, saved: true, look: hit.look.name, kind: d.kind, warnings: [], note: t('custom_tool_reused', { target: target.label, look: hit.look.name }) }) };
+  }
+  const refs = refsOf(a);
+  if (!refs.length) return fail('NO_PICTURE', t('custom_tool_noPicture'));
+  let bytes;
+  try {
+    bytes = await deps.readPicture(refs[0]);
+  } catch (_) {
+    return fail('NO_PICTURE', t('custom_tool_noPicture'));
+  }
+  const reasons = (items) => lookMessages({ errors: items }, t, lang).errors.map((x) => x.replace(/[。.]+$/, '')).join(lang === 'zh' ? '；' : '; ');
+  const reject = (items) => fail('PICTURE_REJECTED', t('custom_tool_rejected', { reasons: reasons(items) }));
+  // As in the window: only a PNG, JPEG or WebP (by its bytes), at most 20 MB and MAX_SIDE a side,
+  // checked before anything is decoded.
+  const problem = bytes && bytes.length ? pictureProblem(bytes.length, bytes) : { code: 'unreadable' };
+  if (problem) return reject([problem]);
+  let img;
+  try {
+    img = await deps.decode(bytes);
+  } catch (_) {
+    return reject([{ code: 'unreadable' }]);
+  }
+  if (!img || img.width > MAX_SIDE || img.height > MAX_SIDE) return reject([{ code: 'tooBig', width: img ? img.width : 0, height: img ? img.height : 0, max: MAX_SIDE }]);
+  const res = convertPicture(img, 'auto');
+  if (!res.ok) return reject(res.errors);
+  const warnings = lookMessages(res, t, lang).warnings;
+  // check_look: how it would look, nothing saved — the owner says whether to put it on.
+  if (tool === 'check_look') {
+    return { ok: true, result: await preview(res.frames, res.outlined, { target: who, ok: true, kind: res.kind, warnings, note: t('custom_tool_checked', { target: target.label }) }, CHECK_KEY) };
+  }
+  const obj = await encodeLook(res.frames, res.kind, { outlined: res.outlined });
+  if (!obj) return fail('SAVE_FAILED', t('custom_saveFailed'));
+  // Kept in the owner's library and put on: under the name given; else a drawing already there keeps
+  // its name, and a new one is called "My look N", as the window calls it.
+  let name = typeof a.name === 'string' ? a.name.trim().slice(0, 40) : '';
+  let shown = name;
+  if (!name) {
+    const lib = ((await deps.library()) || {}).library || {};
+    const id = libraryId(obj);
+    const same = Object.values(lib).find((e) => e && typeof e === 'object' && libraryId(withoutMeta(e)) === id);
+    if (same) shown = typeof same.n === 'string' ? same.n : '';
+    else name = shown = nextLookName(lib, t);
+  }
+  const saved = await deps.saveLook(target.key, { look: obj, name });
+  if (!saved || !saved.ok) return failed(saved);
+  deps.notify();
+  // A picture of the result for the chat; the previous one for this target goes.
+  const note = shown ? t('custom_tool_savedAs', { target: target.label, look: shown }) : t('custom_tool_saved', { target: target.label });
+  return { ok: true, result: await preview(res.frames, res.outlined, { target: who, saved: true, ...(shown ? { look: shown } : {}), kind: res.kind, warnings, note }) };
+}
+
+
+return { TOOL_NAMES, toolLang, lookTargets, resolveTarget, candidateText, templatePixels, savedLooks, findSavedLook, previewPixels, runLookTool };
+})();
+
+// ---- viewtool.js ----
+const { VIEW_TOOL, viewToolArgs, runViewTool, ViewLocks } = (function () {
+// The office in Cindy's right sidebar on every page, a new conversation too, opened from an icon at
+// the top right of Cindy's window (owner, 2026-12-10). Cindy 0.1.168 allows that only as an MCP Apps
+// view: a page served on an origin of its own (cindy-mcp-app://…). It cannot reach the plugin's /kv
+// or /wake, cannot hear the BroadcastChannel the plugin's pages use to talk to the logic page, and
+// cannot share their Web Locks; what it can do is call the plugin's app-only tools
+// (app.callServerTool), which reach the logic page as ordinary tool calls, with no approval prompt.
+// So it talks to the logic page through one such tool, office_view, with an op for each thing:
+//   hello / bye      the view is there, or gone, as a page on the channel says; hello brings back
+//                    the snapshot when the view is new or has an older one (rev), and looksRev,
+//                    which goes up when a look is changed from a chat (the view reads them again);
+//   open / retry     open a conversation in Cindy; try again after a refusal;
+//   kv-get / kv-put  /kv, through the logic page's own fetch;
+//   lock / unlock    the pages' /kv lock, held here on the view's behalf, so a write from the
+//                    sidebar and one from another page never overwrite each other.
+// The logic page runs it (logic.js) with what each op needs passed in; everything here is plain.
+
+
+
+const VIEW_TOOL = 'office_view';
+
+const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock'];
+const BODY_MAX = 60000; // the whole stored object as JSON text (the host itself takes at most 64 KB)
+const LOCK_WAIT_MS = 10000; // a tool call is not kept waiting longer: the view can try again
+const LOCK_HOLD_MS = 15000; // a view closed before it unlocked holds the other pages up no longer
+
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
+const coded = (code) => Object.assign(new Error(code), { code });
+
+/**
+ * An office_view call's arguments, checked: { op, … } with the fields that op takes, or { error }
+ * saying what is wrong. Fields an op does not take are left out.
+ */
+function viewToolArgs(args) {
+  if (!isObj(args)) return { error: 'arguments must be an object' };
+  const op = args.op;
+  if (!OPS.includes(op)) return { error: `unknown op ${typeof op === 'string' ? op.slice(0, 40) : typeof op}` };
+  if (op === 'kv-get') return { op };
+  if (op === 'kv-put') {
+    const body = args.body;
+    if (typeof body !== 'string' || body.length > BODY_MAX) return { error: `body must be JSON text of at most ${BODY_MAX} characters` };
+    let value;
+    try {
+      value = JSON.parse(body);
+    } catch (_) {
+      return { error: 'body is not JSON' };
+    }
+    // /kv is one object, written whole: anything else would wipe what the other pages keep there.
+    return isObj(value) ? { op, body } : { error: 'body must be a JSON object' };
+  }
+  if (op === 'lock') return args.name === KV_LOCK ? { op, name: KV_LOCK } : { error: `name must be ${KV_LOCK}` };
+  if (op === 'unlock') return isId(args.token) ? { op, token: args.token } : { error: 'token must be a string of 1–80 characters' };
+  // hello, bye, open and retry: from a view, by its id (as on the channel).
+  if (!isId(args.viewId)) return { error: 'viewId must be a string of 1–80 characters' };
+  if (op === 'hello') {
+    if (typeof args.visible !== 'boolean') return { error: 'visible must be true or false' };
+    if (args.rev !== undefined && !(Number.isSafeInteger(args.rev) && args.rev >= 0)) return { error: 'rev must be a whole number, 0 or more' };
+    return { op, viewId: args.viewId, visible: args.visible, rev: args.rev };
+  }
+  // The target is checked by the logic page's open(), as one from a page on the channel.
+  if (op === 'open') return { op, viewId: args.viewId, target: args.target };
+  return { op, viewId: args.viewId };
+}
+
+/** A tool result: the data as JSON text (what any MCP client reads) and as structuredContent. */
+const answer = (data) => ({ ok: true, result: { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data } });
+const fail = (errorCode, message) => ({ ok: false, errorCode, message });
+
+/** fetch on /kv; a fetch that throws, or gives no response, is KV_FAILED. */
+async function kvFetch(fetchFn, init) {
+  let r = null;
+  try {
+    r = await (init ? fetchFn('/kv', init) : fetchFn('/kv'));
+  } catch (_) { /* below */ }
+  if (!r || typeof r !== 'object') throw coded('KV_FAILED');
+  return r;
+}
+
+const statusOf = (r) => (Number.isInteger(r.status) ? r.status : 0);
+
+/** One checked call: the data to answer with; throws a coded error when it cannot. */
+async function runOp(a, deps) {
+  if (a.op === 'hello') {
+    const isNew = deps.hello(a.viewId, a.visible);
+    if (isNew === null) throw coded('NO_ROOM');
+    const { rev, looksRev } = deps.revs();
+    // The snapshot only when the view has none or not the latest one: most hellos stay a few bytes.
+    return isNew || a.rev !== rev ? { rev, looksRev, snapshot: deps.snapshot() } : { rev, looksRev };
+  }
+  if (a.op === 'bye') {
+    deps.bye(a.viewId);
+    return {};
+  }
+  if (a.op === 'open') return deps.open(a.target);
+  if (a.op === 'retry') {
+    await deps.retry();
+    return { ok: true };
+  }
+  if (a.op === 'kv-get') {
+    const r = await kvFetch(deps.fetch);
+    // What is stored, as readKv reads it; a refusal or anything but one object gives null.
+    let value = null;
+    if (r.ok !== false) {
+      try {
+        const j = await r.json();
+        if (isObj(j)) value = j;
+      } catch (_) { /* not JSON */ }
+    }
+    return { status: statusOf(r), value };
+  }
+  if (a.op === 'kv-put') return { status: statusOf(await kvFetch(deps.fetch, { method: 'PUT', body: a.body })) };
+  if (a.op === 'lock') return { token: await deps.locks.take(a.name) };
+  if (a.op === 'unlock') {
+    deps.locks.release(a.token);
+    return {};
+  }
+  throw coded('UNKNOWN_OP');
+}
+
+/**
+ * Run one office_view call. deps (from the logic page):
+ *   hello(viewId, visible) → true for a view not seen before, false for one already there, null
+ *     when there is no room for another (it is not added); bye(viewId);
+ *   revs() → { rev, looksRev }; snapshot() → the snapshot, as the logic page broadcasts it;
+ *   open(target) → what a page on the channel gets back ({ ok: true } or { ok: false, error });
+ *   retry() → settles once the refresh is done;
+ *   fetch: the logic page's fetch (for /kv); locks: a ViewLocks.
+ * Returns { ok: true, result } (an MCP tool result) or { ok: false, errorCode, message }; never throws.
+ */
+async function runViewTool(args, deps) {
+  const a = viewToolArgs(args);
+  if (a.error) return fail('INVALID_ARGS', a.error);
+  try {
+    return answer(await runOp(a, deps));
+  } catch (e) {
+    const code = e && e.code;
+    if (code === 'LOCK_TIMEOUT') return fail(code, `${KV_LOCK} stayed taken for ${LOCK_WAIT_MS / 1000} s; try again.`);
+    if (code === 'KV_FAILED') return fail(code, '/kv could not be reached.');
+    if (code === 'NO_ROOM') return fail('TOOL_FAILED', 'Too many offices are open at once; try again in a moment.');
+    return fail('TOOL_FAILED', 'Something went wrong in Office Buddies; please try again.');
+  }
+}
+
+// ── The /kv lock, held for a view ───────────────────────────────────────────────────────────
+
+/** A token for a lock held for a view: random, so one view cannot let go of another's. */
+function newToken() {
+  const c = typeof crypto !== 'undefined' && crypto && typeof crypto.getRandomValues === 'function' ? crypto : null;
+  if (c) return Array.from(c.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  return Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+
+/**
+ * The pages' /kv lock (kvstore.js), taken in the logic page for a view that cannot take Web Locks
+ * itself (the sidebar's view is on an origin of its own) and held until that view unlocks it. A
+ * view is not kept waiting more than 10 s (LOCK_TIMEOUT; a grant that comes after that is let go at
+ * once), and one that never unlocks (closed half-way) holds the other pages up 15 s at most. With
+ * no Web Locks here the token holds nothing, as the pages then write without a lock too (updateKv).
+ * opts: { locks, setTimeout, clearTimeout } (the logic page's, so tests can run the clock).
+ */
+class ViewLocks {
+  constructor(opts = {}) {
+    this.locks = opts.locks && typeof opts.locks.request === 'function' ? opts.locks : null;
+    this.setTimeout = opts.setTimeout || ((f, ms) => setTimeout(f, ms));
+    this.clearTimeout = opts.clearTimeout || ((h) => clearTimeout(h));
+    this.held = new Map(); // token → let the lock go
+  }
+
+  /** Resolves with a token once the lock is held; rejects with code LOCK_TIMEOUT after 10 s. */
+  take(name) {
+    const token = newToken();
+    if (!this.locks) return Promise.resolve(token);
+    return new Promise((resolve, reject) => {
+      let waiting = true;
+      let timer = null;
+      const giveUp = (code) => {
+        if (!waiting) return;
+        waiting = false;
+        this.clearTimeout(timer);
+        reject(coded(code));
+      };
+      timer = this.setTimeout(() => giveUp('LOCK_TIMEOUT'), LOCK_WAIT_MS);
+      const granted = () => {
+        // Granted after the view was told it timed out: returning at once lets the lock go.
+        if (!waiting) return undefined;
+        waiting = false;
+        this.clearTimeout(timer);
+        return new Promise((letGo) => {
+          const auto = this.setTimeout(() => this.release(token), LOCK_HOLD_MS);
+          this.held.set(token, () => {
+            this.held.delete(token);
+            this.clearTimeout(auto);
+            letGo();
+          });
+          resolve(token);
+        });
+      };
+      try {
+        Promise.resolve(this.locks.request(name, granted)).catch(() => giveUp('LOCK_FAILED'));
+      } catch (_) {
+        giveUp('LOCK_FAILED');
+      }
+    });
+  }
+
+  /** Let a lock go. A token that holds nothing (unknown, or let go already) is fine. */
+  release(token) {
+    const letGo = this.held.get(token);
+    if (letGo) letGo();
+  }
+}
+
+return { VIEW_TOOL, viewToolArgs, runViewTool, ViewLocks };
 })();
 
 // ---- logic.js ----
 const { LOGIC_CHANNEL, HOST_TOOLS, errorCode, stateFor, parseToolResult, CallQueue, withTimeout, LogicPage, startLogicPage } = (function () {
 // Logic page (main.js): reads companions, project tasks and other sessions through the host APIs
-// and broadcasts snapshots to the main view. Read-only: it never answers, approves, sends or
-// changes anything. Replies and titles live only in memory and are never written to storage.
+// and broadcasts snapshots to the main view; the view in Cindy's sidebar, which cannot hear the
+// broadcast, gets them through the office_view tool (viewtool.js). Read-only: it never answers,
+// approves, sends or changes anything. Replies and titles live only in memory and are never
+// written to storage.
 /* global cindy */
+
+
+
+
+
 
 
 
@@ -826,6 +6232,20 @@ function withTimeout(p, ms, setT, clearT) {
   return Promise.race([p, timer]).finally(() => clearT(handle));
 }
 
+/** A picture's pixels, decoded by the browser (only called after its bytes were checked). */
+async function decodePicture(bytes) {
+  const bmp = await createImageBitmap(new Blob([bytes]));
+  try {
+    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
+    const g = canvas.getContext('2d');
+    g.drawImage(bmp, 0, 0);
+    const d = g.getImageData(0, 0, bmp.width, bmp.height);
+    return { width: d.width, height: d.height, data: d.data };
+  } finally {
+    if (typeof bmp.close === 'function') bmp.close();
+  }
+}
+
 class LogicPage {
   constructor(host, channel, opts = {}) {
     this.host = host;
@@ -845,6 +6265,12 @@ class LogicPage {
     // The plugin's /kv (shared with the view's switches): read and written only in a browser page.
     this.fetch = opts.fetch !== undefined ? opts.fetch : typeof location !== 'undefined' && typeof fetch === 'function' ? fetch.bind(globalThis) : null;
     this.locks = opts.locks !== undefined ? opts.locks : pageLocks();
+    // The view in Cindy's sidebar (office_view): it asks for a snapshot only when snapRev moved on
+    // since the one it has, reads the looks again when looksRev does, and has the /kv lock taken
+    // here for it.
+    this.snapRev = 0; // up by one with every snapshot broadcast
+    this.looksRev = 0; // up by one whenever a look is changed from a chat
+    this.viewLocks = new ViewLocks({ locks: this.locks, setTimeout: (f, ms) => this.setTimeout(f, ms), clearTimeout: (h) => this.clearTimeout(h) });
     this.originsLoaded = false;
     this.originsSavedAt = 0;
     this.specialists = new SpecialistTracker();
@@ -910,28 +6336,49 @@ class LogicPage {
     if (m.viewId !== undefined && !id(m.viewId)) return;
     if (m.reqId !== undefined && !id(m.reqId)) return;
     if (m.type === 'hello' && id(m.viewId)) {
-      const isNew = !this.views.has(m.viewId);
-      if (isNew && this.views.size >= MAX_VIEWS) this.pruneViews();
-      if (isNew && this.views.size >= MAX_VIEWS) return;
-      this.views.set(m.viewId, { lastSeen: this.now(), visible: m.visible !== false });
-      if (isNew) this.post({ type: 'welcome', viewId: m.viewId });
-      const wasRunning = this.running;
-      this.ensureRunning();
-      if (isNew) this.broadcastNow();
-      if (wasRunning) this.pump();
+      this.viewHello(m.viewId, m.visible !== false, true);
     } else if (m.type === 'bye' && id(m.viewId)) {
-      this.views.delete(m.viewId);
-      this.maybeStop();
+      this.viewBye(m.viewId);
     } else if (m.type === 'open' && id(m.reqId)) {
       this.open(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'retry' && id(m.reqId)) {
-      // Explicit user action in the view: allow one fresh attempt after a refusal.
-      if (this.companions.state === 'denied') this.companions = { state: 'loading', items: [] };
-      if (this.observeState === 'denied') this.observeState = 'ok';
-      if (this.discovery.state === 'denied' || this.discovery.state === 'error') this.discovery = { ...this.discovery, state: 'loading', retryAt: 0 };
-      if (this.sessions.state === 'denied') this.sessions.state = 'loading';
-      this.refreshAll(true).then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
+      this.retryRefused().then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
     }
+  }
+
+  /**
+   * A view says it is there: a page on the channel (onChannel), or the view in Cindy's sidebar
+   * through office_view. Either is kept for its TTL, which keeps the work running. A page new on
+   * the channel is welcomed and sent a snapshot at once; the sidebar's view gets its snapshot in
+   * the tool's answer instead. Returns whether the view is new, or null when there is no room for
+   * another (it is not added).
+   */
+  viewHello(viewId, visible, onChannel) {
+    const isNew = !this.views.has(viewId);
+    if (isNew && this.views.size >= MAX_VIEWS) this.pruneViews();
+    if (isNew && this.views.size >= MAX_VIEWS) return null;
+    this.views.set(viewId, { lastSeen: this.now(), visible });
+    if (isNew && onChannel) this.post({ type: 'welcome', viewId });
+    const wasRunning = this.running;
+    this.ensureRunning();
+    if (isNew && onChannel) this.broadcastNow();
+    if (wasRunning) this.pump();
+    return isNew;
+  }
+
+  /** A view is closing: the work stops when no other view is left. */
+  viewBye(viewId) {
+    this.views.delete(viewId);
+    this.maybeStop();
+  }
+
+  /** Explicit user action in a view: allow one fresh attempt after a refusal. Settles after the refresh. */
+  retryRefused() {
+    if (this.companions.state === 'denied') this.companions = { state: 'loading', items: [] };
+    if (this.observeState === 'denied') this.observeState = 'ok';
+    if (this.discovery.state === 'denied' || this.discovery.state === 'error') this.discovery = { ...this.discovery, state: 'loading', retryAt: 0 };
+    if (this.sessions.state === 'denied') this.sessions.state = 'loading';
+    return this.refreshAll(true);
   }
 
   anyVisible() {
@@ -1061,6 +6508,10 @@ class LogicPage {
   }
 
   onHostMessage(msg) {
+    if (msg && msg.type === 'tool-call') {
+      this.onToolCall(msg);
+      return;
+    }
     if (!msg || msg.type !== 'companions-changed') return;
     if (this.watchId && msg.subscriptionId !== this.watchId) return;
     if (!this.running || this.timers.companionsSoon) return;
@@ -1068,6 +6519,89 @@ class LogicPage {
       delete this.timers.companionsSoon;
       this.refreshCompanions();
     }, 250);
+  }
+
+  // ── Tools: custom looks from a chat (looktools.js), the sidebar's view (viewtool.js) ─────────
+
+  /** A tool call: run it and hand in the result (always answered, even when something breaks). */
+  async onToolCall(msg) {
+    const callId = msg.callId;
+    let out;
+    try {
+      if (msg.tool === VIEW_TOOL) out = await runViewTool(msg.args, this.viewDeps());
+      else if (TOOL_NAMES.includes(msg.tool)) out = await runLookTool(msg.tool, msg.args, this.lookDeps(callId));
+      else out = { ok: false, errorCode: 'UNKNOWN_TOOL', message: `Unknown tool ${String(msg.tool).slice(0, 40)}` };
+    } catch (_) {
+      out = { ok: false, errorCode: 'TOOL_FAILED', message: 'Something went wrong in Office Buddies; please try again.' };
+    }
+    const reply = out.ok ? { type: 'tool-result', callId, ok: true, result: out.result } : { type: 'tool-result', callId, ok: false, errorCode: out.errorCode, message: out.message };
+    try {
+      await this.host.send(reply);
+    } catch (_) { /* the call is gone */ }
+  }
+
+  /** What the tools need from the host and this page (see runLookTool). */
+  lookDeps(callId) {
+    const kvOpts = { fetchFn: this.fetch, locks: this.locks };
+    return {
+      // The buddies and areas as the office has them; read now when no office is open.
+      model: async () => {
+        if (!this.running || this.companions.state !== 'ok') await this.refreshAll(true);
+        if (this.companions.state !== 'ok' && !this.projects.size) throw new Error('NO_DATA');
+        return buildModel(this.snapshot(), { now: this.now() });
+      },
+      deposit: async (bytes, label) => {
+        const r = await this.host.send({ type: 'cindy-request', kind: 'deposit_media', data: toBase64(bytes), label, callId });
+        if (!r || r.ok === false || typeof r.url !== 'string') throw Object.assign(new Error((r && (r.errorCode || r.message)) || 'DEPOSIT_FAILED'), { code: r && r.errorCode });
+        return { url: r.url, hash: r.hash };
+      },
+      release: async (hash) => {
+        await this.host.send({ type: 'cindy-request', kind: 'release_media', hash });
+      },
+      // An attachment the host handed over: its bytes from this plugin's own media address.
+      readPicture: async (ref) => {
+        const names = /\.[a-z0-9]{2,5}$/i.test(ref) ? [ref] : ['.png', '.webp', '.jpg', '.jpeg'].map((ext) => ref + ext);
+        for (const name of names) {
+          const r = await this.fetch('/media/' + name);
+          if (r && r.ok) return new Uint8Array(await r.arrayBuffer());
+        }
+        throw new Error('NO_PICTURE');
+      },
+      decode: decodePicture,
+      library: async () => looksFromStore(await readKv(this.fetch)),
+      saveLook: (key, input) => saveLook(key, input, kvOpts),
+      previews: async () => {
+        const kv = await readKv(this.fetch);
+        return kv.lookPreviews && typeof kv.lookPreviews === 'object' && !Array.isArray(kv.lookPreviews) ? kv.lookPreviews : {};
+      },
+      setPreview: (key, hash) => updateKv((cur) => {
+        const p = cur.lookPreviews && typeof cur.lookPreviews === 'object' && !Array.isArray(cur.lookPreviews) ? { ...cur.lookPreviews } : {};
+        if (hash) p[key] = hash;
+        else delete p[key];
+        return { lookPreviews: p };
+      }, kvOpts),
+      notify: () => this.looksChanged(),
+    };
+  }
+
+  /** A look was changed from a chat: the pages read the looks again, and the sidebar's view on its next hello. */
+  looksChanged() {
+    this.looksRev++;
+    this.post({ type: 'looks' });
+  }
+
+  /** What the view in Cindy's sidebar does through office_view, as a page on the channel would (see runViewTool). */
+  viewDeps() {
+    return {
+      hello: (viewId, visible) => this.viewHello(viewId, visible, false),
+      bye: (viewId) => this.viewBye(viewId),
+      revs: () => ({ rev: this.snapRev, looksRev: this.looksRev }),
+      snapshot: () => this.snapshot(),
+      open: (target) => this.open(target),
+      retry: () => this.retryRefused(),
+      fetch: this.fetch,
+      locks: this.viewLocks,
+    };
   }
 
   async refreshCompanions() {
@@ -1664,6 +7198,7 @@ class LogicPage {
 
   broadcastNow() {
     if (!this.views.size) return;
+    this.snapRev++; // the sidebar's view, which cannot hear this, sees the number move and asks
     this.post({ type: 'snapshot', snapshot: this.snapshot() });
   }
 

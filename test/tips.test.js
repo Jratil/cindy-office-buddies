@@ -1,14 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TIP_FOR, chipTip, statTip, placeTip } from '../src/tips.js';
+import { TIP_FOR, MORE_ITEMS, chipTip, menuItem, statTip, placeTip } from '../src/tips.js';
 import { makeT, hasString, LANGS } from '../src/i18n.js';
 
 const base = { hideQuiet: false, hidden: 0, xmas: true, demo: false, arranging: false, arranged: false };
 
-test('every top-bar switch has a tip with its name, what it does, how it is set now and what a click does', () => {
+test('every top-bar switch, in the bar or in the More menu, has a tip with its name, what it does, how it is set now and what a click does', () => {
+  assert.deepEqual(Object.keys(TIP_FOR), ['libraryToggle', 'quietToggle'], 'the bar keeps the look library and the eye');
+  assert.deepEqual(MORE_ITEMS, ['arrangeToggle', 'styleToggle', 'xmasToggle', 'demoToggle', 'langToggle'], 'the rest is under More');
   for (const lang of LANGS) {
     const t = makeT(lang);
-    for (const id of Object.keys(TIP_FOR)) {
+    for (const id of [...Object.keys(TIP_FOR), ...MORE_ITEMS]) {
       const tip = chipTip(id, base, t);
       assert.ok(tip, `${lang} ${id}`);
       for (const part of ['title', 'body', 'now', 'click']) {
@@ -117,4 +119,39 @@ test('counter tips in the sidebar (counters on the second row) stay inside the w
   // A name tip prefers to sit above its name chip, and drops below when there is no room above.
   assert.equal(placeTip({ anchor: { x: 100, y: 300, w: 120, h: 20 }, tip: { w: 160, h: 30 }, view: { w: 800, h: 900 }, prefer: 'above' }).side, 'above');
   assert.equal(placeTip({ anchor: { x: 100, y: 10, w: 120, h: 20 }, tip: { w: 160, h: 30 }, view: { w: 800, h: 900 }, prefer: 'above' }).side, 'below');
+});
+
+test('the More menu: each switch says how it is set (on or off, the language); arrange says what a click does; the title holds the tip', () => {
+  for (const lang of LANGS) {
+    const t = makeT(lang);
+    const items = MORE_ITEMS.map((id) => menuItem(id, base, t));
+    for (const it of items) {
+      assert.ok(it && it.label && !/^tip_|^menu_/.test(it.label), `${lang} ${it && it.id} label`);
+      assert.ok(['menuitem', 'menuitemcheckbox'].includes(it.role), `${lang} ${it.id} role`);
+      const tip = chipTip(it.id, base, t);
+      assert.equal(it.title, [tip.body, tip.now, tip.click].join('\n'), `${lang} ${it.id}: the tip, in the title`);
+    }
+    assert.equal(menuItem('nope', base, t), null);
+    assert.equal(menuItem('quietToggle', base, t), null, 'the eye stays in the bar');
+  }
+  const zh = makeT('zh-CN');
+  const en = makeT('en');
+  const on = (id, s, t) => { const it = menuItem(id, { ...base, ...s }, t); return [it.role, it.checked, it.state]; };
+  assert.deepEqual(on('xmasToggle', { xmas: true }, zh), ['menuitemcheckbox', true, '开']);
+  assert.deepEqual(on('xmasToggle', { xmas: false }, zh), ['menuitemcheckbox', false, '关']);
+  assert.deepEqual(on('demoToggle', { demo: true }, en), ['menuitemcheckbox', true, 'On']);
+  assert.deepEqual(on('styleToggle', { open: false }, en), ['menuitemcheckbox', false, 'Off']);
+  assert.deepEqual(on('langToggle', {}, zh), ['menuitem', null, '中文']);
+  assert.deepEqual(on('langToggle', {}, en), ['menuitem', null, 'English']);
+  assert.equal(menuItem('arrangeToggle', base, zh).label, '整理布局');
+  assert.equal(menuItem('arrangeToggle', { ...base, arranging: true }, zh).label, '完成整理');
+  assert.equal(menuItem('arrangeToggle', { ...base, arranging: true }, en).label, 'Finish arranging');
+  assert.equal(menuItem('arrangeToggle', base, en).state, '');
+  // The look library button counts the looks (the built-in one too).
+  assert.match(chipTip('libraryToggle', { looks: 4 }, zh).now, /4 个形象/);
+  assert.equal(chipTip('libraryToggle', { looks: 1 }, en).now, 'Now: 1 look');
+  assert.equal(chipTip('libraryToggle', { looks: 3 }, en).now, 'Now: 3 looks');
+  for (const k of ['more', 'menu_on', 'menu_off', 'menu_arrangeDone', 'tip_library', 'tip_now_looks', 'tip_now_looks_one', 'tip_click_library']) {
+    for (const lang of ['zh-CN', 'en']) assert.ok(hasString(lang, k), `${lang} ${k}`);
+  }
 });

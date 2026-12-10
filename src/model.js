@@ -4,6 +4,7 @@
 // headline numbers for the status bar.
 
 import { hashStr, firstLine, truncateText, baseName } from './util.js';
+import { blockKey } from './arrange.js';
 
 export const STATUSES = ['awaiting', 'error', 'running', 'done', 'idle', 'offline'];
 
@@ -397,6 +398,10 @@ export function buildModel(snapshot, options = {}) {
   teams.sort((a, b) => rank(a) - rank(b));
   const shown = teams.filter((t) => t.kind === 'companion' || t.members.length);
 
+  // Whose custom look each person wears (owner, 2026-12-10: "换的是整个项目或区域，以后来的新任务也用这一身；
+  // 凳子上的专家跟着他帮的项目走").
+  for (const e of entities.values()) e.lookKey = lookKeyOf(e, teamById.get(e.teamId));
+
   markCoveredRequests(entities);
   const counts = { teams: 0, companions: 0, busy: 0, waiting: 0, errors: 0, done: 0, doneAll: 0, idle: 0, offline: 0, quiet: 0 };
   for (const t of shown) if (t.kind !== 'companion') counts.teams++;
@@ -444,6 +449,23 @@ function markCoveredRequests(entities) {
     const unmatched = reqs.filter((i) => i.title && !titles.has(normTitle(i.title)));
     if (!unmatched.length && untitled.length <= tasks.length) c.coveredBy = tasks.map((t) => t.id);
   }
+}
+
+/** Custom looks for an area (a project, the standalone conversations, another computer, a buddy's
+ * own conversations) are kept under this prefix and the area's arrange key: no path or id as text. */
+export const AREA_LOOK = 'area:';
+
+/**
+ * The custom look a person wears: a buddy their own (their companion id); everyone else — tasks,
+ * conversations and the specialists helping them — the one set for the area they sit in (a task a
+ * buddy sent into a project belongs to the project; a specialist to the area of the one it helps).
+ * Null when there is no such area.
+ */
+export function lookKeyOf(e, team) {
+  if (!e) return null;
+  if (e.kind === 'companion') return (e.open && e.open.companionId) || null;
+  const k = team ? blockKey(team) : '';
+  return k ? AREA_LOOK + k : null;
 }
 
 /** Counts toward "waiting for you" / "errors": not a duplicate of someone already counted. */

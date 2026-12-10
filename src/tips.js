@@ -1,24 +1,34 @@
 // Tips for the switches in the top bar, drawn by the page itself: Cindy does not always show
 // native `title` tooltips, and a name alone does not say what a switch does. Each tip says what
-// the switch is, what it does, how it is set now and what a click will do. Pure functions (the
-// words and where the tip goes) so they can be tested.
+// the switch is, what it does, how it is set now and what a click will do. The switches used less
+// often sit in the "More" menu (owner, 2026-12-10: 「右上角按钮有点多了，不常用的按钮可以变成点击后按
+// 展开再点击的」), where the same words say what each item does. Pure functions (the words, the
+// menu items and where a tip goes) so they can be tested.
 
-/** The switches that have a tip, with the id of their tip element (aria-describedby). */
+/** The buttons left in the top bar that have a tip, with the id of their tip element (aria-describedby). */
 export const TIP_FOR = {
-  arrangeToggle: 'arrangeTip',
-  styleToggle: 'styleTip',
+  libraryToggle: 'libraryTip',
   quietToggle: 'quietTip',
-  xmasToggle: 'xmasTip',
-  demoToggle: 'demoTip',
-  langToggle: 'langTip',
 };
+
+/** The switches in the "More" menu, in its order. */
+export const MORE_ITEMS = ['arrangeToggle', 'styleToggle', 'xmasToggle', 'demoToggle', 'langToggle'];
 
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown switch.
- * `s` is the current state: { hideQuiet, hidden, xmas, demo, open, arranging, arranged }.
+ * `s` is the current state: { hideQuiet, hidden, xmas, demo, open, arranging, arranged, looks }.
  */
 export function chipTip(id, s, t) {
   switch (id) {
+    case 'libraryToggle': {
+      const n = Math.max(0, Number(s.looks) || 0);
+      return {
+        title: t('library'),
+        body: t('tip_library'),
+        now: t(n === 1 ? 'tip_now_looks_one' : 'tip_now_looks', { n }),
+        click: t('tip_click_library'),
+      };
+    }
     case 'quietToggle':
       return {
         title: t('hideQuiet'),
@@ -63,6 +73,32 @@ export function chipTip(id, s, t) {
       };
     default:
       return null;
+  }
+}
+
+/**
+ * One item of the "More" menu: { id, label, role ('menuitemcheckbox' for an on/off switch, else
+ * 'menuitem'), checked (for a switch), state (the short word shown at its end: on or off, or the
+ * interface language), title (the switch's tip in one text: what it does, how it is set, what a
+ * click does) }. Arrange is an action whose label says what a click does (start, or finish). Null
+ * for an unknown id. `s` as for chipTip.
+ */
+export function menuItem(id, s, t) {
+  const tip = chipTip(id, s, t);
+  if (!tip || !MORE_ITEMS.includes(id)) return null;
+  const title = [tip.body, tip.now, tip.click].filter(Boolean).join('\n');
+  const onOff = (on) => ({ role: 'menuitemcheckbox', checked: Boolean(on), state: t(on ? 'menu_on' : 'menu_off') });
+  switch (id) {
+    case 'arrangeToggle':
+      return { id, label: s.arranging ? t('menu_arrangeDone') : t('arrange'), role: 'menuitem', checked: null, state: '', title };
+    case 'styleToggle':
+      return { id, label: t('openPlan'), ...onOff(s.open), title };
+    case 'xmasToggle':
+      return { id, label: t('xmas'), ...onOff(s.xmas), title };
+    case 'demoToggle':
+      return { id, label: t('demo'), ...onOff(s.demo), title };
+    default:
+      return { id, label: t('lang'), role: 'menuitem', checked: null, state: t('langName'), title };
   }
 }
 

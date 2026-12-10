@@ -11,10 +11,34 @@ export const ORIGIN_MAX_AGE_DAYS = 30;
 const KEY_RE = /^[0-9a-z]{1,8}$/;
 const BUDDY_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
 const DAY_MS = 24 * 3600 * 1000;
-const MAX_JSON = 48000; // well under the 64 KB the host allows for the whole /kv object
+const MAX_BUDDIES = 200; // more and load() throws the whole list away
+// This list's share of /kv: the host takes at most 64 KB for the whole object, which also holds the
+// custom looks (customstore.js, at most 28000) and the view's switches and order. 500 entries cannot
+// get near it: an entry takes about 22 chars, and the worst case, 500 entries from 200 buddies with
+// 80-char ids, about 28 K.
+const MAX_JSON = 30000;
 
 export const originKey = (id) => (hashStr(String(id)) >>> 0).toString(36);
 const dayOf = (ms) => Math.floor(ms / DAY_MS);
+
+/** The stored form of some entries ([key, entry], most recently seen first): each buddy id once. */
+function packOrigins(entries) {
+  const buddies = [];
+  const index = new Map();
+  const items = {};
+  for (const [k, e] of entries) {
+    let n = 0;
+    if (e.b) {
+      if (!index.has(e.b)) {
+        buddies.push(e.b);
+        index.set(e.b, buddies.length);
+      }
+      n = index.get(e.b);
+    }
+    items[k] = [n, e.d];
+  }
+  return { v: 1, buddies, items };
+}
 
 export class OriginStore {
   constructor(max = ORIGIN_MAX, maxAgeDays = ORIGIN_MAX_AGE_DAYS) {
@@ -72,27 +96,14 @@ export class OriginStore {
 
   /** The stored form: { v: 1, buddies: [ids], items: { key: [buddy number (0 = not a buddy), day] } }. */
   toJSON() {
-    const buddies = [];
-    const index = new Map();
-    const items = {};
     const entries = [...this.items.entries()].sort((a, b) => b[1].d - a[1].d || (b[1].t || 0) - (a[1].t || 0));
-    for (const [k, e] of entries) {
-      let n = 0;
-      if (e.b) {
-        if (!index.has(e.b)) {
-          buddies.push(e.b);
-          index.set(e.b, buddies.length);
-        }
-        n = index.get(e.b);
-      }
-      items[k] = [n, e.d];
-    }
-    let out = { v: 1, buddies, items };
-    // Never let it grow past what the host accepts: keep the most recently seen.
-    while (JSON.stringify(out).length > MAX_JSON && Object.keys(out.items).length) {
-      const keys = Object.keys(out.items);
-      const keep = keys.slice(0, Math.floor(keys.length * 0.9));
-      out = { v: 1, buddies, items: Object.fromEntries(keep.map((k) => [k, out.items[k]])) };
+    // Never let it grow past its share of /kv, nor past the buddies load() takes: keep the most
+    // recently seen. The buddy list is made again each time, so it only names buddies still kept.
+    let n = entries.length;
+    let out = packOrigins(entries);
+    while (n > 0 && (out.buddies.length > MAX_BUDDIES || JSON.stringify(out).length > MAX_JSON)) {
+      n = Math.floor(n * 0.9);
+      out = packOrigins(entries.slice(0, n));
     }
     return out;
   }
@@ -106,7 +117,7 @@ export class OriginStore {
     this.dirty = false;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.v !== 1) return 0;
     const { buddies, items } = raw;
-    if (!Array.isArray(buddies) || buddies.length > 200 || !items || typeof items !== 'object' || Array.isArray(items)) return 0;
+    if (!Array.isArray(buddies) || buddies.length > MAX_BUDDIES || !items || typeof items !== 'object' || Array.isArray(items)) return 0;
     if (!buddies.every((b) => typeof b === 'string' && BUDDY_RE.test(b))) return 0;
     const today = dayOf(now);
     let n = 0;
