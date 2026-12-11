@@ -92,19 +92,20 @@ export function stampPlace(layout, stamp) {
 // ── The photo ───────────────────────────────────────────────────────────────────────────────
 
 /**
- * Draw the photo on `canvas` (a canvas element of its own, sized here) and return its size
- * { w, h, factor }. `from`: the renderer showing the office now, for its colours and the looks people
- * wear (already read); `state`: what Renderer.draw takes, as the office was last drawn; `date` for the
- * corner; `factor`: photo pixels per art pixel (photoFactor). The photo's corridors are opaque, also
- * where the office is drawn over a wallpaper.
+ * Draw the photo on `canvas` (a canvas element of its own, sized here) and return its size { w, h,
+ * factor }. `from`: the renderer showing the office now, for its colours and the looks people wear
+ * (already read); `state`: what Renderer.draw takes, as the office was last drawn; `date` for the
+ * corner; `factor`: photo pixels per art pixel (photoFactor). Everyone faces the camera (render.js
+ * cameraPose); `names`: a name plate by each person (the photo window's switch). The
+ * photo's corridors are opaque, also where the office is drawn over a wallpaper.
  */
-export function renderPhoto(canvas, { layout, from, state, date, factor = photoFactor(layout) }) {
+export function renderPhoto(canvas, { layout, from, state, date, factor = photoFactor(layout), names = false }) {
   const r = new Renderer(canvas);
   r.setTheme(from.theme);
   r.setLayout(layout);
   r.customLooks = from.customLooks;
   r.resize(layout, 1, factor);
-  r.draw({ ...state, bubbles: new Map(), hoverId: null, selectedId: null, arrange: null });
+  r.draw({ ...state, bubbles: new Map(), hoverId: null, selectedId: null, arrange: null, camera: true, names: Boolean(names) });
   const stamp = paintStamp(photoDate(date));
   const at = stampPlace(layout, stamp);
   const ctx = canvas.getContext('2d');

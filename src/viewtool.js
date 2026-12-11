@@ -14,16 +14,25 @@
 //                    sidebar and one from another page never overwrite each other;
 //   answer           the owner's answer to a buddy's request, clicked in the view (answers.js);
 //                    the call lasts until Cindy took it, a confirmation box of Cindy's included;
+//   sound            may the view play a sound for what it just saw (sounds.js): the logic page
+//                    says yes to one page, not every page that is open, and never when muted;
 //   photo            the group photo (More → 拍合影): kept in Cindy's media library, and handed back
-//                    as a link the view can save as a file (app.downloadFile).
+//                    as a link the view can save as a file (app.downloadFile); with `replaces`, the
+//                    photo of the same shot this view kept before is let go (the 「显示名字」 switch);
+//   report-check     the year in review about to be shown or saved: the sessions it names by their
+//                    title looked at again (deleted or hidden ones dropped), the report as it stands.
 // The logic page runs it (logic.js) with what each op needs passed in; everything here is plain.
 
 import { KV_LOCK } from './kvstore.js';
+import { SOUND_KINDS } from './sounds.js';
 
 export const VIEW_TOOL = 'office_view';
 
 const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock'];
 OPS.push('answer'); // a buddy's request answered from the view (answers.js)
+// The year in review about to be shown or saved: its titled sessions looked at again (logic.js checkReport).
+OPS.push('report-check');
+OPS.push('sound'); // may the view play a sound (sounds.js): name is wait, done or error
 const BODY_MAX = 60000; // the whole stored object as JSON text (the host itself takes at most 64 KB)
 const LOCK_WAIT_MS = 10000; // a tool call is not kept waiting longer: the view can try again
 const LOCK_HOLD_MS = 15000; // a view closed before it unlocked holds the other pages up no longer
@@ -74,10 +83,12 @@ export function viewToolArgs(args) {
     if (args.rev !== undefined && !(Number.isSafeInteger(args.rev) && args.rev >= 0)) return { error: 'rev must be a whole number, 0 or more' };
     return { op, viewId: args.viewId, visible: args.visible, rev: args.rev };
   }
+  if (op === 'report-check') return Number.isSafeInteger(args.year) && args.year >= 2000 && args.year <= 2100 ? { op, viewId: args.viewId, year: args.year } : { error: 'year must be a whole number from 2000 to 2100' };
   // The target is checked by the logic page's open(), as one from a page on the channel.
   if (op === 'open') return { op, viewId: args.viewId, target: args.target };
   // { companionId, interactionRef, answer }: checked by the logic page's answer(), as from the channel.
   if (op === 'answer') return { op, viewId: args.viewId, target: args.target };
+  if (op === 'sound') return SOUND_KINDS.includes(args.name) ? { op, viewId: args.viewId, name: args.name } : { error: `name must be one of ${SOUND_KINDS.join(', ')}` };
   return { op, viewId: args.viewId };
 }
 
@@ -92,7 +103,13 @@ export function photoArgs(args) {
   if (!data.startsWith(PNG_B64)) return { error: 'data must be a PNG picture' };
   const fileName = args.fileName;
   if (typeof fileName !== 'string' || !PHOTO_NAME_RE.test(fileName)) return { error: 'fileName must be a file name ending in .png (at most 80 characters, no folders)' };
-  return { op: PHOTO_OP, data, fileName };
+  // The photo of the same shot kept before, to be let go once this one is kept (the photo window's
+  // 「显示名字」 switch flipped); the logic page lets go only a photo it kept itself.
+  // The view it comes from, when given: only that view may later have this photo replaced.
+  const view = isId(args.viewId) ? { viewId: args.viewId } : {};
+  if (args.replaces === undefined) return { op: PHOTO_OP, data, fileName, ...view };
+  if (typeof args.replaces !== 'string' || !/^[0-9a-f]{64}$/.test(args.replaces)) return { error: 'replaces must be the hash of a photo kept before (64 hex digits)' };
+  return { op: PHOTO_OP, data, fileName, replaces: args.replaces, ...view };
 }
 
 /** A tool result: the data as JSON text (what any MCP client reads) and as structuredContent. */
@@ -136,6 +153,8 @@ async function runOp(a, deps) {
   }
   if (a.op === 'open') return deps.open(a.target);
   if (a.op === 'answer') return deps.answer(a.target);
+  if (a.op === 'report-check') return deps.checkReport(a.year);
+  if (a.op === 'sound') return deps.sound(a.name);
   if (a.op === 'retry') {
     await deps.retry();
     return { ok: true };
@@ -153,7 +172,7 @@ async function runOp(a, deps) {
     return { status: statusOf(r), value };
   }
   if (a.op === 'kv-put') return { status: statusOf(await kvFetch(deps.fetch, { method: 'PUT', body: a.body })) };
-  if (a.op === PHOTO_OP) return deps.photo(a.data, a.fileName);
+  if (a.op === PHOTO_OP) return deps.photo(a.data, a.fileName, a.replaces, a.viewId);
   if (a.op === 'lock') return { token: await deps.locks.take(a.name) };
   if (a.op === 'unlock') {
     deps.locks.release(a.token);
@@ -171,8 +190,9 @@ async function runOp(a, deps) {
  *   answer(target) → the same for an answer ({ ok: true, answered } or { ok: false, error });
  *   retry() → settles once the refresh is done;
  *   fetch: the logic page's fetch (for /kv); locks: a ViewLocks;
- *   photo(data, fileName) → { hash, url, fileName } once Cindy keeps the photo (throws, code
- *     DEPOSIT_FAILED, when it does not).
+ *   photo(data, fileName, replaces, viewId) → { hash, url, fileName } once Cindy keeps the photo
+ *     (throws, code DEPOSIT_FAILED, when it does not), the one it replaces let go;
+ *   checkReport(year) → { ok: true, changed, report } or { ok: false, error }.
  * Returns { ok: true, result } (an MCP tool result) or { ok: false, errorCode, message }; never throws.
  */
 export async function runViewTool(args, deps) {

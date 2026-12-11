@@ -16,27 +16,36 @@ const src = path.join(root, 'src');
 // Dependency order matters: a module may only import from modules listed before it.
 export const VIEW_MODULES = [
   'util',
+  'democlock',
   'path',
   'i18n',
   'arrange',
   'answers',
+  'sounds',
+  'history',
+  'newcomers',
   'model',
   'oneliner',
   'layout',
   'helpers',
+  'cues',
+  'routines',
   'summary',
   'palette',
   'myoffice',
   'sky',
+  'weather',
   'sprites',
+  'newyear',
   'custom',
   'lookpresets',
   'furniture',
-  'cues',
+  'away',
   'behavior',
   'render',
   'png',
   'photo',
+  'report',
   'demo',
   'placement',
   'tips',
@@ -46,7 +55,7 @@ export const VIEW_MODULES = [
   'apphost',
   'app',
 ];
-export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'answers', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'sessions', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'viewtool', 'logic'];
+export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'answers', 'sounds', 'history', 'newcomers', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'sessions', 'stats', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'viewtool', 'logic'];
 
 function transform(name, MODULES) {
   const file = path.join(src, `${name}.js`);

@@ -50,6 +50,14 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   answer and Cindy's own confirmations get a button into Cindy instead. Shows busy while answering
   and says how it went; a request answered anywhere else leaves the panel. Nothing is sent unless you
   click. Your own tasks still open in Cindy.
+- **Sounds** (the speaker in the top bar mutes them): a short chime when someone starts waiting for
+  you, a two-note one when work is done, a low one on an error; only for changes you see happen, one at
+  a time, never over and over. Made in the page, nothing is fetched.
+- **While you were away**: back after 15 minutes or more away from the office, a card in the corner
+  says what finished, what went wrong and who is waiting for you, each a click away, and the line at
+  your door waves.
+- **You walk over**: after you answer a buddy in the panel, your little person walks over with a note,
+  pats them on the shoulder and walks back to your office.
 - **Little scenes** tell you things without a number. Someone who has waited 10 minutes for you
   stands up and waves; after 30 minutes the cat runs over and lies down on their keyboard (the
   longest wait, when there are several; click the cat to pick them, and their card says why), and
@@ -58,6 +66,20 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   head; a second or two, once. When a buddy sends a task, they walk a file over to its desk; when
   it is done, the result is carried back to the buddy's desk. A custom look, which has no pictures
   for these, hops, wiggles or gets a small mark by its head instead.
+- **Perhaps stuck**: someone at work with no sign of life for 20 minutes gets a turning hourglass and
+  beads of sweat; the whiteboard counts them, and their card says how long it has been quiet.
+- **Pet the cat**: click the cat (when it isn't nagging someone) and it rolls over with little hearts;
+  hold to keep petting and it purrs. Click its bowl to fill it and it trots over to eat. The board
+  counts today's pets.
+- **Lunch and afternoon tea**: at noon idle staff go out for lunch in twos and threes and come back
+  after one; at three a courier brings a bag of bubble tea to the lounge and idle staff come for a cup.
+  Anyone with new work heads straight back.
+- **Newcomers and anniversaries**: a new buddy walks in with a cardboard box while idle staff clap,
+  and a welcome banner hangs at the door for a day; a new project's desk is carried in by two movers;
+  on a buddy's 100th day and every anniversary there is a cake on their desk and a birthday hat.
+- **Desks that grow with use**: the more tasks a buddy or project has done in Cindy, the more their
+  desk gets: a pothos at 10, a second screen at 50, a trophy at 200, a gold keyboard at 1000. Hover to
+  see how many days they have been around and how many tasks they have done.
 - Hover for a card, click for a one-line "what I'm doing" and a details panel with **Open in
   Cindy**. Follows Cindy's light and dark themes. December decorations (optional): red Santa
   hats for everyone, garlands with lights, wreaths, a big tree with presents, stockings, snow on
@@ -68,6 +90,14 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   banner and an upside-down fu sign at the front door (and at each buddy's room door), kumquat trees
   by it, a New Year table of sweets, mandarins and red envelopes where the Christmas tree stands, and
   a red scarf for everyone, custom looks included. The dates come from a table, checked up to 2050.
+- **New Year's Eve** (optional, under **More** from 25 December to 1 January): from 25 December
+  the whiteboard counts down to the new year, and its panel says when the fireworks show is; in the
+  last ten seconds of the year big digits count down in the middle of the office, at midnight
+  fireworks go up outside the windows and everyone wears a party hat; on 1 January a banner with the
+  new year hangs over the front door, with more fireworks in the evening.
+- **Seasons and the moon**: petals drift past the windows in spring; on some summer days it rains
+  all day, with a flash of lightning now and then on a rainy night; leaves fall in autumn and snow
+  in winter. The moon waxes and wanes with its real phases. All from the date, nothing fetched.
 - **Today's summary**: a whiteboard beside your office (the rooms style: in the lounge) says, in small
   writing, how many tasks were done today, how many went wrong, who was busiest and who has waited
   longest for you. Click it (or reach it with Tab) for the
@@ -118,14 +148,23 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   library under the plugin's name. To save it as a file: in the full page click the photo to open it in
   Cindy's viewer and choose Save As (or right-click it to download or copy it); in the title-bar view,
   **Save as…**. The photo shows task and buddy names: have a look before you share it. The preview
-  only shows it.
+  only shows it. Everyone turns to look at the camera, and **Show names** puts a small name plate by
+  each person.
+- **Year in review** (under **More**): a little pixel newspaper of nine pages: the tasks and
+  conversations started this year, the busiest day and month, the latest start, the longest
+  conversation, the buddies, projects and models you used most, and a group photo to end; save it as
+  one picture. It uses only times, counts and titles from this computer's session list, never what
+  was said, and keeps the counts in memory only.
 - **Arrange** (top bar, under **More**): drag buddies and areas to change their order, each
-  within its own band, or use the keyboard (Tab to pick, arrow keys to move). The order is
-  remembered; the floor plan still wraps to the window, so a wider window fits more side by side
-  instead of zooming.
-- The top bar keeps the look library, **Hide quiet projects** and **More**; the switches used less
-  often (arrange, group photo, office style, decorations, demo data, language) are in **More**, each saying how
-  it is set. The buttons in the bar explain themselves on hover or keyboard focus: what they do, how
+  within its own band, or use the keyboard (Tab to pick, arrow keys to move). Places are kept once
+  rooms and areas are on the floor: one that turns up later goes last (to the right in the last
+  row, or a new row below), and nothing moves because someone is busy or quiet. The floor plan
+  still wraps to the window, so a wider window fits more side by side instead of zooming.
+- The top bar keeps the look library, **Hide quiet projects**, the speaker and **More**; the switches
+  used less often (arrange, group photo, year in review, office style, decorations, demo data, demo
+  time, language) are in **More**, each saying how it is set. **Demo time**, with demo data only, sets
+  the office clock to a moment (New Year's Eve, lunch, afternoon tea, the seasons, a full moon) to see
+  the scenes that come with a day or an hour. The buttons in the bar explain themselves on hover or keyboard focus: what they do, how
   they are set now and what a click will do.
 - English or Chinese: **Language** under **More** switches the whole interface (demo data too). It
   follows Cindy's language until you choose, and remembers your choice.
@@ -257,15 +296,34 @@ uses none of its code or art, and is not an official project of it. See
   和「拒绝」。拒绝立即生效；允许会弹出 Cindy 自己的确认框，显示完整请求，你在框里再点允许才执行。框里显示不全的（比如写文件）、
   计划审阅、要自己写答案的提问和 Cindy 自己的确认，给一个去 Cindy 里处理的按钮。答复时显示「正在答复」，结果或出错原因写在下面；
   在别处答复过的会自己消失。不点就什么都不会发出去。你自己开的任务还是只能在 Cindy 里打开。
+- **提示音**（顶栏的喇叭一点就静音）：有人开始等你时「叮」一声，做完「叮咚」，出错「咚」；只为你亲眼看到的变化响，
+  一次只响一声，不会响个不停。在页面里现场合成，不取任何文件。
+- **你不在时发生了什么**：离开办公室 15 分钟以上再回来，角上弹一张卡片，写着这段时间做完几个、出错几个、谁在等你，
+  点一行就跳过去；门口排队的人朝你挥挥手。
+- **你自己走过去**：在侧栏答复伙伴后，你的小人拿着便签走过去，拍拍他的肩，再走回你的办公室。
 - **小场景**，不用看数字：等你超过 10 分钟的人会站起来朝你挥手；超过 30 分钟，橘猫会跑过去趴在他的键盘上
   （有好几个时去等得最久的那个；点猫就选中他，名片上写着为什么），等待结束后猫回到平常的生活。任务当场做完，小人伸个懒腰、
   头顶飘一小串彩纸；出错时显示器冒一缕烟、小人挠挠头；一两秒就停，每次只放一回。伙伴派出任务时，会拿着一份文件走到那个工位
   放下再走回来；任务做完，接活的人把结果送回伙伴桌上。换了形象的人没有这些姿势的画面，用跳一下、晃一晃或头边的小记号代替。
+- **卡住了会冒汗**：在干活的人 20 分钟没有任何新动静，头上转一个小沙漏、冒汗；白板上记着有几个，
+  他的卡片写着已经多久没动静。
+- **撸猫**：猫没在催人的时候点它，它翻肚皮、冒小红心；按住不放是一直撸，它眯眼打呼噜。点猫碗添粮，猫会跑过去吃。
+  白板上记着今天撸了几次。
+- **午饭和下午茶**：中午 12 点，闲着的人三三两两出去吃饭，1 点后陆续回来；下午 3 点外卖员把一袋奶茶送到休息区，
+  闲着的人过去拿一杯。有了新活的人马上回到座位。
+- **新同事入职、入职纪念日**：新伙伴抱着纸箱从大门走进来，闲着的人鼓掌，门口挂一天欢迎横幅；新项目由两个搬运工
+  把桌子抬进来；伙伴来的第 100 天和每个周年，桌上有小蛋糕，他戴上生日帽。
+- **桌子越用越有样子**：一个伙伴或项目在 Cindy 里做过的任务越多，桌上东西越多：10 个一盆绿萝，50 个第二块屏，
+  200 个小奖杯，1000 个金键盘。鼠标移上去能看到来了几天、做过几个任务。
 - 悬停看卡片；点一下，小人用一句话说在干嘛，并打开详情侧栏，带「在 Cindy 里打开」。跟随 Cindy 明暗
   主题；12 月有可关的圣诞装饰：人人一顶红色圣诞帽、花环彩灯、房门花环、大圣诞树和礼物、壁炉袜子、外墙积雪。
 - **春节装饰**（可关，「更多」里只在这段日子出现）：春节前半个月挂上，元宵节过后收起。北墙挂红灯笼、玻璃上贴窗花（旧样式里沿墙挂一串灯笼），
   大门口贴春联、横批，倒贴福字（旧样式里每位伙伴的房门也贴），门边摆两盆年桔，圣诞树的位置换成一张摆着零食、橘子和红包的年货桌，
   每人一条红围巾，换了形象的也有。日期按一张核对过的春节日期表，到 2050 年。
+- **跨年**（可关，「更多」里 12 月 25 日到 1 月 1 日才有这个开关）：12 月 25 日起白板开始倒计时，点白板能看到烟花秀的预告；
+  年末最后 10 秒在办公室中间大字读秒，零点窗外放烟花，大家戴上派对帽；1 月 1 日门口挂新年横幅，晚上窗外还有烟花。
+- **四季天气和月相**：春天窗外飘花瓣；夏天有些日子下一整天雨，雨夜偶尔打闪；秋天飘落叶，冬天下雪。夜里的月亮按真实月相
+  有圆有缺。都按日期算，不联网。
 - **今日小结**：你的办公室旁边立着一块白板（旧样式里在休息区），用小字写着今天做完几个、出错几次、谁最忙、谁等你最久。点白板（或用 Tab 移到它）看明细：
   做完的、出错的、最忙的伙伴和项目、在等你的人，点名字就跳过去。从零点算起，数字都来自办公室本来就读到的状态。
 - **办公室样式**（顶栏「更多」里）：默认是开放式办公室，整层一个大开间。北墙整面是玻璃窗，窗外是 CBD 的玻璃写字楼，天色跟着时间变（冬天 12 月到 2 月窗外飘小雪，楼顶和街上积着雪）；
@@ -288,10 +346,17 @@ uses none of its code or art, and is not an official project of it. See
 - **拍合影**（顶栏「更多」里）：把整间办公室（窗口外的部分也拍上）拍成一张清晰的像素图，按两倍像素画，角上像胶片相机一样印日期，
   存进你的媒体库，记在插件名下。要存成文件：整页里点照片，在 Cindy 的看图窗口里点「另存为…」（也可以右键照片「下载到本地」或「复制图片」）；
   标题栏打开的办公室里点「另存为…」。照片里有任务名和伙伴的名字，发给别人前最好自己看一眼。独立预览里只显示，不存。
+  拍的时候大家都会转过来看镜头；打开「显示名字」，每人身边多一个小名牌。
+- **年度报告**（顶栏「更多」里）：九页像素小报：今年开了多少任务和对话、最忙的一天和一个月、最晚一次开工、聊得最长的对话、
+  最常找的伙伴、项目和模型，最后一页是全员合影，可以存成一张图片。只用这台电脑上会话列表里的时间、数量和标题，不读对话内容，
+  统计只放在内存里。
 - **整理布局**（顶栏「更多」里）：拖动伙伴和区域调整先后顺序，各在自己那一段里调，也能用键盘（Tab
-  选中，方向键移动）。顺序会记住；楼层仍按窗口宽度自动换行，窗口拉宽时并排多放几个，不会放大。
-- 顶栏只留「形象库」、「隐藏安静的项目」和「更多」；不常用的开关（整理布局、拍合影、办公室样式、圣诞装饰、春节装饰、演示数据、界面语言）都在「更多」里，
-  每项写着现在的状态。顶栏的按钮鼠标停一下或用键盘移上去都会弹出说明：是什么、现在的状态、点了会怎样。
+  选中，方向键移动）。各区排好后位置就固定：后来出现的排在最后（最后一排放得下就在最右边，放不下就从下面新起一排），
+  不会因为谁忙谁闲挪动。楼层仍按窗口宽度自动换行，窗口拉宽时并排多放几个，不会放大。
+- 顶栏只留「形象库」、「隐藏安静的项目」、提示音的喇叭和「更多」；不常用的开关（整理布局、拍合影、年度报告、办公室样式、圣诞装饰、跨年装饰、
+  春节装饰、演示数据、演示时间、界面语言）都在「更多」里，每项写着现在的状态。「演示时间」只在演示数据里有，能把办公室的时钟拨到跨年、
+  午饭、下午茶、四季、满月这些时刻，看到了日子或钟点才有的场景。顶栏的按钮鼠标停一下或用键盘移上去都会弹出说明：是什么、现在的状态、
+  点了会怎样。
 - 中英文切换：「更多」里的「界面语言」切换整个界面（演示数据也跟着换），没选过时跟随 Cindy 的语言，选过会记住。
 - **标题栏图标**：除了左侧导航进的整页，Cindy 窗口右上角还有一个伙伴办公室图标，任何页面上都有（新建对话也一样），
   点一下就在右侧栏打开办公室。在这里点某个人，他的对话就在旁边打开。页签上已经写了名字，所以这里不再显示办公室自己的标题，

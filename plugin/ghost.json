@@ -4,8 +4,8 @@
   "name": "Cindy Office Buddies",
   "description": "Your Cindy buddies and agent sessions as little staff in a pixel office: who is working, waiting for you, stuck or done. Click anyone to open the conversation or answer a buddy's question (only when you click). Dress them as your own characters. Open source: github.com/Jratil/cindy-office-buddies",
   "whenToUse": "When the owner wants to see at a glance what their buddies and project tasks are doing, who is waiting for them, who failed or who just finished, as a pixel office view; or wants a buddy or a project in the office to look like their own cartoon character.",
-  "version": "0.1.6",
-  "releaseNotes": "相较已上架的 0.1.5：\n1. 在办公室里直接答复伙伴：点头上冒「?」的伙伴（或伙伴派出去的任务），侧栏列出他在等你答复的提问和工具确认，点一下就能答复；点「允许」会弹出 Cindy 自己的确认框。只有你点了才会发出去。\n2. 我的办公室：你也坐进办公室，在最上面一排的玻璃隔间里（旧样式是一间房），在形象库点「设为我」换上自己的形象。在等你的人会走到你门口排队，先等的排前面，最多 8 个；点队伍里的人打开他的详情。很多人同时开始等你时只冒一个「N 个人在等你」的气泡。\n3. 今日小结白板：立在你的办公室旁边（旧样式在休息区），写着今天做完几个、出错几次、谁最忙、谁等你最久，点它看明细。\n4. 拍合影：「更多」里点「拍合影」，把整间办公室拍成一张印着日期的像素照片，可以存成文件。\n5. 小场景：等你 10 分钟以上的人起身朝你挥手，等到半小时猫会跑去趴在他的键盘上；做完的人伸懒腰、撒彩纸，出错的显示器冒烟、人挠头；伙伴派活时拿着文件送过去，做完再把结果送回来。\n6. 节日和天气：春节前半个月到元宵节挂灯笼、贴春联和福字、摆年货桌，人人一条红围巾（「更多」里可关）；冬天（12 月到 2 月）窗外飘小雪。\n7. 形象库：画好的形象可以「只存进形象库」先不换上；伙伴的 6 套自带形象也放进了形象库。\n8. 其他：办公室始终从上到下铺满窗口；在 Cindy 里归档的会话会立刻从办公室去掉。\n这次新增两项权限：「可创建和管理本插件的 Cindy 任务」和「可向项目、已有任务和伙伴投递消息」。Cindy 要求答复伙伴必须有这两项；插件只用它们把你点的答复交给 Cindy，不建任务、不发别的消息。更新时 Cindy 会请你确认。需要 Cindy 0.1.168 或更高版本。",
+  "version": "0.1.7",
+  "releaseNotes": "相较 0.1.6：\n1. 跨年：12 月 25 日起白板倒计时，零点窗外放烟花，大家戴派对帽（可关）。\n2. 年度报告：「更多」里的九页像素小报，可以存成图片。\n3. 新的小场景：提示音（可静音）、你不在时的小结卡片、答复后你走过去、卡住了会冒汗、撸猫、午饭和下午茶、新同事入职和纪念日。\n4. 桌子越用越有样子；四季天气和真实月相。\n5. 合影：大家都看镜头，可以显示名字。\n6. 各区位置固定，新出现的排在最后。\n权限没有变化。",
   "minCindyVersion": "0.1.168",
   "entry": "main.js",
   "launch": "on-demand",
@@ -127,7 +127,7 @@
             "type": "string",
             "enum": [
               "hello", "bye", "open", "retry", "kv-get", "kv-put", "lock", "unlock",
-              "answer", "photo"
+              "answer", "photo", "sound", "report-check"
             ]
           },
           "viewId": { "type": "string", "maxLength": 80 },
@@ -138,7 +138,9 @@
           "name": { "type": "string", "maxLength": 64 },
           "token": { "type": "string", "maxLength": 80 },
           "data": { "type": "string", "maxLength": 3866668 },
-          "fileName": { "type": "string", "maxLength": 80 }
+          "fileName": { "type": "string", "maxLength": 80 },
+          "replaces": { "type": "string", "maxLength": 64 },
+          "year": { "type": "integer", "minimum": 2000, "maximum": 2100 }
         },
         "required": ["op"]
       }

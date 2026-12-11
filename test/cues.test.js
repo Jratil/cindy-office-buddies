@@ -617,3 +617,13 @@ test('the floor stretched while the cat is on its way to a long wait, or home: i
   assert.equal(c.visit, null, 'home');
   assert.deepEqual(tileOf(c), c.home);
 });
+
+test('confetti drawn a few ms before the change it celebrates (a snapshot younger than the frame) starts at the beginning', () => {
+  const r = new Renderer(new FakeCanvas());
+  r.setTheme(THEMES.light);
+  const rects = [];
+  r.ctx = new Proxy({}, { get: (t, k) => (k === 'fillRect' ? (...a) => rects.push(a) : k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
+  const a = { seed: 3, screenX: 100, screenY: 80, headY: 70, moment: { kind: 'cheer', at: NOW + 3, until: NOW + MOMENT_MS } };
+  assert.doesNotThrow(() => r.drawConfetti(a, NOW));
+  assert.equal(rects.length, 12, 'every piece, as at the start');
+});

@@ -27,6 +27,9 @@ import { toBase64 } from './png.js';
 import { runLookTool, TOOL_NAMES } from './looktools.js';
 import { VIEW_TOOL, runViewTool, ViewLocks, photoArgs } from './viewtool.js';
 import { requestDetail, answerTarget, checkAnswer } from './answers.js';
+import { justMade } from './newcomers.js';
+import { SOUND_KINDS, SoundGate } from './sounds.js';
+import { HistoryScan, deskCounts, yearReport } from './stats.js';
 
 export const LOGIC_CHANNEL = 'office-buddies-v1';
 
@@ -55,6 +58,8 @@ const ORIGIN_SAVE_MS = 30000; // new answers are written to /kv at most this oft
 const SPECIALIST_BUDGET = 2;
 const SPECIALIST_ROWS = 40;
 const TASK_DETAIL_BUDGET = 3;
+// A task at work: its digest (for the host's idle_minutes) again after this long, while it looks quiet.
+const RUNNING_DETAIL_MS = 5 * 60000;
 const REQUEST_DETAIL_BUDGET = 4; // what a buddy's waiting request asks: read once per request, a few per round
 const REQUEST_DETAIL_RETRY_MS = 30000;
 const TASKS_PER_CYCLE = 6;
@@ -74,6 +79,8 @@ const REMOTE_SESSIONS_LIMIT = 30;
 const REMOTE_DIGEST_MIN_MS = 15000;
 const REMOTE_DIGEST_BUDGET = 2;
 const REMOTE_RETRY_MS = [30000, 60000, 120000, 240000, 300000];
+/** How many times a report's titled sessions are looked at again when one was gone (checkReport). */
+const CHECK_ROUNDS = 5;
 const REMOTE_DOWN = new Set(['REMOTE_UNAVAILABLE', 'REMOTE_DEVICE_OFFLINE', 'REMOTE_DISABLED', 'TIMEOUT']);
 
 const backoff = (table, n) => table[Math.min(table.length - 1, Math.max(0, n - 1))];
@@ -135,6 +142,16 @@ export function withTimeout(p, ms, setT, clearT) {
   return Promise.race([p, timer]).finally(() => clearT(handle));
 }
 
+/**
+ * What a picture kept in the media library is, by the name it is saved under: the year in review
+ * (report.js reportFileName: "办公室年度报告-2026.png", "office-year-2026.png") or the group photo.
+ */
+const isViewId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
+
+export function depositLabel(fileName) {
+  return /^(办公室年度报告|office-year)-\d{4}\.png$/.test(String(fileName)) ? 'year in review' : 'group photo';
+}
+
 /** A picture's pixels, decoded by the browser (only called after its bytes were checked). */
 async function decodePicture(bytes) {
   const bmp = await createImageBitmap(new Blob([bytes]));
@@ -184,6 +201,19 @@ export class LogicPage {
     this.answering = new Set();
     this.queue = new CallQueue();
     this.remoteQueue = new CallQueue(); // other computers are slow: never in the local line
+    // The whole session list, read a page at a time in the same line as everything else, for the
+    // desks' counts and the year's report (stats.js); in memory only.
+    this.history = new HistoryScan({
+      call: (tool, args) => this.call(tool, args),
+      now: () => this.now(),
+      wait: (ms) => new Promise((resolve) => this.setTimeout(resolve, ms)),
+      live: () => this.running,
+    });
+    this.historyCounts = null; // { at, desks, reports } once the list was read
+    // The group photos this page kept in the media library this run, each with the view it was kept
+    // for (photo()): only that view may have it replaced, and nothing else is ever let go.
+    this.photosKept = new Map(); // hash → { kind: 'group photo', viewId }
+    this.historyPicks = new Map(); // year → the records its report names by their title (checkReport)
     this.devices = new Map(); // deviceId → { id, name, available, online, fails, nextAt }
     this.devicesAt = 0;
     this.firstCall = new Set(); // capabilities whose first call returned (it may wait on a prompt)
@@ -253,12 +283,17 @@ export class LogicPage {
     } else if (m.type === 'photo' && id(m.reqId)) {
       // The group photo from a page of the plugin's own (the title-bar view sends it through office_view).
       const a = photoArgs(m);
-      const done = a.error ? Promise.resolve({ ok: false, error: 'INVALID_ARGS' }) : this.photo(a.data, a.fileName).then((r) => ({ ok: true, hash: r.hash, fileName: r.fileName }), (e) => ({ ok: false, error: errorCode(e) }));
+      const done = a.error ? Promise.resolve({ ok: false, error: 'INVALID_ARGS' }) : this.photo(a.data, a.fileName, a.replaces, m.viewId).then((r) => ({ ok: true, hash: r.hash, fileName: r.fileName }), (e) => ({ ok: false, error: errorCode(e) }));
       done.then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
+    } else if (m.type === 'report-check' && id(m.reqId)) {
+      // The year in review about to be shown or saved: its titled sessions looked at again (checkReport).
+      this.checkReport(m.year).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'open' && id(m.reqId)) {
       this.open(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'retry' && id(m.reqId)) {
       this.retryRefused().then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
+    } else if (m.type === 'sound' && id(m.reqId)) {
+      this.sound(m.name).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'answer' && id(m.reqId)) {
       this.answer(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     }
@@ -296,6 +331,7 @@ export class LogicPage {
     if (this.observeState === 'denied') this.observeState = 'ok';
     if (this.discovery.state === 'denied' || this.discovery.state === 'error') this.discovery = { ...this.discovery, state: 'loading', retryAt: 0 };
     if (this.sessions.state === 'denied') this.sessions.state = 'loading';
+    if (this.history.state === 'denied') Object.assign(this.history, { state: 'loading', retryAt: 0 });
     return this.refreshAll(true);
   }
 
@@ -364,6 +400,7 @@ export class LogicPage {
       this.last.companions = now;
       this.refreshCompanions();
     }
+    if (this.hasHostCall() && this.history.due(now)) this.refreshHistory();
   }
 
   maybeStop() {
@@ -511,16 +548,31 @@ export class LogicPage {
    * (code DEPOSIT_FAILED) when the host does not keep it. Nothing about it is stored here: the page
    * shows it and offers to save it as a file.
    */
-  async photo(data, fileName) {
+  async photo(data, fileName, replaces, viewId) {
     let r = null;
     try {
-      r = await this.host.send({ type: 'cindy-request', kind: 'deposit_media', data, label: `Office Buddies group photo ${fileName}`.slice(0, 200) });
+      r = await this.host.send({ type: 'cindy-request', kind: 'deposit_media', data, label: `Office Buddies ${depositLabel(fileName)} ${fileName}`.slice(0, 200) });
     } catch (_) { /* below */ }
     const url = r && typeof r.url === 'string' ? r.url : '';
     // The picture's sha256, as the pages' /media/ and /preview/ addresses name it.
     const hash = r && typeof r.hash === 'string' && /^[0-9a-f]{64}$/i.test(r.hash) ? r.hash.toLowerCase() : (url.match(/([0-9a-f]{64})\.png$/i) || [])[1];
     if (!r || r.ok === false || !url || !hash) throw Object.assign(new Error('DEPOSIT_FAILED'), { code: 'DEPOSIT_FAILED' });
-    return { hash: hash.toLowerCase(), url, fileName };
+    const kept = hash.toLowerCase();
+    // The photo window's 「显示名字」 switch flipped: the shot's photo kept before goes, so a shot leaves
+    // one photo in the media library. Only a group photo this page kept this run for the same view
+    // (security check before 0.1.7), never the one just kept (the same picture), never anything else.
+    const was = replaces && replaces !== kept ? this.photosKept.get(replaces) : null;
+    if (was && was.kind === 'group photo' && isViewId(viewId) && was.viewId === viewId) {
+      this.photosKept.delete(replaces);
+      try {
+        await this.host.send({ type: 'cindy-request', kind: 'release_media', hash: replaces });
+      } catch (_) { /* it stays; nothing else depends on it */ }
+    }
+    // Remembered only as a group photo (the year in review is not one) and only when Cindy kept it
+    // new: the same bytes already there (deduplicated, or not said) may be another of this plugin's
+    // pictures, a look's preview say, which letting the photo go would take away too.
+    if (depositLabel(fileName) === 'group photo' && isViewId(viewId) && r.deduplicated === false) this.photosKept.set(kept, { kind: 'group photo', viewId });
+    return { hash: kept, url, fileName };
   }
 
   /** A look was changed from a chat: the pages read the looks again, and the sidebar's view on its next hello. */
@@ -539,9 +591,11 @@ export class LogicPage {
       open: (target) => this.open(target),
       retry: () => this.retryRefused(),
       answer: (target) => this.answer(target),
+      sound: (kind) => this.sound(kind),
       fetch: this.fetch,
       locks: this.viewLocks,
-      photo: (data, fileName) => this.photo(data, fileName),
+      photo: (data, fileName, replaces, viewId) => this.photo(data, fileName, replaces, viewId),
+      checkReport: (year) => this.checkReport(year),
     };
   }
 
@@ -798,10 +852,28 @@ export class LogicPage {
       .slice(0, MAX_PROJECTS);
     const keep = new Set(roots.map((r) => r.path));
     for (const r of roots) {
-      if (!this.projects.has(r.path)) this.projects.set(r.path, { path: r.path, name: baseName(r.path), state: 'unknown', tasks: [], at: 0, nextAt: 0, fails: 0 });
+      if (this.projects.has(r.path)) continue;
+      const since = await this.projectSince(r, now);
+      this.projects.set(r.path, { path: r.path, name: baseName(r.path), state: 'unknown', tasks: [], at: 0, nextAt: 0, fails: 0, ...(since ? { since } : {}) });
     }
     for (const k of [...this.projects.keys()]) if (!keep.has(k)) this.projects.delete(k);
     this.discovery = { state: 'ok', at: now, fails: 0, retryAt: 0, paths: roots.map((r) => r.path) };
+  }
+
+  /**
+   * When a project's first task was opened, if the project is new (newcomers.js: its desk is carried
+   * in): the earliest of the week's sessions there is from the last few minutes, and one more look
+   * finds nothing older there (the week's list only has the sessions active lately, so an old
+   * project coming back would look new). Null otherwise, and when unsure.
+   */
+  async projectSince(r, now) {
+    if (!justMade(r.first, now)) return null;
+    try {
+      const data = await this.call('list_sessions', { device: 'local', workdir: r.path, to: new Date(r.first - 1).toISOString(), limit: 1, order: 'asc', include_deleted: true });
+      return sessionRows(data).length ? null : r.first;
+    } catch (_) {
+      return null;
+    }
   }
 
   /**
@@ -905,7 +977,9 @@ export class LogicPage {
 
   /**
    * observe gives a task's status but not why: for tasks that wait, failed or just finished, one
-   * digest each tells the pending question, the error, the last line and how long it ran.
+   * digest each tells the pending question, the error, the last line and how long it ran. A task at
+   * work gets one too, last, for how long it has been idle (the host's idle_minutes: "perhaps
+   * stuck", taskQuietSince): when it starts working, then every 5 minutes while it looks quiet.
    */
   async readTaskDetails() {
     const now = this.now();
@@ -914,15 +988,20 @@ export class LogicPage {
     for (const p of this.projects.values()) {
       for (const t of p.tasks || []) {
         live.add(t.id);
-        if (!['awaiting', 'error', 'done'].includes(t.status)) continue;
+        if (!['awaiting', 'error', 'done', 'running'].includes(t.status)) continue;
         if (t.status === 'done' && now - (t.lastActivityAt || 0) > 60 * 60000) continue;
         const d = this.taskDetails.get(t.id);
-        if (d && d.status === t.status && now - d.at < (t.status === 'done' ? 10 * 60000 : 60000)) continue;
+        if (t.status === 'running') {
+          if (d && d.status === 'running') {
+            const quiet = now - (this.taskQuietSince(t.id) || now);
+            if (now - d.at < (d.error ? 60000 : RUNNING_DETAIL_MS) || (!d.error && quiet < RUNNING_DETAIL_MS * 2)) continue;
+          }
+        } else if (d && d.status === t.status && now - d.at < (t.status === 'done' ? 10 * 60000 : 60000)) continue;
         want.push(t);
       }
     }
     for (const k of [...this.taskDetails.keys()]) if (!live.has(k)) this.taskDetails.delete(k);
-    const rank = { error: 0, awaiting: 1, done: 2 };
+    const rank = { error: 0, awaiting: 1, done: 2, running: 3 };
     want.sort((a, b) => rank[a.status] - rank[b.status] || (b.lastActivityAt || 0) - (a.lastActivityAt || 0));
     for (const t of want.slice(0, TASK_DETAIL_BUDGET)) {
       try {
@@ -1173,6 +1252,16 @@ export class LogicPage {
     return (await this.refreshProject(p)) === 'ok' && !p.tasks.some((t) => t.id === id);
   }
 
+  /**
+   * When a project task at work last showed a sign of life (ms), or 0 when not known: the session
+   * list's (a new message: sessions.js lastMotion) and its digest's idle_minutes (readTaskDetails).
+   */
+  taskQuietSince(id) {
+    const d = this.taskDetails.get(id);
+    const told = d && d.status === 'running' && !d.error && typeof d.idleMinutes === 'number' ? d.at - d.idleMinutes * 60000 : 0;
+    return this.tracker.lastMotion(id, told);
+  }
+
   /** Attach digest details and an inferred working phase (from the agent's latest tool call). */
   decorateTask(t) {
     const d = this.taskDetails.get(t.id);
@@ -1240,6 +1329,110 @@ export class LogicPage {
     }
   }
 
+  // ── Sounds (sounds.js) ────────────────────────────────────────────────────────────────
+  /**
+   * A page heard a change and asks to play its sound: { ok: true, play } — play only when the owner
+   * has not muted them (the switch in /kv, read now, so muting in one page silences the other at
+   * once) and the shared gate lets it through (one page plays, not every page that is open; never
+   * over and over).
+   */
+  async sound(kind) {
+    if (!SOUND_KINDS.includes(kind)) return { ok: false, error: 'INVALID_PARAMS' };
+    if (!this.soundGate) this.soundGate = new SoundGate();
+    // Throttled anyway: no reading /kv for it (security check before 0.1.7). The gate is only used
+    // up once the sound will really play, below.
+    if (!this.soundGate.wouldAllow(kind, this.now())) return { ok: true, play: false };
+    if (this.fetch) {
+      try {
+        const kv = await readKv(this.fetch);
+        if (kv && kv.muted === true) return { ok: true, play: false, muted: true };
+      } catch (_) { /* unreadable: the page that asked was not muted */ }
+    }
+    return { ok: true, play: this.soundGate.allow(kind, this.now()) };
+  }
+
+  // ── History: the desks' counts and the year's report (stats.js) ───────────────────────────
+  /** Read what is due of the session list; count again when it changed. */
+  async refreshHistory() {
+    const changed = await this.history.refresh();
+    if (changed) this.countHistory();
+    this.broadcastSoon();
+  }
+
+  /**
+   * Count over the sessions in memory: every buddy's and project's desk, and the reports of this
+   * year and the last (the views pick the one the More menu offers). Who sent a task comes from what
+   * the office learned (origins.js); a buddy's name, from the buddies as they are now.
+   */
+  countHistory() {
+    const originOf = (id) => this.tracker.originOf(id);
+    const names = new Map((this.companions.items || []).map((c) => [c.id, c.name]));
+    const nameOf = (id) => names.get(id) || '';
+    const year = new Date(this.now()).getFullYear();
+    const reports = {};
+    this.historyPicks = new Map();
+    for (const y of [year, year - 1]) {
+      const picks = [];
+      const r = yearReport(this.history.records, y, { originOf, nameOf, picks });
+      if (r) reports[y] = r;
+      this.historyPicks.set(y, picks);
+    }
+    this.historyCounts = { at: this.now(), desks: deskCounts(this.history.records, originOf), reports };
+  }
+
+  /**
+   * The year in review about to be shown or saved (security check before 0.1.7): the sessions it
+   * names by their title (the latest start, the longest, the first) are looked at again in the
+   * session list as it is now; one deleted or hidden since the last read is dropped and the year
+   * counted again, and those it then names are looked at in turn (CHECK_ROUNDS at most). Resolves to
+   * { ok: true, changed, report } — the report as it stands now, for the view to show and save — or
+   * { ok: false, error } when the list could not be read (the view then saves nothing).
+   */
+  async checkReport(year) {
+    if (!Number.isSafeInteger(year)) return { ok: false, error: 'INVALID_ARGS' };
+    if (!this.historyCounts) return { ok: true, changed: false, report: null }; // nothing counted yet: no titles
+    const before = JSON.stringify(this.historyCounts.reports[year] || null);
+    const checked = new Set();
+    try {
+      for (let round = 0; round < CHECK_ROUNDS; round++) {
+        const picks = (this.historyPicks.get(year) || []).filter((r) => !checked.has(r.id));
+        if (!picks.length) break;
+        await this.history.verify(picks);
+        for (const r of picks) checked.add(r.id);
+        this.countHistory(); // a title may have changed too
+      }
+      if ((this.historyPicks.get(year) || []).some((r) => !checked.has(r.id))) return { ok: false, error: 'NOT_CHECKED' };
+    } catch (e) {
+      return { ok: false, error: errorCode(e) };
+    }
+    const report = this.historyCounts.reports[year] || null;
+    const changed = JSON.stringify(report) !== before;
+    if (changed) this.broadcastSoon();
+    return { ok: true, changed, report };
+  }
+
+  /**
+   * The snapshot's stats part (history.js): the counts of the buddies and projects the office shows
+   * (only those, to keep it small), and the reports.
+   */
+  statsPart() {
+    if (!this.hasHostCall()) return { state: 'unsupported' };
+    const h = this.history;
+    const c = this.historyCounts;
+    if (!c) return { state: h.state === 'ok' ? 'loading' : h.state, message: h.message || undefined };
+    const buddies = {};
+    for (const item of this.companions.items || []) {
+      const v = c.desks.buddies.get(item.id);
+      if (v) buddies[item.id] = v;
+    }
+    const projects = {};
+    for (const p of this.shownProjects()) {
+      const v = c.desks.projects.get(p.path);
+      if (v) projects[p.path] = v;
+    }
+    return { state: 'ok', at: c.at, partial: h.partial || undefined, buddies, projects, reports: c.reports };
+  }
+
   // ── Snapshot ──────────────────────────────────────────────────────────────────────────
   projectsState() {
     if (!this.hasObserve()) return { state: 'unsupported' };
@@ -1248,6 +1441,11 @@ export class LogicPage {
     if (this.discovery.at) return { state: 'ok' };
     if (this.discovery.state === 'loading') return { state: 'loading' };
     return { state: this.discovery.state, message: this.discovery.message };
+  }
+
+  /** The projects the snapshot has: verified ones, and failing ones that still have tasks to show. */
+  shownProjects() {
+    return [...this.projects.values()].filter((p) => p.state === 'ok' || (p.state === 'error' && p.tasks.length));
   }
 
   snapshot() {
@@ -1260,16 +1458,17 @@ export class LogicPage {
       v: 1,
       observedAt: this.now(),
       // answer: whether a buddy's requests can be answered from the office (this Cindy takes them).
-      companions: { ...this.companions, answer: this.hasAnswer() },
+      // A buddy at work carries its latest sign of life over its conversations (perhaps stuck).
+      companions: { ...this.companions, items: (this.companions.items || []).map((c) => (c.status === 'running' ? { ...c, quietSince: this.tracker.companionMotion(c.id) || undefined } : c)), answer: this.hasAnswer() },
       projects: {
         state: ps.state,
         message: ps.message,
-        items: [...this.projects.values()]
-          .filter((p) => p.state === 'ok' || (p.state === 'error' && p.tasks.length))
+        items: this.shownProjects()
           // Who sent a task is looked up separately and may arrive after the task list: added here.
-          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, tasks: p.tasks.filter(drawn).map((t) => ({ ...t, companionId: this.tracker.originOf(t.id) || undefined })) })),
+          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, ...(p.since ? { since: p.since } : {}), tasks: p.tasks.filter(drawn).map((t) => ({ ...t, companionId: this.tracker.originOf(t.id) || undefined, quietSince: t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined })) })),
       },
       sessions: { state: this.sessions.state, message: this.sessions.message, items: this.sessions.items },
+      stats: this.statsPart(),
     };
   }
 

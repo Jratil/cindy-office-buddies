@@ -29,6 +29,8 @@ export const PHOTO_MAX_BYTES = 2900000;
 const CALL_TIMEOUT_MS = { hello: 15000, bye: 5000, open: 15000, retry: 30000, 'kv-get': 20000, 'kv-put': 20000, lock: 20000, unlock: 10000 };
 // An answer that allows a tool waits on Cindy's own confirmation box, for as long as the owner takes.
 CALL_TIMEOUT_MS.answer = ANSWER_TIMEOUT_MS;
+CALL_TIMEOUT_MS.sound = 5000; // a sound late is a sound wrong: give up soon
+CALL_TIMEOUT_MS['report-check'] = 30000; // a few small reads of the session list, in the office's line
 
 const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 
@@ -94,11 +96,13 @@ export async function callViewTool(app, args, timeoutMs = 0) {
  * app.downloadFile and gives an address of this view's own in _meta['cindy/file']; null when the
  * result has none); rejects with an Error that has a code when the call or the tool fails.
  */
-export async function photoViaTool(app, data, fileName) {
+export async function photoViaTool(app, data, fileName, replaces, viewId) {
   if (!app || typeof app.callServerTool !== 'function') throw callError('TOOL_FAILED: not connected');
   let result;
   try {
-    result = await app.callServerTool({ name: VIEW_TOOL, arguments: { op: 'photo', data, fileName } }, { timeout: 60000 });
+    // replaces: the photo of the same shot kept before (the 「显示名字」 switch flipped), let go once this one is kept.
+    // viewId: this view's, so the photo it keeps can only be replaced by this view.
+    result = await app.callServerTool({ name: VIEW_TOOL, arguments: { op: 'photo', data, fileName, ...(replaces ? { replaces } : {}), ...(viewId ? { viewId } : {}) } }, { timeout: 60000 });
   } catch (e) {
     if (e && typeof e.code === 'string' && /^[A-Z][A-Z_]{2,}$/.test(e.code)) throw Object.assign(new Error(String(e.message || e.code)), { code: e.code });
     throw callError(e && e.message ? e.message : e);
@@ -318,6 +322,8 @@ export class AppBridge {
     if (type === 'open') args = { op: 'open', viewId: this.viewId, target: payload && payload.target };
     else if (type === 'retry') args = { op: 'retry', viewId: this.viewId };
     else if (type === 'answer') args = { op: 'answer', viewId: this.viewId, target: payload && payload.target };
+    else if (type === 'sound') args = { op: 'sound', viewId: this.viewId, name: payload && payload.name };
+    else if (type === 'report-check') args = { op: 'report-check', viewId: this.viewId, year: payload && payload.year };
     else return { ok: false, error: 'UNSUPPORTED' };
     try {
       return await callViewTool(this.app, args, timeoutMs);
