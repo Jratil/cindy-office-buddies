@@ -1,8 +1,10 @@
 // Logic page (main.js): reads companions, project tasks and other sessions through the host APIs
 // and broadcasts snapshots to the main view; the view in Cindy's sidebar, which cannot hear the
-// broadcast, gets them through the office_view tool (viewtool.js). Read-only: it never answers,
-// approves, sends or changes anything. Replies and titles live only in memory and are never
-// written to storage.
+// broadcast, gets them through the office_view tool (viewtool.js). It changes nothing by itself: the
+// one thing it ever sends is the owner's answer to a buddy's question or tool approval, when the
+// owner clicks it in a view (answer(), answers.js), and an Allow is confirmed once more in Cindy's
+// own box. Replies, titles and what a request asks live only in memory and are never written to
+// storage.
 /* global cindy */
 
 import { truncateText, baseName } from './util.js';
@@ -16,13 +18,15 @@ import {
   phaseForTool,
   SessionTracker,
   SpecialistTracker,
+  sessionGone,
 } from './sessions.js';
 import { readKv, updateKv, pageLocks } from './kvstore.js';
 import { buildModel } from './model.js';
-import { saveLook, looksFromStore } from './customstore.js';
+import { saveLook, keepLook, looksFromStore } from './customstore.js';
 import { toBase64 } from './png.js';
 import { runLookTool, TOOL_NAMES } from './looktools.js';
-import { VIEW_TOOL, runViewTool, ViewLocks } from './viewtool.js';
+import { VIEW_TOOL, runViewTool, ViewLocks, photoArgs } from './viewtool.js';
+import { requestDetail, answerTarget, checkAnswer } from './answers.js';
 
 export const LOGIC_CHANNEL = 'office-buddies-v1';
 
@@ -51,6 +55,8 @@ const ORIGIN_SAVE_MS = 30000; // new answers are written to /kv at most this oft
 const SPECIALIST_BUDGET = 2;
 const SPECIALIST_ROWS = 40;
 const TASK_DETAIL_BUDGET = 3;
+const REQUEST_DETAIL_BUDGET = 4; // what a buddy's waiting request asks: read once per request, a few per round
+const REQUEST_DETAIL_RETRY_MS = 30000;
 const TASKS_PER_CYCLE = 6;
 const QUIET_PROJECT_MS = 20000; // something happened in the last 6 hours
 const IDLE_PROJECT_MS = 2 * 60000; // in the last day
@@ -172,6 +178,10 @@ export class LogicPage {
     this.originsSavedAt = 0;
     this.specialists = new SpecialistTracker();
     this.taskDetails = new Map(); // task id → digest pieces for waiting / failed / finished tasks
+    // What each waiting request of a buddy asks ("companionId\nref" → { detail, gone, retryAt }), and
+    // the requests being answered right now (one answer at a time for each).
+    this.requestDetails = new Map();
+    this.answering = new Set();
     this.queue = new CallQueue();
     this.remoteQueue = new CallQueue(); // other computers are slow: never in the local line
     this.devices = new Map(); // deviceId → { id, name, available, online, fails, nextAt }
@@ -194,6 +204,10 @@ export class LogicPage {
   }
   hasHostCall() {
     return Boolean(this.host && this.host.host && typeof this.host.host.call === 'function');
+  }
+  /** Whether this Cindy takes the owner's answers to a buddy's requests from the plugin. */
+  hasAnswer() {
+    return this.hasCompanions() && typeof this.host.companions.answer === 'function';
   }
 
   /**
@@ -236,10 +250,17 @@ export class LogicPage {
       this.viewHello(m.viewId, m.visible !== false, true);
     } else if (m.type === 'bye' && id(m.viewId)) {
       this.viewBye(m.viewId);
+    } else if (m.type === 'photo' && id(m.reqId)) {
+      // The group photo from a page of the plugin's own (the title-bar view sends it through office_view).
+      const a = photoArgs(m);
+      const done = a.error ? Promise.resolve({ ok: false, error: 'INVALID_ARGS' }) : this.photo(a.data, a.fileName).then((r) => ({ ok: true, hash: r.hash, fileName: r.fileName }), (e) => ({ ok: false, error: errorCode(e) }));
+      done.then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'open' && id(m.reqId)) {
       this.open(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'retry' && id(m.reqId)) {
       this.retryRefused().then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
+    } else if (m.type === 'answer' && id(m.reqId)) {
+      this.answer(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     }
   }
 
@@ -467,6 +488,7 @@ export class LogicPage {
       decode: decodePicture,
       library: async () => looksFromStore(await readKv(this.fetch)),
       saveLook: (key, input) => saveLook(key, input, kvOpts),
+      keepLook: (input) => keepLook(input, kvOpts),
       previews: async () => {
         const kv = await readKv(this.fetch);
         return kv.lookPreviews && typeof kv.lookPreviews === 'object' && !Array.isArray(kv.lookPreviews) ? kv.lookPreviews : {};
@@ -479,6 +501,26 @@ export class LogicPage {
       }, kvOpts),
       notify: () => this.looksChanged(),
     };
+  }
+
+  /**
+   * Keep a group photo (photo.js: a PNG as base64 text, checked by viewtool.js photoArgs) in Cindy's
+   * media library, under this plugin's name like the custom looks' pictures: from a page on the
+   * channel, or the title-bar view through office_view. No tool call is behind it, and none is
+   * needed (the host takes deposit_media without a callId). Returns { hash, url, fileName }; throws
+   * (code DEPOSIT_FAILED) when the host does not keep it. Nothing about it is stored here: the page
+   * shows it and offers to save it as a file.
+   */
+  async photo(data, fileName) {
+    let r = null;
+    try {
+      r = await this.host.send({ type: 'cindy-request', kind: 'deposit_media', data, label: `Office Buddies group photo ${fileName}`.slice(0, 200) });
+    } catch (_) { /* below */ }
+    const url = r && typeof r.url === 'string' ? r.url : '';
+    // The picture's sha256, as the pages' /media/ and /preview/ addresses name it.
+    const hash = r && typeof r.hash === 'string' && /^[0-9a-f]{64}$/i.test(r.hash) ? r.hash.toLowerCase() : (url.match(/([0-9a-f]{64})\.png$/i) || [])[1];
+    if (!r || r.ok === false || !url || !hash) throw Object.assign(new Error('DEPOSIT_FAILED'), { code: 'DEPOSIT_FAILED' });
+    return { hash: hash.toLowerCase(), url, fileName };
   }
 
   /** A look was changed from a chat: the pages read the looks again, and the sidebar's view on its next hello. */
@@ -496,8 +538,10 @@ export class LogicPage {
       snapshot: () => this.snapshot(),
       open: (target) => this.open(target),
       retry: () => this.retryRefused(),
+      answer: (target) => this.answer(target),
       fetch: this.fetch,
       locks: this.viewLocks,
+      photo: (data, fileName) => this.photo(data, fileName),
     };
   }
 
@@ -515,6 +559,7 @@ export class LogicPage {
       const wants = items.filter((c) => c.lastReplyAt && c.status !== 'offline' && (!this.replies.has(c.id) || this.replies.get(c.id).lastReplyAt !== c.lastReplyAt));
       for (const c of wants.slice(0, 4)) await this.fetchReply(c);
       for (const c of items.filter((x) => !this.avatars.has(x.id)).slice(0, 4)) await this.fetchAvatar(c);
+      await this.readRequestDetails(items);
       this.companions = { state: 'ok', observedAt: (r && r.observedAt) || this.now(), items: items.map((c) => this.shapeCompanion(c)) };
     } catch (e) {
       const code = errorCode(e);
@@ -522,6 +567,95 @@ export class LogicPage {
     } finally {
       this.busy.companions = false;
       this.broadcastSoon();
+      if (this.companionsAgain) {
+        this.companionsAgain = false;
+        this.refreshCompanions();
+      }
+    }
+  }
+
+  /** Read the buddies again now, or right after the read under way (an answer just changed them). */
+  refreshCompanionsSoon() {
+    if (this.busy.companions) this.companionsAgain = true;
+    else this.refreshCompanions();
+  }
+
+  /**
+   * What the buddies' waiting questions and tool approvals ask (the questions and their options,
+   * which tool wants to do what), for answering them from the office: read once per request, a few
+   * per round, only while Cindy still lists the request, and only when this Cindy takes answers from
+   * the plugin. Plans and Cindy's own confirmations are not read: they are dealt with in Cindy.
+   */
+  async readRequestDetails(items) {
+    const now = this.now();
+    const live = new Set();
+    const want = [];
+    for (const c of items) {
+      if (!Array.isArray(c.interactions) || c.status === 'offline' || (c.home && c.home.online === false)) continue;
+      for (const i of c.interactions.slice(0, 8)) {
+        if (!i || typeof i.ref !== 'string' || !i.ref || i.ref.length > 200) continue;
+        const key = c.id + '\n' + i.ref;
+        live.add(key);
+        if (i.kind !== 'question' && i.kind !== 'permission') continue;
+        const had = this.requestDetails.get(key);
+        if (had && (had.detail || had.gone || now < (had.retryAt || 0))) continue;
+        want.push({ companionId: c.id, ref: i.ref, key });
+      }
+    }
+    for (const k of [...this.requestDetails.keys()]) if (!live.has(k)) this.requestDetails.delete(k);
+    if (!this.hasAnswer() || typeof this.host.companions.interaction !== 'function') return;
+    for (const w of want.slice(0, REQUEST_DETAIL_BUDGET)) {
+      try {
+        const r = await this.timed('companions', () => this.host.companions.interaction({ companionId: w.companionId, interactionRef: w.ref }));
+        const detail = requestDetail(r && r.interaction);
+        this.requestDetails.set(w.key, detail ? { detail } : { detail: null, retryAt: this.now() + REQUEST_DETAIL_RETRY_MS });
+      } catch (e) {
+        const code = errorCode(e);
+        this.requestDetails.set(w.key, { detail: null, gone: code === 'TARGET_UNAVAILABLE', retryAt: this.now() + REQUEST_DETAIL_RETRY_MS });
+        if (code === 'PERMISSION_DENIED') break; // the rest wait too: never asked again in a loop
+      }
+    }
+  }
+
+  /**
+   * The owner's answer to a buddy's request, sent from a click in a view ({ companionId,
+   * interactionRef, answer }, answers.js). Checked against the request as Cindy lists it now: a buddy
+   * of theirs, a request it waits on (in its own conversation or a task it sent out), an answer that
+   * request can take. Then handed to Cindy; an Allow opens Cindy's own confirmation box and waits for
+   * the owner there, so it is never timed out. Resolves to { ok: true, answered } (answered false: the
+   * owner cancelled in Cindy's box) or { ok: false, error }. The buddies are read again after, and the
+   * request leaves the snapshot once Cindy no longer lists it.
+   */
+  async answer(target) {
+    const t = answerTarget(target);
+    if (!t) return { ok: false, error: 'INVALID_PARAMS' };
+    if (!this.hasAnswer()) return { ok: false, error: 'UNSUPPORTED_CAPABILITY' };
+    const c = (this.companions.items || []).find((x) => x && x.id === t.companionId);
+    const req = c && c.status !== 'offline' ? (c.interactions || []).find((i) => i.ref === t.interactionRef) : null;
+    if (!req) return { ok: false, error: 'TARGET_UNAVAILABLE' };
+    const key = c.id + '\n' + req.ref;
+    if (this.answering.has(key)) return { ok: false, error: 'TASK_BUSY' };
+    this.answering.add(key);
+    try {
+      let detail = (this.requestDetails.get(key) || {}).detail || null;
+      if (!detail && typeof this.host.companions.interaction === 'function') {
+        const r = await this.timed('companions', () => this.host.companions.interaction({ companionId: c.id, interactionRef: req.ref }));
+        detail = requestDetail(r && r.interaction);
+        if (detail) this.requestDetails.set(key, { detail });
+      }
+      if (!detail || detail.kind !== req.kind) return { ok: false, error: 'TARGET_UNAVAILABLE' };
+      const checked = checkAnswer(detail, t.answer);
+      if (checked.error) return { ok: false, error: checked.error };
+      const r = await this.host.companions.answer({ companionId: c.id, interactionRef: req.ref, answer: checked.answer });
+      const answered = !(r && r.answered === false);
+      if (answered) this.requestDetails.delete(key);
+      return { ok: true, answered };
+    } catch (e) {
+      return { ok: false, error: errorCode(e) };
+    } finally {
+      this.answering.delete(key);
+      if (this.last) this.last.sessions = 0; // the task it was in moves on: look again soon
+      this.refreshCompanionsSoon();
     }
   }
 
@@ -538,7 +672,10 @@ export class LogicPage {
       status: c.status,
       // Only the fields the office draws; anything else the host adds stays here.
       activity: act ? { phase: str(act.phase, 40), workingPhase: str(act.workingPhase, 40), summary: str(act.summary, 160), startedAt: num(act.startedAt), lastActivityAt: num(act.lastActivityAt) } : null,
-      interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8).map((i) => ({ ref: i.ref, kind: i.kind, title: i.title == null ? null : truncateText(String(i.title), 120) })) : [],
+      interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8).map((i) => {
+        const d = typeof i.ref === 'string' ? (this.requestDetails.get(c.id + '\n' + i.ref) || {}).detail : null;
+        return { ref: i.ref, kind: i.kind, title: i.title == null ? null : truncateText(String(i.title), 120), ...(d ? { detail: d } : {}) };
+      }) : [],
       lastReplyAt: c.lastReplyAt || 0,
       unread: c.unread === true,
       reply: rep ? rep.reply : null,
@@ -605,6 +742,7 @@ export class LogicPage {
       this.noteProjectActivity(rows, now);
       const ctx = { projectPaths: this.registeredPaths(), discoveryReady: Boolean(this.discovery.at) };
       this.tracker.ingest(rows, ctx, now);
+      this.dropGoneTasks();
       const local = (id, e) => !e.row.deviceId || e.row.deviceId === 'local';
       for (const c of this.tracker.digestCandidates(DIGEST_BUDGET, now, local)) {
         try {
@@ -918,7 +1056,9 @@ export class LogicPage {
   noteProjectActivity(rows, now) {
     let unknownRoot = false;
     for (const r of rows) {
-      if (!r || r.workspaceKind !== 'project' || (r.deviceId && r.deviceId !== 'local')) continue;
+      // An archived session is never drawn, so its project is no reason to look for projects again
+      // (discovery skips such sessions too: otherwise it would run again every half minute).
+      if (!r || sessionGone(r) || r.workspaceKind !== 'project' || (r.deviceId && r.deviceId !== 'local')) continue;
       const root = projectRootOf(r.workingDir);
       if (!root) continue;
       const la = Date.parse(r.lastActivityAt || r.updatedAt || '') || 0;
@@ -951,48 +1091,86 @@ export class LogicPage {
       due.sort((a, b) => (a.nextAt || 0) - (b.nextAt || 0));
       const budget = due.some((p) => p.state === 'unknown') ? TASKS_PER_CYCLE * 2 : TASKS_PER_CYCLE;
       for (const p of due.slice(0, budget)) {
-        try {
-          const r = await this.timed('observe', () => this.host.observe.projectTasks({ project: p.path }));
-          const tasks = Array.isArray(r && r.tasks) ? r.tasks : [];
-          p.tasks = tasks
-            .filter((t) => t && !t.archived) // archived tasks are never drawn; their titles stay here
-            .slice(0, 200)
-            .map((t) => ({
-              id: String(t.id),
-              title: typeof t.title === 'string' ? truncateText(t.title, 120) : '',
-              agentKind: t.agentKind,
-              status: t.status,
-              lastActivityAt: t.lastActivityAt || 0,
-            }));
-          for (const t of p.tasks) this.decorateTask(t);
-          p.state = 'ok';
-          p.at = this.now();
-          p.fails = 0;
-          p.nextAt = p.at + this.projectInterval(p, p.at);
-          delete p.message;
-        } catch (e) {
-          const code = errorCode(e);
-          if (code === 'PERMISSION_DENIED') {
-            this.observeState = 'denied'; // stays until the owner presses retry
-            break;
-          }
-          p.at = this.now();
-          p.message = code;
-          if (code === 'TARGET_UNAVAILABLE') {
-            p.state = 'notProject';
-            p.tasks = [];
-            p.nextAt = p.at + NOT_PROJECT_RETRY_MS;
-          } else {
-            p.state = 'error';
-            p.fails = (p.fails || 0) + 1;
-            p.nextAt = p.at + backoff(PROJECT_RETRY_MS, p.fails);
-          }
-        }
+        if ((await this.refreshProject(p)) === 'denied') break;
       }
     } finally {
       this.busy.tasks = false;
       this.broadcastSoon();
     }
+  }
+
+  /**
+   * Ask the host for one project's tasks. Returns 'ok', 'error' or 'denied' (the owner refused:
+   * nothing more is asked until they retry).
+   */
+  async refreshProject(p) {
+    try {
+      const r = await this.timed('observe', () => this.host.observe.projectTasks({ project: p.path }));
+      const tasks = Array.isArray(r && r.tasks) ? r.tasks : [];
+      const gone = this.tracker.goneIds();
+      p.tasks = tasks
+        // Archived tasks are never drawn (their titles stay here), nor ones the session list
+        // already reports archived, hidden or deleted.
+        .filter((t) => t && !t.archived && !gone.has(String(t.id)))
+        .slice(0, 200)
+        .map((t) => ({
+          id: String(t.id),
+          title: typeof t.title === 'string' ? truncateText(t.title, 120) : '',
+          agentKind: t.agentKind,
+          status: t.status,
+          lastActivityAt: t.lastActivityAt || 0,
+        }));
+      for (const t of p.tasks) this.decorateTask(t);
+      p.state = 'ok';
+      p.at = this.now();
+      p.fails = 0;
+      p.nextAt = p.at + this.projectInterval(p, p.at);
+      delete p.message;
+      return 'ok';
+    } catch (e) {
+      const code = errorCode(e);
+      if (code === 'PERMISSION_DENIED') {
+        this.observeState = 'denied'; // stays until the owner presses retry
+        return 'denied';
+      }
+      p.at = this.now();
+      p.message = code;
+      if (code === 'TARGET_UNAVAILABLE') {
+        p.state = 'notProject';
+        p.tasks = [];
+        p.nextAt = p.at + NOT_PROJECT_RETRY_MS;
+      } else {
+        p.state = 'error';
+        p.fails = (p.fails || 0) + 1;
+        p.nextAt = p.at + backoff(PROJECT_RETRY_MS, p.fails);
+      }
+      return 'error';
+    }
+  }
+
+  /**
+   * Sessions the session list now reports archived, hidden or deleted leave their project's task
+   * list at once (owner, 2026-12-10): before, an archived task stayed in the office until its
+   * project was asked again, and opening it showed a task Cindy's sidebar no longer lists.
+   */
+  dropGoneTasks() {
+    const gone = this.tracker.goneIds();
+    if (!gone.size) return;
+    for (const p of this.projects.values()) {
+      if (p.tasks && p.tasks.some((t) => gone.has(t.id))) p.tasks = p.tasks.filter((t) => !gone.has(t.id));
+    }
+  }
+
+  /**
+   * Whether a project task was archived (or removed) since its project was last asked. Cindy still
+   * opens an archived task by id though its sidebar no longer lists it, so the project is asked
+   * again first; when that fails, the task is opened as before.
+   */
+  async taskGone(id) {
+    if (this.tracker.isGone(id)) return true;
+    const p = [...this.projects.values()].find((q) => (q.tasks || []).some((t) => t.id === id));
+    if (!p || !this.hasObserve()) return false;
+    return (await this.refreshProject(p)) === 'ok' && !p.tasks.some((t) => t.id === id);
   }
 
   /** Attach digest details and an inferred working phase (from the agent's latest tool call). */
@@ -1030,12 +1208,20 @@ export class LogicPage {
         return { ok: true };
       }
       if (target.kind === 'task' && h.observe && typeof h.observe.openTask === 'function') {
+        if (await this.taskGone(String(target.taskId))) {
+          this.broadcastSoon(); // the office lets it go too
+          return { ok: false, error: 'ARCHIVED' };
+        }
         await h.observe.openTask({ taskId: String(target.taskId) });
         return { ok: true };
       }
       if (target.kind === 'session' && h.observe && typeof h.observe.openSession === 'function') {
         const args = { sessionId: String(target.sessionId) };
         if (typeof target.deviceId === 'string' && target.deviceId && target.deviceId !== 'local') args.deviceId = target.deviceId;
+        if (this.tracker.isGone(args.deviceId ? `${args.deviceId}::${args.sessionId}` : args.sessionId)) {
+          this.broadcastSoon();
+          return { ok: false, error: 'ARCHIVED' };
+        }
         try {
           await h.observe.openSession(args);
           return { ok: true };
@@ -1068,11 +1254,13 @@ export class LogicPage {
     const ps = this.projectsState();
     const now = this.now();
     // Tasks older than the 7-day window are never drawn; they stay out of the page entirely.
-    const drawn = (t) => t.status === 'running' || t.status === 'awaiting' || t.status === 'error' || now - (t.lastActivityAt || 0) <= PROJECT_WINDOW_MS;
+    const gone = this.tracker.goneIds();
+    const drawn = (t) => !gone.has(t.id) && (t.status === 'running' || t.status === 'awaiting' || t.status === 'error' || now - (t.lastActivityAt || 0) <= PROJECT_WINDOW_MS);
     return {
       v: 1,
       observedAt: this.now(),
-      companions: this.companions,
+      // answer: whether a buddy's requests can be answered from the office (this Cindy takes them).
+      companions: { ...this.companions, answer: this.hasAnswer() },
       projects: {
         state: ps.state,
         message: ps.message,

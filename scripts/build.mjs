@@ -19,18 +19,24 @@ export const VIEW_MODULES = [
   'path',
   'i18n',
   'arrange',
+  'answers',
   'model',
   'oneliner',
   'layout',
   'helpers',
+  'summary',
   'palette',
+  'myoffice',
   'sky',
   'sprites',
   'custom',
   'lookpresets',
   'furniture',
+  'cues',
   'behavior',
   'render',
+  'png',
+  'photo',
   'demo',
   'placement',
   'tips',
@@ -40,7 +46,7 @@ export const VIEW_MODULES = [
   'apphost',
   'app',
 ];
-export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'sessions', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'viewtool', 'logic'];
+export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'answers', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'sessions', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'viewtool', 'logic'];
 
 function transform(name, MODULES) {
   const file = path.join(src, `${name}.js`);

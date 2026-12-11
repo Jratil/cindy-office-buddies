@@ -50,6 +50,8 @@ const PROJECTS = [
       { id: 'demo-t9', title: '同步 Figma 变量', base: 'idle' },
       { id: 'demo-t10', title: '生成颜色对比报告', base: 'running' },
       { id: 'demo-t11', title: '整理设计规范', base: 'running' },
+      // 阿杏 sends it a few seconds in (the little scenes below); an empty desk until then.
+      { id: 'demo-t16', title: '导出图标切图', base: 'idle', quietAge: 2 * DAY },
     ],
   },
   {
@@ -65,7 +67,7 @@ const PROJECTS = [
 
 /** What digests and tool rows would add for each demo task. */
 const TASK_EXTRA = {
-  'demo-t1': { phase: 'saving-file' },
+  'demo-t1': { phase: 'saving-file', error: { errorText: "ENOENT: no such file or directory, open 'frames/walk-3.png'" } },
   'demo-t2': { phase: 'testing', done: { replyText: '## 寻路完成\n每帧最多展开 900 个节点，30 人同时走也不掉帧。' } },
   'demo-t3': { awaiting: { question: '暗色下状态色用哪一套？', waitingKind: 'question' }, phase: 'reading-file' },
   'demo-t4': { done: { replyText: '圣诞装饰开关加好了，选择会记在插件存储里。' } },
@@ -75,6 +77,7 @@ const TASK_EXTRA = {
   'demo-t8': { done: { replyText: '## 日志整理完了\n这周共构建 128 次，失败 3 次，原因都列在表里。' } },
   'demo-t10': { phase: 'reading-file' },
   'demo-t11': { companionId: 'demo-buddy-apricot', phase: 'searching-files' },
+  'demo-t16': { companionId: 'demo-buddy-apricot', phase: 'saving-file', done: { replyText: '图标切图导出好了，按尺寸放进了 icons 文件夹。' } },
 };
 
 /**
@@ -130,7 +133,57 @@ const EN = {
   量一下帧率: 'Measure the frame rate',
   补边界用例: 'Add edge cases',
   查配色规范: 'Look up the colour guide',
+  // What the buddies ask, answered from the side panel (answers.js).
+  配色: 'Colours',
+  '第一套：暖橙': 'Scheme 1: warm orange',
+  '活泼，按钮最显眼': 'Lively; the buttons stand out most',
+  '第二套：深蓝': 'Scheme 2: deep blue',
+  对比度最好: 'Best contrast',
+  '第三套：灰绿': 'Scheme 3: sage',
+  最安静: 'The calmest',
+  '这次整理哪些文件夹？': 'Which folders this time?',
+  相机导入: 'Camera imports',
+  'DCIM 里的照片': 'Photos in DCIM',
+  微信图片: 'WeChat images',
+  截图: 'Screenshots',
+  桌面上的截图: 'Screenshots on the desktop',
+  导出图标切图: 'Export icon slices',
+  '图标切图导出好了，按尺寸放进了 icons 文件夹。': 'Icon slices exported, sorted by size into the icons folder.',
 };
+
+/**
+ * What the demo's requests ask, as the logic page passes it on (answers.js requestDetail): 阿杏's
+ * own question, answered with one click; and, while 小满's task 照片按日期归档 waits, its question
+ * (several answers) and the command it wants to run. Cindy lists a task's requests on the buddy who
+ * sent it out too, so 小满 has them as well. In the preview an answer is only marked as given.
+ */
+const ASK_COLOURS = {
+  kind: 'question',
+  questions: [{
+    question: '首页用哪一套配色？',
+    header: '配色',
+    multiSelect: false,
+    options: [
+      { label: '第一套：暖橙', description: '活泼，按钮最显眼' },
+      { label: '第二套：深蓝', description: '对比度最好' },
+      { label: '第三套：灰绿', description: '最安静' },
+    ],
+  }],
+};
+const ASK_FOLDERS = {
+  kind: 'question',
+  questions: [{
+    question: '这次整理哪些文件夹？',
+    header: '',
+    multiSelect: true,
+    options: [
+      { label: '相机导入', description: 'DCIM 里的照片' },
+      { label: '微信图片', description: '' },
+      { label: '截图', description: '桌面上的截图' },
+    ],
+  }],
+};
+const ASK_MOVE = { kind: 'permission', action: 'command', tool: 'Bash', subject: '', preview: 'mkdir -p ~/Pictures/2026-12 && mv ~/Pictures/Inbox/*.jpg ~/Pictures/2026-12/', allowHere: true };
 
 /** Each entry: [status for phase A, status for phase B]; phases flip every `period`. */
 const SCHEDULE = {
@@ -140,7 +193,7 @@ const SCHEDULE = {
   'demo-t4': ['done', 'idle'],
   'demo-t5': ['idle', 'running'],
   'demo-t6': ['error', 'error'],
-  'demo-t7': ['running', 'awaiting'],
+  'demo-t7': ['awaiting', 'running'], // three people in the line at the owner's door at first (myoffice.js)
   'demo-t8': ['done', 'done'],
   'demo-t9': ['idle', 'idle'],
   'demo-t10': ['running', 'running'],
@@ -149,6 +202,23 @@ const SCHEDULE = {
   'demo-t13': ['done', 'done'],
   'demo-t14': ['idle', 'idle'],
   'demo-t15': ['done', 'done'],
+  'demo-t16': ['idle', 'idle'],
+};
+
+// The office's little scenes (cues.js), each within the first half minute and again every 40 s:
+// 暗色主题调色板 has waited 12 minutes for you (stands up and waves), 照片按日期归档 34 (the cat lies on
+// its keyboard); 生成颜色对比报告 is done at 8 s (a stretch, confetti), 像素小人走路动画 fails at 10 s
+// (smoke); at 12 s 阿杏 sends 导出图标切图 to design-tokens (and walks it over a file), done at 26 s
+// (the result goes back to 阿杏's desk). The long waits start with the second snapshot, a second
+// in: the first stays as it always was (tests start from it). { status, age } over the schedule
+// while a scene is on.
+const CUE_PERIOD = 40000;
+const WAITED = { 'demo-t3': 12 * MIN, 'demo-s4': 34 * MIN };
+const waited = (id, t) => (t >= 1000 ? WAITED[id] : 0);
+const CUE_TASKS = {
+  'demo-t10': (k) => (k >= 8000 && k < 30000 ? { status: 'done', age: k - 8000 } : null),
+  'demo-t1': (k) => (k >= 10000 && k < 24000 ? { status: 'error', age: k - 10000 } : null),
+  'demo-t16': (k) => (k < 12000 ? null : k < 26000 ? { status: 'running', age: 3000 } : { status: 'done', age: k - 26000 }),
 };
 
 function flip(t, period, offset = 0) {
@@ -166,7 +236,7 @@ export function demoSnapshot(t, now, lang = 'zh') {
 
 /** Every user-facing text field of a snapshot through `tr` (names, titles, replies, questions). */
 function translate(snap, tr) {
-  const TEXT = new Set(['name', 'description', 'deviceName', 'title', 'summary', 'question', 'replyText', 'text']);
+  const TEXT = new Set(['name', 'description', 'deviceName', 'title', 'summary', 'question', 'replyText', 'text', 'label', 'header']);
   const walk = (v) => {
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === 'object') {
@@ -182,13 +252,18 @@ function translate(snap, tr) {
 function rawSnapshot(t, now) {
   const period = 40000;
   const phaseIdx = Math.floor(t / 9000);
+  const photosWait = !flip(t, period, 9000); // 小满's task 照片按日期归档 waits on the owner
   const companions = BUDDIES.map((b, i) => {
     const base = {
       id: b.id,
       name: b.name,
       description: b.description,
       home: b.remote ? { isSelf: false, online: false, deviceName: b.remote } : { isSelf: true, online: true, deviceName: '这台 Mac' },
-      interactions: [],
+      // Requests of the tasks a buddy sent out are listed on the buddy too, as Cindy does.
+      interactions: i === 1 && photosWait ? [
+        { ref: 'demo-r3', kind: 'question', title: '这次整理哪些文件夹？', detail: ASK_FOLDERS },
+        { ref: 'demo-r4', kind: 'permission', title: 'Bash', detail: ASK_MOVE },
+      ] : [],
       lastReplyAt: now - (i + 2) * 7 * MIN,
     };
     if (b.remote) return { ...base, status: 'offline', activity: { phase: 'unknown' } };
@@ -207,7 +282,7 @@ function rawSnapshot(t, now) {
         ...base,
         status: 'awaiting',
         activity: { phase: 'needs-interaction', summary: '等你选方案', startedAt: now - 15 * MIN, lastActivityAt: now - 20000 },
-        interactions: [{ ref: 'demo-r1', kind: 'question', title: '首页用哪一套配色？' }],
+        interactions: [{ ref: 'demo-r1', kind: 'question', title: '首页用哪一套配色？', detail: ASK_COLOURS }],
       };
     }
     if (i === 1) {
@@ -233,8 +308,9 @@ function rawSnapshot(t, now) {
     name: p.name,
     state: 'ok',
     tasks: p.tasks.map((task, ti) => {
-      const s = SCHEDULE[task.id][flip(t, period, (pi * 3 + ti) * 7000)];
-      const age = task.quietAge || (s === 'idle' ? (ti + 1) * 25 * MIN : s === 'done' ? (ti + 1) * 3 * MIN : s === 'awaiting' || s === 'error' ? (ti + 2) * MIN : (ti + 1) * 20000);
+      const cue = CUE_TASKS[task.id] ? CUE_TASKS[task.id](t % CUE_PERIOD) : null;
+      const s = cue ? cue.status : SCHEDULE[task.id][flip(t, period, (pi * 3 + ti) * 7000)];
+      const age = cue ? cue.age : s === 'awaiting' && waited(task.id, t) ? waited(task.id, t) : task.quietAge || (s === 'idle' ? (ti + 1) * 25 * MIN : s === 'done' ? (ti + 1) * 3 * MIN : s === 'awaiting' || s === 'error' ? (ti + 2) * MIN : (ti + 1) * 20000);
       const out = { id: task.id, title: task.title, agentKind: ti % 2 ? 'codex' : 'cc', archived: false, status: s, lastActivityAt: now - age };
       const extra = TASK_EXTRA[task.id] || {};
       if (extra.companionId) out.companionId = extra.companionId;
@@ -250,7 +326,7 @@ function rawSnapshot(t, now) {
     { id: 'demo-s1', title: '帮我写博客草稿', phase: flip(t, period, 5000) ? 'finished' : 'running', agentKind: 'cc', lastActivityAt: now - MIN, replyText: '博客草稿写好了：像素小人怎么走路，配了三张动图。' },
     { id: 'demo-s2', title: '翻译产品说明', phase: 'idle', agentKind: 'codex', lastActivityAt: now - 50 * MIN },
     { id: 'demo-s3', title: '整理读书笔记', phase: 'running', kind: 'dialogue', companionId: 'demo-buddy-apricot', lastActivityAt: now - 5000 },
-    { id: 'demo-s4', title: '照片按日期归档', phase: flip(t, period, 9000) ? 'running' : 'waiting-permission', kind: 'dialogue', companionId: 'demo-buddy-xiaoman', lastActivityAt: now - 3 * MIN, interactions: [{ ref: null, kind: 'permission', title: 'Write' }] },
+    { id: 'demo-s4', title: '照片按日期归档', phase: photosWait ? 'waiting-permission' : 'running', kind: 'dialogue', companionId: 'demo-buddy-xiaoman', lastActivityAt: now - (photosWait ? waited('demo-s4', t) || 3 * MIN : 3 * MIN), interactions: [{ ref: null, kind: 'question', title: '这次整理哪些文件夹？' }, { ref: null, kind: 'permission', title: 'Bash' }] },
     // A buddy's IM group chat: listed on 豆豆 (not drawn as another person); finished, so 豆豆
     // can still rest in the lounge.
     { id: 'demo-s7', title: '家庭群：周末聚餐提醒', phase: 'finished', kind: 'companionSide', companionId: 'demo-buddy-doudou', lastActivityAt: now - 8 * MIN, replyText: '已在群里提醒大家周六中午聚餐。' },
@@ -267,7 +343,7 @@ function rawSnapshot(t, now) {
     v: 1,
     demo: true,
     observedAt: now,
-    companions: { state: 'ok', items: companions },
+    companions: { state: 'ok', answer: true, items: companions },
     projects: { state: 'ok', items: projects },
     sessions: { state: 'ok', items: sessions },
   };

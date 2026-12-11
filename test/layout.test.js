@@ -127,30 +127,61 @@ test('the signature ignores member order (urgency re-sorts members all the time)
   assert.notEqual(layoutSignature(a, 40), layoutSignature(c, 40));
 });
 
-test('the building is as tall as what is in it: no lobby in tall windows, just a short entrance', () => {
+// Owner, 2026-12-10: 「不管有多少会话，办公室的高度都要从上面到下面铺满，现在下面是空白的看着怪怪的」. Before, the
+// building was only as tall as what was in it and a taller window showed the page below.
+test('the building reaches the bottom of the window: shorter, it is stretched with open floor above a short entrance', () => {
   const teams = [
     { id: 'companion:a', kind: 'companion', title: 'A', companionId: 'a', seed: 1, members: ['companion:a'], overflow: 0 },
     { id: 'companion:b', kind: 'companion', title: 'B', companionId: 'b', seed: 2, members: ['companion:b'], overflow: 0 },
     { id: 'project:/p', kind: 'project', title: 'p', seed: 3, members: ['task:1'], overflow: 0 },
   ];
-  for (const width of [16, 18, 26, 30, 45, 60]) {
-    const plain = buildLayout(teams, width, new Map());
-    const tall = buildLayout(teams, width, new Map(), { minH: plain.h + 12 });
-    assert.equal(tall.h, plain.h, `a taller window changes nothing (width ${width})`);
-    assert.equal(tall.signature, plain.signature);
-    assert.equal(tall.lobby, null);
-    assert.ok(!tall.zones.some((z) => z.kind === 'lobby'));
-    assert.ok(!tall.furniture.some((f) => f.type === 'bench' || f.runner), 'no benches or runner');
-    // By the door (two tiles in the middle of the south wall): a plant either side, one row in
-    // from the open row in front of the door, mirrored around the middle of the building.
-    const plants = tall.furniture.filter((f) => f.entrancePlant).sort((a, b) => a.x - b.x);
-    assert.equal(plants.length, 2, `two entrance plants (width ${width})`);
-    for (const f of plants) assert.equal(f.y, tall.h - 3);
-    assert.equal(tall.door.w, 2);
-    assert.equal(tall.door.x * 2 + 2, tall.w, `door in the middle (width ${width})`);
-    assert.equal(plants[0].x + plants[1].x + 1, tall.w, `plants mirrored (width ${width})`);
-    assert.equal(plants[0].x, tall.door.x - 2);
-    reachableAll(tall);
+  for (const style of ['open', 'rooms']) {
+    for (const width of [16, 18, 26, 30, 45, 60]) {
+      const what = `${style}, width ${width}`;
+      const plain = buildLayout(teams, width, new Map(), { style });
+      assert.equal(plain.h, plain.baseH);
+      // A window no taller than what is in it changes nothing.
+      const same = buildLayout(teams, width, new Map(), { style, minHeight: plain.h - 3 });
+      assert.equal(same.h, plain.h, what);
+      assert.equal(same.signature, plain.signature, what);
+      // A taller one: the building goes down to it, the same blocks where they were.
+      const tall = buildLayout(teams, width, new Map(), { style, minHeight: plain.h + 12 });
+      assert.equal(tall.h, plain.h + 12, what);
+      assert.equal(tall.baseH, plain.h, what);
+      assert.notEqual(tall.signature, plain.signature, `a stretched building is rebuilt when the window's height changes (${what})`);
+      assert.deepEqual(tall.zones.map((z) => [z.kind, z.x, z.y, z.w, z.h]), plain.zones.map((z) => [z.kind, z.x, z.y, z.w, z.h]), what);
+      assert.deepEqual([...tall.desks.values()].map((d) => d.seat), [...plain.desks.values()].map((d) => d.seat), what);
+      assert.equal(tall.lobby, null);
+      assert.ok(!tall.zones.some((z) => z.kind === 'lobby'));
+      assert.ok(!tall.furniture.some((f) => f.type === 'bench' || f.runner), 'no benches or runner');
+      // The outer walls go all the way down; the rows over are open floor, with a tall plant
+      // against each side wall every few rows.
+      assert.ok(tall.walls.some((w) => w.bottom && w.outer && w.y === tall.h - 1), what);
+      const extra = tall.furniture.filter((f) => f.stretchPlant);
+      assert.ok(extra.length >= 2, `plants along the walls (${what})`);
+      for (const f of extra) {
+        assert.ok(f.x === 1 || f.x === tall.w - 2, `against a side wall (${what})`);
+        assert.ok(f.y >= plain.h - 1 && f.y <= tall.h - 5, `in the added floor, clear of the entrance (${what})`);
+      }
+      for (let y = plain.h - 2; y < tall.h - 3; y++) {
+        for (let x = 1; x < tall.w - 1; x++) {
+          if (extra.some((f) => f.x === x && f.y === y)) continue;
+          assert.notEqual(tall.grid.get(x, y), TILE_BLOCKED, `floor at ${x},${y} (${what})`);
+        }
+      }
+      assert.ok(!buildLayout(teams, width, new Map(), { style, minHeight: plain.h + 3 }).furniture.some((f) => f.stretchPlant), `a few rows more: no plants (${what})`);
+      // By the door (two tiles in the middle of the south wall): a plant either side, one row in
+      // from the open row in front of the door, mirrored around the middle of the building.
+      const plants = tall.furniture.filter((f) => f.entrancePlant).sort((a, b) => a.x - b.x);
+      assert.equal(plants.length, 2, `two entrance plants (${what})`);
+      for (const f of plants) assert.equal(f.y, tall.h - 3);
+      assert.equal(tall.door.y, tall.h - 1);
+      assert.equal(tall.door.w, 2);
+      assert.equal(tall.door.x * 2 + 2, tall.w, `door in the middle (${what})`);
+      assert.equal(plants[0].x + plants[1].x + 1, tall.w, `plants mirrored (${what})`);
+      assert.equal(plants[0].x, tall.door.x - 2);
+      reachableAll(tall);
+    }
   }
 });
 

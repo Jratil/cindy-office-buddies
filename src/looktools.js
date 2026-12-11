@@ -268,6 +268,7 @@ export async function runLookTool(tool, args, deps) {
   const releaseUnshared = async (old, prevs, key) => {
     if (old && !Object.entries(prevs).some(([k, h]) => k !== key && h === old)) await deps.release(old).catch(() => {});
   };
+  if (tool === 'set_look' && a.save_only === true && (a.restore === true || (typeof a.look === 'string' && a.look.trim()))) return fail('INVALID_ARGS', t('custom_tool_keepNeedsPicture'));
   if (tool === 'set_look' && a.restore === true) {
     const r = await deps.saveLook(target.key, null);
     if (!r || !r.ok) return fail('SAVE_FAILED', t('custom_saveFailed'));
@@ -340,8 +341,12 @@ export async function runLookTool(tool, args, deps) {
   }
   const obj = await encodeLook(res.frames, res.kind, { outlined: res.outlined });
   if (!obj) return fail('SAVE_FAILED', t('custom_saveFailed'));
-  // Kept in the owner's library and put on: under the name given; else a drawing already there keeps
-  // its name, and a new one is called "My look N", as the window calls it.
+  // save_only (owner, 2026-12-10: 「生成形象后，现在只有换上或者取消的功能，要加个只保存到形象库的功能」):
+  // the picture goes into the library and nobody puts it on.
+  const keepOnly = a.save_only === true;
+  // Kept in the owner's library (and put on): under the name given; else a drawing already there
+  // keeps its name, and a new one is called "My look N", as the window calls it. Kept only, a
+  // drawing there without a name gets one too, to be put on by later.
   let name = typeof a.name === 'string' ? a.name.trim().slice(0, 40) : '';
   let shown = name;
   if (!name) {
@@ -349,7 +354,14 @@ export async function runLookTool(tool, args, deps) {
     const id = libraryId(obj);
     const same = Object.values(lib).find((e) => e && typeof e === 'object' && libraryId(withoutMeta(e)) === id);
     if (same) shown = typeof same.n === 'string' ? same.n : '';
-    else name = shown = nextLookName(lib, t);
+    if (!shown && (!same || keepOnly)) name = shown = nextLookName(lib, t);
+  }
+  if (keepOnly) {
+    const kept = await deps.keepLook({ look: obj, name });
+    if (!kept || !kept.ok) return failed(kept);
+    deps.notify();
+    const note = t(kept.kept ? 'custom_tool_kept' : 'custom_tool_keptSame', { look: shown });
+    return { ok: true, result: await preview(res.frames, res.outlined, { target: who, saved: true, worn: false, look: shown, kind: res.kind, warnings, note }, CHECK_KEY) };
   }
   const saved = await deps.saveLook(target.key, { look: obj, name });
   if (!saved || !saved.ok) return failed(saved);

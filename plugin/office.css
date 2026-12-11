@@ -304,6 +304,17 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .sp-fields ul { margin: 0; padding-left: 16px; }
 .sp-reply { white-space: pre-wrap; max-height: 9em; overflow: auto; }
 .sp-error-text { color: var(--co-error); }
+/* The whiteboard's panel (今日小结): people listed by name, each a button that goes to them. */
+.sp-picks { padding-left: 14px; }
+.sp-picks li + li { margin-top: 2px; }
+.sp-pick {
+  color: var(--co-text); font-weight: 500; text-align: left;
+  text-decoration: underline; text-decoration-color: var(--co-line); text-underline-offset: 2px;
+}
+.sp-pick:hover { text-decoration-color: currentColor; }
+.sp-pick:focus-visible { border-radius: 4px; }
+.sp-none { color: var(--co-text-3); }
+.sp-how { color: var(--co-text-3); }
 .sp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .primary {
   height: 32px; padding: 0 20px; border-radius: 9999px;
@@ -323,6 +334,47 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .secondary.is-small { height: 26px; padding: 0 12px; font-size: 12px; }
 .sp-hint { margin: 0; color: var(--co-text-3); font-size: 11px; }
 .sp-error { margin: 0; color: var(--co-error); font-size: 12px; }
+/* What a buddy waits on, answered in the side panel (answers.js): one card per request. */
+.sp-asks { display: flex; flex-direction: column; gap: 8px; }
+.sp-asks-title { margin: 0; font-size: 12px; font-weight: 500; color: var(--co-text-2); }
+.sp-asks-note { margin: 0; color: var(--co-text-2); font-size: 12px; }
+#spAskList { display: flex; flex-direction: column; gap: 8px; }
+.ask {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--co-wait) 45%, var(--co-line));
+  background: color-mix(in srgb, var(--co-wait) 7%, var(--co-paper));
+}
+.ask.is-done { border-color: color-mix(in srgb, var(--co-done) 40%, var(--co-line)); background: color-mix(in srgb, var(--co-done) 6%, var(--co-paper)); }
+.ask:focus-visible { outline: 2px solid var(--co-focus); outline-offset: 2px; }
+.ask-kind { color: var(--co-text-3); font-size: 11px; overflow-wrap: anywhere; }
+.ask-q { margin: 0; color: var(--co-text); font-weight: 500; overflow-wrap: anywhere; }
+.ask-tag { display: inline-block; margin-right: 6px; padding: 0 7px; border-radius: 9999px; background: var(--co-chip); color: var(--co-text-2); font-size: 11px; font-weight: 400; vertical-align: 1px; }
+.ask-multi { color: var(--co-text-3); font-size: 11px; font-weight: 400; white-space: nowrap; }
+.ask-opts { display: flex; flex-direction: column; gap: 6px; }
+.ask-opt {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-height: 32px;
+  padding: 6px 12px; border-radius: 10px; text-align: left;
+  border: 1px solid var(--co-line); background: var(--co-paper); color: var(--co-text);
+  transition: background var(--co-fast) var(--co-ease), border-color var(--co-fast) var(--co-ease);
+}
+.ask-opt:hover:not(:disabled) { background: color-mix(in srgb, var(--co-paper) 88%, var(--co-text) 6%); border-color: color-mix(in srgb, var(--co-text) 22%, var(--co-line)); }
+.ask-opt[aria-pressed="true"] { border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 10%, var(--co-paper)); }
+.ask-opt[aria-pressed="true"] .ask-opt-label::before { content: "✓ "; color: var(--co-run); }
+.ask-opt:disabled { opacity: 0.55; cursor: default; }
+.ask-opt-label { font-weight: 500; overflow-wrap: anywhere; }
+.ask-opt-desc { color: var(--co-text-2); font-size: 12px; overflow-wrap: anywhere; }
+.ask-preview {
+  margin: 0; max-height: 7.5em; overflow: auto; padding: 6px 8px; border-radius: 8px;
+  background: var(--co-chip); color: var(--co-text); white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.ask-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask-btns .primary:disabled, .ask-btns .secondary:disabled { opacity: 0.45; }
+.ask-hint { margin: 0; color: var(--co-text-3); font-size: 11px; }
+.ask-status { margin: 0; font-size: 12px; color: var(--co-text-2); }
+.ask-status.is-error { color: var(--co-error); }
+.ask-status.is-done { color: var(--co-text); }
+.ask-status.is-done::before { content: "✓ "; color: var(--co-done); font-weight: 700; }
 
 /* ── Custom look window (换形象): a dialog over the whole page, drawn like the side panel ── */
 .look-layer {
@@ -523,6 +575,21 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .gallery-err { margin: 0; color: var(--co-error); }
 .gallery-item .look-lib-ask { margin-top: 2px; padding: 8px 10px; }
 
+/* The group photo (More): the picture as large as the window allows, sharp (pixelated), never
+   taller than most of the window; in the full page a click on it opens Cindy's viewer. */
+.look.photo { width: min(920px, 100%); }
+.photo-body { gap: 12px; }
+.photo-frame {
+  display: flex; justify-content: center; align-items: center; min-height: 120px;
+  border-radius: 10px; border: 1px solid var(--co-line); background: var(--co-chip); overflow: hidden;
+}
+.photo-frame[href] { cursor: zoom-in; }
+.photo-frame img { display: block; max-width: 100%; max-height: min(62vh, 640px); width: auto; height: auto; image-rendering: pixelated; }
+.photo-state { margin: 0; color: var(--co-text-2); font-size: 12px; }
+.photo-state.is-error { color: var(--co-error); }
+.photo-open { display: inline-flex; align-items: center; text-decoration: none; }
+.photo-open[hidden] { display: none; }
+
 /* A name for an uploaded look before it goes into the library (optional: "My look N" otherwise). */
 .look-name { display: grid; gap: 6px; max-width: 360px; }
 .look-name .look-label { margin-bottom: 0; }
@@ -534,6 +601,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .look-name-input:focus-visible { outline-offset: 1px; border-radius: 12px; }
 .look-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px 14px; border-top: 1px solid var(--co-line); }
 .look-save-msg { flex: 1 0 100%; margin: 0; color: var(--co-error); font-size: 12px; }
+.look-save-msg.is-ok { color: var(--co-text-2); }
 .look-restore { color: var(--co-text-2); }
 .look-foot-buttons { margin-left: auto; display: flex; gap: 8px; }
 /* A stand-in field for copying when the clipboard API is refused (selectable, never seen). */

@@ -5,7 +5,7 @@
 
 import { hashStr } from './util.js';
 import { blockKey } from './arrange.js';
-import { AREA_LOOK } from './model.js';
+import { AREA_LOOK, ME_LOOK } from './model.js';
 import { THREE, ROW_SIZES, MAX_SIDE, slotOf } from './custom.js';
 import { PixelBuffer, parseColor } from './sprites.js';
 import { PRESETS, PRESET_REF } from './lookpresets.js';
@@ -292,7 +292,7 @@ export function libraryTiles(state, key, t, lang, presets = PRESETS) {
  * area always). Keys the office does not know now (a project not shown, a buddy gone) are left out.
  */
 export function lookOwners(keys, model) {
-  const known = new Map([[AREA_LOOK + blockKey({ kind: 'standalone' }), { scope: 'standalone', name: '' }]]);
+  const known = new Map([[AREA_LOOK + blockKey({ kind: 'standalone' }), { scope: 'standalone', name: '' }], [ME_LOOK, { scope: 'me', name: '' }]]); // the owner in their own office: "me"
   for (const team of (model && model.teams) || []) {
     const scope = AREA_SCOPES.get(team.kind);
     if (!scope) continue;

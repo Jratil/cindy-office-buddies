@@ -33,7 +33,8 @@ function deskUp(th, variant) {
   b.rect(42, 41, 3, 4, th.deskLeg);
   workPlace(b, 0, th, variant);
   b.outline(th.outline);
-  return { buf: b, ox: 0, oy: 24 - 45, screen: { x: 14, y: 5, w: 20, h: 12 }, led: { x: 41, y: 36 } };
+  // kb: the middle of the keyboard (where the office cat lies down on it: cues.js).
+  return { buf: b, ox: 0, oy: 24 - 45, screen: { x: 14, y: 5, w: 20, h: 12 }, led: { x: 41, y: 36 }, kb: { x: 23, y: 28 } };
 }
 
 /**
@@ -433,12 +434,12 @@ function smallThing(b, kind, x, by, th, v = 1) {
 
 /** A buddy's place on the buddies' bench: nothing of its own to paint, just where the laptop's light goes. */
 function buddyPlace() {
-  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - BENCH_H + BENCH_DROP, logo: { x: 23, y: 13 } };
+  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - BENCH_H + BENCH_DROP, logo: { x: 23, y: 13 }, kb: { x: 24, y: 26 } }; // kb: in front of the laptop
 }
 
 /** A place at a shared desk: nothing of its own to paint (the bench has it), just where its screen and light go. */
 function sharedPlace() {
-  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - 49, screen: { x: 12, y: 7, w: 24, h: 13 }, led: { x: 41, y: 37 } };
+  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - 49, screen: { x: 12, y: 7, w: 24, h: 13 }, led: { x: 41, y: 37 }, kb: { x: 22, y: 31 } };
 }
 
 /** Companion desk facing down: a wider wooden desk with a laptop seen from behind. */
@@ -471,7 +472,7 @@ function bigDesk(th) {
   b.rect(4, 13, 5, 1, '#d98a4b');
   b.rect(9, 14, 2, 2, th.paper);
   b.outline(th.outline);
-  return { buf: b, ox: 0, oy: 24 - 39, logo: { x: 23, y: 7 } };
+  return { buf: b, ox: 0, oy: 24 - 39, logo: { x: 23, y: 7 }, kb: { x: 24, y: 18 } }; // kb: in front of the laptop
 }
 
 function chairEmpty(th, facing, color) {
@@ -1344,6 +1345,229 @@ export function paintWreath(th) {
   return b;
 }
 
+// ── The day's summary board (owner, 2026-12-10: 「在休息区立一块白板」) ─────────────────────────
+
+/**
+ * A whiteboard on a wheeled stand, four tiles wide and two rows deep (layout.js): an aluminium frame
+ * round a white face, a marker tray under it, short legs on wheels. The writing (render.js) goes in
+ * `face`; a magnet and a sticky note keep to the corners out of its way.
+ */
+function summaryBoard(th) {
+  const W = 96;
+  const H = 72;
+  const b = new PixelBuffer(W, H);
+  const frame = th.night ? '#9ea4ae' : '#c9ced6';
+  const face = th.night ? '#d9dce3' : '#fbfbf8';
+  const metal = th.night ? '#5d636d' : '#8a919c';
+  // Legs (two posts), a bar between them, feet on wheels.
+  for (const lx of [12, 80]) {
+    b.rect(lx, 56, 4, 11, metal);
+    b.rect(lx, 56, 1, 11, li(metal, 0.3));
+    b.rect(lx - 6, 66, 16, 3, metal);
+    b.rect(lx - 6, 66, 16, 1, li(metal, 0.25));
+    b.rect(lx - 6, 69, 3, 3, th.outline);
+    b.rect(lx + 7, 69, 3, 3, th.outline);
+  }
+  b.rect(16, 60, 64, 2, sh(metal, 0.1));
+  // The board: frame, face, a soft shine across the top of the face.
+  b.rect(1, 0, W - 2, 55, frame);
+  b.rect(1, 0, W - 2, 1, li(frame, 0.5));
+  b.rect(W - 3, 1, 2, 54, sh(frame, 0.15));
+  b.rect(1, 54, W - 2, 1, sh(frame, 0.2));
+  b.rect(3, 3, W - 6, 50, face);
+  b.rect(3, 3, W - 6, 1, sh(face, 0.06));
+  b.rect(5, 5, 30, 1, li(face, 0.6));
+  // Marker tray with three markers and an eraser.
+  b.rect(6, 55, W - 12, 3, frame);
+  b.rect(6, 55, W - 12, 1, li(frame, 0.4));
+  for (const [mx, c] of [[14, '#3f6fd1'], [22, '#d23f45'], [30, '#2f3138']]) {
+    b.rect(mx, 53, 6, 2, c);
+    b.px(mx + 5, 53, li(c, 0.5));
+  }
+  b.rect(66, 52, 12, 3, '#2f3138');
+  b.rect(66, 52, 12, 1, '#e9e4da');
+  // A red magnet top left, a sticky note in the top right corner.
+  b.rect(5, 4, 3, 3, '#d23f45');
+  b.px(5, 4, li('#d23f45', 0.5));
+  b.rect(W - 12, 4, 7, 7, '#f2d36b');
+  b.rect(W - 12, 10, 7, 1, sh('#f2d36b', 0.15));
+  b.rect(W - 11, 6, 4, 1, sh('#f2d36b', 0.35));
+  b.rect(W - 11, 8, 3, 1, sh('#f2d36b', 0.35));
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: 48 - H, face: { x: 3, y: 3, w: W - 6, h: 50 }, note: { x: W - 12, w: 7 } };
+}
+
+// ── Spring Festival (owner, 2026-12-10: 「红灯笼、福字、春联、年货，每人一条红围巾」) ──────────────
+
+const LANTERN_RED = '#d4252f';
+const FESTIVE_GOLD = '#f2c14e';
+
+/**
+ * The New Year table, where the big tree stands in December (the lounge's corner, two by two): a
+ * low lacquered table under a red runner with a round candy box (攒盒), a plate of mandarins piled
+ * up and a fan of red envelopes.
+ */
+function newYearTable(th) {
+  const b = new PixelBuffer(48, 50);
+  const lacquer = th.night ? '#5e2a24' : '#7d3328';
+  const runner = th.night ? '#a8242c' : LANTERN_RED;
+  const gold = th.night ? '#d9a93f' : FESTIVE_GOLD;
+  const red = th.night ? '#b3222b' : '#c8202c';
+  // Table: top (seen from above), front apron, legs.
+  b.rect(3, 22, 42, 14, lacquer);
+  b.rect(3, 22, 42, 1, li(lacquer, 0.3));
+  b.rect(3, 36, 42, 5, sh(lacquer, 0.2));
+  for (const lx of [5, 40]) b.rect(lx, 41, 3, 8, sh(lacquer, 0.3));
+  // The runner across the top and down the front, a gold hem with tassels.
+  b.rect(14, 22, 20, 14, runner);
+  b.rect(14, 36, 20, 7, runner);
+  b.rect(14, 42, 20, 1, gold);
+  for (const tx of [15, 19, 23, 27, 31]) b.px(tx, 43, gold);
+  b.rect(14, 22, 1, 21, li(runner, 0.2));
+  // Candy box (攒盒), lid off: a round red lacquer box with a gold rim, its side below, sweets inside.
+  const ellipse = (cx, cy, rx, ry, c) => {
+    for (let y = -ry; y <= ry; y++) {
+      const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - (y * y) / (ry * ry + 0.5))));
+      b.rect(cx - half, cy + y, half * 2 + 1, 1, c);
+    }
+  };
+  b.rect(4, 26, 17, 4, sh(red, 0.25));
+  b.rect(4, 29, 17, 1, gold);
+  ellipse(12, 25, 8, 4, gold);
+  ellipse(12, 25, 7, 3, sh(red, 0.35));
+  for (const [x, y, c] of [[8, 24, '#f2cf4a'], [11, 23, '#5d9c6a'], [14, 24, '#e8607a'], [10, 26, '#f6f3ea'], [15, 26, '#f08a2c'], [7, 26, '#8b6cc0']]) b.rect(x, y, 2, 2, c);
+  // A plate of mandarins piled three, two and one, each with its own shade so they read apart.
+  ellipse(36, 32, 9, 2, th.night ? '#c9ccd4' : '#f3f1ea');
+  const orange = th.night ? '#d9822a' : '#f39a2b';
+  const mandarin = (x, y) => {
+    b.rect(x, y, 5, 5, orange);
+    b.rect(x, y + 4, 5, 1, sh(orange, 0.3));
+    b.rect(x + 4, y, 1, 5, sh(orange, 0.3));
+    b.px(x + 1, y + 1, li(orange, 0.5));
+  };
+  for (const [x, y] of [[29, 27], [34, 27], [39, 27], [31, 23], [36, 23], [34, 19]]) mandarin(x, y);
+  b.rect(36, 17, 2, 2, '#4f9a55');
+  // Red envelopes fanned out on the runner, a gold mark on each.
+  for (const [x, y] of [[18, 31], [21, 32], [24, 33]]) {
+    b.rect(x, y, 5, 7, red);
+    b.rect(x, y, 5, 1, li(red, 0.35));
+    b.px(x + 2, y + 3, gold);
+  }
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: 48 - 50 };
+}
+
+/**
+ * A red lantern (灯笼): a round red body with darker ribs, gold caps, a tassel. `big`: 13 × 22, for the
+ * glass wall, the outer wall and the front door; else 7 × 12, for strings along a room's wall.
+ */
+export function paintLantern(th, big) {
+  const w = big ? 13 : 7;
+  const r = Math.floor(w / 2);
+  const ry = big ? 6 : 3;
+  const h = big ? 22 : 12;
+  const b = new PixelBuffer(w, h);
+  const red = th.night ? '#e0333b' : LANTERN_RED;
+  const gold = FESTIVE_GOLD;
+  const top = big ? 2 : 1;
+  for (let y = 0; y <= ry * 2; y++) {
+    const dy = y - ry;
+    const half = Math.round(r * Math.sqrt(Math.max(0, 1 - (dy * dy) / ((ry + 0.6) * (ry + 0.6)))));
+    if (half <= 0) continue;
+    b.rect(r - half, top + y, half * 2 + 1, 1, red);
+    b.px(r - half, top + y, li(red, 0.25));
+    b.px(r + half, top + y, sh(red, 0.3));
+  }
+  if (big) {
+    for (const x of [r - 3, r, r + 3]) b.rect(x, top + 1, 1, ry * 2 - 1, sh(red, 0.18));
+    b.rect(r - 4, top + 2, 1, 3, li(red, 0.5));
+  } else b.rect(r, top + 1, 1, ry * 2 - 1, sh(red, 0.18));
+  const cap = big ? 5 : 3;
+  b.rect(r - (cap >> 1), top - (big ? 2 : 1), cap, big ? 2 : 1, gold);
+  b.rect(r - (cap >> 1), top + ry * 2 + 1, cap, 1, gold);
+  // The tassel.
+  const ty = top + ry * 2 + 2;
+  b.rect(r, ty, 1, h - ty, gold);
+  if (big) {
+    b.rect(r - 1, ty + 2, 3, h - ty - 2, red);
+    b.rect(r - 1, h - 1, 3, 1, gold);
+  }
+  b.outline(th.outline);
+  return b;
+}
+
+/** The fu sign (福): a red square on its corner with a gold edge, `size` across (odd); the character itself is written by render.js. */
+export function paintFuSign(th, size = 15) {
+  const n = size - (size % 2 ? 0 : 1);
+  const c = (n - 1) / 2;
+  const b = new PixelBuffer(n, n);
+  const red = th.night ? '#c9232c' : LANTERN_RED;
+  for (let y = 0; y < n; y++) {
+    const half = c - Math.abs(y - c);
+    b.rect(c - half, y, half * 2 + 1, 1, FESTIVE_GOLD);
+    if (half >= 1) b.rect(c - half + 1, y, half * 2 - 1, 1, red);
+  }
+  return b;
+}
+
+/**
+ * A round red paper-cut (窗花) for the glass, 19 × 19: a disk with a scalloped rim, a ring of small
+ * holes and a flower cut out in the middle.
+ */
+export function paintPaperCut(th) {
+  const b = new PixelBuffer(19, 19);
+  const red = th.night ? '#c9232c' : '#d8303a';
+  for (let y = 0; y < 19; y++) for (let x = 0; x < 19; x++) {
+    const dx = x - 9;
+    const dy = y - 9;
+    const d = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    if (d > 8.4 + 0.9 * Math.cos(ang * 12)) continue; // the scalloped rim
+    const flower = d < 4.6 && Math.cos(ang * 5) > 0.2 && d > 1.4; // five petals
+    const holes = d > 5.6 && d < 6.9 && Math.cos(ang * 10) > 0.6; // a ring of small holes
+    if (flower || holes) continue;
+    b.px(x, y, red);
+  }
+  return b;
+}
+
+/** A kumquat tree (年桔) in a red pot, by the front door at the Spring Festival. */
+function kumquat(th) {
+  const b = new PixelBuffer(24, 32);
+  const pot = th.night ? '#9e2a2c' : '#c8343a';
+  b.rect(7, 23, 10, 8, pot);
+  b.rect(6, 22, 12, 2, li(pot, 0.2));
+  b.rect(8, 30, 8, 1, sh(pot, 0.3));
+  b.rect(10, 25, 4, 3, FESTIVE_GOLD);
+  b.rect(11, 16, 2, 6, th.woodDark);
+  for (const [cx, cy, r] of [[12, 9, 7], [6, 12, 4], [18, 12, 4]]) {
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) b.px(cx + x, cy + y, y > r / 3 ? th.plantDark : th.plant);
+  }
+  const orange = th.night ? '#e08a2a' : '#f6a12c';
+  for (const [x, y] of [[8, 5], [14, 4], [11, 9], [16, 9], [5, 11], [19, 13], [9, 13], [14, 14]]) {
+    b.rect(x, y, 2, 2, orange);
+    b.px(x, y, li(orange, 0.5));
+  }
+  b.rect(15, 18, 3, 4, '#c8202c'); // a red envelope hung on a branch
+  b.px(16, 19, FESTIVE_GOLD);
+  b.outline(th.outline);
+  return { buf: b, ox: 0, oy: 24 - 32 };
+}
+
+/** A couplet (春联) strip, w × h, red paper with a thin gold edge; its characters (render.js) or, when small, gold marks. */
+export function paintCouplet(th, w, h, marks) {
+  const b = new PixelBuffer(w, h);
+  const red = th.night ? '#c9232c' : LANTERN_RED;
+  b.rect(0, 0, w, h, FESTIVE_GOLD);
+  b.rect(1, 1, w - 2, h - 2, red);
+  if (marks) for (let y = 3; y + 3 <= h - 2; y += 5) {
+    b.rect(Math.floor(w / 2) - 1, y, 3, 1, '#2a1a12');
+    b.rect(Math.floor(w / 2), y + 1, 1, 2, '#2a1a12');
+  }
+  b.outline(th.outline);
+  return b;
+}
+
 /**
  * Paint a furniture item. Returns { buf, ox, oy, ...anchors } or null for flat items drawn in
  * the background layer (carpets, rugs, floors, doors, wall art).
@@ -1448,6 +1672,12 @@ export function paintFurniture(f, th) {
       return poinsettia(th);
     case 'presents':
       return presents(th);
+    case 'summaryBoard':
+      return summaryBoard(th);
+    case 'newYearTable':
+      return newYearTable(th);
+    case 'kumquat':
+      return kumquat(th);
     default:
       return null;
   }

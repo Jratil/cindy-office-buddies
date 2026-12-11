@@ -447,7 +447,7 @@ test("an uploaded look is kept under the name typed and shows in the window's li
   assert.equal(saved.ok, true);
   assert.ok(saved.ref.startsWith(LIBRARY_REF), saved.ref);
   const back = looksFromStore(await readKv(kv.fetchFn));
-  assert.deepEqual(libraryTiles(back, 'bot_1_aaaaaa', en, 'en').map((x) => [x.ref, x.name, x.current]), [[PRESET_REF + 'raincoat', 'Raincoat girl', false], [saved.ref, 'Bean', true]]);
+  assert.deepEqual(libraryTiles(back, 'bot_1_aaaaaa', en, 'en').map((x) => [x.ref, x.name, x.current]), [...PRESETS.map((p) => [PRESET_REF + p.id, p.names.en, false]), [saved.ref, 'Bean', true]]);
   // Every look key the office hands out takes a look by reference: a preset, or one of the owner's.
   const { model } = demoOffice('en');
   const keys = [...new Set([...model.entities.values()].map((e) => e.lookKey))];
@@ -457,12 +457,12 @@ test("an uploaded look is kept under the name typed and shows in the window's li
   assert.equal(now.assign['area:standalone'], saved.ref);
   assert.equal(now.assign['demo-buddy-apricot'], PRESET_REF + 'raincoat');
   assert.equal(now.assign.bot_1_aaaaaa, saved.ref, 'the buddy it was saved for still wears it');
-  assert.deepEqual(libraryTiles(now, 'demo-buddy-apricot', en, 'en').map((x) => [x.name, x.current, x.users.length]), [['Raincoat girl', true, keys.length - 1], ['Bean', false, 2]]);
+  assert.deepEqual(libraryTiles(now, 'demo-buddy-apricot', en, 'en').map((x) => [x.name, x.current, x.users.length]), [['Raincoat girl', true, keys.length - 1], ...PRESETS.slice(1).map((p) => [p.names.en, false, 0]), ['Bean', false, 2]]);
 });
 
 // ── The look library ────────────────────────────────────────────────────────────────────────
 
-test("the library: the looks that come with the plugin first (雨衣女孩, named in the interface language), then the owner's own, newest first; one without a name is Untitled", () => {
+test("the library: the looks that come with the plugin first (雨衣女孩, then the buddies' own, named in the interface language), then the owner's own, newest first; one without a name is Untitled", () => {
   const library = {
     old: { k: 'three', n: 'Old cat', t: 20400 },
     b: { k: 'three', n: ' New cat ', t: 20431 },
@@ -470,13 +470,16 @@ test("the library: the looks that come with the plugin first (雨衣女孩, name
     noDay: { k: 'three', n: 'Undated' },
   };
   const tiles = libraryTiles({ assign: {}, library }, 'bot_1', en, 'en');
-  assert.deepEqual(tiles.map((x) => x.ref), [PRESET_REF + 'raincoat', LIBRARY_REF + 'c', LIBRARY_REF + 'b', LIBRARY_REF + 'old', LIBRARY_REF + 'noDay']);
-  assert.deepEqual(tiles.map((x) => x.id), ['raincoat', 'c', 'b', 'old', 'noDay']);
-  assert.deepEqual(tiles.map((x) => x.name), ['Raincoat girl', 'Untitled', 'New cat', 'Old cat', 'Undated']);
-  assert.deepEqual(tiles.map((x) => x.kind), ['full', 'full', 'three', 'three', 'three']);
-  assert.deepEqual(tiles.map((x) => x.preset), [true, false, false, false, false]);
-  assert.deepEqual(tiles.map((x) => x.named), [true, false, true, true, true]);
-  assert.deepEqual(libraryTiles({ assign: {}, library }, 'bot_1', zh, 'zh-CN').map((x) => x.name), ['雨衣女孩', '未命名', 'New cat', 'Old cat', 'Undated']);
+  const built = PRESETS.length;
+  assert.ok(built >= 7 && PRESETS[0].id === 'raincoat');
+  assert.deepEqual(tiles.map((x) => x.ref), [...PRESETS.map((p) => PRESET_REF + p.id), LIBRARY_REF + 'c', LIBRARY_REF + 'b', LIBRARY_REF + 'old', LIBRARY_REF + 'noDay']);
+  assert.deepEqual(tiles.map((x) => x.id), [...PRESETS.map((p) => p.id), 'c', 'b', 'old', 'noDay']);
+  assert.deepEqual(tiles.map((x) => x.name), ['Raincoat girl', 'Headphones', 'Bun and glasses', 'Blonde with scarf', 'Long dark hair', 'Red with glasses', 'White cap', 'Untitled', 'New cat', 'Old cat', 'Undated']);
+  assert.deepEqual(tiles.map((x) => x.kind), [...PRESETS.map(() => 'full'), 'full', 'three', 'three', 'three']);
+  assert.deepEqual(tiles.map((x) => x.preset), [...PRESETS.map(() => true), false, false, false, false]);
+  assert.deepEqual(tiles.map((x) => x.named), [...PRESETS.map(() => true), false, true, true, true]);
+  assert.deepEqual(libraryTiles({ assign: {}, library }, 'bot_1', zh, 'zh-CN').map((x) => x.name), ['雨衣女孩', '蓝衣耳机', '丸子头眼镜', '金发围巾', '紫衣长发', '红衣眼镜', '白帽青衣', '未命名', 'New cat', 'Old cat', 'Undated']);
+  assert.equal(tiles.slice(built).length, 4);
   // Nothing kept (or nothing readable): the presets alone.
   for (const state of [{}, null, { assign: 'x', library: [1] }]) assert.deepEqual(libraryTiles(state, 'bot_1', en, 'en').map((x) => x.ref), PRESETS.map((p) => PRESET_REF + p.id));
 });
@@ -509,8 +512,8 @@ test("a look left without a name is My look N, the first N no look has; a name a
   const long = '形'.repeat(LOOK_NAME_MAX);
   const saved = await saveLook('bot_1', { look, name: long + '多' }, kv);
   const back = looksFromStore(await readKv(kv.fetchFn));
-  assert.equal(libraryTiles(back, 'bot_1', zh, 'zh-CN')[1].name, long);
-  assert.equal(libraryTiles(back, 'bot_1', zh, 'zh-CN')[1].named, true);
+  assert.equal(libraryTiles(back, 'bot_1', zh, 'zh-CN')[PRESETS.length].name, long);
+  assert.equal(libraryTiles(back, 'bot_1', zh, 'zh-CN')[PRESETS.length].named, true);
   assert.ok(saved.ok);
 });
 
@@ -556,7 +559,7 @@ test('the look library says who wears each look, by the names the office uses, o
   const library = { a: { k: 'three', n: 'Cat', t: 1 }, b: { k: 'full', n: 'Fox', t: 2 } };
   const assign = { 'demo-buddy-apricot': LIBRARY_REF + 'a', [project]: LIBRARY_REF + 'a', 'area:standalone': PRESET_REF + 'raincoat' };
   const rows = libraryTiles({ assign, library }, null, en, 'en').map((x) => [x.name, x.current, ownerNames(x.users, model, en, 'en') || en('custom_lib_unused')]);
-  assert.deepEqual(rows, [['Raincoat girl', false, 'standalone conversations'], ['Fox', false, 'Not in use'], ['Cat', false, 'Apricot and the office-buddies project']]);
+  assert.deepEqual(rows, [['Raincoat girl', false, 'standalone conversations'], ...PRESETS.slice(1).map((p) => [p.names.en, false, 'Not in use']), ['Fox', false, 'Not in use'], ['Cat', false, 'Apricot and the office-buddies project']]);
 });
 
 test('the message for Cindy names whom the look is for as the chat tools find them, and asks to see it before it is put on', () => {
@@ -598,7 +601,7 @@ test('deleting from the library is refused while the look is worn (the store say
   assert.equal((await saveLook('demo-buddy-apricot', { ref: PRESET_REF + 'raincoat' }, kv)).ok, true);
   const yes = await deleteLibraryLook(id, kv);
   assert.equal(yes.ok, true);
-  assert.deepEqual(libraryTiles(yes, 'demo-buddy-apricot', en, 'en').map((x) => [x.ref, x.current]), [[PRESET_REF + 'raincoat', true]]);
+  assert.deepEqual(libraryTiles(yes, 'demo-buddy-apricot', en, 'en').map((x) => [x.ref, x.current]), PRESETS.map((p) => [PRESET_REF + p.id, p.id === 'raincoat']));
   assert.deepEqual(looksFromStore(await readKv(kv.fetchFn)).library, {});
 });
 

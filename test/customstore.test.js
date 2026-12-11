@@ -4,7 +4,7 @@ import zlib from 'node:zlib';
 import { paintCharacter, PixelBuffer, CHAR_W, CHAR_H } from '../src/sprites.js';
 import { lookFor, THEMES } from '../src/palette.js';
 import { SLOTS, SLOT_COUNT, ROW_SIZES, THREE, frameFor, convertPicture } from '../src/custom.js';
-import { LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, looksFromStore, resolveLook, saveLook, deleteLibraryLook, renameLibraryLook } from '../src/customstore.js';
+import { LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, looksFromStore, resolveLook, saveLook, keepLook, deleteLibraryLook, renameLibraryLook } from '../src/customstore.js';
 import { PRESET_REF, presetById } from '../src/lookpresets.js';
 import { OriginStore, ORIGIN_MAX } from '../src/origins.js';
 import { updateKv } from '../src/kvstore.js';
@@ -324,6 +324,35 @@ test('a look saved goes into the library once: the same pictures again (on anyon
   assert.deepEqual(Object.keys(b.library), [idA, libraryId(B)]);
   assert.deepEqual(b.library[libraryId(B)], { ...B, t: DAY }, 'no name given: none kept');
   assert.equal(puts(kv), 6);
+});
+
+// Owner, 2026-12-10: 「生成形象后，现在只有换上或者取消的功能，要加个只保存到形象库的功能」.
+test('keepLook: a look goes into the library and nobody puts it on; the same pictures again are that look (a name given renames it); a bad input or no room changes nothing', async () => {
+  const { obj: A } = await realLook(12345);
+  const { obj: B } = await realLook(777);
+  const idA = libraryId(A);
+  const kv = fakeKv({ looks: { bot1: 'preset:raincoat' }, style: 'open' });
+  const o = { fetchFn: kv.fetchFn, now: NOW };
+  const first = await keepLook({ look: A, name: ' 小橘 ' }, o);
+  assert.deepEqual(first, { ok: true, ref: u(idA), kept: true, assign: { bot1: 'preset:raincoat' }, library: { [idA]: { ...A, n: '小橘', t: DAY } } });
+  assert.deepEqual(kv.get(), { looks: { bot1: 'preset:raincoat' }, style: 'open', lookLibrary: first.library }, 'who wears what, and the rest of /kv, as they were');
+  // Again, days later, without a name: the same look, its name and day kept; with one, renamed.
+  const again = await keepLook({ look: stored(A) }, { fetchFn: kv.fetchFn, now: NOW + 3 * DAY_MS });
+  assert.deepEqual([again.ref, again.kept, again.library[idA].n, again.library[idA].t], [u(idA), false, '小橘', DAY]);
+  assert.equal((await keepLook({ look: A, name: 'Fox' }, o)).library[idA].n, 'Fox');
+  // It can be put on later by its ref.
+  assert.equal((await saveLook('bot2', { ref: u(idA) }, o)).assign.bot2, u(idA));
+  // Only a look: a ref, nothing, or a bad look is refused before /kv is read.
+  const before = kv.log.length;
+  for (const bad of [{ ref: u(idA) }, null, {}, { look: { v: 1 } }, { look: A, ref: u(idA) }, 'x']) assert.deepEqual(await keepLook(bad, o), { ok: false, code: 'look' }, JSON.stringify(bad));
+  assert.equal(kv.log.length, before, '/kv untouched');
+  // No room: the numbers, and nothing written.
+  const big = fakeKv({ lookLibrary: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`L${i}`, { ...A, n: 'x'.repeat(40) }])) });
+  const full = await keepLook({ look: B }, { fetchFn: big.fetchFn, now: NOW });
+  assert.equal(full.ok, false);
+  assert.equal(full.code, 'budget');
+  assert.ok(full.need > 0 && full.budget === LOOKS_BUDGET);
+  assert.ok(!Object.keys(big.get().lookLibrary || {}).includes(libraryId(B)));
 });
 
 test('a look of the library or one that comes with the plugin is put on by its ref; 雨衣女孩 takes no room', async () => {

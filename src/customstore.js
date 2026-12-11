@@ -511,6 +511,37 @@ export async function saveLook(targetKey, input, { fetchFn, locks = null, now } 
 }
 
 /**
+ * Keep a look in the library without putting it on anyone (owner, 2026-12-10: 「生成形象后，现在只有
+ * 换上或者取消的功能，要加个只保存到形象库的功能」). input: { look, name? } as saveLook takes it: the
+ * same pictures as a look there already are that look (a name given replaces its name, an empty one
+ * keeps it); a new look is dated `now`. Nobody's look changes. Returns { ok: true, ref ('u:<id>'),
+ * kept (false when it was there already), assign, library }, or { ok: false, code }: 'budget'
+ * (used, need, budget as saveLook gives them), 'look' (a bad input or look), 'kv'. Inside the
+ * shared lock, like saveLook. Never throws.
+ */
+export async function keepLook(input, { fetchFn, locks = null, now } = {}) {
+  let want;
+  try {
+    want = isMap(input) && own(input, 'look') && !own(input, 'ref') ? saveInput(input) : { ok: false, code: 'look' };
+  } catch (_) {
+    want = { ok: false, code: 'look' };
+  }
+  if (!want.ok) return want;
+  const day = Math.floor((Number.isFinite(now) ? now : Date.now()) / DAY_MS);
+  const alone = roomOf({}, { [libraryId(want.look)]: entryOf(want.look, want.name, day) });
+  if (alone > LOOKS_BUDGET) return budgetFull(0, alone);
+  return change((assign, library) => {
+    const used = roomOf(assign, library);
+    const id = placeIn(library, want.look);
+    const old = own(library, id) ? library[id] : null;
+    library[id] = entryOf(want.look, want.name || (old && old.n), old && old.t !== undefined ? old.t : day);
+    const after = roomOf(assign, library);
+    if (after > LOOKS_BUDGET) return budgetFull(used, after);
+    return { ok: true, ref: LIBRARY_REF + id, kept: !old, assign, library };
+  }, { fetchFn, locks });
+}
+
+/**
  * Delete a look from the library — not while anyone wears it: then { ok: false, code: 'inUse',
  * targets (the look keys wearing it, in order) } and nothing changes. One that is not there is
  * fine (another window may have just deleted it). Returns { ok: true, assign, library }, or

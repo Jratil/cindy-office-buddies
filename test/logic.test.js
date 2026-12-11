@@ -464,6 +464,13 @@ test('quiet projects are asked rarely, and right away when one of their sessions
   p.noteProjectActivity([{ id: 's', workspaceKind: 'project', workingDir: '/p/app/.worktrees/x', lastActivityAt: iso(NOW - 5000) }], NOW);
   assert.equal(p.projects.get('/p/app').nextAt, NOW);
   assert.ok(!p.discovery.soon);
+  // An archived or hidden session in a project we do not know is no reason to look again
+  // (discovery leaves such sessions out, so it would run again every half minute).
+  p.noteProjectActivity([
+    { id: 'old', workspaceKind: 'project', workingDir: '/p/new', status: 'archived', lastActivityAt: iso(NOW - 5000) },
+    { id: 'hid', workspaceKind: 'project', workingDir: '/p/new', status: 'active', hiddenAt: iso(NOW - 9000), lastActivityAt: iso(NOW - 5000) },
+  ], NOW);
+  assert.ok(!p.discovery.soon);
   // A session in a project we have not discovered yet brings discovery forward.
   p.noteProjectActivity([{ id: 't', workspaceKind: 'project', workingDir: '/p/new', lastActivityAt: iso(NOW - 5000) }], NOW);
   assert.equal(p.discovery.soon, true);
@@ -615,4 +622,68 @@ test('who sent a task survives a reopen: tags at once, nothing stored is asked a
   p.tracker.originFailed('tx', clock);
   p.tracker.originFailed('tx', clock);
   assert.equal(p.tracker.store.get('tx').known, false);
+});
+
+// Owner, 2026-12-10: 「如果会话归档了，那就要从办公室去掉，比如我的像素办公室插件的会话归档了，现在还有，我点击后跳到
+// cindy，但是 cindy 的任务栏没有这个会话了」. Project tasks come from projectTasks, which lists archived
+// tasks too (flagged) and is asked per project from time to time; Cindy still opens an archived task by id.
+test('an archived session leaves the office with the next session list, before its project is asked again', async () => {
+  const { host } = fakeHost();
+  const { p } = page(host);
+  await p.refreshCompanions();
+  await p.pollSessions(true);
+  await p.pollTasks();
+  assert.ok(p.snapshot().projects.items[0].tasks.some((t) => t.id === 'task1'));
+  // Archived in Cindy: the session list says so at once; the project's task list is not asked yet.
+  const list = host.host.call;
+  host.host.call = async (server, name, args) => {
+    if (name !== 'list_sessions') return list(server, name, args);
+    const r = JSON.parse((await list(server, name, args)).content[0].text);
+    r.sessions = r.sessions.map((s) => (s.id === 'task1' ? { ...s, status: 'archived' } : s));
+    return tool(r);
+  };
+  await p.pollSessions(false);
+  const tasks = p.snapshot().projects.items[0].tasks.map((t) => t.id);
+  assert.ok(!tasks.includes('task1'), tasks.join());
+  assert.ok(tasks.includes('task2'));
+  // Asking the project again (it still lists the task, not yet flagged) does not bring it back.
+  await p.refreshProject(p.projects.get('/p/app'));
+  assert.ok(!p.snapshot().projects.items[0].tasks.some((t) => t.id === 'task1'));
+});
+
+test('opening a task archived since the office last looked: its project is asked again and nothing is opened', async () => {
+  const { host, calls } = fakeHost();
+  const { p } = page(host);
+  await p.pollSessions(true);
+  await p.pollTasks();
+  host.observe.projectTasks = async ({ project }) => {
+    calls.push(['projectTasks', project]);
+    return { tasks: [
+      { id: 'task1', title: '任务', status: 'idle', archived: true, lastActivityAt: NOW - 2000 },
+      { id: 'task2', title: '委派', status: 'awaiting', lastActivityAt: NOW - 3000 },
+    ] };
+  };
+  const before = calls.length;
+  assert.deepEqual(await p.open({ kind: 'task', taskId: 'task1' }), { ok: false, error: 'ARCHIVED' });
+  assert.deepEqual(calls.slice(before), [['projectTasks', '/p/app']]);
+  assert.ok(!p.snapshot().projects.items[0].tasks.some((t) => t.id === 'task1'));
+  // One still there opens as before (its project is asked first).
+  assert.deepEqual(await p.open({ kind: 'task', taskId: 'task2' }), { ok: true });
+  assert.deepEqual(calls.at(-1), ['openTask', { taskId: 'task2' }]);
+});
+
+test('opening a conversation the session list reports archived is refused', async () => {
+  const { host, calls } = fakeHost();
+  const list = host.host.call;
+  host.host.call = async (server, name, args) => {
+    if (name !== 'list_sessions') return list(server, name, args);
+    const r = JSON.parse((await list(server, name, args)).content[0].text);
+    r.sessions = r.sessions.map((s) => (s.id === 'dlg1' ? { ...s, status: 'archived' } : s));
+    return tool(r);
+  };
+  const { p } = page(host);
+  await p.pollSessions(true);
+  assert.ok(!p.snapshot().sessions.items.some((s) => s.sessionId === 'dlg1'));
+  assert.deepEqual(await p.open({ kind: 'session', sessionId: 'dlg1' }), { ok: false, error: 'ARCHIVED' });
+  assert.ok(!calls.some((c) => c[0] === 'openSession'));
 });

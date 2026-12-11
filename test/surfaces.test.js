@@ -118,7 +118,7 @@ test('ghost.json: a button in the window title bar opens the office page in the 
   assert.ok(tool, 'office_view is declared');
   assert.equal(tool.approval, undefined);
   assert.deepEqual(tool.parameters.required, ['op']);
-  assert.deepEqual(tool.parameters.properties.op.enum, ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock']);
+  assert.deepEqual(tool.parameters.properties.op.enum, ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock', 'answer', 'photo']);
   assert.equal(tool.parameters.properties.body.maxLength, 60000);
   const host = g.mcpApps.host;
   assert.deepEqual(host.views, [{ id: 'office', title: 'Office Buddies', resourceUri: 'ui://office-buddies/office', scope: 'global' }]);

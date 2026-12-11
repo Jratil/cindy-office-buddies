@@ -64,7 +64,7 @@ test('the demo comes in English too: same people and states, every text translat
   for (const t of [0, 9000, 45000, 120000]) {
     const zh = demoSnapshot(t, NOW, 'zh');
     const en = demoSnapshot(t, NOW, 'en');
-    const strip = (snap) => JSON.stringify(snap, (k, v) => (['name', 'description', 'deviceName', 'title', 'summary', 'question', 'replyText', 'text'].includes(k) ? undefined : v));
+    const strip = (snap) => JSON.stringify(snap, (k, v) => (['name', 'description', 'deviceName', 'title', 'summary', 'question', 'replyText', 'text', 'label', 'header'].includes(k) ? undefined : v));
     assert.equal(strip(en), strip(zh), 'only the words differ');
     assert.ok(!CJK.test(JSON.stringify(en)), 'no Chinese left in the English demo');
     assert.deepEqual(demoSnapshot(t, NOW), zh, 'the default is Chinese');

@@ -3,25 +3,31 @@
 // click → one-sentence bubble, side panel with "open in Cindy", theme and preferences, and the 8 fps
 // loop. Rendering itself lives in render.js.
 
-import { truncateText, formatDuration, formatAgo, isDecember, xmasOn } from './util.js';
+import { truncateText, formatDuration, formatAgo, isDecember, xmasOn, isSpringFestival, springOn, isWinter } from './util.js';
 import { makeT, resolveLang, hasString } from './i18n.js';
-import { buildModel, attentionList, STATUSES } from './model.js';
+import { buildModel, attentionList, STATUSES, ME_LOOK } from './model.js';
 import { describeEntity, friendlyRequestTitle } from './oneliner.js';
 import { buildLayout, layoutSignature, officeStyle } from './layout.js';
 import { THEMES, themeWithTokens } from './palette.js';
-import { Office, TICK_MS, TILE } from './behavior.js';
+import { Office, TICK_MS, TILE, sameSeats } from './behavior.js';
 import { demoSnapshot } from './demo.js';
 import { Renderer, pickScale, blockName } from './render.js';
 import { placeCard } from './placement.js';
 import { validateOrder, rememberOrder, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './arrange.js';
 import { TIP_FOR, MORE_ITEMS, chipTip, menuItem, statTip, placeTip } from './tips.js';
 import { planHelpers } from './helpers.js';
+import { daySummary, BOARD_ID } from './summary.js';
 import { convertPicture, frameFor, templateFromFrames, STAND, MAX_SIDE } from './custom.js';
 import { PRESETS, PRESET_REF, TEMPLATE_PRESET } from './lookpresets.js';
 import { updateKv, readKv, pageLocks } from './kvstore.js';
-import { encodeLook, decodeLook, looksFromStore, resolveLook, saveLook, deleteLibraryLook, renameLibraryLook, LOOKS_BUDGET, LIBRARY_REF } from './customstore.js';
+import { encodeLook, decodeLook, looksFromStore, resolveLook, saveLook, keepLook, deleteLibraryLook, renameLibraryLook, LOOKS_BUDGET, LIBRARY_REF } from './customstore.js';
 import { MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, LOOK_NAME_MAX, pictureProblem, pickPictureFile, lookTarget, lookWords, lookMessages, recognisedText, budgetText, lookPrompt, copyKeys, looksBackend, localKvFetch, lookRev, libraryTiles, ownerNames, inUseText, cindyMessage, nextLookName, libraryUseText, previewRows, walkLoop, previewTile } from './customui.js';
-import { AppBridge, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables } from './apphost.js';
+import { AppBridge, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, photoViaTool, savePhotoFile, PHOTO_MAX_BYTES } from './apphost.js';
+import { ANSWER_TIMEOUT_MS } from './apphost.js';
+import { requestsFor, oneClick, answerErrorKey } from './answers.js';
+import { ownerQueue } from './myoffice.js';
+import { renderPhoto, photoPng, photoFactor, photoDate, photoFileName } from './photo.js';
+import { toBase64 } from './png.js';
 
 export const CHANNEL_NAME = 'office-buddies-v1';
 
@@ -44,7 +50,12 @@ export function plainReply(text) {
     .trim();
 }
 const HEARTBEAT_MS = 5000;
-const PREF_KEYS = ['xmas', 'demo', 'hideQuiet'];
+// How long a new window height must hold before the building is stretched or shrunk to it: a bar
+// above the office that comes and goes (a notice, a second line of chips) does not move the floor.
+const FILL_SETTLE_MS = 800;
+/** A floor plan's signature without the window height it was stretched to (layout.js). */
+const unstretched = (sig) => String(sig || '').replace(/\|h\d+$/, '');
+const PREF_KEYS = ['xmas', 'spring', 'demo', 'hideQuiet'];
 // One-time notes, kept by id once shown; only these ids are stored.
 const NEWS_IDS = ['openPlan'];
 
@@ -63,7 +74,7 @@ export function newsToShow(prefs, mode) {
 
 /**
  * The owner's saved preferences read back over `defaults`, every value checked (anything odd keeps
- * the default): the three switches, the order of rooms and areas (arrange.js), the language once
+ * the default): the four switches, the order of rooms and areas (arrange.js), the language once
  * picked, and the office style (officeStyle(): the open plan unless 'rooms' was picked) with
  * `styleChosen`, whether the owner ever picked one with the switch, and the one-time notes
  * already shown (`seen`).
@@ -107,10 +118,14 @@ const CHIP_ICONS = {
   // A portrait in a frame: the looks people wear.
   library: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.5"/><circle cx="8" cy="6.6" r="2"/><path d="M4.6 12.1c.6-1.6 1.9-2.5 3.4-2.5s2.8.9 3.4 2.5"/></svg>',
   more: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/></svg>',
+  // A camera: the group photo.
+  photoShot: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 5.5c0-.69.56-1.25 1.25-1.25h1.75l1.1-1.5h3.3l1.1 1.5h1.75c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25h-9c-.69 0-1.25-.56-1.25-1.25z"/><circle cx="8" cy="8.5" r="2.25"/></svg>',
   // Four arrows, the usual "move" sign.
   arrangeToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75v12.5M1.75 8h12.5M6.1 3.65 8 1.75l1.9 1.9M6.1 12.35 8 14.25l1.9-1.9M3.65 6.1 1.75 8l1.9 1.9M12.35 6.1 14.25 8l-1.9 1.9"/></svg>',
   styleToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M4.25 6.25h2.5M9.25 6.25h2.5M4.25 10.25h2.5M9.25 10.25h2.5"/></svg>',
   xmasToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.6 8 4.2l1.8-1.6M6.2 13.4 8 11.8l1.8 1.6"/></svg>',
+  // A round lantern with its caps and tassel.
+  springToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v1.5M6 2.5h4M6 12.5h4M8 12.5V15M4.25 7.5c0-2.76 1.68-5 3.75-5s3.75 2.24 3.75 5-1.68 5-3.75 5-3.75-2.24-3.75-5zM8 2.5c-1.2 1.2-1.7 3-1.7 5s.5 3.8 1.7 5c1.2-1.2 1.7-3 1.7-5s-.5-3.8-1.7-5z"/></svg>',
   demoToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="3.25" width="11.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.75V14M6.75 5.75 9.75 7.5 6.75 9.25z"/></svg>',
   langToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>',
 };
@@ -301,10 +316,10 @@ export class App {
     }
     this.lang = 'zh-CN';
     this.t = makeT(this.lang);
-    // Three switches, the owner's order of blocks (arrange.js), the interface language the owner
+    // Four switches, the owner's order of blocks (arrange.js), the interface language the owner
     // picked (null: follow Cindy) and the office style (the open plan until the owner picks one);
     // nothing else is saved (prefsToStore).
-    this.prefs = { xmas: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
+    this.prefs = { xmas: true, spring: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
     // Arrange mode: picked block, the drag in progress and where it would land.
     this.arrange = { on: false, sel: null, drag: null, drop: null };
     this.tipId = null; // the top-bar switch whose tip is showing
@@ -340,6 +355,10 @@ export class App {
     this.lookUi = null;
     this.lookJob = 0;
     this.lookTpl = new Map();
+    // Answering a buddy from the side panel: each request's state here (ref → { state: 'busy' |
+    // 'done' | 'cancelled' | 'error', decision, code, picks }), and the requests the panel shows.
+    this.asks = new Map();
+    this.askItems = [];
   }
 
   async start() {
@@ -575,6 +594,7 @@ export class App {
   _bindUi() {
     this._bindLook();
     this._bindGallery();
+    this._bindPhoto();
     this._bindMenu();
     const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
     if (mq && mq.addEventListener) mq.addEventListener('change', () => this._applyTheme());
@@ -621,6 +641,12 @@ export class App {
       if (id) this._select(id, true);
     });
     $('spOpen').addEventListener('click', () => this._openSelected());
+    $('spAsks').addEventListener('click', (ev) => this._onAskClick(ev));
+    // The whiteboard's panel lists people: a click goes to them (their card, the office scrolled to them).
+    $('spFields').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-pick]');
+      if (b && this.model && this.model.entities.get(b.dataset.pick)) this._select(b.dataset.pick, true);
+    });
     $('styleNewsOk').addEventListener('click', () => this._closeStyleNews());
     // A click anywhere else closes the note too.
     document.addEventListener('pointerdown', (ev) => {
@@ -678,6 +704,14 @@ export class App {
     this.renderer.invalidate();
   }
 
+  /** The Spring Festival decorations on or off; kept with the other switches, like December's. */
+  _toggleSpring() {
+    this.prefs.spring = !this.prefs.spring;
+    this._savePrefs();
+    this._renderChrome();
+    this._paint();
+  }
+
   /** Forget who is where (switching between real and demo data): the next snapshot places everyone. */
   _freshOffice() {
     this.office = null;
@@ -717,24 +751,33 @@ export class App {
     return xmasOn(this.prefs.xmas, new Date());
   }
 
+  _springOn() {
+    return springOn(this.prefs.spring, new Date());
+  }
+
   /** New data: rebuild the model, re-layout when the team set changed, fire bubbles. */
   _ingest(snapshot) {
     this.snapshot = snapshot;
     const now = Date.now();
     const model = buildModel(snapshot, { now, hideQuiet: this.prefs.hideQuiet });
     this.model = model;
+    this._pruneAsks(model);
+    this._updateSummary(now);
     this._resize(true);
     // Rebuild the floor plan only when the teams, the window or the owner's order changed. The
-    // building is as tall as what is in it; a taller window simply shows the page below it.
+    // building reaches at least the bottom of the window: shorter, it is stretched with open floor.
     const v = this.viewport;
     const teamsSig = layoutSignature(model.teams, 0, this.prefs.order) + '|' + this.prefs.style;
-    const viewKey = `${v.cw}x${v.ch}@${v.dpr}`;
+    const viewKey = `${v.cw}x${this.fillCh}@${v.dpr}`;
+    let relaid = false;
     if (!this.layout || teamsSig !== this.teamsSig || viewKey !== this.viewKey) {
       this.teamsSig = teamsSig;
       this.viewKey = viewKey;
       const pick = this._chooseScale();
-      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this.prefs.order, style: this.prefs.style });
+      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this.prefs.order, style: this.prefs.style, me: true, minHeight: this._heightTiles(pick.scale) });
       if (!this.layout || next.signature !== this.layout.signature || pick.scale !== this.scale) {
+        // Only stretched to another window height: the same office, everyone carries on.
+        const stretched = Boolean(this.layout) && pick.scale === this.scale && next.w === this.layout.w && next.baseH === this.layout.baseH && unstretched(next.signature) === unstretched(this.layout.signature);
         this.scale = pick.scale;
         this.widthTiles = pick.widthTiles;
         this.layout = next;
@@ -742,9 +785,11 @@ export class App {
           this.office = new Office(this.layout, { now, seed: 7 });
           this.office.reduced = this.reducedMotion;
         }
+        else if (stretched) this.office.extendFloor(this.layout);
         else this.office.setLayout(this.layout);
         this.renderer.setLayout(this.layout);
         this.renderer.resize(this.layout, this.scale, this.dpr); // canvas size follows the new floor plan
+        relaid = true;
       }
     }
     // The floor plan is rebuilt only when the people change, so its areas still hold the teams of
@@ -761,6 +806,8 @@ export class App {
     const folded = new Set([...this.helpers.folded.values()].flat().map((w) => w.id));
     // Quiet tasks keep their desk but nobody sits there: they get no character at all.
     const present = new Map([...model.entities].filter(([id, e]) => !e.quiet && !folded.has(id)));
+    // Whoever is waiting for the owner lines up at the owner's own office (myoffice.js).
+    this.office.setQueue(ownerQueue(model, present));
     this.office.sync(present, now);
     this._noteChanges(model, now);
     this._renderChrome();
@@ -769,19 +816,23 @@ export class App {
     this._renderMirror(model, now);
     $('empty').hidden = model.entities.size > 0 || !snapshot || (snapshot.companions && snapshot.companions.state === 'loading');
     $('empty').textContent = this.t('noData');
+    // A new floor plan resizes the canvas, which blanks it: draw it now, not at the next tick.
+    if (relaid || this.blanked) this._paint(now);
   }
 
   _noteChanges(model, now) {
+    const waits = []; // started waiting for the owner with this snapshot (one bubble for them all, below)
     for (const e of model.entities.values()) {
       const prev = this.lastStatus.get(e.id);
       const key = e.status + '|' + (e.reply ? e.reply.createdAt : '') + '|' + (e.interactions[0] ? e.interactions[0].ref : '');
       if (this.primed && prev !== undefined && prev !== key) {
         if (e.status === 'done') this._bubble(e, describeEntity(e, { lang: this._l(), now }), 'done', 9000);
-        else if (e.status === 'awaiting') this._bubble(e, describeEntity(e, { lang: this._l(), now }), 'awaiting', 7000);
+        else if (e.status === 'awaiting') waits.push(e);
         else if (e.status === 'error') this._bubble(e, describeEntity(e, { lang: this._l(), now }), 'error', 7000);
       }
       this.lastStatus.set(e.id, key);
     }
+    this._waitBubble(waits, model, now);
     for (const id of [...this.lastStatus.keys()]) if (!model.entities.has(id)) this.lastStatus.delete(id);
     for (const id of [...this.bubbles.keys()]) if (!model.entities.has(id)) this.bubbles.delete(id);
     // A buddy with an unread reply keeps saying its first line until the owner reads it.
@@ -814,6 +865,32 @@ export class App {
     this.bubbles.set(e.id, { text, kind, until: Date.now() + ms });
   }
 
+  /**
+   * Who started waiting for the owner says so in a bubble. Several at once, or more while such a
+   * bubble is still up, share one over whoever of them has waited longest (first in the line at the
+   * owner's door): "3 个人在等你" (owner, 2026-12-11: 「很多人同一刻开始等你的时候，把气泡合成一个，比如
+   * 「3 个人在等你」，别叠在一起」). The count is of everyone in it still waiting; the bubble goes over
+   * someone drawn in the office.
+   */
+  _waitBubble(waits, model, now) {
+    if (!waits.length) return;
+    const waiting = (id) => model.entities.has(id) && model.entities.get(id).status === 'awaiting';
+    const up = [...this.bubbles.entries()].filter(([, b]) => b.kind === 'awaiting' && !b.sticky && b.until > now);
+    const ids = new Set(waits.map((e) => e.id));
+    for (const [id, b] of up) for (const g of b.group || [id]) if (waiting(g)) ids.add(g);
+    if (ids.size === 1) {
+      const e = waits[0];
+      this._bubble(e, describeEntity(e, { lang: this._l(), now }), 'awaiting', 7000);
+      return;
+    }
+    const since = (e) => (Number.isFinite(e.lastActivityAt) && e.lastActivityAt > 0 ? e.lastActivityAt : Infinity);
+    const people = [...ids].map((id) => model.entities.get(id)).sort((a, b) => since(a) - since(b) || (a.id < b.id ? -1 : 1));
+    const drawn = people.filter((e) => !this.office || this.office.actors.has(e.id));
+    for (const [id] of up) this.bubbles.delete(id);
+    if (!drawn.length) return;
+    this.bubbles.set(drawn[0].id, { text: this.t('waitingMany', { n: people.length }), kind: 'awaiting', until: now + 7000, group: people.map((e) => e.id) });
+  }
+
   /** Room the office has on the page (CSS px) and the device pixel ratio. */
   _viewport() {
     const stage = $('stage');
@@ -828,11 +905,44 @@ export class App {
 
   _resize(silent) {
     const v = this._viewport();
-    const changed = !this.viewport || v.cw !== this.viewport.cw || v.ch !== this.viewport.ch || v.dpr !== this.viewport.dpr;
+    const prev = this.viewport;
     this.viewport = v;
     this.dpr = v.dpr;
-    if (changed && !silent && this.model) this._ingest(this.snapshot);
-    if (this.layout) this.renderer.resize(this.layout, this.scale, this.dpr);
+    const across = !prev || v.cw !== prev.cw || v.dpr !== prev.dpr;
+    if (across || !this.fillCh) {
+      // A new width (or screen) is laid out at once, at the height of this moment.
+      this._stopFillTimer();
+      const grew = this.fillCh !== v.ch;
+      this.fillCh = v.ch;
+      if ((across || grew) && !silent && this.model) this._ingest(this.snapshot);
+    } else if (v.ch !== this.fillCh) this._settleHeight();
+    else this._stopFillTimer(); // back to the height in use before the timer ran out
+    // Resizing the canvas blanks it: draw it again at once (inside _ingest, once that is done).
+    if (this.layout && this.renderer.resize(this.layout, this.scale, this.dpr)) {
+      if (silent) this.blanked = true;
+      else this._paint();
+    }
+  }
+
+  /**
+   * The window's height changed with the width the same (Cindy's sidebar or window made taller or
+   * shorter, a notice or a second line of chips above the office): the building follows that
+   * height once it has held for FILL_SETTLE_MS, so a bar that comes and goes leaves the floor be.
+   */
+  _settleHeight() {
+    this._stopFillTimer();
+    this.fillTimer = setTimeout(() => {
+      this.fillTimer = null;
+      const ch = this._viewport().ch;
+      if (ch === this.fillCh) return;
+      this.fillCh = ch;
+      if (this.model) this._ingest(this.snapshot);
+    }, FILL_SETTLE_MS);
+  }
+
+  _stopFillTimer() {
+    if (this.fillTimer) clearTimeout(this.fillTimer);
+    this.fillTimer = null;
   }
 
   /**
@@ -845,6 +955,15 @@ export class App {
     // One tile size per screen (see pickScale): a wider window only gets more tiles across.
     const { cw, dpr } = this.viewport;
     return pickScale(cw, dpr);
+  }
+
+  /**
+   * Whole tiles that fit in the window's height at this scale: the building is stretched to at
+   * least that (buildLayout's minHeight), never more, so no vertical scrollbar appears for it.
+   */
+  _heightTiles(scale) {
+    const ch = this.fillCh || 0;
+    return scale > 0 ? Math.floor(ch / (TILE * scale) + 1e-9) : 0;
   }
 
   _loop() {
@@ -862,6 +981,11 @@ export class App {
     this.office.tick(now);
     for (const [id, b] of this.bubbles) if (b.until < now) this.bubbles.delete(id);
     if (this.tick % 80 === 40) this._rotateDoneBubble(now);
+    if (this.tick % 80 === 20) {
+      // The whiteboard without a new snapshot: past midnight it starts a new day, and waits go on.
+      this._updateSummary(now);
+      if (this.selectedId === BOARD_ID) this._renderPanel();
+    }
     this._paint(now);
     if (this.hoverId) this._positionHover();
     if (this.tick % 4 === 0) this._updateOffscreen();
@@ -870,6 +994,7 @@ export class App {
   /** Draw the current state (every frame, and right away while dragging in arrange mode). */
   _paint(now = Date.now()) {
     if (!this.office || !this.renderer) return;
+    this.blanked = false;
     this.renderer.draw({
       reduced: this.reducedMotion,
       office: this.office,
@@ -880,6 +1005,9 @@ export class App {
       hoverId: this.hoverId,
       selectedId: this.selectedId,
       xmas: this._xmasOn(),
+      spring: this._springOn(),
+      snow: isWinter(new Date()),
+      board: this.boardView,
       t: this.t,
       lang: this._l(),
       arrange: this.arrange,
@@ -1054,6 +1182,7 @@ export class App {
       hideQuiet: this.prefs.hideQuiet,
       hidden: hidden ?? (this.prefs.hideQuiet && this.model ? this.model.hiddenTeams : 0),
       xmas: this.prefs.xmas,
+      spring: this.prefs.spring,
       demo: this.prefs.demo,
       open: this.prefs.style === 'open',
       arranging: this.arrange.on,
@@ -1257,9 +1386,13 @@ export class App {
     if (refocus) $('moreToggle').focus();
   }
 
-  /** Which switches the menu has here: holiday decor only in December, demo data only in Cindy. */
+  /**
+   * Which switches the menu has here: holiday decor only in December, the Spring Festival's only in
+   * its days (util.js isSpringFestival), demo data only in Cindy.
+   */
   _menuHas(id) {
     if (id === 'xmasToggle') return isDecember(new Date());
+    if (id === 'springToggle') return isSpringFestival(new Date());
     if (id === 'demoToggle') return this.mode !== 'standalone';
     return true;
   }
@@ -1325,8 +1458,10 @@ export class App {
   _menuPick(id) {
     this._closeMenu(true);
     if (id === 'arrangeToggle') this._setArrange(!this.arrange.on);
+    else if (id === 'photoShot') this._openPhoto();
     else if (id === 'styleToggle') this._toggleStyle();
     else if (id === 'xmasToggle') this._toggleXmas();
+    else if (id === 'springToggle') this._toggleSpring();
     else if (id === 'demoToggle') this._toggleDemo();
     else if (id === 'langToggle') this._setLang(this.lang === 'en' ? 'zh-CN' : 'en');
   }
@@ -1428,7 +1563,9 @@ export class App {
         return `<li>${this._esc((e.kind === 'companion' ? e.name : e.title || t('untitled')) + ' — ' + this._withHelpers(desc, n, e))}</li>`;
       })
       .join('');
-    setHtml(el, rows);
+    // The whiteboard first: the day so far (clicking it, or reaching it with Tab, shows the details).
+    const board = this.summary ? `<li>${this._esc(t('board_sr') + ' — ' + this._boardSay())}</li>` : '';
+    setHtml(el, board + rows);
   }
 
   _showNotice(text, action) {
@@ -1489,14 +1626,15 @@ export class App {
     this.hoverId = id;
     const card = $('hovercard');
     const fold = this._foldParent(id);
+    const board = id === BOARD_ID && Boolean(this.summary);
     // The selected person already has the side panel; no need for a card on top of it.
-    if (!id || id === this.selectedId || !this.model || (!fold && !this.model.entities.get(id))) {
+    if (!id || id === this.selectedId || !this.model || (!fold && !board && !this.model.entities.get(id))) {
       card.hidden = true;
       const leader = $('hcLeader');
       if (leader) leader.hidden = true;
       return;
     }
-    card.innerHTML = fold ? this._helpersCardHtml(fold, null) : this._cardHtml(this.model.entities.get(id));
+    card.innerHTML = fold ? this._helpersCardHtml(fold, null) : board ? this._boardCardHtml() : this._cardHtml(this.model.entities.get(id));
     card.hidden = false;
     this._positionHover();
   }
@@ -1572,8 +1710,12 @@ export class App {
     }
   }
 
-  /** Where the canvas shows someone (canvas CSS px): their character, or their empty desk. */
+  /** Where the canvas shows someone (canvas CSS px): their character, or their empty desk; or the whiteboard. */
   _focusOf(id) {
+    if (id === BOARD_ID) {
+      const box = this.renderer.boardBox();
+      return box ? { box, anchor: this.renderer.boardAnchor() } : null;
+    }
     // The +N badge, or a helper folded into one: the badge by the desk they help.
     const fold = this._foldParent(id) || this._foldedUnder(id);
     if (fold) {
@@ -1621,6 +1763,9 @@ export class App {
     else if (team && e.kind !== 'companion') meta.push(this._teamTitle(team));
     if ((e.status === 'awaiting' || e.status === 'error') && e.lastActivityAt && now - e.lastActivityAt > 60000) meta.push(t('hc_waited', { d: formatDuration(now - e.lastActivityAt, this._l()) }));
     else if (e.status === 'running' && e.startedAt) meta.push(`${t('field_since')} ${formatDuration(now - e.startedAt, this._l())}`);
+    // The cat lying on their keyboard (cues.js) says why: nobody has waited longer.
+    const visit = this.office && this.office.cat && this.office.cat.visit;
+    if (visit && visit.id === e.id && visit.phase === 'on') meta.push(t('cat_longest'));
     else if (e.lastActivityAt) meta.push(formatAgo(e.lastActivityAt, now, this._l()));
     return (
       `<div class="hc-head"><span class="hc-name">${esc(name)}</span><span class="hc-kind">${esc(t('kind_' + e.kind))}</span></div>` +
@@ -1692,6 +1837,11 @@ export class App {
       this._select(hit.fold);
       return;
     }
+    if (hit.board) {
+      // The whiteboard: the day's details in the side panel.
+      this._select(BOARD_ID);
+      return;
+    }
     const e = this.model.entities.get(hit.id);
     if (!e) return;
     const act = this._breakActivity(e);
@@ -1708,9 +1858,13 @@ export class App {
       const d = L && L.desks.get(e && e.parentId ? e.parentId : id);
       return d ? [d.seat.y, d.seat.x, e && e.parentId ? 1 : 0] : [1e6, 0, 0];
     };
-    return [...this.model.entities.keys()]
+    const list = [...this.model.entities.keys()]
       .filter((id) => !this.office || this.office.actors.has(id) || this.model.entities.get(id).quiet)
-      .map((id) => ({ id, p: pos(id) }))
+      .map((id) => ({ id, p: pos(id) }));
+    // The whiteboard where it stands among the desks, reached with Tab like a person.
+    const board = L && this.summary && L.furniture.find((f) => f.type === 'summaryBoard');
+    if (board) list.push({ id: BOARD_ID, p: [board.y, board.x, 0] });
+    return list
       .sort((a, b) => a.p[0] - b.p[0] || a.p[1] - b.p[1] || a.p[2] - b.p[2] || (a.id < b.id ? -1 : 1))
       .map((x) => x.id);
   }
@@ -1756,6 +1910,9 @@ export class App {
       const label = act ? this.t('activity_' + act) : '';
       if (scroll && !e.quiet) this._bubble(e, describeEntity(e, { lang: this._l(), now: Date.now(), activityLabel: label }), 'say', 6000);
       const focus = scroll ? this._focusOf(id) : null;
+      if (focus) this._scrollTo(focus.anchor);
+    } else if (id === BOARD_ID && scroll) {
+      const focus = this._focusOf(id);
       if (focus) this._scrollTo(focus.anchor);
     }
     this._renderPanel();
@@ -1857,7 +2014,7 @@ export class App {
     if (!this.trialRows || this.trialRows.sig !== this.layout.signature) this.trialRows = { sig: this.layout.signature, map: new Map() };
     const cache = this.trialRows.map;
     if (!cache.has(sig)) {
-      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style });
+      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style, me: true, minHeight: this._heightTiles(this.scale) });
       cache.set(sig, rowOutcome(L.zones, key, target));
     }
     return cache.get(sig);
@@ -2015,6 +2172,7 @@ export class App {
   // ── Side panel ──────────────────────────────────────────────────────────────────────────
   _renderPanel() {
     const panel = $('sidepanel');
+    if (this.selectedId === BOARD_ID && this.summary) return this._renderBoardPanel();
     const e = this.selectedId && this.model ? this.model.entities.get(this.selectedId) : null;
     if (!e) {
       panel.hidden = true;
@@ -2052,7 +2210,9 @@ export class App {
     if ((e.status === 'awaiting' || e.status === 'error') && e.lastActivityAt) rows.push([t('field_waiting'), this._esc(formatDuration(now - e.lastActivityAt, this._l()))]);
     if (e.status === 'error' && (e.errorText || e.usageLimit)) rows.push([t('field_error'), `<span class="sp-error-text">${this._esc(e.usageLimit ? t('usage_limit') : truncateText(e.errorText, 160))}</span>`]);
     if (e.lastActivityAt) rows.push([t('field_last'), this._esc(formatAgo(e.lastActivityAt, now, this._l()))]);
-    if (e.interactions && e.interactions.length) {
+    // A buddy's requests answered right here (below the one-liner) are not listed again.
+    const asks = this.model.canAnswer ? requestsFor(e, this.model.entities) : { items: [] };
+    if (e.interactions && e.interactions.length && !asks.items.length) {
       rows.push([t('field_requests'), '<ul>' + e.interactions.map((r) => { const title = friendlyRequestTitle(r, this._l()); return `<li>${this._esc(t('req_' + (r.kind || 'other')))}${title ? '：' + this._esc(title) : ''}</li>`; }).join('') + '</ul>']);
     }
     if (e.delegatedBy && e.projectName) rows.push([t('field_project'), this._esc(e.projectName)]);
@@ -2081,6 +2241,7 @@ export class App {
     setHtml($('spFields'), html);
     const open = $('spOpen');
     setText('spOpen', t('openInCindy'));
+    open.hidden = false; // hidden on the whiteboard's panel
     open.disabled = !e.open;
     // The owner's own character as a buddy's little person; on anyone else's card, as everyone's in
     // the area they sit in (the button's accessible name says which).
@@ -2093,6 +2254,7 @@ export class App {
       if (lookBtn.getAttribute('aria-label') !== label) lookBtn.setAttribute('aria-label', label);
     }
     if (wasHidden) $('spError').hidden = true;
+    this._renderAsks(asks);
     this.renderer.drawPortrait($('spPortrait'), e, this.office && this.office.actors.get(e.id));
     this._announce(e);
     this._fitSheet(wasHidden);
@@ -2111,6 +2273,331 @@ export class App {
     const p = focus.anchor;
     const y = p.y - sc.scrollTop;
     if (y < 24 || y > sc.clientHeight - h - 24) this._scrollTo(p);
+  }
+
+  // ── Answering a buddy from the side panel (owner, 2026-12-10) ─────────────────────────────
+  // 「在办公室里直接答复伙伴……点他以后，侧栏里直接列出他的问题和选项，点一下就能答复。等你确认的工具
+  // 可以直接拒绝；点允许会弹出 Cindy 自己的确认框」. A buddy's card, or that of a task a buddy sent out,
+  // lists what it waits on (answers.js requestsFor): a question with a button per option (one click
+  // answers a single question; otherwise pick, then send), a tool approval with Allow (Cindy asks
+  // once more in its own box) and Deny, and anything else with a way into Cindy. Nothing goes out
+  // but on a click; the answer goes through the logic page (answer()), which checks it again. A
+  // request answered anywhere leaves the next snapshot, and its card with it.
+
+  /** Forget the state of requests no longer listed (answered, here or elsewhere). */
+  _pruneAsks(model) {
+    if (!this.asks.size) return;
+    const live = new Set();
+    for (const e of model.entities.values()) for (const r of e.requests || []) live.add(r.ref);
+    for (const ref of [...this.asks.keys()]) if (!live.has(ref)) this.asks.delete(ref);
+  }
+
+  _askState(ref) {
+    if (!this.asks.has(ref)) this.asks.set(ref, { state: null, decision: null, code: null, picks: null });
+    return this.asks.get(ref);
+  }
+
+  /** The line under a request saying how its answer went ('' when nothing was sent yet). */
+  _askStatusText(st) {
+    const t = this.t;
+    if (!st || !st.state) return '';
+    if (st.state === 'busy') return t(st.decision === 'allow' ? 'ask_busy_allow' : 'ask_busy');
+    if (st.state === 'done') return t(st.demo ? 'ask_demo' : st.decision === 'allow' ? 'ask_done_allow' : st.decision === 'deny' ? 'ask_done_deny' : 'ask_done');
+    if (st.state === 'cancelled') return t('ask_cancelled');
+    return t(answerErrorKey(st.code), { code: st.code || '?' });
+  }
+
+  /** The requests section of the side panel; focus stays on the same button across updates. */
+  _renderAsks(asks) {
+    const box = $('spAsks');
+    const list = $('spAskList');
+    this.askItems = asks.items;
+    if (!asks.items.length) {
+      box.hidden = true;
+      setHtml(list, '');
+      return;
+    }
+    box.hidden = false;
+    const title = this.t('ask_title');
+    if ($('spAsksTitle').textContent !== title) $('spAsksTitle').textContent = title;
+    const note = asks.loose ? `<p class="sp-asks-note">${this._esc(this.t('ask_loose', { name: asks.buddy.name }))}</p>` : '';
+    const active = document.activeElement;
+    const key = active && list.contains(active) ? active.getAttribute('data-key') : null;
+    if (!setHtml(list, note + asks.items.map((r, i) => this._askHtml(r, i)).join('')) || !key) return;
+    const again = [...list.querySelectorAll('[data-key]')].find((el) => el.getAttribute('data-key') === key);
+    const target = again && !again.disabled ? again : again ? again.closest('.ask') : null;
+    if (target) target.focus();
+  }
+
+  /** One request as a card: what it asks and the buttons that answer it. */
+  _askHtml(r, i) {
+    const t = this.t;
+    const esc = (x) => this._esc(x);
+    const st = this.asks.get(r.ref) || {};
+    const busy = st.state === 'busy';
+    const locked = busy || st.state === 'done';
+    const off = locked ? ' disabled' : '';
+    const id = `ask${i}`;
+    const at = (what) => ` data-i="${i}" data-ref="${esc(r.ref)}" data-key="${esc(r.ref + '|' + what)}"`;
+    const d = r.detail;
+    const kind = [t('req_' + r.kind)];
+    if (r.kind === 'permission' && d && d.tool) kind.push(d.tool);
+    if (r.from && r.from.title) kind.push(t('ask_from', { title: truncateText(r.from.title, 24) }));
+    let label = `${id}-k ${id}-q`;
+    let body = '';
+    const open = (key) => `<div class="ask-btns"><button type="button" class="secondary is-small" data-act="open"${at('open')}>${esc(t(key))}</button></div>`;
+    if (r.kind === 'question' && d && d.answerHere) {
+      const one = oneClick(d);
+      label = `${id}-k ${id}-q0`;
+      body = d.questions.map((q, qi) => {
+        const picks = (st.picks && st.picks[qi]) || [];
+        const opts = q.options.map((o, oi) => {
+          const pressed = one ? '' : ` aria-pressed="${picks.includes(o.label)}"`;
+          const desc = o.description ? `<span class="ask-opt-desc">${esc(o.description)}</span>` : '';
+          return `<button type="button" class="ask-opt" data-act="${one ? 'choose' : 'pick'}" data-q="${qi}" data-o="${oi}"${pressed}${at(`o${qi}:${oi}`)}${off}><span class="ask-opt-label">${esc(o.label)}</span>${desc}</button>`;
+        }).join('');
+        const head = (q.header ? `<span class="ask-tag">${esc(q.header)}</span>` : '') + esc(q.question || r.title || '') + (q.multiSelect ? ` <span class="ask-multi">${esc(t('ask_multi'))}</span>` : '');
+        return `<p class="ask-q" id="${id}-q${qi}">${head}</p><div class="ask-opts" role="group" aria-labelledby="${id}-q${qi}">${opts}</div>`;
+      }).join('');
+      if (!one) {
+        const ready = d.questions.every((q, qi) => ((st.picks && st.picks[qi]) || []).length > 0);
+        body += `<div class="ask-btns"><button type="button" class="primary is-small" data-act="send"${at('send')}${locked || !ready ? ' disabled' : ''}>${esc(t('ask_send'))}</button></div>`;
+      }
+    } else if (r.kind === 'permission' && d) {
+      const tool = d.tool || friendlyRequestTitle(r, this._l()) || t('req_permission');
+      const what = d.preview || d.subject;
+      body = `<p class="ask-q" id="${id}-q">${esc(t('ask_action_' + d.action, { tool }))}</p>`;
+      if (what) body += `<pre class="ask-preview" tabindex="0" aria-labelledby="${id}-q">${esc(what)}</pre>`;
+      const allow = d.allowHere
+        ? `<button type="button" class="primary is-small" data-act="allow" aria-label="${esc(t('ask_allow_label', { tool }))}" aria-describedby="${id}-h"${at('allow')}${off}>${esc(t('ask_allow'))}</button>`
+        : `<button type="button" class="secondary is-small" data-act="open" aria-describedby="${id}-h"${at('open')}>${esc(t('ask_allow_in_cindy'))}</button>`;
+      body += `<div class="ask-btns">${allow}<button type="button" class="secondary is-small" data-act="deny" aria-label="${esc(t('ask_deny_label', { tool }))}"${at('deny')}${off}>${esc(t('ask_deny'))}</button></div>`;
+      body += `<p class="ask-hint" id="${id}-h">${esc(t(d.allowHere ? 'ask_allow_hint' : 'ask_allow_in_cindy_hint'))}</p>`;
+    } else {
+      // A plan, Cindy's own confirmation, a question that needs typing, or one not read yet.
+      const reading = !d && (r.kind === 'question' || r.kind === 'permission');
+      const why = reading ? 'ask_loading' : r.kind === 'plan' ? 'ask_in_cindy_plan' : r.kind === 'other' ? 'ask_in_cindy_other' : 'ask_in_cindy_question';
+      body = `<p class="ask-q" id="${id}-q">${esc(friendlyRequestTitle(r, this._l()) || t('req_' + r.kind))}</p><p class="ask-hint">${esc(t(why))}</p>`;
+      body += open(r.kind === 'question' ? 'ask_open_question' : 'ask_open');
+    }
+    const said = this._askStatusText(st);
+    if (said) {
+      const tone = st.state === 'error' ? ' is-error' : st.state === 'done' ? ' is-done' : '';
+      body += `<p class="ask-status${tone}">${esc(said)}</p>`;
+      // After a failure the way into Cindy is right there (unless the request is gone anyway).
+      if (st.state === 'error' && st.code !== 'TARGET_UNAVAILABLE' && !/data-act="open"/.test(body)) body += open('ask_open');
+    }
+    const cls = st.state === 'done' ? ' is-done' : '';
+    return `<div class="ask${cls}" role="group" aria-labelledby="${label}" aria-busy="${busy}" tabindex="-1"${at('card')}><div class="ask-kind" id="${id}-k">${esc(kind.join(' · '))}</div>${body}</div>`;
+  }
+
+  _onAskClick(ev) {
+    const btn = ev.target.closest('button[data-act]');
+    if (!btn || btn.disabled) return;
+    const r = this.askItems[Number(btn.getAttribute('data-i'))];
+    if (!r || r.ref !== btn.getAttribute('data-ref')) return;
+    const act = btn.getAttribute('data-act');
+    if (act === 'open') {
+      this._askOpen(r);
+      return;
+    }
+    if (act === 'allow' || act === 'deny') {
+      this._sendAnswer(r, { kind: 'permission', decision: act });
+      return;
+    }
+    const d = r.detail;
+    if (!d || d.kind !== 'question') return;
+    const q = d.questions[Number(btn.getAttribute('data-q'))];
+    const qi = d.questions.indexOf(q);
+    const opt = q ? q.options[Number(btn.getAttribute('data-o'))] : null;
+    if (act === 'choose' && opt) {
+      this._sendAnswer(r, { kind: 'question', answers: [{ choices: [opt.label] }] });
+    } else if (act === 'pick' && opt) {
+      // Pick (or unpick) an option; a question that is not multiple choice keeps one.
+      const st = this._askState(r.ref);
+      const picks = st.picks || d.questions.map(() => []);
+      const cur = picks[qi] || [];
+      picks[qi] = cur.includes(opt.label) ? cur.filter((x) => x !== opt.label) : q.multiSelect ? cur.concat(opt.label) : [opt.label];
+      st.picks = picks;
+      if (st.state === 'error' || st.state === 'cancelled') st.state = null;
+      this._renderPanel();
+    } else if (act === 'send') {
+      const st = this.asks.get(r.ref) || {};
+      this._sendAnswer(r, { kind: 'question', answers: d.questions.map((x, i) => ({ choices: (st.picks && st.picks[i]) || [] })) });
+    }
+  }
+
+  /**
+   * Send one answer (a click did it) and say how it went. In the demo, or the preview without Cindy,
+   * the request is only marked answered here. An Allow waits while Cindy's own box is open.
+   */
+  async _sendAnswer(r, answer) {
+    const st = this._askState(r.ref);
+    if (st.state === 'busy' || st.state === 'done') return;
+    st.state = 'busy';
+    st.decision = answer.kind === 'permission' ? answer.decision : null;
+    st.code = null;
+    st.demo = false;
+    this._renderPanel();
+    this._say(this._askStatusText(st));
+    let res;
+    if (this.prefs.demo || !this.bridge) {
+      await new Promise((ok) => setTimeout(ok, 350));
+      res = { ok: true, answered: true, demo: true };
+    } else {
+      res = await this.bridge.request('answer', { target: { companionId: r.companionId, interactionRef: r.ref, answer } }, ANSWER_TIMEOUT_MS);
+    }
+    if (res && res.ok && res.answered !== false) {
+      st.state = 'done';
+      st.demo = Boolean(res.demo);
+    } else if (res && res.ok) {
+      st.state = 'cancelled';
+    } else {
+      st.state = 'error';
+      st.code = (res && (res.error || res.message)) || 'UNKNOWN';
+    }
+    // The request may have left the office meanwhile (answered): then there is no card to update.
+    if (this.asks.get(r.ref) === st) this._renderPanel();
+    this._say(this._askStatusText(st));
+  }
+
+  /** Open the conversation or task a request is in, in Cindy. */
+  async _askOpen(r) {
+    const err = $('spError');
+    if (this.prefs.demo || !this.bridge) {
+      err.hidden = false;
+      err.textContent = this.t('demoNoOpen');
+      return;
+    }
+    const res = await this.bridge.request('open', { target: { kind: 'companion', companionId: r.companionId, interactionRef: r.ref } });
+    if (res && res.ok) err.hidden = true;
+    else {
+      err.hidden = false;
+      err.textContent = this.t('openFailed', { why: (res && (res.message || res.error)) || '?' });
+    }
+  }
+
+  // ── The day's summary whiteboard (今日小结) ────────────────────────────────────────────────────
+  // Owner, 2026-12-10: 「今日小结白板：在休息区立一块白板，写着今天做完几个、出错几次、谁最忙、谁等你最久，点白板能
+  // 看明细。数字都来自办公室本来就读得到的任务状态。」 summary.js works it out from the model; the board in the
+  // lounge (render.js) shows it in short, the side panel in full, the screen reader list and the hover
+  // card in one sentence. Clicking the board, or Tab to it like to a person, opens the panel.
+
+  /** Today's summary again: on every snapshot, and every 10 s (midnight, and waits going on). */
+  _updateSummary(now = Date.now()) {
+    this.summary = this.model ? daySummary(this.model, now) : null;
+    this.boardView = this._boardView();
+  }
+
+  _nameOf(e) {
+    return e.kind === 'companion' ? e.name : e.title || this.t('untitled');
+  }
+
+  /** What the board says (render.js drawSummaryBoard): the counts, then who was busiest and who waits longest. */
+  _boardView() {
+    const s = this.summary;
+    if (!s) return null;
+    const t = this.t;
+    const busy = s.busiest[0];
+    const wait = s.waiting[0];
+    return {
+      title: t('board_title'),
+      counts: [
+        { label: t('board_done'), value: String(s.done.length), tone: s.done.length ? 'done' : null },
+        { label: t('board_errors'), value: String(s.errors.length), tone: s.errors.length ? 'error' : null },
+      ],
+      lines: [
+        { label: t('board_busiest'), value: busy ? busy.name : t('board_nobody') },
+        { label: t('board_waiting'), value: wait ? this._nameOf(wait.e) : t('board_nobody') },
+      ],
+    };
+  }
+
+  /** The day in one sentence: done and errors, who was busiest and who has waited longest. */
+  _boardSay() {
+    const s = this.summary;
+    if (!s) return '';
+    const t = this.t;
+    const zh = this._l() === 'zh';
+    const parts = [t(s.errors.length === 1 ? 'board_say_one' : 'board_say', { done: s.done.length, errors: s.errors.length })];
+    if (s.busiest[0]) parts.push(t('board_say_busy', { name: s.busiest[0].name, n: s.busiest[0].n }));
+    if (s.waiting[0]) parts.push(t('board_say_wait', { name: this._nameOf(s.waiting[0].e), d: formatDuration(s.waiting[0].ms, this._l()) }));
+    return parts.join(zh ? '；' : '; ') + (zh ? '。' : '.');
+  }
+
+  /** Today's date for the panel ("12 月 10 日", "Dec 10"). */
+  _dayLabel(now) {
+    const d = new Date(now);
+    const month = this._l() === 'zh' ? d.getMonth() + 1 : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+    return this.t('board_date', { month, day: d.getDate() });
+  }
+
+  _boardCardHtml() {
+    const t = this.t;
+    const esc = (v) => this._esc(v);
+    return (
+      `<div class="hc-head"><span class="hc-name">${esc(t('board_title'))}</span><span class="hc-kind">${esc(t('board_kind'))}</span></div>` +
+      `<div class="hc-line">${esc(this._boardSay())}</div>` +
+      `<div class="hc-meta">${esc(t('board_hint'))}</div>`
+    );
+  }
+
+  /**
+   * The whiteboard's side panel: the date, done and errors as pills, the day in one sentence, then
+   * what finished, what went wrong, who was busiest and who is waiting (each person a button that
+   * goes to them), and how it is counted. Nothing to open in Cindy, no look to change.
+   */
+  _renderBoardPanel() {
+    const panel = $('sidepanel');
+    const s = this.summary;
+    const t = this.t;
+    const l = this._l();
+    const esc = (v) => this._esc(v);
+    const wasHidden = panel.hidden;
+    panel.hidden = false;
+    const setText = (id, v) => {
+      const el = $(id);
+      if (el.textContent !== v) el.textContent = v;
+    };
+    setText('spTitle', t('board_title'));
+    setText('spSub', t('board_sub', { date: this._dayLabel(s.now) }));
+    setHtml($('spStatus'), `<span class="pill${s.done.length ? ' done' : ''}">${esc(t('board_done'))} ${s.done.length}</span> <span class="pill${s.errors.length ? ' error' : ''}">${esc(t('board_errors'))} ${s.errors.length}</span>`);
+    setText('spSay', this._boardSay());
+    const teamName = (e) => {
+      const team = e.kind === 'companion' ? null : this.model.teams.find((x) => x.id === e.teamId);
+      return team ? this._teamTitle(team) : '';
+    };
+    const pick = (e, more) => `<button type="button" class="sp-pick" data-pick="${esc(e.id)}">${esc(truncateText(this._nameOf(e), 28))}</button>${more ? ` · ${more}` : ''}`;
+    const list = (items, max, line, none, more = true) => {
+      if (!items.length) return `<span class="sp-none">${esc(t(none))}</span>`;
+      const shown = items.slice(0, max);
+      const rest = more ? items.length - shown.length : 0;
+      return '<ul class="sp-picks">' + shown.map((x) => `<li>${line(x)}</li>`).join('') + (rest > 0 ? `<li>${esc(t('more_n', { n: rest }))}</li>` : '') + '</ul>';
+    };
+    const rows = [];
+    rows.push([t('board_f_done', { n: s.done.length }), list(s.done, 8, (e) => pick(e, esc([teamName(e), formatAgo(e.lastActivityAt, s.now, l)].filter(Boolean).join(' · '))), 'board_none_done')]);
+    rows.push([t('board_f_errors', { n: s.errors.length }), list(s.errors, 6, (e) => pick(e, [esc(teamName(e)), `<span class="sp-error-text">${esc(e.usageLimit ? t('usage_limit') : truncateText(e.errorText || t('status_error'), 60))}</span>`].filter(Boolean).join(' · ')), 'board_none_errors')]);
+    rows.push([t('board_f_busiest'), list(s.busiest, 3, (r) => {
+      const what = esc(t(r.running ? 'board_handled_running' : 'board_handled', { n: r.n, r: r.running }));
+      // A buddy goes to the buddy; a project has nobody to go to.
+      return this.model.entities.has(r.teamId) ? pick(this.model.entities.get(r.teamId), what) : `${esc(truncateText(r.name, 28))} · ${what}`;
+    }, 'board_none_busy', false)]); // the first three: a ranking, not a list to go through
+    rows.push([t('board_f_waiting'), list(s.waiting, 5, (w) => pick(w.e, esc(t('board_waited', { d: formatDuration(w.ms, l) }))), 'board_none_waiting')]);
+    rows.push([t('board_f_how'), `<span class="sp-how">${esc(t('board_how'))}</span>`]);
+    setHtml($('spFields'), rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join(''));
+    $('spOpen').hidden = true;
+    $('spLook').hidden = true;
+    $('spError').hidden = true;
+    this._renderAsks({ items: [] }); // the requests of the person shown before are not the board's
+    this.renderer.drawBoardPortrait($('spPortrait'));
+    // Said again when a number or a name changes, not as the waits go on.
+    const live = $('srLive');
+    const key = ['board', s.done.length, s.errors.length, s.busiest[0] ? s.busiest[0].name : '', s.waiting[0] ? s.waiting[0].e.id : ''].join('|');
+    if (live && live.__key !== key) {
+      live.__key = key;
+      live.textContent = `${t('board_title')}${l === 'zh' ? '：' : ': '}${this._boardSay()}`;
+    }
+    this._fitSheet(wasHidden);
   }
 
   // ── Custom look window (换形象) ───────────────────────────────────────────────────────────
@@ -2212,6 +2699,7 @@ export class App {
     $('lookClose').addEventListener('click', () => this._closeLook());
     $('lookCancel').addEventListener('click', () => this._closeLook());
     $('lookSave').addEventListener('click', () => this._saveLook());
+    $('lookKeep').addEventListener('click', () => this._keepLook());
     $('lookRestore').addEventListener('click', () => this._restoreLook());
     $('lookCopy').addEventListener('click', () => this._copyField('lookPrompt', 'prompt'));
     $('lookAskCopy').addEventListener('click', () => this._copyField('lookAsk', 'ask'));
@@ -2536,6 +3024,7 @@ export class App {
     if (!L || L.saving || L.deleting || !L.tiles.some((x) => x.ref === ref)) return;
     L.ask = null;
     L.saveMsg = '';
+    L.saveOk = false;
     if (L.pick === ref) L.pick = null;
     else {
       L.pick = ref;
@@ -2844,7 +3333,11 @@ export class App {
     }
   }
 
-  /** The footer: Save (a picture: into the library and on; a look picked in the library: Put on), Restore, the message. */
+  /**
+   * The footer: Save (a picture: into the library and on; a look picked in the library: Put on),
+   * Keep in library only (a picture: into the library, nobody puts it on), Restore, the message
+   * (an error, or what keeping only did).
+   */
   _renderLookFoot() {
     const L = this.lookUi;
     if (!L) return;
@@ -2855,6 +3348,12 @@ export class App {
     save.textContent = L.saving === 'save' ? t(putOn ? 'custom_puttingOn' : 'custom_saving') : t(putOn ? 'custom_putOn' : 'custom_save');
     save.disabled = L.busy || !(putOn ? L.pick !== worn : L.result && L.result.ok);
     save.setAttribute('aria-busy', String(L.saving === 'save'));
+    const keep = $('lookKeep');
+    const canKeep = !putOn && Boolean(L.result && L.result.ok);
+    keep.hidden = !canKeep;
+    keep.textContent = L.saving === 'keep' ? t('custom_keeping') : t('custom_keepOnly');
+    keep.disabled = L.busy || Boolean(L.saving) || !canKeep;
+    keep.setAttribute('aria-busy', String(L.saving === 'keep'));
     $('lookCancel').textContent = t('custom_cancel');
     const restore = $('lookRestore');
     restore.hidden = !worn;
@@ -2862,6 +3361,8 @@ export class App {
     restore.setAttribute('aria-busy', String(L.saving === 'restore'));
     const msg = $('lookSaveMsg');
     msg.hidden = !L.saveMsg;
+    msg.classList.toggle('is-ok', Boolean(L.saveMsg && L.saveOk));
+    msg.setAttribute('role', L.saveOk ? 'status' : 'alert');
     if (msg.textContent !== L.saveMsg) msg.textContent = L.saveMsg;
   }
 
@@ -2874,6 +3375,7 @@ export class App {
     L.result = null;
     L.busy = true;
     L.saveMsg = '';
+    L.saveOk = false;
     L.pick = null; // a look picked in the library gives way to the new picture
     L.ask = null;
     L.name = '';
@@ -2963,6 +3465,60 @@ export class App {
     });
   }
 
+  /**
+   * Keep in library only (owner, 2026-12-10: 「生成形象后，现在只有换上或者取消的功能，要加个只保存到形象库
+   * 的功能」): the converted picture goes into the library under the name typed (else "My look N")
+   * and nobody puts it on. The window stays open with the new look picked in the library row, its
+   * preview below and Put on ready, and says it was kept (the name it has there).
+   */
+  async _keepLook() {
+    const L = this.lookUi;
+    if (!L || L.saving || L.busy || L.pick) return;
+    const r = L.result;
+    if (!r || !r.ok) return;
+    const name = L.name.trim() || nextLookName(this.lookLibrary, this.t); // the store tidies it
+    L.saving = 'keep';
+    L.saveMsg = '';
+    L.saveOk = false;
+    L.ask = null;
+    this._renderLookAsk();
+    this._renderLookFoot();
+    let msg = this.t('custom_saveFailed');
+    try {
+      const look = await encodeLook(r.frames, r.kind, { outlined: Boolean(r.outlined) });
+      // Null when it cannot be kept (more than 255 colours); never handed on.
+      const res = look ? await keepLook({ look, name }, this._lookKv()) : { ok: false, code: 'look' };
+      if (res && res.ok) {
+        await this._useLooks(res.assign, res.library);
+        if (this.lookUi !== L) return;
+        const entry = this.lookLibrary[res.ref.slice(LIBRARY_REF.length)];
+        L.saving = false;
+        this.lookJob++; // nothing still being read takes its place
+        L.result = null;
+        L.fileName = '';
+        L.name = '';
+        L.pick = res.ref;
+        L.saveOk = true;
+        L.saveMsg = this.t('custom_kept', { name: (entry && entry.n) || name });
+        $('lookManual').open = false;
+        this._renderLookLib();
+        this._renderLookPick();
+        this._renderLookFile();
+        this._renderLookResult();
+        this._renderLookFoot();
+        this._say(L.saveMsg);
+        this._lookReveal($('lookLibList'), 'nearest');
+        return;
+      }
+      if (res && res.code === 'budget') msg = budgetText(res, this.t, LOOKS_BUDGET);
+    } catch (_) { /* said below */ }
+    if (this.lookUi !== L) return;
+    L.saving = false;
+    L.saveOk = false;
+    L.saveMsg = msg;
+    this._renderLookFoot();
+  }
+
   async _restoreLook() {
     const L = this.lookUi;
     if (!L || L.saving || !this._lookWorn(L.id)) return;
@@ -2978,6 +3534,7 @@ export class App {
   async _lookStore(L, what, run) {
     L.saving = what;
     L.saveMsg = '';
+    L.saveOk = false;
     L.ask = null;
     this._renderLookAsk();
     this._renderLookFoot();
@@ -3000,6 +3557,7 @@ export class App {
     if (this.lookUi !== L) return;
     L.saving = false;
     L.saveMsg = msg;
+    L.saveOk = false;
     this._renderLookFoot();
   }
 
@@ -3096,6 +3654,8 @@ export class App {
       const x = b && G ? G.tiles.find((y) => y.ref === b.dataset.ref) : null;
       if (!x) return;
       if (b.dataset.role === 'rename') this._galleryRename(x);
+      else if (b.dataset.role === 'setMe') this._gallerySetMe(x, true);
+      else if (b.dataset.role === 'unsetMe') this._gallerySetMe(x, false);
       else if (b.dataset.role === 'delete') this._galleryAskDelete(x);
       else if (b.dataset.role === 'askNo') this._galleryAskClose(true);
       else if (b.dataset.role === 'askYes') this._galleryDelete();
@@ -3191,7 +3751,7 @@ export class App {
     const list = $('galleryList');
     list.setAttribute('aria-label', t('custom_lib_title'));
     const who = tiles.map((x) => ownerNames(x.users, this.model, t, this._l()));
-    const sig = JSON.stringify([th.floor, th.outline, this.lang, tiles.map((x, i) => { const o = this._lookOf(x.ref); return [x.ref, x.name, x.kind, who[i], o ? o.rev : '']; }), G.ask, G.deleting, G.rename && [G.rename.id, G.rename.saving, G.rename.error]]);
+    const sig = JSON.stringify([th.floor, th.outline, this.lang, tiles.map((x, i) => { const o = this._lookOf(x.ref); return [x.ref, x.name, x.kind, who[i], o ? o.rev : '']; }), G.ask, G.deleting, G.rename && [G.rename.id, G.rename.saving, G.rename.error], this._lookWorn(ME_LOOK), G.meSaving]);
     if (list.__sig === sig) return;
     const active = document.activeElement;
     const had = active && list.contains(active) ? { ref: active.dataset.ref, role: active.dataset.role } : null;
@@ -3258,19 +3818,28 @@ export class App {
     meta.append(make('span', 'gallery-badge', t('custom_lib_kind_' + x.kind)));
     info.append(meta);
     info.append(make('div', 'gallery-users ' + (x.users.length ? 'is-worn' : 'is-free'), x.users.length ? t('custom_lib_usedBy', { who }) : t('custom_lib_unused')));
-    if (!x.preset) {
-      const ask = G.ask && G.ask.id === x.id ? G.ask : null;
-      if (ask) info.append(this._galleryAsk(x, ask, who, i));
-      else {
-        const actions = make('div', 'gallery-actions');
+    const ask = !x.preset && G.ask && G.ask.id === x.id ? G.ask : null;
+    if (ask) info.append(this._galleryAsk(x, ask, who, i));
+    else {
+      const actions = make('div', 'gallery-actions');
+      // "Set as me": the owner in their own office wears this look (owner, 2026-12-10: 「用形象库里的一个形象当你」).
+      const mine = this._lookWorn(ME_LOOK) === x.ref;
+      const me = make('button', 'secondary is-small', t(mine ? 'custom_lib_unsetMe' : 'custom_lib_setMe'));
+      me.type = 'button';
+      me.dataset.ref = x.ref;
+      me.dataset.role = mine ? 'unsetMe' : 'setMe';
+      me.setAttribute('aria-label', t(mine ? 'custom_lib_unsetMe_label' : 'custom_lib_setMe_label', { name: x.name }));
+      me.disabled = Boolean(G.meSaving);
+      actions.append(me);
+      if (!x.preset) {
         const del = make('button', 'secondary is-small look-danger', t('custom_lib_deleteYes'));
         del.type = 'button';
         del.dataset.ref = x.ref;
         del.dataset.role = 'delete';
         del.setAttribute('aria-label', t('custom_lib_delete', { name: x.name }));
         actions.append(del);
-        info.append(actions);
       }
+      info.append(actions);
     }
     li.append(c, info);
     return li;
@@ -3434,11 +4003,253 @@ export class App {
     if (input) input.focus();
   }
 
+  /**
+   * "Set as me" (on) or "Not me" (off) on a card: the owner in their own office (layout.js placeMe)
+   * wears this look, or the plain little person again. Kept with everyone's looks under ME_LOOK, in
+   * /kv under the lock the plugin's pages share (through the plugin's tool in the title-bar view),
+   * this page's own storage in the preview; the library then counts the owner among those wearing it.
+   */
+  async _gallerySetMe(x, on) {
+    const G = this.galleryUi;
+    if (!G || G.meSaving) return;
+    const t = this.t;
+    G.meSaving = true;
+    this._renderGallery();
+    let r = null;
+    try {
+      r = await saveLook(ME_LOOK, on ? { ref: x.ref } : null, this._lookKv());
+    } catch (_) { r = null; }
+    if (r && r.ok) await this._useLooks(r.assign, r.library);
+    if (this.galleryUi !== G) return;
+    G.meSaving = false;
+    this._renderGallery();
+    if (r && r.ok) this._galleryNote(on ? t('custom_lib_meSet', { name: x.name }) : t('custom_lib_meUnset'));
+    else this._galleryNote(r && r.code === 'budget' ? budgetText(r, t, LOOKS_BUDGET) : t('custom_lib_meFailed'));
+    this._galleryFocus(x.ref, ['unsetMe', 'setMe']);
+  }
+
   _galleryNote(s) {
     const el = $('galleryNote');
     clearTimeout(this.galleryNoteTimer);
     el.textContent = s;
     this.galleryNoteTimer = setTimeout(() => { el.textContent = ''; }, 4000);
+  }
+
+  // ── The group photo (More → 拍合影; photo.js) ──────────────────────────────────────────────
+  // A window over the page, like the look library: the photo as it was taken, what it shows, where
+  // it went and how to save it as a file. Full page: the logic page keeps it in Cindy's media library;
+  // a click on it (or Open in viewer) opens Cindy's own viewer, which has Save As, and a right click
+  // on it has Cindy's download and copy (Cindy 0.1.168: previewGate.ts, ghostPanelBody.tsx). Title-bar
+  // view: kept the same way through office_view, saved with Cindy's save dialog (app.downloadFile).
+  // The preview without Cindy only shows it.
+
+  _bindPhoto() {
+    $('photoClose').addEventListener('click', () => this._closePhoto());
+    $('photoDone').addEventListener('click', () => this._closePhoto());
+    $('photoAgain').addEventListener('click', () => this._takePhoto());
+    $('photoSave').addEventListener('click', () => this._savePhoto());
+    // The kept picture did not load from the media library: the one taken stays on show.
+    $('photoImg').addEventListener('error', () => {
+      const P = this.photoUi;
+      if (!P || !P.saved || P.mediaBroken) return;
+      P.mediaBroken = true;
+      this._renderPhoto();
+    });
+    // Esc closes it; Tab goes round inside.
+    document.addEventListener('keydown', (ev) => {
+      if (!this.photoOpen) return;
+      if (ev.key === 'Escape') {
+        if (ev.isComposing) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._closePhoto();
+      } else if (ev.key === 'Tab') this._lookTrap(ev, $('photoDialog'));
+    }, true);
+    document.addEventListener('focusin', (ev) => {
+      if (!this.photoOpen || $('photoLayer').contains(ev.target)) return;
+      const first = this._lookFocusables($('photoDialog'))[0];
+      if (first) first.focus();
+    });
+  }
+
+  _openPhoto() {
+    if (this.photoOpen || this.galleryOpen || this.lookOpen || !this.layout || !this.office) return;
+    this._hideTip();
+    this._hideLabelTip();
+    this._closeStyleNews();
+    this._closeMenu(false);
+    this._setHover(null);
+    this.photoReturn = document.activeElement;
+    this.photoOpen = true;
+    $('photoLayer').hidden = false;
+    $('app').inert = true;
+    $('photoBody').scrollTop = 0;
+    this._takePhoto();
+    $('photoClose').focus();
+  }
+
+  _closePhoto() {
+    if (!this.photoOpen) return;
+    this.photoOpen = false;
+    this.photoUi = null;
+    this.photoSeq = (this.photoSeq || 0) + 1; // a photo still being taken or kept is no longer shown
+    $('photoLayer').hidden = true;
+    $('app').inert = false;
+    const img = $('photoImg');
+    img.hidden = true;
+    img.removeAttribute('src');
+    $('photoFrame').removeAttribute('href');
+    const back = [$('moreToggle'), this.photoReturn, this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
+    this.photoReturn = null;
+    if (back) back.focus({ preventScroll: true });
+  }
+
+  /**
+   * Take the photo of the office as it was last drawn, show it, and (in Cindy) have it kept in the
+   * media library. Twice as many pixels as the office's art when that fits what Cindy takes at once
+   * (PHOTO_MAX_BYTES), else at the art's own size.
+   */
+  async _takePhoto() {
+    if (!this.photoOpen || !this.layout || !this.office) return;
+    const seq = (this.photoSeq = (this.photoSeq || 0) + 1);
+    const P = (this.photoUi = { busy: 'taking', error: '', note: '', saved: null, saving: false });
+    this._renderPhoto();
+    await afterPaint();
+    if (seq !== this.photoSeq) return;
+    const date = new Date();
+    let shot = null;
+    try {
+      shot = await this._photoBytes(date);
+    } catch (_) {
+      shot = null;
+    }
+    if (seq !== this.photoSeq) return;
+    const t = this.t;
+    if (!shot || shot.tooBig) {
+      P.busy = null;
+      P.error = shot && shot.tooBig ? t('photo_tooBig', { mb: (PHOTO_MAX_BYTES / 1e6).toFixed(1) }) : t('photo_failed');
+      if (shot) Object.assign(P, { w: shot.w, h: shot.h, date, src: 'data:image/png;base64,' + shot.b64 });
+      this._renderPhoto();
+      return;
+    }
+    Object.assign(P, { w: shot.w, h: shot.h, date, b64: shot.b64, fileName: photoFileName(date, this._l()), src: 'data:image/png;base64,' + shot.b64 });
+    P.busy = this.mode === 'standalone' ? null : 'saving';
+    this._renderPhoto();
+    if (this.mode === 'standalone') return;
+    let r;
+    if (this.mode === 'app') {
+      try {
+        const d = await photoViaTool(this.host, shot.b64, P.fileName);
+        r = { ok: true, hash: d.hash, link: d.link };
+      } catch (e) {
+        r = { ok: false, error: (e && e.code) || 'TOOL_FAILED' };
+      }
+    } else {
+      r = this.bridge ? await this.bridge.request('photo', { data: shot.b64, fileName: P.fileName }, 60000) : { ok: false, error: 'NO_BRIDGE' };
+    }
+    if (seq !== this.photoSeq) return;
+    P.busy = null;
+    if (r && r.ok && typeof r.hash === 'string' && /^[0-9a-f]{64}$/.test(r.hash)) P.saved = { hash: r.hash, link: r.link || null };
+    else P.error = t('photo_saveFailed', { why: (r && (r.message || r.error)) || '?' });
+    this._renderPhoto();
+  }
+
+  /**
+   * The photo's PNG: { bytes, b64, w, h, factor }, at photoFactor's scale, or at 1 when that is over
+   * what Cindy takes at once; { tooBig: true, … } when even that is (the preview takes any size).
+   */
+  async _photoBytes(date) {
+    const state = this.renderer.lastState;
+    if (!state) return null;
+    const layout = this._photoLayout();
+    const factors = [...new Set([photoFactor(layout), 1])];
+    let shot = null;
+    for (const factor of factors) {
+      const canvas = document.createElement('canvas');
+      const size = renderPhoto(canvas, { layout, from: this.renderer, state, date, factor });
+      const bytes = await photoPng(canvas);
+      shot = { bytes, w: size.w, h: size.h, factor: size.factor };
+      if (this.mode === 'standalone' || bytes.length <= PHOTO_MAX_BYTES) break;
+    }
+    shot.b64 = toBase64(shot.bytes);
+    if (this.mode !== 'standalone' && shot.bytes.length > PHOTO_MAX_BYTES) shot.tooBig = true;
+    return shot;
+  }
+
+  /**
+   * The floor plan the photo is taken of: the office as tall as what is in it. On screen the building
+   * reaches the bottom of the window (open floor added above the entrance); the photo leaves that
+   * floor out, so it frames the people and their areas the same in any window. The same seats, so
+   * everyone is where they are on screen; anything else changed, the plan on screen.
+   */
+  _photoLayout() {
+    const L = this.layout;
+    if (!L || !(L.h > L.baseH) || !this.model) return L;
+    const plain = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order: this.prefs.order, style: this.prefs.style, me: true });
+    return plain.h === L.baseH && sameSeats(L, plain) ? plain : L;
+  }
+
+  /** The photo window as the photo stands: being taken, kept (or not), saved as a file (title-bar view). */
+  _renderPhoto() {
+    const P = this.photoUi;
+    if (!P) return;
+    const t = this.t;
+    const text = (id, s) => {
+      const el = $(id);
+      if (el.textContent !== s) el.textContent = s;
+    };
+    text('photoTitle', t('photo_title'));
+    $('photoClose').setAttribute('aria-label', t('a11y_close'));
+    text('photoMeta', P.date ? t('photo_meta', { date: photoDate(P.date), w: P.w, h: P.h }) : '');
+    text('photoNames', t('photo_names'));
+    // Full page, once kept: the picture from the media library, opening Cindy's viewer when clicked
+    // (and Cindy's own right-click menu on it).
+    const viewer = this.mode === 'plugin' && P.saved ? `/preview/${P.saved.hash}.png` : '';
+    const img = $('photoImg');
+    const src = this.mode === 'plugin' && P.saved && !P.mediaBroken ? `/media/${P.saved.hash}.png` : P.src || '';
+    if (src && img.getAttribute('src') !== src) img.setAttribute('src', src);
+    img.hidden = !src;
+    img.alt = P.date ? t('photo_alt', { date: photoDate(P.date) }) : '';
+    const frame = $('photoFrame');
+    if (viewer) frame.setAttribute('href', viewer);
+    else frame.removeAttribute('href');
+    const open = $('photoOpen');
+    open.hidden = !viewer;
+    if (viewer) open.setAttribute('href', viewer);
+    else open.removeAttribute('href');
+    text('photoOpen', t('photo_open'));
+    const save = $('photoSave');
+    save.hidden = !(this.mode === 'app' && P.b64);
+    save.disabled = Boolean(P.busy || P.saving);
+    text('photoSave', t('photo_save'));
+    const again = $('photoAgain');
+    again.disabled = Boolean(P.busy || P.saving);
+    text('photoAgain', t('photo_again'));
+    text('photoDone', t('photo_done'));
+    const state = $('photoState');
+    const said = P.busy === 'taking' ? t('photo_taking') : P.busy === 'saving' ? t('photo_saving') : P.error ? P.error : this.mode === 'standalone' ? t('photo_preview') : P.saved ? t(this.mode === 'app' ? 'photo_saved_app' : 'photo_saved_page') : '';
+    text('photoState', [said, P.note].filter(Boolean).join(' '));
+    state.classList.toggle('is-error', Boolean(P.error) && !P.busy);
+  }
+
+  /** Title-bar view: save the photo as a file where the owner says (Cindy's save dialog). */
+  async _savePhoto() {
+    const P = this.photoUi;
+    if (!P || P.busy || P.saving || this.mode !== 'app' || !P.b64) return;
+    const t = this.t;
+    P.saving = true;
+    P.note = '';
+    this._renderPhoto();
+    let saved = null;
+    try {
+      saved = await savePhotoFile(this.host, { link: P.saved && P.saved.link, data: P.b64, fileName: P.fileName });
+    } catch (_) {
+      saved = null;
+    }
+    if (this.photoUi !== P) return;
+    P.saving = false;
+    P.note = saved === true ? t('photo_savedFile') : saved === false ? '' : t('photo_saveFileFailed');
+    this._renderPhoto();
   }
 
   _esc(s) {
@@ -3463,10 +4274,26 @@ export class App {
     const err = $('spError');
     if (r && r.ok) {
       err.hidden = true;
+    } else if (r && r.error === 'ARCHIVED') {
+      // Archived in Cindy since the office last looked: it leaves with the next snapshot (which
+      // closes this panel), so the note goes in the bar on top for a few seconds.
+      err.hidden = true;
+      this._flashNotice(this.t('openArchived'));
     } else {
       err.hidden = false;
       err.textContent = this.t('openFailed', { why: (r && (r.message || r.error)) || '?' });
     }
+  }
+
+  /** A short note in the bar on top that goes by itself, unless something else is shown there by then. */
+  _flashNotice(text, ms = 6000) {
+    this._showNotice(text);
+    this._say(text);
+    clearTimeout(this.flashTimer);
+    this.flashTimer = setTimeout(() => {
+      const n = $('notice');
+      if (n && !n.hidden && n.textContent === text) this._showNotice(null);
+    }, ms);
   }
 }
 

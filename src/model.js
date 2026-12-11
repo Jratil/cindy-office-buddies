@@ -5,6 +5,7 @@
 
 import { hashStr, firstLine, truncateText, baseName } from './util.js';
 import { blockKey } from './arrange.js';
+import { requestList } from './answers.js';
 
 export const STATUSES = ['awaiting', 'error', 'running', 'done', 'idle', 'offline'];
 
@@ -160,6 +161,9 @@ export function buildModel(snapshot, options = {}) {
       startedAt: act.startedAt || 0,
       lastActivityAt: act.lastActivityAt || c.lastReplyAt || 0,
       interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8) : [],
+      // The same requests as Cindy lists them (with what each asks, when read), for answering them
+      // from the side panel (answers.js); `interactions` above may be an IM chat's instead.
+      requests: requestList(c.interactions),
       sideChats: [],
       reply: replyInfo(c.reply),
       device: c.home ? { name: c.home.deviceName || '', isSelf: c.home.isSelf !== false, online: c.home.online !== false } : null,
@@ -426,7 +430,9 @@ export function buildModel(snapshot, options = {}) {
     else if (e.status === 'idle') counts.idle++;
     else if (e.status === 'offline') counts.offline++;
   }
-  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now };
+  // Whether the side panel may answer a buddy's requests (the logic page says this Cindy takes them).
+  const canAnswer = comp.answer === true;
+  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now, canAnswer };
 }
 
 const normTitle = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -454,6 +460,13 @@ function markCoveredRequests(entities) {
 /** Custom looks for an area (a project, the standalone conversations, another computer, a buddy's
  * own conversations) are kept under this prefix and the area's arrange key: no path or id as text. */
 export const AREA_LOOK = 'area:';
+
+/**
+ * The look the owner wears in their own office (layout.js placeMe; owner, 2026-12-10: 「用形象库里的
+ * 一个形象当你」), kept with everyone else's under this key, which no buddy or area has: the library
+ * then knows the owner wears it (it cannot be deleted while they do).
+ */
+export const ME_LOOK = 'me:owner';
 
 /**
  * The custom look a person wears: a buddy their own (their companion id); everyone else — tasks,

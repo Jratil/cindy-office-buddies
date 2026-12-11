@@ -40,6 +40,26 @@ export const NORTH_WALL_OPEN = 4;
 // The north wall is glass from one side wall to the other (owner, 2026-12-08: "整面墙都是窗户，这样调整
 // 界面时只是调整一下窗户的宽度"), in bays of about this many tiles that share the width evenly.
 const WINDOW_W = 8;
+// The owner's own office (owner, 2026-12-10: 「你自己也坐进办公室：加一间你自己的办公室，用形象库里的一个
+// 形象当你。谁在等你，谁就走到你门口排队，先等的排前面」), with opts.me. Open plan: a glass cubicle right
+// under the windows; rooms style: a room like a buddy's. Either stands at the right-hand end of the
+// first row when that row is buddies' and it fits beside them (open plan: the buddies keep their
+// places, or move left just enough to leave a walk; rooms: the rooms share out what is left), else
+// in a row of its own on top, so the rest of the office moves as little as can be. Eight tiles wide
+// (owner, 2026-12-10: 「我的办公室做大一点」; it was six): six inside (the owner's desk in the middle on
+// a rug, a thing either side) and its walls; in the rooms style two tiles roomier than the rooms beside
+// it when they are roomy. Whoever is waiting for the owner stands in a line from its door, in the row
+// right in front of it. Open plan: the day's summary board stands beside it (summaryBoard below), and
+// the buddies' desks, a walk, the board and the glass stand together in the middle of the top row
+// (owner, 2026-12-10: 「今日小结可以放在我的办公室旁边……现在这样我的办公室旁边太空了。伙伴和我的办公室
+// 间隔太远了也调一下」).
+export const ME_W = 8;
+const ME_H_OPEN = 5; // a free row under the windows (the owner's head), the chair, the desk, a free row (the rug), the glass front with the door
+const ME_H_ROOMS = 7; // the wall with the plaque (2 rows), the chair, the desk, two free rows, the wall with the door
+const ME_ROOMY_EXTRA = 2; // rooms style: inside, two tiles more than a roomy buddy's room (ROOMY_INNER)
+const BOARD_GAP = 1; // open plan: floor between the summary board and the owner's glass
+const ME_GAP_OPEN = 2; // open plan: a walk between the buddies' desks and the glass
+export const ME_QUEUE_MAX = 8; // places in the line; anyone after that waits at their own desk
 
 // The lounge (owner's layout, 2026-12-07): one band across the whole building between the buddies'
 // rooms and the project areas. Its furniture comes in pieces that are added while there is room,
@@ -67,6 +87,13 @@ const WALL_FIRST = [
 ];
 // Past the first list only plants are added (no second bookshelf or record player in one lounge).
 const WALL_MORE = [{ type: 'plantTall', w: 1, spots: [] }];
+// The day's summary (owner, 2026-12-10: 「在休息区立一块白板」; summary.js, drawn by render.js): a
+// whiteboard on a stand, four tiles wide, in the lounge with the cat (the main one, or the only one),
+// next to the coffee bar. It stands two rows deep, its feet on the row where people stand at the
+// pieces along the back, so its face rises no higher than the tall pieces beside it. Second in the
+// list, so even the narrowest lounge (12 tiles inside) has the coffee bar, the board and the fireplace.
+const SUMMARY_BOARD = { type: 'summaryBoard', w: 4, h: 2, spots: [] };
+const withBoard = (list) => [list[0], SUMMARY_BOARD, ...list.slice(1)];
 const sofaSet = { name: 'sofaSet', w: 3, parts: [{ type: 'rug', x: 0, y: 5, w: 3, h: 2, flat: true }, { type: 'sofa', x: 0, y: 5, w: 3, h: 1, seat: true }, { type: 'coffeeTable', x: 1, y: 6, w: 1, h: 1 }], spots: [spot(0, 5, 'down', 'chat'), spot(1, 5, 'down', 'daydream'), spot(2, 5, 'down', 'chat')] };
 const FLOOR_FIRST = [
   sofaSet,
@@ -92,9 +119,9 @@ const wallPiece = (type) => WALL_FIRST.concat(WALL_MORE).find((p) => p.type === 
 const floorPiece = (name) => FLOOR_FIRST.find((p) => p.name === name);
 const LOUNGE_THEMES = {
   // One lounge (narrow windows): a bit of everything, the favourites first.
-  mixed: { wall: [WALL_FIRST, WALL_MORE], floor: [FLOOR_FIRST, FLOOR_MORE], tree: true },
+  mixed: { wall: [withBoard(WALL_FIRST), WALL_MORE], floor: [FLOOR_FIRST, FLOOR_MORE], tree: true },
   main: {
-    wall: [['coffeeBar', 'fireplace', 'bookshelf', 'recordPlayer', 'plantTall', 'teaBar'].map(wallPiece), WALL_MORE],
+    wall: [withBoard(['coffeeBar', 'fireplace', 'bookshelf', 'recordPlayer', 'plantTall', 'teaBar'].map(wallPiece)), WALL_MORE],
     floor: [['sofaSet', 'catCorner', 'beanBags', 'highTableSet'].map(floorPiece), [sofaSet, floorPiece('beanBags'), floorPiece('highTableSet')]],
     tree: true,
   },
@@ -157,13 +184,15 @@ function spread(pieces, w, used) {
  * A lounge `w` tiles wide: stations { type, x, y, w, h, seat, walkable, variant, spots } relative
  * to the lounge, and where the cat sleeps (null when this lounge has no cat corner).
  */
-export function loungeStations(w, theme = 'mixed') {
+export function loungeStations(w, theme = 'mixed', opts = {}) {
   const th = LOUNGE_THEMES[theme] || LOUNGE_THEMES.mixed;
   const inner = w - 2; // a free column at each end to walk around
   const stations = [];
-  const wall = fillRow(inner, th.wall[0], th.wall[1]);
+  // opts.board false: the summary board stands elsewhere (beside the owner's office, open plan).
+  const wallFirst = opts.board === false ? th.wall[0].filter((p) => p !== SUMMARY_BOARD) : th.wall[0];
+  const wall = fillRow(inner, wallFirst, th.wall[1]);
   for (const { p, x } of spread(wall.pieces, inner, wall.used)) {
-    stations.push({ type: p.type, x: 1 + x, y: LOUNGE_WALL, w: p.w, h: 1, spots: p.spots.map((s) => ({ ...s, x: 1 + x + s.x })) });
+    stations.push({ type: p.type, x: 1 + x, y: LOUNGE_WALL, w: p.w, h: p.h || 1, spots: p.spots.map((s) => ({ ...s, x: 1 + x + s.x })) });
   }
   const corner = th.tree ? TREE_CORNER : null;
   const floor = fillRow(inner, th.floor[0], th.floor[1], corner ? corner.w : 0, 2);
@@ -295,6 +324,8 @@ export function officeStyle(x) {
  * @param teams model teams (ordered)
  * @param widthTiles available width in tiles (the canvas width / tile / scale)
  * @param seatMemory Map teamId → seat slot array, mutated to keep seats stable
+ * @param opts.minHeight the window's height in tiles: a building shorter than that is stretched
+ *   down to it (more floor above the south wall), so the office always reaches the bottom
  */
 export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   // Office style (owner, 2026-12-08): opts.style 'open' is the open plan (one floor: buddies at
@@ -426,8 +457,12 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   const wantOf = (r) => widthOf(r.items, packW, open && r.items[0].kind === 'room', r.close) + r.items.reduce((n, b) => n + (b.kind === 'room' ? roomCost(b) : 0), 0);
   const margin = !narrow && roomRows.concat(teamRows).every((r) => wantOf(r) <= W - 4) ? 1 : 0;
   const innerMax = W - 2 - 2 * margin; // inside outer walls
+  // Rooms style: the owner's room keeps its place in the first row of rooms when it fits there
+  // with them compact; those rooms grow only when it can grow with them (a roomy room beside them),
+  // rather than pushing it onto a row of its own (and everything else down).
+  const meRoomFirst = opts.me && !open && roomRows.length && widthOf(roomRows[0].items, innerMax) + 1 + ME_W <= innerMax;
   for (const r of roomRows) {
-    const spare = innerMax - widthOf(r.items, innerMax);
+    const spare = innerMax - widthOf(r.items, innerMax) - (meRoomFirst && r === roomRows[0] ? ROOMY_INNER + ME_ROOMY_EXTRA + 3 : 0);
     // Sidebar widths keep compact rooms (as before), so the lounge and projects are not pushed down.
     const rooms = narrow || open ? [] : r.items;
     if (rooms.length && spare >= rooms.reduce((n, b) => n + roomCost(b), 0)) {
@@ -449,16 +484,40 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     r.used = widthOf(r.items, innerMax, open && !r.lounge && r.items[0].kind === 'room', r.close);
     r.h = Math.max(...r.items.map((b) => b.h));
   }
+  // The owner's office (ME_W): at the right-hand end of the first row when that row is buddies' and
+  // it fits there, else in a row of its own on top. Not a block of the row: the row's own widths,
+  // gaps and order stay as they are.
+  let me = null;
+  if (opts.me) {
+    const first = rows[0];
+    const firstRooms = Boolean(first && !first.lounge && first.items[0].kind === 'room');
+    // Rooms style: as roomy as the buddies' rooms beside it (with a rug), compact when they are or
+    // at a sidebar's width.
+    const roomy = !open && !narrow && !(firstRooms && meRoomFirst && first.items[0].compact);
+    const w = roomy ? ROOMY_INNER + ME_ROOMY_EXTRA + 2 : ME_W;
+    me = { kind: 'me', key: null, w, h: open ? ME_H_OPEN : ME_H_ROOMS + (roomy ? 1 : 0) };
+    // Open plan: with no corridor along the walls, the buddies' row keeps its tile of floor on the left.
+    const room = innerMax - (open ? ME_GAP_OPEN + (margin ? 0 : 1) : 1) - w;
+    me.shares = firstRooms && first.used <= room;
+    // Open plan: the summary board beside the glass, on its left, where it fits too; sharing the
+    // buddies' row it may not (then it stays in the lounge, rather than the glass leaving the row
+    // and moving everyone else down).
+    const side = SUMMARY_BOARD.w + BOARD_GAP;
+    me.board = open && (me.shares ? first.used <= room - side : w + side <= innerMax);
+    if (!me.shares) rows.unshift({ items: [me], used: w + (me.board ? side : 0), h: me.h, me: true });
+  }
 
   // Place rows: outer wall face on top, corridor of 2 tiles between rows. Spare width is shared
   // out as wider gaps (up to 3 tiles each), and open zones (teams, lounge) stretch to the row
   // height so rows read as one band instead of scattered cards.
-  // The building is as tall as what is in it: a window taller than that shows the page below
-  // (no corridors stretched or lobby grown to fill it). By the door there is always just a short
-  // entrance: one row with a plant either side of the door, then the open row in front of it.
+  // The building is as tall as what is in it, and at least as tall as the window (owner,
+  // 2026-12-10: 「不管有多少会话，办公室的高度都要从上面到下面铺满，现在下面是空白的看着怪怪的」): the
+  // rows over become open floor between the last band and the entrance, no corridor stretched.
+  // By the door there is always just a short entrance: one row with a plant either side of the
+  // door, then the open row in front of it.
   // An open area (a project, the lounge, …) in the first row needs a floor tile above it for its
   // name chip, which would otherwise sit on the outer wall.
-  const chipRoom = rows.length && rows[0].items.some((b) => b.kind !== 'room' || open) ? 1 : 0; // open plan: buddies have a name chip too
+  const chipRoom = rows.length && rows[0].items.some((b) => (b.kind !== 'room' && b.kind !== 'me') || open) ? 1 : 0; // open plan: buddies have a name chip too
   // Open plan: project areas (all the same width) sit on fixed columns, centred as one grid, so
   // the areas and their desks line up from row to row.
   const teamW = open && teamBlocks.length ? Math.max(...teamBlocks.map((b) => Math.min(b.w, innerMax))) : 0;
@@ -469,13 +528,28 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   // Open plan: the buddies' desks stand right under the windows (owner, 2026-12-08: "伙伴的桌子往上
   // 调一点"): the free top row of their areas is all the room they need above them (their names
   // are on the desks), so no corridor along the wall.
-  const buddiesFirst = open && rows[0].items[0].kind === 'room';
+  const buddiesFirst = open && (rows[0].me || rows[0].items[0].kind === 'room'); // the owner's glass office too
   const topY = northWall + (buddiesFirst ? 0 : Math.max(margin, chipRoom)); // first floor row under the outer north wall
   const gapAdd = 0;
   const lobbyH = 1;
   let y = topY;
+  const meX = me ? 1 + margin + innerMax - me.w : 0; // the owner's office: against the right-hand wall (inside a corridor along it)
   for (const [ri, r] of rows.entries()) {
-    const spare = innerMax - r.used;
+    if (r.me) {
+      // The owner's office in a row of its own: the line at its door in the row in front of it.
+      // Open plan: the board beside it, the two in the middle, and the buddies' row right after
+      // the line (owner, 2026-12-11, of the floor between them: 「这里间隔有些太大了」), their own
+      // free top row under it; rooms style: one more row, the corridor between rows of rooms.
+      me.x = open ? 1 + margin + Math.floor((innerMax - r.used) / 2) + r.used - me.w : meX;
+      me.y = y;
+      r.y = y;
+      y += r.h + (open ? 1 : 2) + gapAdd;
+      continue;
+    }
+    // The owner's office at the end of this row: rooms share out the rest of it (rowW).
+    const withMe = ri === 0 && me && me.shares;
+    const rowW = withMe && !open ? innerMax - me.w - 1 : innerMax;
+    const spare = rowW - r.used;
     const gaps = r.items.length - 1;
     // Open plan: the buddies' desks stay together (one tile apart, centred), not spread out.
     const tight = open && r.items[0].kind === 'room';
@@ -484,9 +558,17 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     // Blocks and the building are even, so only an odd number of gaps can leave one tile over;
     // it goes to the middle gap, which keeps the row centred and symmetric.
     // (Not in a row of buddies' desks in the open plan: the buddies on a desk stay a tile apart.)
-    const midGap = !tight && (innerMax - used) % 2 && gaps % 2 ? (gaps - 1) / 2 : -1;
+    const midGap = !tight && (rowW - used) % 2 && gaps % 2 ? (gaps - 1) / 2 : -1;
     if (midGap >= 0) used += 1;
-    let x = 1 + margin + Math.floor((innerMax - used) / 2) + (tight ? BENCH_END : 0); // buddies: after the first desk's end
+    let x = 1 + margin + Math.floor((rowW - used) / 2) + (tight ? BENCH_END : 0); // buddies: after the first desk's end
+    // Open plan: the buddies' desks, a walk, the board and the owner's glass, centred together.
+    let meAt = meX;
+    if (withMe && open) {
+      const group = used + ME_GAP_OPEN + (me.board ? SUMMARY_BOARD.w + BOARD_GAP : 0) + me.w;
+      const x0 = 1 + margin + Math.max(margin ? 0 : 1, Math.floor((innerMax - group) / 2));
+      x = x0 + (tight ? BENCH_END : 0);
+      meAt = x0 + group - me.w;
+    }
     const onGrid = teamW && !r.lounge && r.items[0].kind !== 'room';
     const deskEnds = tight ? buddyBenchBreaks(r.items.length) : new Set();
     for (const [i, b] of r.items.entries()) {
@@ -515,11 +597,20 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     // Open plan: one row between two rows of project areas, for the names of the row below (owner,
     // 2026-12-08: "项目之间间隔压缩一下"); the aisle behind the chairs above is free floor too.
     const teamsToTeams = open && !r.lounge && r.items[0].kind !== 'room' && rows[ri + 1] && !rows[ri + 1].lounge && rows[ri + 1].items[0].kind !== 'room';
-    y += r.h + (tight && nextRooms ? (deskBelow ? 0 : 1) : tight && nextLounge ? (deskBelow ? 1 : 2) : teamsToTeams ? 1 : 2) + gapAdd;
+    const gap = tight && nextRooms ? (deskBelow ? 0 : 1) : tight && nextLounge ? (deskBelow ? 1 : 2) : teamsToTeams ? 1 : 2;
+    if (withMe) {
+      me.x = meAt;
+      me.y = y;
+      // Open plan: the glass and the line in front of its door reach into the free rows below the
+      // buddies' desks; the row grows only when those are too few. Rooms: as tall as the row.
+      if (open) r.h = Math.max(r.h, me.h + 1 - gap);
+      else me.h = r.h;
+    }
+    y += r.h + gap + gapAdd;
   }
   const lastBottom = y - 2 - gapAdd; // first row under the last band
-  const H = lastBottom + margin + lobbyH + 2; // + margin + entrance plants + entrance row + bottom wall
-  const baseH = H;
+  const baseH = lastBottom + margin + lobbyH + 2; // + margin + entrance plants + entrance row + bottom wall
+  const H = Math.max(baseH, Math.floor(Number(opts.minHeight) || 0));
   const grid = new TileGrid(W, H);
   const furniture = [];
   const zones = [];
@@ -569,6 +660,7 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   }
   if (open) placeLoungeDividers();
   if (open) placeBuddyBenches();
+  const meOffice = me ? placeMe(me) : null;
 
   function block(f) {
     furniture.push(f);
@@ -814,7 +906,7 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
       grid.fillRect(x + 1, y, b.w - 2, LOUNGE_WALL, TILE_BLOCKED);
       furniture.push({ type: 'loungeFloor', x, y: y + LOUNGE_WALL, w: b.w, h: b.h - LOUNGE_WALL, walkable: true });
     }
-    const plan = loungeStations(b.w, b.theme);
+    const plan = loungeStations(b.w, b.theme, { board: !(me && me.board) });
     let plants = 0;
     plan.stations.forEach((s, si) => {
       if (s.type) {
@@ -897,6 +989,51 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     }
   }
 
+  /**
+   * The owner's office (ME_W). Open plan: glass on three sides, the windows the fourth (render.js
+   * paints the glass); rooms style: walls like a buddy's room, a plaque on its wall. The owner's
+   * wooden desk faces the door in the middle of the front, the chair behind it, a tall plant and a
+   * bookshelf in the corners. The owner is not one of the people (behavior.js): render.js draws them
+   * in that chair. Returns { x, y, w, h, open, seat, desk, door, queue } for the rest; the line at
+   * the door is filled in at the end, once everything else stands.
+   */
+  function placeMe(m) {
+    const { x, y, w, h } = m;
+    const doorX = x + w / 2 - 1; // two tiles in the middle of the front
+    const front = y + h - 1;
+    const inner = open ? { x: x + 1, y, w: w - 2, h: h - 1 } : { x: x + 1, y: y + WALL_FACE, w: w - 2, h: h - WALL_FACE - 1 };
+    zones.push({ kind: 'me', key: null, tier: 'me', x, y, w, h, inner, ...(open ? { open: true } : {}) });
+    grid.fillRect(x, y, 1, h, TILE_BLOCKED);
+    grid.fillRect(x + w - 1, y, 1, h, TILE_BLOCKED);
+    for (let i = x; i < x + w; i++) if (i !== doorX && i !== doorX + 1) grid.set(i, front, TILE_BLOCKED);
+    if (!open) {
+      grid.fillRect(x, y, w, WALL_FACE, TILE_BLOCKED);
+      walls.push({ x, y, w, h: WALL_FACE, face: true, me: true });
+      walls.push({ x, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
+      walls.push({ x: x + w - 1, y: y + WALL_FACE, w: 1, h: h - WALL_FACE, face: false });
+      walls.push({ x, y: front, w: doorX - x, h: 1, face: false, bottom: true });
+      walls.push({ x: doorX + 2, y: front, w: x + w - doorX - 2, h: 1, face: false, bottom: true });
+      for (const dx of [doorX, doorX + 1]) furniture.push({ type: 'roomDoor', x: dx, y: front, w: 1, h: 1, walkable: true, me: true });
+    }
+    // Open plan: the top row stays free for the owner's head; rooms: the chair under the wall, as a buddy's.
+    const seat = { x: doorX, y: open ? y + 1 : inner.y };
+    grid.set(seat.x, seat.y, TILE_BLOCKED);
+    furniture.push({ type: 'chair', x: seat.x, y: seat.y, w: 1, h: 1, walkable: true, facing: 'down', owner: null, me: true });
+    block({ type: 'bigDesk', x: seat.x, y: seat.y + 1, w: 2, h: 1, facing: 'down', owner: null, me: true });
+    // A roomy room has a rug in front of the desk, as a buddy's; the open plan's glass office has
+    // the desk on one, reaching into the free row in front of it.
+    if (!open && w > ME_W) furniture.push({ type: 'rug', x: x + (w - 4) / 2, y: inner.y + 2, w: 4, h: 2, walkable: true, variant: 1 });
+    if (open) furniture.push({ type: 'rug', x: x + (w - 4) / 2, y: seat.y + 1, w: 4, h: 2, walkable: true, variant: 1 });
+    // Open plan: the day's summary board beside the glass, on its left, a row under the windows so
+    // its face (a tile taller than its two rows) keeps clear of them.
+    if (m.board) block({ ...SUMMARY_BOARD, x: x - BOARD_GAP - SUMMARY_BOARD.w, y: y + 1, me: true, variant: 0 });
+    // Open plan: by the windows, either side of the owner; rooms: in the front corners, clear of the plaque.
+    const thingsY = open ? seat.y : front - 1;
+    block({ type: 'plantTall', x: inner.x, y: thingsY, w: 1, h: 1, me: true, variant: 3 });
+    block({ type: 'bookshelfSmall', x: inner.x + inner.w - 1, y: thingsY, w: 1, h: 1, me: true, variant: 5 });
+    return { x, y, w, h, open, seat, desk: { x: seat.x, y: seat.y + 1, w: 2, h: 1 }, door: { x: doorX, y: front, w: 2 }, queue: [] };
+  }
+
   // The entrance: a plant either side of the door, one row in from the open row in front of it.
   const lobby = null;
   for (const side of [-1, 1]) {
@@ -905,6 +1042,15 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     if (px < 2 || px > W - 3 || grid.get(px, py) !== TILE_FREE) continue;
     if (furniture.some((f) => f.type === 'roomDoor' && f.x === px && f.y === py - 1)) continue; // keep a room's way out
     block({ type: 'plant', x: px, y: py, w: 1, h: 1, decor: true, entrancePlant: true, variant: px * 7 + py });
+  }
+
+  // The floor added to reach the bottom of the window: a tall plant against each side wall every
+  // few rows, so a long empty floor still reads as an office (none near the entrance).
+  for (let py = baseH - 1; py <= H - 5; py += 5) {
+    for (const px of [1, W - 2]) {
+      if (grid.get(px, py) !== TILE_FREE) continue;
+      block({ type: 'plantTall', x: px, y: py, w: 1, h: 1, decor: true, stretchPlant: true, variant: px * 7 + py });
+    }
   }
 
   // Fill the slack under shorter blocks with a small decor strip so rows read as one band. The
@@ -928,6 +1074,9 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
       if (ok) block({ type: it.type, x, y: y0, w: it.w, h: 1, decor: true, variant: x * 7 + y0 });
     }
   }
+
+  // The line at the owner's door (placeMe), now that everything else stands.
+  if (meOffice) meOffice.queue = doorLine(grid, meOffice.door);
 
   // Stools: number each worker by parent to pick a stool.
   if (opts.entities) {
@@ -966,16 +1115,34 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     entrance,
     door,
     narrow,
-    signature: layoutSignature(teams, W, order) + (open ? '|open' : ''),
+    // With the owner's office, and a stretched building changing with the window's height (that
+    // mark last: app.js strips it to tell a new height from a new office).
+    signature: layoutSignature(teams, W, order) + (open ? '|open' : '') + (meOffice ? '|me' : '') + (H > baseH ? `|h${H}` : ''),
     style: open ? 'open' : 'rooms',
+    me: meOffice, // the owner's office and the line at its door (placeMe), or null without opts.me
     order: roomBlocks.concat(teamBlocks).map((b) => b.key), // block keys as drawn (arrange.js): rooms, then project areas
     rowCount: rows.length,
     catHome, // the cat's bed in the lounge
     lounge: zones.find((z) => z.kind === 'lounge' && (z.theme === 'main' || z.theme === 'mixed')) || null, // the one with the cat and the tree
     lounges: zones.filter((z) => z.kind === 'lounge'),
     lobby, // always null now: kept for callers that check it
-    baseH, // the height (the floor plan depends only on the teams and the width)
+    baseH, // the height of what is in it (h is more when stretched to the window)
   };
+}
+
+/**
+ * The line at the owner's door (buildLayout's placeMe; `door` { x, y }, its left tile): the first place
+ * in front of the door's right half, facing it, then leftwards along that row, each facing the one
+ * ahead, as far as the floor is free, `max` places at most. [{ x, y, facing }]
+ */
+export function doorLine(grid, door, max = ME_QUEUE_MAX) {
+  const out = [];
+  const y = door.y + 1;
+  for (let x = door.x + 1; x >= 1 && out.length < max; x--) {
+    if (grid.get(x, y) !== TILE_FREE) break;
+    out.push({ x, y, facing: out.length ? 'right' : 'up' });
+  }
+  return out;
 }
 
 /**

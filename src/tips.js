@@ -11,12 +11,12 @@ export const TIP_FOR = {
   quietToggle: 'quietTip',
 };
 
-/** The switches in the "More" menu, in its order. */
-export const MORE_ITEMS = ['arrangeToggle', 'styleToggle', 'xmasToggle', 'demoToggle', 'langToggle'];
+/** The switches in the "More" menu, in its order, and the group photo after arranging (an action). */
+export const MORE_ITEMS = ['arrangeToggle', 'photoShot', 'styleToggle', 'xmasToggle', 'springToggle', 'demoToggle', 'langToggle'];
 
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown switch.
- * `s` is the current state: { hideQuiet, hidden, xmas, demo, open, arranging, arranged, looks }.
+ * `s` is the current state: { hideQuiet, hidden, xmas, spring, demo, open, arranging, arranged, looks }.
  */
 export function chipTip(id, s, t) {
   switch (id) {
@@ -50,6 +50,13 @@ export function chipTip(id, s, t) {
         now: s.xmas ? t('tip_now_on') : t('tip_now_off'),
         click: s.xmas ? t('tip_click_off') : t('tip_click_on'),
       };
+    case 'springToggle':
+      return {
+        title: t('spring'),
+        body: t('tip_spring'),
+        now: s.spring ? t('tip_now_on') : t('tip_now_off'),
+        click: s.spring ? t('tip_click_off') : t('tip_click_on'),
+      };
     case 'demoToggle':
       return {
         title: t('demo'),
@@ -64,6 +71,8 @@ export function chipTip(id, s, t) {
         now: t('tip_now_lang', { name: t('langName') }),
         click: t('tip_click_lang', { name: t('langOther') }),
       };
+    case 'photoShot': // an action: nothing is on or off
+      return { title: t('photo'), body: t('tip_photo'), now: t('tip_now_photo'), click: t('tip_click_photo') };
     case 'arrangeToggle':
       return {
         title: t('arrange'),
@@ -91,10 +100,14 @@ export function menuItem(id, s, t) {
   switch (id) {
     case 'arrangeToggle':
       return { id, label: s.arranging ? t('menu_arrangeDone') : t('arrange'), role: 'menuitem', checked: null, state: '', title };
+    case 'photoShot':
+      return { id, label: t('photo'), role: 'menuitem', checked: null, state: '', title };
     case 'styleToggle':
       return { id, label: t('openPlan'), ...onOff(s.open), title };
     case 'xmasToggle':
       return { id, label: t('xmas'), ...onOff(s.xmas), title };
+    case 'springToggle':
+      return { id, label: t('spring'), ...onOff(s.spring), title };
     case 'demoToggle':
       return { id, label: t('demo'), ...onOff(s.demo), title };
     default:

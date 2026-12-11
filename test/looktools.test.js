@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
+import fs from 'node:fs';
+import path from 'node:path';
 import { buildModel, AREA_LOOK } from '../src/model.js';
 import { blockKey } from '../src/arrange.js';
 import { demoSnapshot } from '../src/demo.js';
@@ -65,7 +67,7 @@ async function threeViewPng(count = 3) {
 
 /** Tool deps over plain objects; records what happened. */
 function fakeDeps({ pictures = {}, budget = false, broken = false, library = {} } = {}) {
-  const seen = { deposits: [], released: [], saved: [], notified: 0, previews: {} };
+  const seen = { deposits: [], released: [], saved: [], kept: [], notified: 0, previews: {} };
   let n = 0;
   return {
     seen,
@@ -90,6 +92,12 @@ function fakeDeps({ pictures = {}, budget = false, broken = false, library = {} 
         if (budget) return { ok: false, code: 'budget', used: 27900, need: 900, budget: 28000 };
         seen.saved.push([key, input]);
         return { ok: true, ref: input && input.ref, assign: {}, library: {} };
+      },
+      keepLook: async (input) => {
+        if (budget) return { ok: false, code: 'budget', used: 27900, need: 900, budget: 28000 };
+        seen.kept.push(input);
+        const had = Object.values(library).some((e) => e && e.f === input.look.f);
+        return { ok: true, ref: 'u:K1', kept: !had, assign: {}, library: {} };
       },
       previews: async () => ({ ...seen.previews }),
       setPreview: async (key, hash) => {
@@ -279,12 +287,80 @@ test('set_look puts on a saved look by name (built in or from the library), no p
   // Not there: the list of what is.
   const none = await runLookTool('set_look', { target: '独立对话', look: '不存在的形象' }, deps);
   assert.equal(none.errorCode, 'LOOK_NOT_FOUND');
-  assert.match(none.message, /雨衣女孩（自带）、我的小橘（三视图）/);
+  assert.ok(none.message.includes(PRESETS.map((p) => `${p.names['zh-CN']}（自带）`).join('、') + '、我的小橘（三视图）'), none.message);
   // The list itself: built-in first, then the library newest first.
   const list = savedLooks({ library: { A: { k: 'three', n: 'old', t: 1 }, B: { k: 'full', n: 'new', t: 2 } } }, 'en');
-  assert.deepEqual(list.map((x) => x.name), [PRESETS[0].names.en, 'new', 'old']);
-  assert.equal(findSavedLook('ne', list).look.ref, 'u:B');
+  assert.deepEqual(list.map((x) => x.name), [...PRESETS.map((p) => p.names.en), 'new', 'old']);
+  assert.equal(findSavedLook('new', list).look.ref, 'u:B');
   assert.equal(findSavedLook('o', list).error, 'LOOK_AMBIGUOUS');
+});
+
+// Owner, 2026-12-10: 「生成形象后，现在只有换上或者取消的功能，要加个只保存到形象库的功能」.
+test('set_look with save_only keeps the drawn picture in the look library and puts it on nobody', async () => {
+  const pic = await threeViewPng();
+  const project = model().teams.find((t) => t.kind === 'project');
+  const { deps, seen } = fakeDeps({ pictures: { 'abc12345.png': pic } });
+  const r = await runLookTool('set_look', { target: project.title, attachments: ['abc12345.png'], save_only: true, language: 'zh' }, deps);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(seen.saved, [], 'nobody puts it on');
+  assert.equal(seen.kept.length, 1);
+  assert.equal(seen.kept[0].name, '我的形象 1', 'a new drawing gets the name the window would give it');
+  assert.equal(seen.kept[0].look.k, 'three');
+  assert.equal(seen.notified, 1, 'open offices read the library again');
+  assert.equal(r.result.saved, true);
+  assert.equal(r.result.worn, false);
+  assert.equal(r.result.look, '我的形象 1');
+  assert.match(r.result.note, /存进形象库了，叫「我的形象 1」，谁的形象都没换/);
+  assert.ok(r.result.preview, 'a picture of the look for the chat');
+  assert.deepEqual(Object.keys(seen.previews), ['#check'], 'kept with the check, under no one');
+  // A name given is used; the English messages say the same.
+  const named = await runLookTool('set_look', { target: project.title, attachments: ['abc12345.png'], save_only: true, name: ' Fox ' }, deps);
+  assert.equal(seen.kept.at(-1).name, 'Fox');
+  assert.match(named.result.note, /Kept in the look library as "Fox"; nobody's look changed/);
+  // The same drawing already there: it says so, with its name; one there without a name gets one.
+  const look = seen.kept[0].look;
+  const { deps: d1, seen: s1 } = fakeDeps({ pictures: { 'abc12345.png': pic }, library: { L1: { ...look, n: '小橘', t: 20000 } } });
+  const same = await runLookTool('set_look', { target: project.title, attachments: ['abc12345.png'], save_only: true, language: 'zh' }, d1);
+  assert.equal(s1.kept[0].name, '', 'keeps the name it has');
+  assert.equal(same.result.look, '小橘');
+  assert.match(same.result.note, /本来就有这张图，叫「小橘」/);
+  const { deps: d2, seen: s2 } = fakeDeps({ pictures: { 'abc12345.png': pic }, library: { L1: { ...look, t: 20000 } } });
+  const unnamed = await runLookTool('set_look', { target: project.title, attachments: ['abc12345.png'], save_only: true, language: 'zh' }, d2);
+  assert.equal(s2.kept[0].name, '我的形象 2', 'numbered as the window numbers: past the looks there');
+  assert.equal(unnamed.result.look, '我的形象 2');
+  // Without a picture, or with a saved look or restore: nothing is kept or put on.
+  const { deps: d3, seen: s3 } = fakeDeps({ pictures: { 'abc12345.png': pic } });
+  assert.equal((await runLookTool('set_look', { target: project.title, save_only: true }, d3)).errorCode, 'NO_PICTURE');
+  assert.equal((await runLookTool('set_look', { target: project.title, save_only: true, look: '雨衣女孩' }, d3)).errorCode, 'INVALID_ARGS');
+  assert.equal((await runLookTool('set_look', { target: project.title, save_only: true, restore: true }, d3)).errorCode, 'INVALID_ARGS');
+  assert.deepEqual([s3.saved, s3.kept, s3.notified], [[], [], 0]);
+  // No room: said as for set_look.
+  const full = await runLookTool('set_look', { target: project.title, attachments: ['abc12345.png'], save_only: true }, fakeDeps({ pictures: { 'abc12345.png': pic }, budget: true }).deps);
+  assert.equal(full.errorCode, 'NO_ROOM');
+  // The steps the tools give say the owner can choose to keep it only.
+  const t = await runLookTool('look_template', { target: project.title, language: 'zh' }, fakeDeps().deps);
+  assert.match(t.result.next, /只存进形象库/);
+  assert.match(t.result.next, /save_only: true/);
+  const c = await runLookTool('check_look', { target: project.title, attachments: ['abc12345.png'] }, fakeDeps({ pictures: { 'abc12345.png': pic } }).deps);
+  assert.match(c.result.note, /only keep it in the look library/);
+  assert.match(c.result.note, /save_only: true/);
+});
+
+test('the manifest declares save_only on set_look, which still asks every call; every look tool parameter is described in Chinese too', () => {
+  const read = (f) => JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'plugin', f), 'utf8'));
+  const g = read('ghost.json');
+  const zhTools = read('locales/zh-CN.json').tools;
+  const set = g.tools.find((x) => x.name === 'set_look');
+  assert.equal(set.approval, 'each-call');
+  assert.equal(set.parameters.properties.save_only.type, 'boolean');
+  assert.deepEqual(set.parameters.required, ['target']);
+  assert.match(set.description, /save_only: true/);
+  assert.match(zhTools.set_look.description, /save_only 为 true/);
+  assert.match(zhTools.set_look.parameters['/properties/save_only'].description, /只存进形象库/);
+  for (const name of TOOL_NAMES) {
+    const tool = g.tools.find((x) => x.name === name);
+    for (const key of Object.keys(tool.parameters.properties)) assert.ok(zhTools[name].parameters[`/properties/${key}`], `${name}.${key}`);
+  }
 });
 
 test('set_look refuses what it cannot use, and changes nothing', async () => {

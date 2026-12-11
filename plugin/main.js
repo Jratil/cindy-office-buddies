@@ -2,7 +2,7 @@
 (function (root) {
 "use strict";
 // ---- util.js ----
-const { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn } = (function () {
+const { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, isWinter, SPRING_FESTIVAL, SPRING_BEFORE, SPRING_AFTER, springFestivalOf, isSpringFestival, springOn } = (function () {
 // Small shared helpers: hashing, seeded randomness, text trimming, time formatting.
 // Pure functions only; safe to use from the view, the logic page and tests.
 
@@ -127,7 +127,63 @@ function xmasOn(pref, date = new Date()) {
   return Boolean(pref) && isDecember(date);
 }
 
-return { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn };
+/**
+ * Winter by the local date, December to February (the sky is a northern one, sky.js): snow falls
+ * past the north windows and lies on the roofs outside (owner, 2026-12-11: 「外面窗外加点雪吧，冬天下点
+ * 雪好点」). Weather, not a decoration: no switch.
+ */
+function isWinter(d = new Date()) {
+  const m = d.getMonth();
+  return m === 11 || m === 0 || m === 1;
+}
+
+// Spring Festival decorations (owner, 2026-12-10: 「春节装饰：和 12 月的圣诞装饰一样，到日子自动出现，也能关」,
+// 「可以和圣诞一样提前半个月左右就开始装饰」): up from 15 days before the New Year (正月初一) until the
+// Lantern Festival (正月十五, 14 days after it), both days included, by the local date. The New Year
+// moves with the moon, so its dates are a table: the Beijing-time day of the new moon that starts the
+// first month, worked out with Meeus's new-moon and solstice formulas (Astronomical Algorithms ch. 27
+// and 49) and checked against published lists. 2034 is the 2033 leap eleventh month's year: the third
+// new moon after the solstice, not the second. ICU's Chinese calendar (Intl) is not used: it puts
+// 2027 and 2030 a day out, their new moons falling a few minutes either side of midnight in Beijing.
+const SPRING_FESTIVAL = {
+  2027: [2, 6], 2028: [1, 26], 2029: [2, 13], 2030: [2, 3], 2031: [1, 23], 2032: [2, 11],
+  2033: [1, 31], 2034: [2, 19], 2035: [2, 8], 2036: [1, 28], 2037: [2, 15], 2038: [2, 4],
+  2039: [1, 24], 2040: [2, 12], 2041: [2, 1], 2042: [1, 22], 2043: [2, 10], 2044: [1, 30],
+  2045: [2, 17], 2046: [2, 6], 2047: [1, 26], 2048: [2, 14], 2049: [2, 2], 2050: [1, 23],
+};
+const SPRING_BEFORE = 15; // days before the New Year the decorations go up
+const SPRING_AFTER = 14; // days after it they stay up: the Lantern Festival is the last
+
+/** A local date as a day count (calendar days, so a change of clocks in between does not matter). */
+function dayNumber(y, m, d) {
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+/** The New Year (正月初一) of a year: { month (1–12), day }, or null for a year not in the table. */
+function springFestivalOf(year) {
+  const at = SPRING_FESTIVAL[year];
+  return at ? { month: at[0], day: at[1] } : null;
+}
+
+/**
+ * Whether a local date falls in the Spring Festival decorations' days. The days start in January at
+ * the earliest and end by early March, so only that year's New Year matters; outside the table
+ * (before 2027, after 2050) there are none.
+ */
+function isSpringFestival(d) {
+  const at = SPRING_FESTIVAL[d.getFullYear()];
+  if (!at) return false;
+  const day = dayNumber(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  const ny = dayNumber(d.getFullYear(), at[0], at[1]);
+  return day >= ny - SPRING_BEFORE && day <= ny + SPRING_AFTER;
+}
+
+/** Spring Festival decorations: in their days (local time) and only while the owner's switch is on. */
+function springOn(pref, date = new Date()) {
+  return Boolean(pref) && isSpringFestival(date);
+}
+
+return { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, isWinter, SPRING_FESTIVAL, SPRING_BEFORE, SPRING_AFTER, springFestivalOf, isSpringFestival, springOn };
 })();
 
 // ---- arrange.js ----
@@ -459,6 +515,37 @@ const STRINGS = {
     tip_click_hideQuiet: '点一下：把它们隐藏起来',
     tip_click_showQuiet: '点一下：全部显示',
     tip_xmas: '红色圣诞帽、彩灯花环、大圣诞树和礼物、壁炉袜子、外墙上的积雪，只在 12 月出现。',
+    // 春节装饰、今日小结白板 (Spring Festival decorations, the day's summary whiteboard)
+    spring: '春节装饰',
+    tip_spring: '红灯笼、门口的春联和倒贴的福字、休息区的年货桌（零食、橘子、红包），每人一条红围巾。春节前半个月挂上，元宵节过后收起。',
+    board_title: '今日小结',
+    board_kind: '白板',
+    board_done: '做完',
+    board_errors: '出错',
+    board_busiest: '最忙',
+    board_waiting: '等最久',
+    board_nobody: '—',
+    board_date: '{month} 月 {day} 日',
+    board_sub: '{date}，从零点算起',
+    board_say: '今天做完 {done} 个，出错 {errors} 次',
+    board_say_one: '今天做完 {done} 个，出错 {errors} 次',
+    board_say_busy: '最忙的是{name}（经手 {n} 个）',
+    board_say_wait: '{name}等你最久（{d}）',
+    board_f_done: '做完 {n}',
+    board_f_errors: '出错 {n}',
+    board_f_busiest: '最忙',
+    board_f_waiting: '等你最久',
+    board_f_how: '怎么算',
+    board_none_done: '今天还没有做完的',
+    board_none_errors: '今天没出错',
+    board_none_busy: '今天还没有动静',
+    board_none_waiting: '现在没人在等你',
+    board_handled: '经手 {n} 个',
+    board_handled_running: '经手 {n} 个，{r} 个在忙',
+    board_waited: '已等 {d}',
+    board_how: '只看办公室现在读到的状态，从今天零点算起。做完：今天做完、现在还是做完的任务和对话；出错：今天出的错、现在还没好的；最忙：今天有动静（或正在忙、在等你、出错）的任务和对话最多的伙伴或项目，伙伴也算上它派出去的和群聊；等你最久：现在等你处理的里面等得最久的。',
+    board_hint: '点一下看明细',
+    board_sr: '今日小结白板',
     tip_openPlan: '默认的样式：不分房间，整层是一个大开间。北墙整面是玻璃窗，窗外的天色跟着时间变；伙伴们三人一张木桌坐在窗下，中间是休息区，下面每个项目坐三人连排的桌子，空地上放些花草、饮水机和游戏机。关掉就是每位伙伴一间房，选过会记住。',
     tip_now_openPlan: '现在：开放式',
     tip_now_rooms: '现在：每位伙伴一间房',
@@ -485,6 +572,8 @@ const STRINGS = {
     tip_click_arrangeDone: '点一下：完成整理',
     status_quiet: '安静',
     openFailed: '没能打开：{why}',
+    openArchived: '这个会话在 Cindy 里已经归档了，办公室里不再显示它。',
+    waitingMany: '{n} 个人在等你',
     retry: '重新读取',
     demoNoOpen: '这是演示数据，不会打开真实对话。关掉「演示数据」后再试。',
     tipb_waiting: '在等你回答、批准或确认的人：伙伴，以及项目和对话里的任务。',
@@ -534,6 +623,8 @@ const STRINGS = {
     lounge_games: '游戏角',
     lounge_tea: '茶室',
     cat_meow: '喵～',
+    // Little scenes (cues.js): the hover card of whoever the cat lies on the keyboard of.
+    cat_longest: '等得最久，猫来催了',
     lang: '界面语言',
     langName: '中文',
     langShort: '中',
@@ -603,6 +694,38 @@ const STRINGS = {
     custom_restored_buddyArea: '{name} 开的对话恢复了默认形象',
     custom_saveFailed: '没能保存，请再试一次',
     custom_lib_title: '形象库',
+    // 我的办公室（你自己也坐进办公室，等你的人在门口排队）、拍合影
+    me_office: '我的办公室',
+    custom_owner_me: '我',
+    custom_lib_setMe: '设为我',
+    custom_lib_unsetMe: '不再当我',
+    custom_lib_setMe_label: '把「{name}」设为办公室里的我',
+    custom_lib_unsetMe_label: '办公室里的我不再穿「{name}」，换回普通小人',
+    custom_lib_meSet: '办公室里的我换上了「{name}」',
+    custom_lib_meUnset: '办公室里的我换回了普通小人',
+    custom_lib_meFailed: '没能换上，请再试一次',
+    photo: '拍合影',
+    tip_photo: '把整间办公室拍成一张清晰的像素图，窗口外的部分也拍上，角上印日期',
+    tip_now_photo: '拍好的照片存进 Cindy 的媒体库，可以另存成文件',
+    tip_click_photo: '点一下：拍一张',
+    photo_title: '办公室合影',
+    photo_meta: '{date} · {w} × {h} 像素',
+    photo_alt: '{date} 的办公室合影',
+    photo_names: '照片里有任务名和伙伴的名字，发给别人前最好自己看一眼。',
+    photo_taking: '正在拍…',
+    photo_saving: '正在存进 Cindy 的媒体库…',
+    photo_saved_page: '已存进 Cindy 的媒体库。要存成文件：点照片，在 Cindy 的看图窗口里点「另存为…」；也可以右键照片「下载到本地」。',
+    photo_saved_app: '已存进 Cindy 的媒体库。点「另存为…」存成文件。',
+    photo_preview: '这是预览：照片只显示在这里，不存进媒体库。',
+    photo_failed: '没拍成，请再试一次。',
+    photo_tooBig: '办公室太大，照片超过了 Cindy 一次能收的 {mb} MB，没有存。',
+    photo_saveFailed: '照片拍好了，但没能存进 Cindy 的媒体库（{why}），请再试一次。',
+    photo_open: '在看图窗口打开',
+    photo_save: '另存为…',
+    photo_again: '再拍一张',
+    photo_done: '完成',
+    photo_savedFile: '已另存为文件。',
+    photo_saveFileFailed: '没能另存为文件，请再试一次。',
     custom_put_title: '直接换上',
     custom_put_hint: '选一个，再点「换上」',
     custom_cindy_title: '让 Cindy 画一个新的',
@@ -610,7 +733,7 @@ const STRINGS = {
     custom_cindy_step2: '附上你的角色图',
     custom_cindy_step3: '把这段话发过去',
     custom_cindy_label: '发给 Cindy 的话',
-    custom_cindy_after: 'Cindy 会先画好、把效果给你看，问你要不要换上，你同意后才换（换的时候还会弹一次确认）。',
+    custom_cindy_after: 'Cindy 会先画好、把效果给你看，问你换上还是只存进形象库，你说了才动（换上或存进去时还会弹一次确认）。',
     custom_copyMessage: '复制这段话',
     custom_ask_cindy: '用「伙伴办公室」给「{target}」换形象：我附上了我的角色图。请先用 look_template 取模板图，照模板把我的角色画成像素小人，再用 check_look 检查并把效果图给我看；我说可以之后，再用 set_look 换上。',
     custom_manual_title: '已经有画好的图？',
@@ -647,6 +770,9 @@ const STRINGS = {
     custom_picked: '「{name}」在办公室里的样子',
     custom_pickedNow: '现在用的就是「{name}」',
     custom_putOn: '换上',
+    custom_keepOnly: '只存进形象库',
+    custom_keeping: '正在存…',
+    custom_kept: '已存进形象库，叫「{name}」，谁的形象都没换。想换上的话，点「换上」。',
     custom_puttingOn: '正在换上…',
     custom_name_label: '给这个形象起个名字（可选）',
     custom_name_default: '我的形象 {n}',
@@ -662,14 +788,58 @@ const STRINGS = {
     custom_tool_notFound: '办公室里没有「{target}」。可以换形象的有：{list}。请用其中一个名字再调用。',
     custom_tool_ambiguous: '「{target}」对得上好几个：{list}。请问清用户是哪一个，用完整名字（可加「项目」或「开的对话」）再调用。',
     custom_tool_noMedia: '模板图没能存进媒体库（{reason}），请稍后再试。',
-    custom_tool_next: '下一步：用图像工具（比如 Art 的 edit_image）把两张图一起交给 AI，图 1 是用户的角色图，图 2 是这张模板图，提示词用 prompt；画好后先调用 check_look（target 仍写「{target}」，把画好的图放进 ghost_call 的 attachments）检查并把效果图给用户看，问用户要不要换上；用户同意后再调用 set_look（同样的 target，附上同一张图，可用 name 给它起名，存进形象库）。如果用户要的是 saved_looks 里已有的形象，不用画，直接调用 set_look 并传 look=它的名字。set_look 每次都会请用户确认。',
+    custom_tool_next: '下一步：用图像工具（比如 Art 的 edit_image）把两张图一起交给 AI，图 1 是用户的角色图，图 2 是这张模板图，提示词用 prompt；画好后先调用 check_look（target 仍写「{target}」，把画好的图放进 ghost_call 的 attachments）检查并把效果图给用户看，问用户要换上、只存进形象库，还是重画；要换上就调用 set_look（同样的 target，附上同一张图，可用 name 给它起名，存进形象库并换上），只要存起来就调用 set_look 并传 save_only: true（附上同一张图，存进形象库，谁也不换）。如果用户要的是 saved_looks 里已有的形象，不用画，直接调用 set_look 并传 look=它的名字。set_look 每次都会请用户确认。',
     custom_tool_noPicture: '没有收到画好的图：把图放进 ghost_call 顶层的 attachments 再调用 set_look。',
     custom_tool_rejected: '这张图用不了：{reasons}。图没有换上，办公室没有变化。请照模板重画（三个小人分开、纯品红背景、照模板排列）后再调用 set_look。',
     custom_tool_saved: '「{target}」换上了新形象，打开着的伙伴办公室已经更新。',
+    // 在办公室里直接答复伙伴：侧栏里列出伙伴（和伙伴派出去的任务）等你答复的请求
+    ask_title: '等你答复',
+    ask_loose: '{name} 那边（含派出去的任务）在等你答复：',
+    ask_from: '来自任务「{title}」',
+    ask_multi: '可多选',
+    ask_send: '发送答复',
+    ask_allow: '允许…',
+    ask_allow_label: '允许 {tool}（Cindy 会弹出确认框再问你一次）',
+    ask_deny: '拒绝',
+    ask_deny_label: '拒绝 {tool}',
+    ask_allow_hint: '点「允许」后，Cindy 会弹出自己的确认框显示完整内容，在框里再点一次允许才生效。',
+    ask_allow_in_cindy: '去 Cindy 里允许',
+    ask_allow_in_cindy_hint: '这一步在 Cindy 的确认框里显示不全（比如要写进文件的内容），请去 Cindy 里看完再允许；拒绝可以直接在这里点。',
+    ask_open: '去 Cindy 里处理',
+    ask_open_question: '去 Cindy 里回答',
+    ask_in_cindy_question: '这个问题要自己写答案，或者一次问得太多，请去 Cindy 里回答。',
+    ask_in_cindy_plan: '计划要在 Cindy 里看完再决定。',
+    ask_in_cindy_other: '这是 Cindy 自己的确认，只能在 Cindy 里处理。',
+    ask_loading: '正在读取它问的内容…',
+    ask_action_command: '想运行这条命令',
+    'ask_action_file-read': '想读取这些文件',
+    'ask_action_file-write': '想修改这些文件',
+    ask_action_browser: '想在浏览器里执行这一步',
+    ask_action_plugin: '想使用插件「{tool}」',
+    ask_action_tool: '想使用 {tool}',
+    ask_busy: '正在答复…',
+    ask_busy_allow: '请在 Cindy 弹出的确认框里选择…',
+    ask_done: '已答复。',
+    ask_done_allow: '已允许。',
+    ask_done_deny: '已拒绝。',
+    ask_cancelled: '你在 Cindy 的确认框里取消了，还没有允许。',
+    ask_demo: '已答复（演示数据，不会真的发出去）。',
+    ask_err_PERMISSION_DENIED: '没能答复：Cindy 还没允许插件替你答复（要「可创建和管理本插件的 Cindy 任务」和「可向项目、已有任务和伙伴投递消息」两项权限）。可以在插件详情页允许后再试，或去 Cindy 里处理。',
+    ask_err_TARGET_UNAVAILABLE: '这条请求已经不在等你了，可能已在 Cindy 或手机上处理过。',
+    ask_err_ALLOW_IN_CINDY: '这一步要去 Cindy 里看完整内容再允许。',
+    ask_err_ANSWER_IN_CINDY: '这一条要去 Cindy 里处理。',
+    ask_err_TASK_BUSY: 'Cindy 已经开着一个确认框，先处理完它再试。',
+    ask_err_INVALID_PARAMS: '这个答复没被接受，请去 Cindy 里处理。',
+    ask_err_UNSUPPORTED: '这个版本的 Cindy 还不能在办公室里答复，请去 Cindy 里处理。',
+    ask_err_TIMEOUT: '没等到结果。如果已经在 Cindy 里处理过，这里稍后会自己更新。',
+    ask_err_other: '没能答复（{code}），请稍后再试，或去 Cindy 里处理。',
     custom_tool_savedAs: '「{target}」换上了新形象，打开着的伙伴办公室已经更新。这个形象在形象库里叫「{look}」，以后可以直接换给别人（set_look 的 look 传这个名字）。',
     custom_tool_restored: '「{target}」恢复了默认形象。',
     custom_tool_reused: '「{target}」换上了形象库里的「{look}」，打开着的伙伴办公室已经更新。',
-    custom_tool_checked: '这张图可以用，上面是「{target}」换上后的样子（还没有换上）。请把效果图给用户看，问用户要不要换上；用户同意后调用 set_look，附上同一张图。',
+    custom_tool_checked: '这张图可以用，上面是「{target}」换上后的样子（还没有换上）。请把效果图给用户看，问用户要换上、只存进形象库，还是重画：要换上就调用 set_look 并附上同一张图；只存起来就调用 set_look、附上同一张图并传 save_only: true（存进形象库，谁也不换）。',
+    custom_tool_kept: '存进形象库了，叫「{look}」，谁的形象都没换。以后要换上，调用 set_look 并传 look=「{look}」。',
+    custom_tool_keptSame: '形象库里本来就有这张图，叫「{look}」，谁的形象都没换。要换上，调用 set_look 并传 look=「{look}」。',
+    custom_tool_keepNeedsPicture: 'save_only 只用来存一张新画的图：附上画好的图，不要同时传 look 或 restore。形象库里已有的形象本来就在库里，换上时不用 save_only。',
     custom_tool_lookNotFound: '形象库里没有「{look}」。现在有：{list}。请用其中一个名字，或者给一张新画好的图。',
     custom_tool_lookAmbiguous: '「{look}」对得上好几个形象：{list}。请问清用户是哪一个，用完整名字再调用。',
     custom_tool_builtIn: '自带',
@@ -808,6 +978,37 @@ const STRINGS = {
     tip_click_hideQuiet: 'Click: hide them',
     tip_click_showQuiet: 'Click: show everything',
     tip_xmas: 'Red Santa hats, garlands with lights, a big tree with presents, stockings by the fire and snow on the outer walls. December only.',
+    // Spring Festival decorations, the day's summary whiteboard
+    spring: 'Spring Festival decor',
+    tip_spring: 'Red lanterns, couplets and an upside-down fu sign at the door, a table of New Year treats (sweets, mandarins, red envelopes) in the lounge, and a red scarf for everyone. Up half a month before the Lunar New Year, down after the Lantern Festival.',
+    board_title: 'Today',
+    board_kind: 'Whiteboard',
+    board_done: 'Done',
+    board_errors: 'Errors',
+    board_busiest: 'Busiest',
+    board_waiting: 'Longest wait',
+    board_nobody: '—',
+    board_date: '{month} {day}',
+    board_sub: '{date}, since midnight',
+    board_say: 'Today {done} done, {errors} errors',
+    board_say_one: 'Today {done} done, {errors} error',
+    board_say_busy: 'busiest: {name} ({n} handled)',
+    board_say_wait: 'waiting longest: {name} ({d})',
+    board_f_done: 'Done ({n})',
+    board_f_errors: 'Errors ({n})',
+    board_f_busiest: 'Busiest',
+    board_f_waiting: 'Waiting longest',
+    board_f_how: 'How it counts',
+    board_none_done: 'Nothing finished yet today',
+    board_none_errors: 'No errors today',
+    board_none_busy: 'Nothing has happened yet today',
+    board_none_waiting: 'Nobody is waiting for you',
+    board_handled: '{n} handled',
+    board_handled_running: '{n} handled, {r} busy now',
+    board_waited: 'waiting {d}',
+    board_how: 'Only what the office reads now, counted from midnight. Done: tasks and conversations finished today that are still finished. Errors: what went wrong today and is still stuck. Busiest: the buddy or project with the most tasks and conversations that had something happen today (or are working, waiting for you or stuck now); a buddy counts the ones it sent out and its group chats too. Longest wait: of those waiting for you now, the one waiting longest.',
+    board_hint: 'Click for the details',
+    board_sr: "Today's summary whiteboard",
     tip_openPlan: "The default: one big open floor instead of rooms. The north wall is glass from end to end, the sky outside following the time of day; buddies at wooden desks for three under the windows, the lounges in the middle, projects below at shared desks for three, with a few plants, water coolers and games in the free space. Off: a room for each buddy; your choice is remembered.",
     tip_now_openPlan: 'Now: open plan',
     tip_now_rooms: 'Now: a room for each buddy',
@@ -834,6 +1035,8 @@ const STRINGS = {
     tip_click_arrangeDone: 'Click: done',
     status_quiet: 'Quiet',
     openFailed: 'Could not open: {why}',
+    openArchived: 'This conversation has been archived in Cindy, so the office no longer shows it.',
+    waitingMany: '{n} waiting for you',
     retry: 'Try again',
     demoNoOpen: 'This is demo data, so nothing opens. Turn off Demo data and try again.',
     tipb_waiting: 'People waiting for your answer, approval or confirmation: buddies, and tasks in projects and conversations.',
@@ -883,6 +1086,8 @@ const STRINGS = {
     lounge_games: 'Game corner',
     lounge_tea: 'Tea room',
     cat_meow: 'Meow!',
+    // Little scenes (cues.js): the hover card of whoever the cat lies on the keyboard of.
+    cat_longest: 'longest wait: the cat is on it',
     lang: 'Language',
     langName: 'English',
     langShort: 'EN',
@@ -949,6 +1154,38 @@ const STRINGS = {
     custom_restored_buddyArea: "The default look is back for {name}'s conversations",
     custom_saveFailed: "Couldn't save; please try again",
     custom_lib_title: 'Look library',
+    // My office (you in the office, people waiting for you queue at your door), group photo
+    me_office: 'My office',
+    custom_owner_me: 'me',
+    custom_lib_setMe: 'Set as me',
+    custom_lib_unsetMe: 'Not me',
+    custom_lib_setMe_label: 'Wear "{name}" as me in my office',
+    custom_lib_unsetMe_label: 'Stop wearing "{name}" as me; back to the plain figure',
+    custom_lib_meSet: 'I now wear "{name}" in my office',
+    custom_lib_meUnset: "I'm back to the plain figure in my office",
+    custom_lib_meFailed: "Couldn't put it on; please try again",
+    photo: 'Group photo',
+    tip_photo: 'Takes a sharp pixel picture of the whole office, the parts out of view too, dated in a corner',
+    tip_now_photo: "Photos are kept in Cindy's media library and can be saved as files",
+    tip_click_photo: 'Click: take one',
+    photo_title: 'Office group photo',
+    photo_meta: '{date} · {w} × {h} px',
+    photo_alt: 'The office on {date}',
+    photo_names: "The photo shows your tasks' and buddies' names: have a look before you send it to anyone.",
+    photo_taking: 'Taking the photo…',
+    photo_saving: "Keeping it in Cindy's media library…",
+    photo_saved_page: "Kept in Cindy's media library. To save it as a file, click the photo and choose Save As… in Cindy's viewer, or right-click the photo to download it.",
+    photo_saved_app: "Kept in Cindy's media library. Choose Save as… to save it as a file.",
+    photo_preview: 'This is the preview: the photo is only shown here, not kept in the media library.',
+    photo_failed: "Couldn't take the photo; please try again.",
+    photo_tooBig: "The office is too big: the photo is over the {mb} MB Cindy takes at once, so it wasn't kept.",
+    photo_saveFailed: "Took the photo, but Cindy didn't keep it in its media library ({why}); please try again.",
+    photo_open: 'Open in viewer',
+    photo_save: 'Save as…',
+    photo_again: 'Take another',
+    photo_done: 'Done',
+    photo_savedFile: 'Saved as a file.',
+    photo_saveFileFailed: "Couldn't save the file; please try again.",
     custom_put_title: 'Put on a saved look',
     custom_put_hint: 'Pick one, then Put on',
     custom_cindy_title: 'Have Cindy draw a new one',
@@ -956,7 +1193,7 @@ const STRINGS = {
     custom_cindy_step2: 'Attach a picture of your character',
     custom_cindy_step3: 'Send this message',
     custom_cindy_label: 'Message for Cindy',
-    custom_cindy_after: 'Cindy draws it first, shows you how it looks and asks whether to put it on; nothing changes until you agree (and you confirm once more when it is put on).',
+    custom_cindy_after: 'Cindy draws it first, shows you how it looks and asks whether to put it on or only keep it in the look library; nothing changes until you say (and you confirm once more when it is put on or kept).',
     custom_copyMessage: 'Copy message',
     custom_ask_cindy: 'Use Office Buddies to give "{target}" a custom look: I\'ve attached my character. First get the template with look_template, draw my character as a little pixel person from it, then check it with check_look and show me the preview; once I say yes, put it on with set_look.',
     custom_manual_title: 'Already have a drawn picture?',
@@ -993,6 +1230,9 @@ const STRINGS = {
     custom_picked: 'How "{name}" looks in the office:',
     custom_pickedNow: '"{name}" is the look in use now',
     custom_putOn: 'Put on',
+    custom_keepOnly: 'Keep in library only',
+    custom_keeping: 'Saving…',
+    custom_kept: 'Kept in the look library as "{name}"; nobody\'s look changed. To put it on, click Put on.',
     custom_puttingOn: 'Putting on…',
     custom_name_label: 'Name this look (optional)',
     custom_name_default: 'My look {n}',
@@ -1008,14 +1248,58 @@ const STRINGS = {
     custom_tool_notFound: 'There is no "{target}" in the office. These can get a custom look: {list}. Call again with one of these names.',
     custom_tool_ambiguous: '"{target}" matches several: {list}. Ask the user which one, then call again with the full name (add "project" or "\'s conversations" if needed).',
     custom_tool_noMedia: "The template couldn't be stored in the media library ({reason}); please try again later.",
-    custom_tool_next: 'Next: give an image tool (e.g. Art edit_image) both pictures — image 1 the user\'s character, image 2 this template — with prompt; then call check_look with target "{target}" and the drawn picture in ghost_call\'s attachments, show the user the preview and ask whether to put it on; once they agree, call set_look with the same target and the same picture (name gives it a name in the look library). If the user wants a look already in saved_looks, no drawing is needed: call set_look with look set to its name. set_look asks the user to confirm every time.',
+    custom_tool_next: 'Next: give an image tool (e.g. Art edit_image) both pictures — image 1 the user\'s character, image 2 this template — with prompt; then call check_look with target "{target}" and the drawn picture in ghost_call\'s attachments, show the user the preview and ask whether to put it on, only keep it in the look library, or redraw it; to put it on, call set_look with the same target and the same picture (name gives it a name in the look library); to only keep it, call set_look with the same picture and save_only: true (it goes into the look library and nobody\'s look changes). If the user wants a look already in saved_looks, no drawing is needed: call set_look with look set to its name. set_look asks the user to confirm every time.',
     custom_tool_noPicture: "No drawn picture came with the call: put it in ghost_call's top-level attachments and call set_look again.",
     custom_tool_rejected: "This picture can't be used: {reasons}. Nothing was changed. Redraw it from the template (figures apart, solid magenta background, laid out as the template) and call set_look again.",
     custom_tool_saved: '"{target}" has a new look; any open Office Buddies has updated.',
+    // Answering a buddy from the office: the side panel lists what a buddy (and the tasks they sent out) waits on
+    ask_title: 'Waiting for your answer',
+    ask_loose: 'Waiting on you from {name} or the tasks they sent out:',
+    ask_from: 'From the task “{title}”',
+    ask_multi: 'Pick any',
+    ask_send: 'Send answer',
+    ask_allow: 'Allow…',
+    ask_allow_label: 'Allow {tool} (Cindy asks you once more in its own box)',
+    ask_deny: 'Deny',
+    ask_deny_label: 'Deny {tool}',
+    ask_allow_hint: 'After Allow, Cindy opens its own box with the whole request; it only goes ahead once you allow it there too.',
+    ask_allow_in_cindy: 'Allow in Cindy',
+    ask_allow_in_cindy_hint: "Cindy's box can't show all of this step (such as what goes into a file), so read it in Cindy and allow it there; Deny works right here.",
+    ask_open: 'Handle in Cindy',
+    ask_open_question: 'Answer in Cindy',
+    ask_in_cindy_question: 'This needs a typed answer, or asks too much at once: answer it in Cindy.',
+    ask_in_cindy_plan: 'Read the plan in Cindy before deciding.',
+    ask_in_cindy_other: "This is one of Cindy's own confirmations; it can only be handled in Cindy.",
+    ask_loading: 'Reading what it asks…',
+    ask_action_command: 'Wants to run this command',
+    'ask_action_file-read': 'Wants to read these files',
+    'ask_action_file-write': 'Wants to change these files',
+    ask_action_browser: 'Wants to take this step in the browser',
+    ask_action_plugin: 'Wants to use the plugin “{tool}”',
+    ask_action_tool: 'Wants to use {tool}',
+    ask_busy: 'Answering…',
+    ask_busy_allow: 'Choose in the box Cindy opened…',
+    ask_done: 'Answered.',
+    ask_done_allow: 'Allowed.',
+    ask_done_deny: 'Denied.',
+    ask_cancelled: "You cancelled in Cindy's box; nothing was allowed.",
+    ask_demo: 'Answered (demo data: nothing is really sent).',
+    ask_err_PERMISSION_DENIED: "Couldn't answer: Cindy hasn't let the plugin answer for you yet (it takes the two permissions \"Can create and manage its own Cindy tasks\" and \"Can send messages to projects, existing tasks and companions\"). Allow them on the plugin's page and try again, or handle it in Cindy.",
+    ask_err_TARGET_UNAVAILABLE: 'This request is no longer waiting on you; it may have been handled in Cindy or on your phone.',
+    ask_err_ALLOW_IN_CINDY: 'Read the whole step in Cindy and allow it there.',
+    ask_err_ANSWER_IN_CINDY: 'This one is handled in Cindy.',
+    ask_err_TASK_BUSY: 'Cindy already has a confirmation box open; deal with that one first.',
+    ask_err_INVALID_PARAMS: "The answer wasn't taken; please handle it in Cindy.",
+    ask_err_UNSUPPORTED: "This version of Cindy can't take answers from the office yet; please handle it in Cindy.",
+    ask_err_TIMEOUT: "No result came back. If it was handled in Cindy meanwhile, this updates by itself shortly.",
+    ask_err_other: "Couldn't answer ({code}); try again in a moment, or handle it in Cindy.",
     custom_tool_savedAs: '"{target}" has a new look; any open Office Buddies has updated. It is kept in the look library as "{look}", so it can be put on others later (set_look with look set to that name).',
     custom_tool_restored: '"{target}" is back to the default look.',
     custom_tool_reused: '"{target}" now wears "{look}" from the look library; any open Office Buddies has updated.',
-    custom_tool_checked: 'This picture works; above is how "{target}" would look (nothing has been put on yet). Show the user this preview and ask whether to put it on; once they agree, call set_look with the same picture.',
+    custom_tool_checked: 'This picture works; above is how "{target}" would look (nothing has been put on yet). Show the user this preview and ask whether to put it on, only keep it in the look library, or redraw it: to put it on, call set_look with the same picture; to only keep it, call set_look with the same picture and save_only: true (it goes into the look library and nobody\'s look changes).',
+    custom_tool_kept: 'Kept in the look library as "{look}"; nobody\'s look changed. To put it on later, call set_look with look set to "{look}".',
+    custom_tool_keptSame: 'The look library already had this picture, as "{look}"; nobody\'s look changed. To put it on, call set_look with look set to "{look}".',
+    custom_tool_keepNeedsPicture: 'save_only only keeps a newly drawn picture: attach the picture, without look or restore. A look already in the library is kept there anyway; put it on without save_only.',
     custom_tool_lookNotFound: 'There is no "{look}" in the look library. It has: {list}. Use one of these names, or hand over a newly drawn picture.',
     custom_tool_lookAmbiguous: '"{look}" matches several looks: {list}. Ask the user which one and call again with its full name.',
     custom_tool_builtIn: 'built in',
@@ -1076,12 +1360,241 @@ function stringKeys(lang) {
 return { resolveLang, makeT, hasString, LANGS, stringKeys };
 })();
 
+// ---- answers.js ----
+const { REQUEST_KINDS, ACTIONS, MAX_QUESTIONS, requestDetail, requestList, answerTarget, checkAnswer, requestOfTask, requestsFor, oneClick, answerErrorKey } = (function () {
+// Answering a buddy from the office (owner, 2026-12-10: 「在办公室里直接答复伙伴：现在伙伴头上冒 ?，
+// 你还得跳进 Cindy 去处理。改成点他以后，侧栏里直接列出他的问题和选项，点一下就能答复。」).
+// Cindy lists what a buddy is waiting on, in its own conversation and in the tasks it sent out, as
+// interactions [{ ref, kind, title }]; companions.interaction() gives what the card in Cindy shows,
+// and companions.answer() (agent.tasks + agent.targets) hands the owner's answer over. Here a
+// question is answered with its options, and a tool approval is denied, or allowed through Cindy's
+// own confirmation box, which shows the real request and which the page can neither draw nor click.
+// Plans, questions that need typed answers and Cindy's own confirmations open in Cindy instead.
+// This module is the plain part, shared by the logic page, the model and the page: what a request's
+// details may hold once checked, which answers may go out for one, and which requests a person's
+// card shows. Nothing here talks to the host.
+
+
+
+const REQUEST_KINDS = ['question', 'permission', 'plan', 'other'];
+/** What a tool approval wants to do (Cindy's words for it; anything else reads as a tool). */
+const ACTIONS = ['command', 'file-read', 'file-write', 'browser', 'plugin', 'tool'];
+/** A request asks all its questions at once; with more than this, it is answered in Cindy. */
+const MAX_QUESTIONS = 4;
+const MAX_OPTIONS = 20; // Cindy's own limit per question
+const LABEL_MAX = 400; // Cindy's; a label goes back exactly as it came, so it is never shortened
+const REF_MAX = 200;
+const ID_MAX = 200;
+
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const text = (v, max) => (typeof v === 'string' ? truncateText(v.trim(), max) : '');
+
+/**
+ * A request's details as the office keeps them, from what companions.interaction() returned (or from
+ * a snapshot: the result reads the same way again). Null when there is nothing usable.
+ *   question:   { kind, questions: [{ question, header, multiSelect, options: [{ label, description }] }],
+ *                 answerHere } — answerHere: every question has options and there are at most
+ *                 MAX_QUESTIONS (anything else needs typing, in Cindy); options whose label could
+ *                 not go back exactly are left out, as are repeats;
+ *   permission: { kind, action, tool, subject, preview, allowHere } — allowHere: Cindy's box shows
+ *                 the whole request, so Allow may be asked for here (else Allow is done in Cindy);
+ *   plan:       { kind, allowHere } — the plan itself is not kept: it is read in Cindy;
+ *   other:      { kind }.
+ */
+function requestDetail(raw) {
+  if (!isObj(raw) || !REQUEST_KINDS.includes(raw.kind)) return null;
+  if (raw.kind === 'question') {
+    const all = Array.isArray(raw.questions) ? raw.questions.filter(isObj) : [];
+    if (!all.length) return null;
+    const questions = all.length > MAX_QUESTIONS ? [] : all.map((q) => {
+      const options = [];
+      for (const o of Array.isArray(q.options) ? q.options.slice(0, MAX_OPTIONS) : []) {
+        if (!isObj(o) || typeof o.label !== 'string' || !o.label.trim() || Array.from(o.label).length > LABEL_MAX) continue;
+        if (options.some((x) => x.label === o.label)) continue;
+        options.push({ label: o.label, description: text(o.description, 200) });
+      }
+      return { question: text(q.question, 600), header: text(q.header, 40), multiSelect: q.multiSelect === true, options };
+    });
+    const answerHere = raw.answerHere !== false && questions.length > 0 && questions.every((q) => q.options.length > 0);
+    return { kind: 'question', questions, answerHere };
+  }
+  if (raw.kind === 'permission') {
+    return {
+      kind: 'permission',
+      action: ACTIONS.includes(raw.action) ? raw.action : 'tool',
+      tool: text(raw.tool, 80),
+      subject: text(raw.subject, 200),
+      preview: text(raw.preview, 600),
+      allowHere: raw.allowHere === true,
+    };
+  }
+  if (raw.kind === 'plan') return { kind: 'plan', allowHere: raw.allowHere === true };
+  return { kind: 'other' };
+}
+
+/**
+ * A buddy's requests as the office shows them: [{ ref, kind, title, detail }], at most 8, each with a
+ * ref Cindy gave (the only way to answer or open one) and its details when they were read.
+ */
+function requestList(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const r of list.slice(0, 8)) {
+    if (!isObj(r) || typeof r.ref !== 'string' || !r.ref || r.ref.length > REF_MAX) continue;
+    if (out.some((x) => x.ref === r.ref)) continue;
+    const kind = REQUEST_KINDS.includes(r.kind) ? r.kind : 'other';
+    const detail = requestDetail(r.detail);
+    out.push({ ref: r.ref, kind, title: typeof r.title === 'string' && r.title ? truncateText(r.title, 120) : null, detail: detail && detail.kind === kind ? detail : null });
+  }
+  return out;
+}
+
+/**
+ * What a page asks the logic page to send: { companionId, interactionRef, answer }, checked for shape
+ * only (which buddy and request it is, and whether the answer fits, is the logic page's to check).
+ */
+function answerTarget(target) {
+  if (!isObj(target)) return null;
+  const { companionId, interactionRef, answer } = target;
+  if (typeof companionId !== 'string' || !companionId || companionId.length > ID_MAX) return null;
+  if (typeof interactionRef !== 'string' || !interactionRef || interactionRef.length > REF_MAX) return null;
+  if (!isObj(answer)) return null;
+  return { companionId, interactionRef, answer };
+}
+
+/**
+ * The answer that may go to Cindy for a request with these details, exactly in the shape
+ * companions.answer() takes, or { error } with a code:
+ *   question:   { kind: 'question', answers: [{ choices }] }, one per question in order, each with
+ *               at least one of that question's own option labels (one at most when it is not
+ *               multiple choice), in the options' order; typed answers are not sent from here;
+ *   permission: { kind: 'permission', decision: 'deny' }, or 'allow' only when allowHere (else
+ *               ALLOW_IN_CINDY): Cindy then asks the owner once more in its own box.
+ * Anything else (a plan, Cindy's own confirmation, a question that needs typing) is ANSWER_IN_CINDY.
+ */
+function checkAnswer(detail, answer) {
+  const bad = { error: 'INVALID_PARAMS' };
+  if (!detail || !isObj(answer)) return bad;
+  if (detail.kind === 'permission') {
+    if (answer.kind !== 'permission' || Object.keys(answer).length !== 2) return bad;
+    if (answer.decision !== 'allow' && answer.decision !== 'deny') return bad;
+    if (answer.decision === 'allow' && !detail.allowHere) return { error: 'ALLOW_IN_CINDY' };
+    return { answer: { kind: 'permission', decision: answer.decision } };
+  }
+  if (detail.kind !== 'question' || !detail.answerHere) return { error: 'ANSWER_IN_CINDY' };
+  if (answer.kind !== 'question' || Object.keys(answer).length !== 2 || !Array.isArray(answer.answers)) return bad;
+  if (answer.answers.length !== detail.questions.length) return bad;
+  const answers = [];
+  for (let i = 0; i < detail.questions.length; i++) {
+    const a = answer.answers[i];
+    const q = detail.questions[i];
+    if (!isObj(a) || !Array.isArray(a.choices) || Object.keys(a).some((k) => k !== 'choices')) return bad;
+    const labels = q.options.map((o) => o.label);
+    if (!a.choices.length || a.choices.some((c) => typeof c !== 'string' || !labels.includes(c))) return bad;
+    const choices = labels.filter((l) => a.choices.includes(l));
+    if (!q.multiSelect && choices.length > 1) return bad;
+    answers.push({ choices });
+  }
+  return { answer: { kind: 'question', answers } };
+}
+
+// ── Which requests a person's card shows ─────────────────────────────────────────────────────
+
+const norm = (s) => String(s == null ? '' : s).replace(/…$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Two titles of the same request (one may have been shortened, as the digest shortens questions). */
+function sameText(a, b) {
+  const x = norm(a);
+  const y = norm(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  return Math.min(x.length, y.length) >= 16 && (x.startsWith(y) || y.startsWith(x));
+}
+
+/**
+ * Whether a buddy's request is one a task in the office waits on: by its title (the question, or the
+ * tool's name), or the text of its first question, against what that task's own digest says it waits
+ * on. The host does not say which of a buddy's sessions a request is in, so this is the same match
+ * the model uses not to count a request twice (model.js markCoveredRequests).
+ */
+function requestOfTask(req, task) {
+  if (!req || !task) return false;
+  const theirs = (task.interactions || []).map((i) => i && i.title).filter(Boolean);
+  if (!theirs.length) return false;
+  const mine = [req.title];
+  if (req.detail && req.detail.kind === 'question') for (const q of req.detail.questions) mine.push(q.question);
+  return mine.some((m) => theirs.some((t) => sameText(m, t)));
+}
+
+/** Tasks a buddy sent out that wait on the owner now (in the buddy's room or in a project). */
+function waitingTasksOf(companionId, entities) {
+  const out = [];
+  for (const x of entities.values()) {
+    if (x.kind === 'companion' || x.kind === 'worker' || x.quiet) continue;
+    if (x.delegatedById === companionId && x.status === 'awaiting') out.push(x);
+  }
+  return out;
+}
+
+/**
+ * The requests the side panel lists for a person, with what each answer needs:
+ * { buddy, loose, items: [{ companionId, ref, kind, title, detail, from }] }.
+ *   - a buddy: all of theirs, each with `from` (the task it is in) when one of the tasks they sent
+ *     out matches it;
+ *   - a task a buddy sent out, waiting: that buddy's requests that match it (no `from`: it is this
+ *     task); when none does (the digest may not name it yet, or a tool approval has no title there),
+ *     the buddy's requests no other task of theirs matches, with loose: true (the panel then says
+ *     they are the buddy's);
+ *   - anyone else (the owner's own tasks and conversations, helpers): none.
+ */
+function requestsFor(e, entities) {
+  const none = { buddy: null, loose: false, items: [] };
+  if (!e || !entities) return none;
+  const with_ = (buddy, list, from) => list.map((r) => ({ ...r, companionId: buddy.open.companionId, from: from(r) }));
+  if (e.kind === 'companion') {
+    const id = e.open && e.open.companionId;
+    if (!id || !e.requests || !e.requests.length) return none;
+    const tasks = waitingTasksOf(id, entities);
+    const from = (r) => {
+      const t = tasks.find((x) => requestOfTask(r, x));
+      return t ? { id: t.id, title: t.title || '' } : null;
+    };
+    return { buddy: e, loose: false, items: with_(e, e.requests, from) };
+  }
+  if (e.kind === 'worker' || !e.delegatedById || e.status !== 'awaiting') return none;
+  const buddy = entities.get(`companion:${e.delegatedById}`);
+  if (!buddy || !buddy.requests || !buddy.requests.length || !buddy.open) return none;
+  const mine = buddy.requests.filter((r) => requestOfTask(r, e));
+  if (mine.length) return { buddy, loose: false, items: with_(buddy, mine, () => null) };
+  const others = waitingTasksOf(e.delegatedById, entities).filter((x) => x.id !== e.id);
+  const left = buddy.requests.filter((r) => !others.some((x) => requestOfTask(r, x)));
+  return left.length ? { buddy, loose: true, items: with_(buddy, left, () => null) } : none;
+}
+
+/** Whether the card answers a question with one click (one question, one choice) or picks then sends. */
+function oneClick(detail) {
+  return Boolean(detail && detail.kind === 'question' && detail.questions.length === 1 && !detail.questions[0].multiSelect);
+}
+
+/** The string key that explains an error code from an answer, for the page (i18n ask_err_*). */
+function answerErrorKey(code) {
+  const c = String(code || '');
+  if (['PERMISSION_DENIED', 'TARGET_UNAVAILABLE', 'ALLOW_IN_CINDY', 'TASK_BUSY', 'TIMEOUT', 'ANSWER_IN_CINDY'].includes(c)) return 'ask_err_' + c;
+  if (c === 'INVALID_PARAMS' || c === 'INVALID_ARGS') return 'ask_err_INVALID_PARAMS';
+  if (['UNSUPPORTED', 'UNSUPPORTED_CAPABILITY', 'METHOD_NOT_FOUND', 'NOT_SUPPORTED'].includes(c)) return 'ask_err_UNSUPPORTED';
+  return 'ask_err_other';
+}
+
+return { REQUEST_KINDS, ACTIONS, MAX_QUESTIONS, requestDetail, requestList, answerTarget, checkAnswer, requestOfTask, requestsFor, oneClick, answerErrorKey };
+})();
+
 // ---- model.js ----
-const { STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
+const { STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
 // Snapshot → office model. A snapshot is what the logic page (or the demo generator) sends:
 // raw host fields with light pre-processing. The model groups characters into teams (companion
 // rooms, project teams, conversations, other computers), normalizes status, and counts the
 // headline numbers for the status bar.
+
 
 
 
@@ -1240,6 +1753,9 @@ function buildModel(snapshot, options = {}) {
       startedAt: act.startedAt || 0,
       lastActivityAt: act.lastActivityAt || c.lastReplyAt || 0,
       interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8) : [],
+      // The same requests as Cindy lists them (with what each asks, when read), for answering them
+      // from the side panel (answers.js); `interactions` above may be an IM chat's instead.
+      requests: requestList(c.interactions),
       sideChats: [],
       reply: replyInfo(c.reply),
       device: c.home ? { name: c.home.deviceName || '', isSelf: c.home.isSelf !== false, online: c.home.online !== false } : null,
@@ -1506,7 +2022,9 @@ function buildModel(snapshot, options = {}) {
     else if (e.status === 'idle') counts.idle++;
     else if (e.status === 'offline') counts.offline++;
   }
-  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now };
+  // Whether the side panel may answer a buddy's requests (the logic page says this Cindy takes them).
+  const canAnswer = comp.answer === true;
+  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now, canAnswer };
 }
 
 const normTitle = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -1534,6 +2052,13 @@ function markCoveredRequests(entities) {
 /** Custom looks for an area (a project, the standalone conversations, another computer, a buddy's
  * own conversations) are kept under this prefix and the area's arrange key: no path or id as text. */
 const AREA_LOOK = 'area:';
+
+/**
+ * The look the owner wears in their own office (layout.js placeMe; owner, 2026-12-10: 「用形象库里的
+ * 一个形象当你」), kept with everyone else's under this key, which no buddy or area has: the library
+ * then knows the owner wears it (it cannot be deleted while they do).
+ */
+const ME_LOOK = 'me:owner';
 
 /**
  * The custom look a person wears: a buddy their own (their companion id); everyone else — tasks,
@@ -1564,11 +2089,11 @@ function attentionList(model) {
   return [...model.entities.values()].filter((e) => needsOwner(e, model.entities)).sort(byUrgency);
 }
 
-return { STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, lookKeyOf, needsOwner, attentionList };
+return { STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList };
 })();
 
 // ---- palette.js ----
-const { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex } = (function () {
+const { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, COMPANION_LOOK_COUNT, companionLook, lookFor, mixHex, greyHex } = (function () {
 // Colour palettes for the office in Cindy's light and dark themes, plus per-character looks.
 // Light = a calm daytime studio; dark = the same office at night with warm lamps and glowing
 // screens. Status: amber waits (owner's choice), red errors and green done (Cindy tokens), blue runs.
@@ -1734,18 +2259,29 @@ const COMPANION_LOOKS = [
   { clothes: '#2f8fa3', trim: '#d8f4f7', hair: '#a5683b', style: 'cap', accessory: 'none' },
 ];
 
+/** How many signature looks the buddies have. */
+const COMPANION_LOOK_COUNT = COMPANION_LOOKS.length;
+
+function withGender(look) {
+  const gender = genderOf(look.style);
+  return { ...look, gender, clip: gender === 'f' ? HAIR_CLIP : null };
+}
+
+/**
+ * Buddy signature look number i in skin tone s (an index into SKINS): what lookFor gives a buddy.
+ * Also the looks that come with the plugin for anyone to wear (lookpresets.js).
+ */
+function companionLook(i, s) {
+  const base = COMPANION_LOOKS[((i % COMPANION_LOOKS.length) + COMPANION_LOOKS.length) % COMPANION_LOOKS.length];
+  return withGender({ skin: SKINS[((s % SKINS.length) + SKINS.length) % SKINS.length], pants: '#2f3442', badge: true, ...base });
+}
+
 /** Deterministic appearance from an id seed. Companions get a signature look by index. */
 function lookFor(seed, kind, companionIndex = -1) {
   const r = makeRng(seed);
-  const skin = SKINS[Math.floor(r() * SKINS.length)];
-  const withGender = (look) => {
-    const gender = genderOf(look.style);
-    return { ...look, gender, clip: gender === 'f' ? HAIR_CLIP : null };
-  };
-  if (kind === 'companion' && companionIndex >= 0) {
-    const base = COMPANION_LOOKS[companionIndex % COMPANION_LOOKS.length];
-    return withGender({ skin, pants: '#2f3442', badge: true, ...base });
-  }
+  const skinIndex = Math.floor(r() * SKINS.length);
+  const skin = SKINS[skinIndex];
+  if (kind === 'companion' && companionIndex >= 0) return companionLook(companionIndex, skinIndex);
   return withGender({
     skin,
     hair: HAIRS[Math.floor(r() * HAIRS.length)],
@@ -1779,11 +2315,11 @@ function greyHex(hex, theme) {
   return '#' + ((1 << 24) | (v << 16) | (v << 8) | v).toString(16).slice(1);
 }
 
-return { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, lookFor, mixHex, greyHex };
+return { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, COMPANION_LOOK_COUNT, companionLook, lookFor, mixHex, greyHex };
 })();
 
 // ---- sprites.js ----
-const { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintSantaHat, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintCat, bufferToCanvas, SpriteCache } = (function () {
+const { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintPaper, paintCat, bufferToCanvas, SpriteCache } = (function () {
 // Code-drawn pixel sprites. Everything is painted into a PixelBuffer (plain RGBA array, testable
 // without a canvas), outlined, and only then copied to an offscreen canvas in the browser.
 // No image files are loaded.
@@ -1897,7 +2433,6 @@ const EYE_HI = '#f4f2f7';
 const BLUSH = 'rgba(240,120,120,0.42)';
 const SHOE = '#2f2a30';
 const SHOE_HI = '#5a525e';
-const FRAME = '#3a3f58';
 const PHONES = '#3b3d46';
 
 function shade(hex, t) {
@@ -2076,15 +2611,33 @@ function hairSide(b, look, dy) {
   hairClip(b, look, dy, 'side');
 }
 
+// <glasses> (test/customrender.test.js puts these into the code it compares with)
+// Glasses (owner, 2026-12-10: 「给默认形象的眼镜换一下样式，现在的眼镜看着怪怪的」; of four drawn, the owner
+// chose 「B 银色细圆框」): thin round silver frames, a ring round each eye with its corners left out,
+// so the eye shows inside. They were dark square frames round the 2×2 eyes, which ran together into
+// one dark band, like sunglasses.
+const GLASSES = '#8c96a8';
+function glassesFront(b, dy) {
+  for (const x0 of [8, 12]) {
+    b.rect(x0 + 1, 11 + dy, 2, 1, GLASSES);
+    b.rect(x0 + 1, 14 + dy, 2, 1, GLASSES);
+    b.rect(x0, 12 + dy, 1, 2, GLASSES);
+    b.rect(x0 + 3, 12 + dy, 1, 2, GLASSES);
+  }
+}
+function glassesSide(b, dy) {
+  b.rect(8, 11 + dy, 2, 1, GLASSES);
+  b.rect(8, 14 + dy, 2, 1, GLASSES);
+  b.rect(7, 12 + dy, 1, 2, GLASSES);
+  b.rect(10, 12 + dy, 1, 2, GLASSES);
+  b.rect(11, 12 + dy, 2, 1, GLASSES); // the arm to the ear
+}
+// </glasses>
+
 function accessoryFront(b, look, dy) {
   switch (look.accessory) {
     case 'glasses':
-      for (const x0 of [8, 12]) {
-        b.rect(x0, 11 + dy, 4, 1, FRAME);
-        b.rect(x0, 14 + dy, 4, 1, FRAME);
-        b.rect(x0, 12 + dy, 1, 2, FRAME);
-        b.rect(x0 + 3, 12 + dy, 1, 2, FRAME);
-      }
+      glassesFront(b, dy);
       break;
     case 'headphones':
       b.rect(7, 6 + dy, 10, 1, PHONES);
@@ -2138,6 +2691,25 @@ function santaHat(b, dy, facing, grey) {
 }
 
 /**
+ * Both arms raised for a stretch (front or back view, the same from either side): from the shoulders
+ * up and out in a V, the hands clear of the head; `full` all the way up, otherwise half way (elbows
+ * out at the shoulders).
+ */
+function stretchArms(b, full, dy, sleeve, skin) {
+  for (const [x, dir] of [[5, -1], [17, 1]]) {
+    if (full) {
+      b.rect(x, 15 + dy, 2, 5, sleeve);
+      b.rect(x + dir, 12 + dy, 2, 3, sleeve);
+      b.rect(x + 2 * dir, 9 + dy, 2, 3, sleeve);
+      b.rect(x + 3 * dir, 7 + dy, 2, 2, skin);
+    } else {
+      b.rect(x + dir, 15 + dy, 2, 5, sleeve);
+      b.rect(x + 2 * dir, 13 + dy, 2, 2, skin);
+    }
+  }
+}
+
+/**
  * The December hat alone, where a standing code-drawn person wears it (tip on row 2, brim on rows
  * 7–8 across columns 6–17): for people not painted here (custom looks, render.js), who get the very
  * same hat moved onto their own head. Facing right is the mirror of facing left, as for the people.
@@ -2146,6 +2718,54 @@ function paintSantaHat(facing, grey) {
   if (facing === 'right') return paintSantaHat('left', grey).flipX();
   const b = new PixelBuffer(CHAR_W, CHAR_H);
   santaHat(b, 1, facing, grey);
+  return b;
+}
+
+/**
+ * The Spring Festival scarf (owner, 2026-12-10: 「每人一条红围巾」): Chinese red with a gold fringe, a
+ * band round the neck (rows 18–20 of a standing person, `dy` lower or higher with the pose) and an
+ * end hanging down the front (beside the face from the side, down the back from behind). Grey for
+ * someone offline, like the December hat. It covers the collar and a scarf of their own.
+ */
+function newYearScarf(b, dy, facing, grey) {
+  const R = grey ? '#9a9894' : '#c8202c';
+  const Rhi = grey ? '#b0aea9' : '#e0444a';
+  const Rsh = grey ? '#85837f' : '#951722';
+  const G = grey ? '#c4c2bd' : '#f2c14e';
+  if (facing === 'left') {
+    b.rect(9, 18 + dy, 7, 3, R);
+    b.rect(9, 18 + dy, 7, 1, Rhi);
+    b.rect(10, 20 + dy, 6, 1, Rsh);
+    b.rect(7, 20 + dy, 3, 4, R);
+    b.rect(7, 20 + dy, 1, 4, Rhi);
+    b.rect(7, 24 + dy, 3, 1, G);
+  } else if (facing === 'up') {
+    b.rect(7, 17 + dy, 10, 3, R);
+    b.rect(7, 17 + dy, 10, 1, Rhi);
+    b.rect(7, 19 + dy, 10, 1, Rsh);
+    b.rect(13, 20 + dy, 3, 3, R);
+    b.rect(15, 20 + dy, 1, 3, Rsh);
+    b.rect(13, 23 + dy, 3, 1, G);
+  } else {
+    b.rect(8, 18 + dy, 8, 3, R);
+    b.rect(8, 18 + dy, 8, 1, Rhi);
+    b.rect(8, 20 + dy, 8, 1, Rsh);
+    b.rect(13, 21 + dy, 3, 4, R);
+    b.rect(15, 21 + dy, 1, 4, Rsh);
+    b.rect(13, 25 + dy, 3, 1, G);
+    b.px(10, 19 + dy, G);
+  }
+}
+
+/**
+ * The Spring Festival scarf alone, where a standing code-drawn person wears it (band on rows 18–20 in
+ * front, 17–19 from behind): for people not painted here (custom looks, render.js), who get the very
+ * same scarf moved to their own neck. Facing right is the mirror of facing left.
+ */
+function paintNewYearScarf(facing, grey) {
+  if (facing === 'right') return paintNewYearScarf('left', grey).flipX();
+  const b = new PixelBuffer(CHAR_W, CHAR_H);
+  newYearScarf(b, 0, facing, grey);
   return b;
 }
 
@@ -2173,7 +2793,10 @@ function greyPixels(buf, theme) {
 
 /**
  * Paint a character. pose: 'stand' | 'walk' | 'sitBack' | 'sitFront' | 'sitSide' | 'reach' |
- * 'stretch' | 'nap' | 'chat'. facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
+ * 'stretch' | 'nap' | 'chat', and for the office's little scenes (cues.js): 'wave' (standing, a hand
+ * up waving at you; frames swing it), 'sitBackStretch' / 'sitFrontStretch' (arms up at the desk when
+ * work is done; frames 1–2 all the way) and 'sitBackScratch' / 'sitFrontScratch' (a hand scratching
+ * the head when it failed). facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
  */
 function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
   if (facing === 'right') {
@@ -2194,12 +2817,15 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
   const bodyHi = tint(body, 0.14);
   const collar = coat ? C : T;
   const f = frame & 3;
+  const seatedBack = pose === 'sitBack' || pose === 'sitBackStretch' || pose === 'sitBackScratch';
+  const seatedFront = pose === 'sitFront' || pose === 'sitFrontStretch' || pose === 'sitFrontScratch';
   let dy = 0;
   if (pose === 'nap') dy = 4;
-  if (pose === 'sitBack' || pose === 'sitFront') dy = 1;
+  if (seatedBack || seatedFront) dy = 1;
   if (pose === 'sitSofa') dy = 2;
   if (pose === 'kneel') dy = 3;
   if ((pose === 'walk' && (f === 1 || f === 3)) || (pose === 'stretch' && f >= 2)) dy -= 1;
+  if ((pose === 'sitBackStretch' || pose === 'sitFrontStretch') && f === 2) dy -= 1; // a little bob at the top of the stretch
   const swing = pose === 'walk' ? [0, 1, 0, -1][f] : 0;
 
   const shoes = (x, y, w) => {
@@ -2250,12 +2876,7 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
     if (!look.grey) b.px(8, 12 + dy, EYE_HI);
     b.px(7, 16 + dy, shade(S, 0.38));
     if (!look.grey) b.px(8, 15 + dy, BLUSH);
-    if (look.accessory === 'glasses') {
-      b.rect(7, 11 + dy, 4, 1, FRAME);
-      b.rect(7, 14 + dy, 4, 1, FRAME);
-      b.rect(10, 12 + dy, 1, 2, FRAME);
-      b.rect(11, 12 + dy, 2, 1, FRAME);
-    }
+    if (look.accessory === 'glasses') glassesSide(b, dy);
     if (look.accessory === 'headphones') {
       b.rect(8, 6 + dy, 8, 1, PHONES);
       b.rect(11, 11 + dy, 3, 4, PHONES);
@@ -2266,10 +2887,11 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(9, 18 + dy, 7, 3, T);
       b.rect(8, 21 + dy, 2, 3, T);
     }
+    if (opts.scarf) newYearScarf(b, dy, 'left', opts.greyScarf);
     if (opts.hat) santaHat(b, dy + 1, 'left', opts.greyHat);
   } else if (facing === 'up') {
     // ── Back view ──
-    if (pose !== 'sitBack') {
+    if (!seatedBack) {
       const liftL = pose === 'walk' && f === 1 ? 1 : 0;
       const liftR = pose === 'walk' && f === 3 ? 1 : 0;
       b.rect(8, 27 + dy, 8, 1, P);
@@ -2291,6 +2913,16 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(6, 24 + dy + tl, 2, 2, bodyShade);
       b.rect(17, 19 + dy + tr, 2, 5, body);
       b.rect(16, 24 + dy + tr, 2, 2, bodyShade);
+    } else if (pose === 'sitBackStretch') {
+      // Done: both arms go up and out in a V, clear of the head (and of a December hat): frames 0
+      // and 3 on the way, 1 and 2 all the way up.
+      stretchArms(b, f === 1 || f === 2, dy, body, S);
+    } else if (pose === 'sitBackScratch') {
+      // Failed: one hand still on the desk, the other up scratching the back of the head.
+      b.rect(5, 19 + dy, 2, 5, body);
+      b.rect(6, 24 + dy, 2, 2, bodyShade);
+      b.rect(17, 14 + dy, 2, 6, body);
+      b.rect(16, 12 + dy, 2, 2, body);
     } else if (pose === 'reach') {
       const up = f < 2;
       b.rect(5, 19 + dy, 2, 6, body);
@@ -2321,6 +2953,13 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
     }
     if (look.accessory === 'visor') b.rect(6, 10 + dy, 12, 1, '#2a9a80');
     if (look.accessory === 'scarf' && T) b.rect(7, 17 + dy, 10, 3, T);
+    if (opts.scarf) newYearScarf(b, dy, 'up', opts.greyScarf);
+    if (pose === 'sitBackScratch') {
+      // The scratching hand, over the hair (it moves a pixel from frame to frame).
+      const k = f & 1;
+      b.rect(15, 11 + dy, 2, 2, body);
+      b.rect(13 + k, 9 + dy + k, 2, 2, S);
+    }
     if (opts.hat) santaHat(b, dy + 1, 'up', opts.greyHat);
   } else {
     // ── Front view ──
@@ -2333,7 +2972,7 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(10, 28 + dy, 1, 3, Ps);
       shoes(7, 31 + dy, 4);
       shoes(13, 31 + dy, 4);
-    } else if (pose !== 'sitFront') {
+    } else if (!seatedFront) {
       const liftL = pose === 'walk' && f === 1 ? 1 : 0;
       const liftR = pose === 'walk' && f === 3 ? 1 : 0;
       b.rect(8, 27 + dy, 8, 1, P);
@@ -2365,6 +3004,21 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(rx, 10 + dy, 2, 10, body);
       b.rect(lx, 8 + dy, 2, 2, S);
       b.rect(rx, 8 + dy, 2, 2, S);
+    } else if (pose === 'sitFrontStretch') {
+      // Done, behind the desk: both arms up and out (frames 0 and 3 on the way, 1 and 2 all the way).
+      stretchArms(b, f === 1 || f === 2, dy, body, S);
+    } else if (pose === 'sitFrontScratch') {
+      // Failed: a forearm on the desk, the other hand up at the head (drawn over it below).
+      b.rect(5, 19 + dy, 2, 5, body);
+      b.rect(6, 24 + dy, 4, 2, body);
+      b.rect(9, 25 + dy, 2, 2, S);
+      b.rect(17, 14 + dy, 2, 6, body);
+    } else if (pose === 'wave') {
+      // One arm down, the other raised (the hand, drawn over the head's edge below).
+      b.rect(5, 19 + dy, 2, 6, body);
+      b.rect(6, 19 + dy, 1, 6, bodyHi);
+      b.rect(5, 25 + dy, 2, 2, S);
+      b.rect(17, 15 + dy, 2, 5, body);
     } else if (pose === 'sitSofa') {
       // Hands on the knees; when chatting, one hand comes up now and then.
       const talk = opts.gesture && f >= 2;
@@ -2396,6 +3050,7 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
     hairFront(b, look, dy);
     let eyes = 'open';
     if (pose === 'nap' || opts.eyes === 'closed') eyes = 'closed';
+    else if (pose === 'sitFrontScratch') eyes = 'worried';
     else if (opts.blink && f === 2) eyes = 'blink';
     else if (opts.mood === 'worried') eyes = 'worried';
     face(b, S, dy, eyes, look);
@@ -2404,6 +3059,22 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(8, 18 + dy, 8, 3, T);
       b.rect(14, 21 + dy, 2, 4, T);
       b.rect(8, 20 + dy, 8, 1, shade(T, 0.15));
+    }
+    if (opts.scarf) newYearScarf(b, dy, 'down', opts.greyScarf);
+    if (pose === 'wave') {
+      // Waving at you: the forearm and hand swing out and back (frames 0/2 up, 1/3 out).
+      if (f & 1) {
+        b.rect(19, 11 + dy, 2, 4, body);
+        b.rect(20, 9 + dy, 2, 2, S);
+      } else {
+        b.rect(18, 10 + dy, 2, 5, body);
+        b.rect(18, 8 + dy, 2, 2, S);
+      }
+    } else if (pose === 'sitFrontScratch') {
+      // The hand at the side of the head, scratching (it moves a pixel from frame to frame).
+      const k = f & 1;
+      b.rect(16, 11 + dy, 2, 3, body);
+      b.rect(15 + k, 9 + dy - k, 2, 2, S);
     }
     if (opts.hat) santaHat(b, dy + 1, 'down', opts.greyHat);
   }
@@ -2780,6 +3451,28 @@ function paintLeisureIcon(activity, theme) {
   return sticker(b, night ? '#34343b' : '#fdfdf8');
 }
 
+/**
+ * A sheet carried between desks (cues.js): 'file', a page of text for work a buddy sends; 'result',
+ * the same with a green tick, the work done. 9×10 with its outline, a corner turned down.
+ */
+function paintPaper(kind, theme) {
+  const b = new PixelBuffer(9, 10);
+  const paper = theme.night ? '#e4e1d8' : '#fbfaf5';
+  b.rect(1, 1, 6, 8, paper);
+  b.rect(7, 2, 1, 7, paper);
+  b.px(6, 1, shade(paper, 0.18)); // the turned-down corner
+  b.px(7, 2, shade(paper, 0.1));
+  if (kind === 'result') {
+    for (const [x, y] of [[2, 5], [3, 6], [4, 5], [5, 4], [6, 3]]) b.px(x, y, '#3f9a5c');
+    b.px(3, 7, '#3f9a5c');
+  } else {
+    b.rect(2, 3, 3, 1, '#98a2b3');
+    b.rect(2, 5, 5, 1, '#98a2b3');
+    b.rect(2, 7, 4, 1, '#98a2b3');
+  }
+  return b.outline(theme.outline);
+}
+
 // ── The office cat (original design: a ginger-and-white cat) ───────────────────────────────
 
 const CAT_FRAMES = {
@@ -2877,7 +3570,10 @@ const CAT_FRAMES = {
   ],
 };
 
-/** The cat: pose 'walk' | 'sit' | 'sleep', facing 'left' | 'right', frame 0/1, opts { scarf, happy }. */
+/**
+ * The cat: pose 'walk' | 'sit' | 'sleep', facing 'left' | 'right', frame 0/1, opts { scarf, happy };
+ * scarf: true for the December one, 'spring' for the Spring Festival one.
+ */
 function paintCat(pose, facing, frame, theme, opts = {}) {
   const art = CAT_FRAMES[(pose === 'walk' ? 'walk' : pose === 'sleep' ? 'sleep' : 'sit') + (frame & 1)];
   const night = theme.night;
@@ -2893,11 +3589,14 @@ function paintCat(pose, facing, frame, theme, opts = {}) {
   const b = new PixelBuffer(18, 13);
   art.forEach((row, y) => [...row].forEach((ch, x) => { if (C[ch]) b.px(x, y, opts.happy && ch === 'e' ? C.k : C[ch]); }));
   if (opts.scarf) {
-    // A red Christmas scarf with a white stripe: a band at the neck and a short dangling end.
-    const red = '#a3242c';
-    if (pose === 'walk') { b.rect(1, 6, 5, 2, red); b.rect(3, 8, 2, 2, red); b.px(4, 9, '#fbf8f2'); }
-    else if (pose === 'sit') { b.rect(4, 6, 6, 2, red); b.rect(8, 8, 2, 2, red); b.px(8, 9, '#fbf8f2'); }
-    else { b.rect(2, 9, 4, 2, red); b.px(5, 10, '#fbf8f2'); }
+    // A red Christmas scarf with a white stripe: a band at the neck and a short dangling end; at the
+    // Spring Festival a brighter red with a gold fringe, like everyone's.
+    const spring = opts.scarf === 'spring';
+    const red = spring ? '#c8202c' : '#a3242c';
+    const end = spring ? '#f2c14e' : '#fbf8f2';
+    if (pose === 'walk') { b.rect(1, 6, 5, 2, red); b.rect(3, 8, 2, 2, red); b.px(4, 9, end); }
+    else if (pose === 'sit') { b.rect(4, 6, 6, 2, red); b.rect(8, 8, 2, 2, red); b.px(8, 9, end); }
+    else { b.rect(2, 9, 4, 2, red); b.px(5, 10, end); }
   }
   b.outline(theme.outline);
   return facing === 'right' ? b.flipX() : b;
@@ -2933,7 +3632,7 @@ class SpriteCache {
   }
 }
 
-return { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintSantaHat, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintCat, bufferToCanvas, SpriteCache };
+return { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintPaper, paintCat, bufferToCanvas, SpriteCache };
 })();
 
 // ---- custom.js ----
@@ -3841,7 +4540,7 @@ return { SLOTS, SLOT_COUNT, ROW_SIZES, STAND, THREE, KINDS, slotOf, shifted, fra
 })();
 
 // ---- lookpresets.js ----
-const { PRESET_REF, PRESETS, presetById, TEMPLATE_PRESET } = (function () {
+const { PRESET_REF, BUDDY_LOOKS, PRESETS, presetById, TEMPLATE_PRESET } = (function () {
 // Looks that come with the plugin (owner, 2026-12-10: 「默认的形象参考图……换成雨衣女孩把，把雨衣女孩也作为一个默认形象」).
 // 雨衣女孩 is an original character made for this plugin: an image AI (Cindy's Art) drew her from a
 // written description, then redrew her from the 28-pose template, and she was converted like any
@@ -3851,12 +4550,40 @@ const { PRESET_REF, PRESETS, presetById, TEMPLATE_PRESET } = (function () {
 /** Saved-look references to a preset are this prefix and the preset's id. */
 const PRESET_REF = 'preset:';
 
+// The buddies' own looks (owner, 2026-12-10: 「现在形象库默认里只有雨衣女孩的形象，其他的默认形象都没有……
+// 你需要把现存的所有形象都加进去展示」): the six signature looks the office draws its buddies in
+// (palette.js companionLook: buddy [look, skin tone]), all 28 poses painted by the office's own code
+// (sprites.js paintCharacter) and kept like any saved look, without an outline of their own (the
+// office outlines them as it does its people). Their data below is made by scripts/presets.mjs;
+// test/lookpresets.test.js checks it is still what the code draws.
+const BUDDY_LOOKS = [
+  { id: 'buddy-headphones', names: { 'zh-CN': '蓝衣耳机', en: 'Headphones' }, buddy: [0, 1] },
+  { id: 'buddy-bun', names: { 'zh-CN': '丸子头眼镜', en: 'Bun and glasses' }, buddy: [1, 0] },
+  { id: 'buddy-scarf', names: { 'zh-CN': '金发围巾', en: 'Blonde with scarf' }, buddy: [2, 2] },
+  { id: 'buddy-long', names: { 'zh-CN': '紫衣长发', en: 'Long dark hair' }, buddy: [3, 0] },
+  { id: 'buddy-glasses', names: { 'zh-CN': '红衣眼镜', en: 'Red with glasses' }, buddy: [4, 3] },
+  { id: 'buddy-cap', names: { 'zh-CN': '白帽青衣', en: 'White cap' }, buddy: [5, 2] },
+];
+
+// <buddy-look-data> made by scripts/presets.mjs; do not edit by hand
+const BUDDY_LOOK_DATA = {
+  "buddy-headphones": {"v":1,"k":"full","p":"2b25253b3d46231e1ef6d7bfe5c8b2e05a5af4f2f72a2630f3afa1998576d8bda83f6fd15a83d7f2c14e345bab2f3442272c372f2a305a525e4d4848241f1fe2c6b03b68c43c69c7555151","m":268435455,"f":"7ZuNkpsgFEaBJbv5uRFj0nb3/V+0AyoK3KuNEY32fjNJO8es0Q5nP0QrxFKRUkiM1omw8sE+/vER/4CU+I6k1FLbt5S7hFwp3ebQ/+ZPpfXX0b0O6jP8/PHoXsHnqf0IoU8nS0+nQ3g8Fp7P9l2kGxAshLhcLpcIwRWgcAEDEHC3BQDjYDc9x6n9RFxraGP6p6C18YlOrWwSn21ZlrdbWd4Qbt9e5dW9qtr3gFeOVzFfMezRbB7BddyjiGf1SOtxj/pciHGPUj6HR7UpCK9wj/pbNxr2jvvLc+6vyWGPsngU9sL6HvUP1dMBj8KTXcYjxJc77stbGTRv2Mf8vQaEj0D4CIR3YzyeH0Iv0QHZbnP9Fhyp7bP6lZ4YZ1LYr1375eeIIuWYX/Wckf2aLezXrv3i/lo57Nfu/Uo8GvErvl7jZAh7t1vvSB+7BcfwDLqFkujMbj7RqbklD3T95Cm+oXXFZ8N+aY37ZTnmlx2qmF/1EE79AsDXIS3H/Gp46pEY48l9MZLjfglqOZ/9mhz2i/3yYb9mz8b98pznhzw/3EPYR34+xPN3ez5kgRDjP/jDhxr/lC9SysfjgY1/yguMK9XxcDzPw4WQv5pEx+N9SQb6b5eY4gH44xP1BaDj1uX7Oxefd/y7tsrEN9RT7FEWj8LrlPU9Cp6PgnGPwn+F3B7VpiB8+8/3sl+z+RXdHOrxzq+Q5/Wr7qPhnnr9+fn5eoqfP2Qfm+/d5bxRGON5UGCO198b3kjG+47zQtivRfsuh199j/7Jr+6b2a/cYb+yX68t2V9pTw33V3jU7NfkvKlH/ZG7pEdh13QexR3UekR3U//v4x6FP9t5kYP3r8tCTnpUNolPk9cPR4P61bBkC6GXkPLnB/eL8o7g9d2pmFuqrB4x/zpq9Zlwd2tKKRXXTruflJ/wOjpTNUXdnSJTFMaYIv31D1djTFwXS3CwvzRSblc8sMfk3Y0o5PZRZm7VwlYVqzrpftYLe7SMRwU6jYIrrMOdSJhHBuVuoKc0O7cWYbq8nUZk2K9F/LI1hfWUrRGsR3JzN7dF/HI1lfDM873BeSBSVE6uzRiGh71bqNcK1Lsrchk0eHmELD/g+xnm2DJGWZbo5Rd19UU+ZJh8cgLffqPVYb/Yry7UMiFff00N+7WSX8t4xH7tJOzpm/Xgs3ya7095ik8zSd7OS8vqHqjk//fL/6QY+7URv+btzW369Rc="},
+  "buddy-bun": {"v":1,"k":"full","p":"6b4a2f8c725de8577af19aaff8e0cf8c96a8e7d0c1dfcabaf4f2f72a2630f5b4aa9a8b80dac5b6e0703fe4845affffffb85c342f3442272c372f2a305a525e8367505a3e27e4cebed3693bd56a3c896e59","m":268435455,"f":"7ZuNcppAFIWX2DU2xqsgSdv4/u/Z2YvC/pwLYkDWeM+MTucjgmT2y1kWasytKYqiQPjlBW4oCvyBFUf48eQDzMARigJ/YPVrBXlRWE7MrV2v+fUa4I1d/35bu9frJuJvb2v3Crm0H2O3W3fY7Tbm1tr3d/du0g0AG2N2u90uQrQnOnCoJAo4byFCnNymcVzaT8StpUtK/xSsLdtEp1adE59tVVXHY1UdAXdv3+X1R11f3gNeM69jPmHUo8U8ov2wRxGf1SNrhz3yuTHDHqV8Co8aUwCvsUf+1kyi3ml/DXDtryuiHmXhUdgLy3vkf9WW9ngUnux9PAK+fGBfsmqu/qiPWfjop1EI+EiCjyR4N8Tj+SF5ib6Q6zbut+Cbuj5rXumJaTjql/rlbWjniCblyK9mzqh+iVG/1C//wNpf00b9Ur/8AxPwaMCv+HpNc0XUO/VugHsLjuEZdAsl0Zkd20SnxksecP1kFF9wXXFs1K+xflmL/XIc+eWGKvKrGcKpX0R4HdJx5NeZpx6ZIZ7cFxM59stIy/nqVxv1S/0a5urXrXkyv85bdH6o88M8oz7m56M+H3IrHx9p/H9+TjH+pZ+XvfjkA8fjvBUA7+ZKvun45hou7//POYl30kD/y0l+DzBE/9pEfUFw3HK+vubi045/bquZeIbPR6lHd/UovE5Z3qPg+Sga9ij8LcztUWMK4Pk936t+LeZXdHPI451fIZ/Xr6aP+nvq+8/PT9dTT/X8ofr4dPNGU5YtDwqMeXPc8EYy7juNF/Ur676bwy/fo6v86o6sfo2N+pVFf4Ve3K+/0p7q76/wW6tfbX6IR+HIFbjvC13Bvf2EndJ5FPLOo7iDLh7J3eT/e9ij8LOdF3Nw/7os5KJHz7d+eEOK0wmpJylpkGGiX6cT9kvyrlEs4c3dqZjzbSXA+XGMdcL59tRuV8S1c9lPyre4jt6lmpLuTok5HMqyPKR//mlflmVcF/fg5P5opNyteKDH5PlGFLh9NDN3aqFVxbpJup97RD1a0qMDnEbRnpbhLBLyqIScB3pKZ+fOIqTLghqJUb8W9MvVFOopVyOoR+bmPLcFfnFNJXzm+V7vPBAUFcuVoWE46t2ivXaA3u3BZVDv5RFYfsD76edoGaOqKnj5JV19iQ8ZJj95A3+kRmuifqlfLUd+dSuFCdfrr+GoX1n5dR+P1K+Hi3qalaecCby7zfdRnuJppsgv89Kq/ghUav/3y89UTP16aL+m7c3H9Os/"},
+  "buddy-scarf": {"v":1,"k":"full","p":"d8b26ae1c38be8577af19aaff3d6abf4f2f72a2630f2af96b1925797856af6e3a13f9e6f5aac8334825bd1c1892f3442272c372f2a305a525edebe82b596593c9669e0c188d6bc96","m":268435455,"f":"7ZuLcqowFEVDe0/VcqSI2vr/X3onASSPHSUaUPTsGZ3poo2kw+rJq0o9aQoTgD8+wIWi+CjATxSf/z4LcMEAIsCpS8C/VqRfAV+tSL/GtrNea7peu3yzIaLvbyLabNyO9e34v4eyiwN5yz2vmB3+08XnW9YJvz8LJ+I+ld0Fouocr2t1F7+/dV3vdnW9A1y/3cubfdP07w5vDG98vpyIRybQI95e98jjk3pEdN0jmyt13aOQ5/CoNQXwBntkX32PiHcmUr/OXOrXLRGPTK565NaFx3tk32pHL3rkdnYej4Ave+zLkg3KG/HRJK2uccRHjvjIEb8SueqtK0vvzwOzrm2mvjl3qutZ+/I7Jpkn4pfJYvwyDiX41Y4Zxa9HRfwyWYxfUr+WFfHLZFF+UaJf/nxN8viIdyaL8C7q47Dg6PZgWCjxerY7x+uvWfKA6ydJ/HXXFVPzgn7pr5Bf2irkl35UkV+aI7+Y8Tqk5sgvzbEX+Tj2S8WW88WvuSJ+iV9WxK/MeTa/YlzGhzI+fIeIjyZpPsr5kFv50yX6/MMLRVEcDofwwiAAbAV6MSk/dnH50Ypzo2UJH/QIH8qRu2DHQ/w6wsy/v1PxvM+/qVYT8detU+KRGuWRO095vEfO+Si+7pF995fPR+XzBfC3O98rfqlR9Wgcn9avth5drlP3n5/PV6fk/GF6xEe1mHGjqqozdwqY4e3nuhvJuN5J5ov4pe6qd1P4ZXs0yq/hk8WvJ4v4pZLna3PWr7BOXa5f7v2LX3NlNo8okfNdfPDI5rZHI9Yx7vHIbsX2Ygpuz8tcHvWo7qJCLuuHORP16+8P+xXzrlUs4O3mkc/7TaWAf63odAq42Zo6nYpjpJ2Qr7v2vQvfhLnCu1ODYffystxWVeWXkXSuOMaZiADXKx7omLzZiALbRxNzrRZaVWzahO0sJeKR1ZAKk88jRsOuVK73ejE3IiGPKsjNgx7Sybm2COmycI2iEb+shlSYbH7p8oLqURpXHOO6TKE6ZcpUwCce710cB4JCZeR6UcNwxDurIRUmg3daCD1RQ9MjcxIJereFvDuxC+tayOu6htOv2Owresgw+M4b+LtVtDbil9WQCrNov4aVwoDL/GueiF9WQypMokcMebpH4pfEiXhqNaTCZFw/GevjpbpZVdj3RE/xMDPK+3Fp3ewdlc7//SKKxSJ+WQ2pMBP6dcv4M1MdfBq//gM="},
+  "buddy-long": {"v":1,"k":"full","p":"3b3f63666985e8577af19aaff8e0cff4f2f72a2630f5b4aa9a8b80dac5b69a5fc9ffd6f0a875d13034517e4ea52f3442272c372f2a305a525e5a5e7c323553925abf626582","m":268435455,"f":"7ZuLcqowEIZDe1KVRUHU9v3f9EwC5kJ2gchFgvvP6NQPZztt/WaTJRVio8l0EPz1hVzITHz6/e8buaJfSillyGUbn39l8ucg1SPgh4NUj4ATdY5HRY9H5P2nE/Z90TrqRZ7nefulw6HQgS4/AxQFgM8vl8sZVIricrlYDmd48hIA4QCjuJTwTCmly0sTlwshqjaik6qqrtequiJcPU3l9a2un88erzWvuzydsEfpeCTlsEcuF2LYo5DP4VFjCsJr3CP36meEvUvHO+5f2w17lKZHrheG9njk/r2kXMcjxJcb7kvKBs0b9vGNPgLhI+A+CnAifK56m+5vLheqnzUPwXlL2K+0/DJrRBFyzK9mzch+vSvsV1p+cf9KK+xXen4FHg341d2vcd4f9i4d70gf7cDRHyvaQUln3Hg1EX70yAOdn0Tx/c4VY7NDvyThlyT8AqIOEH4B4RcQfgHll5kgdvxyJotjOe6XoMb57NdaYb/YLyfs18zZml8U5/Uhrw8/Iexjmve10zwfsr2Qn3/0QpZl9/s9vGAFwMuM5FmGX9Dg8YjgjzZT66AcXA4j+MOJ318A4PcX6TtRfN7Pv+5WC/H99in2aCSHYb6mR975KBj2yP2x+s9HzecLwj/ufC/7NbIfxfIF/Gr6UX+fmn5+fr4+xecP48M+prNuFGVpuNfANG989G8k4/2Os17Yr4n9bgG/XI9G+WVXlOzXxsJ+xe/X1uxfYZ/q71/+75n9WitreeSv/wnuejRiztDDrUfT6rzukVPG88jlji9iAnf3ZT4nParaiJDz/HDOkH79/eF+Ud41igU8uOmjg9wMavjPQeZ5wPWtqTzPHkSdkB+ft8V8fpI4FxQ3P12XFUVZYhzONO/oZXjZbS+vcJBSIlxNPLBj8vpGFHL7aGGu1MKminWTsE4qYY9soTiPCsIXIDnuEaDLsWiuRcI8KlGuP+ghXZwrizBdEteIDPtlC0X5VRL9qIejfqm2g/WdWK7aFNandJsK+MLrvd51INKotFw7NQwPe2cLRfa1guhf0OFme9Txrt0eIeMHczI3gmNjjKqq0O0XtfsiDxkG73yBf1pHa8J+2UK788tOCgPO+691wn7ZQhP9Mh4FvPWI2JexXzv2a66wp7bQQn3Q8JGeDozt5/AUX2aS/Lkureqbp5L57xdWjAr7ZQut7NdrHs3SBzfj138="},
+  "buddy-glasses": {"v":1,"k":"full","p":"4a34267261563d2b1fedca9c8c96a8d5b68cf4f2f72a2630dcbc91eea88d937d61d1b289c9475bd16172ffe2c4a53a4b2f3442272c372f2a305a525e6754493e2c20daba90bd4356bf43566e5d51","m":268435455,"f":"7ZsLc6IwFIVD9+Ja5UoQ3d32///QnSQS8rgBsQRE75nidE6aCE4+T14V4klVaJH2x0dUUFgF/q+ED0UBoH5CvyxBXb6/g/L3vlTX5y7w9/tSXb4voGvn028fDgcAgMMh9AHgeFSvIi4gbCFEVVVVYOEJsdZCiej5ugSR8lEVTfNT7QQ+AHaS7iMASKvg0ZqbwqdtmuZ8bpoz4auXn/rtpW27V89vtd+G/nbEHNmCyMbTOEeBn5UjgHGOXF+IcY5ifw6ODCmE39IcuaXvIebOFnB+cX49LObIFgxy5OfC+hy5t2rdAY78h12GI4KXC83LlgmaV8yjLbg/1zDBIyZ4xAR3Y344PkRHwQ2pbNP55t2pyjNzxQ/GWkLMly3YBF92jChin+LLjBmZr7XEfNmCTfDF+bUtMV+2YDN8RRyN8BXO11jri7mzBU/PXZLHfsHRf4J+oSR4srNV8Gh6yYNcP5nkv+664lS9IF8ANF/Kp/hSXZXiy3ThmC9Eeh1S+RRfNz/mSIz50b5Y0qf56vfRmK+VxHwxX46Yr5n1bHzdiOHxIY8P31LMoy3g8yHZz4c8nwb6P1FQFMX1eiX6eYqLaf6u93f3+On2/9wU+ACpjv5XK/ocSCH+swryAsl+q/X1lcuft//rtMrkv25OMUdGYxz585T1OfLOR+E4R/6nkJsjQwrhv935XubLiOIr2Bxy/J4v38/Ll8mj4Zz6+fn5+XKKzx9OF/NotIVxo5DS+l6Aad+8r7+RTOcdazkxX0aP5l0OvlyO7uKrf2fm68nEfBlNma8tmV9xTg3nl3/XzNdSWoojv+cmfJcXvMN32vEzpefI93uOwgzqOEpnk/v7OEd+3Z6LHL47L/P9JEe8friQknx9f9N8pbhL+Kovx77eViJ8fRyjjHy9PVVVRRg7XTuxf6Dj6JiKqdTuVFJ1LaWs469/PEkpw7hYwkf1pRH7asWDOiavN6KI7aPMvkKLWlVsjeJ2tiLmyFSYzlFNDqPwhOv4GiSKI0n6uqPHbnZfUUThsnGMkmK+TIXJfKmYonJKxQiVI7l9PbYl+NIxFfmZx3uD40AiqDRcL0oYLebOVHgg12qSuxMxDRqcHhHLD3Q7wz61jNE0DTn9Ss2+kocMo798wH+3RDNivkyFl+SrXymMfJ5/LSPmy1SYga9lOGK+3lLMqamQMQen+o/xPolTepiZ9LtxadNePJTsf78wYikxX6bCCnzNm5vb5Os/"},
+  "buddy-cap": {"v":1,"k":"full","p":"d8f4f7e4f7f9a2b7b9a5683bf3d6abdbc19af4f2f72a2630e2c79ff2af9697856ad6bc962f8fa34c9fb02775862f3442272c372f2a305a525ee2f7f98b5732e0c59d2c86992d889b","m":268435455,"f":"7ZuBcqIwFEWDNa1VnkF0d/v/X7qTBAMveYGCCRh9d0anc0ipdDi9IVAhtk3VJcS73S7cUFX0N9D8A2W4ZS+77PF+IvxzL78OUr/2n4hLeTiY1zfi4r4b+Y33L49HTY9Hn0spTyf9LsINBBZC1HVdewjOAPa3AAoAcbMFgOKgN83jsf14XEq4Rw0PQUrl4h1a08U/2qZpLpemuRBcvz3K22vb3t8Rbw1vff50YY/c+N97BOdpjzye1SMppz0aciGmPQp5Co+sKQRvaY+GW18q7J0bz/3F/bU47JEbv8wj3AvbezT8qI6OeIQPdh2PCF+utC8FGJQ27KMbn6DXIOIjRHyEiHdT3J8fwiDeB9LdZvoNfVLdZ/YVHhgnYdgvN75sv9wcUYSc8svOGdmvzGG/3Piy/eL+esqwX258+X4FHk345V+vcVYLe+fGl+td1Md+wREfQb9Q4h3ZxcU7NLPkQa6fzOLFryvOzTv5JSXtl+aUX/pUpfyyp3DoFwC9Dqk55VfHQ4/EFA/ui0U57ZeILeezX4nDfrFfg7BfiVOMX3fO80OeH75w2Ec3np8P2e75kM0SP/9vt9uj53+c713W5fJPF++Edr4EJ/pfE5/SAfjn4vUFkOetyc9PLp72/DdtlYkX31PskeWLPcLXKdt7hJ6PgmmP8G8ht0fWFIK/6vO97Jfls/zybg4NeO8X5nn9sn003lOPPz+frqf4+cNo2EfLi543CqUcRwVmuP25+EYy3Xec5GG/LE/edzn8Gnr0K7/6n8x+bRP2y/Ik12tr9lfYU+P9hT81+5U4m3uEz9xpjjtiLu898riL30F3j+LdNPx62iP8vb0XOfjwugzzqEfuuizkvH64IHG/Huf2thQ5vrvZ5NdInH8dZF2HtaNvTRFcxGpHHml+itVU7O5UNFWllKrCP/9wVkr5dbEGB/1HI+R6xYN6TN7ciCJuH2XmWi1qVbG1CffzZGGPTFJ6VJHTKDjDNtyIRHmkSG5O9JBm59oiSpcyNIqG/TJJ6JeuKaqndI1QPZKbm7kt4ZepqYBnnu+NzgOJojJylW0YHfbOJGmvVaR3Z+IyaPTyiFh+oPczzqlljKZpyMuv2NVX9CHDYOQC/qKNZsN+mbyZX/1KYcD5+itp2C+TrH6t4xH79cphT0026cG5fJnvszylp5lRfp+XNu0VqeT+++XtFWO/TJ7Kr7S9WaZf/wE="},
+};
+// </buddy-look-data>
+
+/** The looks that come with the plugin: 雨衣女孩 first (she is also the template), then the buddies' own. */
 const PRESETS = [
   {
     id: 'raincoat',
     names: { 'zh-CN': '雨衣女孩', en: 'Raincoat girl' },
     look: {"v": 1, "k": "full", "o": 1, "p": "0605040a02073a2d273e302a5b4941483a3342332cfbdbbc161f1b0a0903fbd8b5f9d0abf7e0c6030102140b08f9f9f9e54846e85852f7cb01fdd405f7cc0846774e406945ebb90233659b316195c4dde9d7e7f0f33434f43a3768554d3a6ca2b9989d987659ed2b28776009254361cbe3eeb52427a4bcbd", "m": 268435455, "f": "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"},
   },
+  ...BUDDY_LOOKS.map((b) => ({ ...b, look: BUDDY_LOOK_DATA[b.id] })),
 ];
 
 /** The preset with this id, or null. */
@@ -3867,7 +4594,7 @@ function presetById(id) {
 /** The template's look (its 28 poses are what the image AI is asked to copy). */
 const TEMPLATE_PRESET = 'raincoat';
 
-return { PRESET_REF, PRESETS, presetById, TEMPLATE_PRESET };
+return { PRESET_REF, BUDDY_LOOKS, PRESETS, presetById, TEMPLATE_PRESET };
 })();
 
 // ---- origins.js ----
@@ -4014,7 +4741,7 @@ return { ORIGIN_MAX, ORIGIN_MAX_AGE_DAYS, originKey, OriginStore };
 })();
 
 // ---- sessions.js ----
-const { sessionsQuery, projectRootOf, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool } = (function () {
+const { sessionsQuery, projectRootOf, sessionGone, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool } = (function () {
 // Sessions the observe API cannot see, from the history host tools (list_sessions + per-session
 // get_task_digest). list_sessions has no live status, so we watch cheap motion signals
 // (messageCount / lastActivityAt changes) and only spend digest calls on sessions that moved.
@@ -4047,11 +4774,23 @@ function projectRootOf(workingDir) {
   return workingDir.replace(WORKTREE_SUFFIX, '').replace(/[\\/]+$/, '');
 }
 
-/** Candidate registered-project roots from session rows (verified later with projectTasks). */
+/**
+ * Archived, hidden or deleted in Cindy (the session list says so): never drawn, whichever list it
+ * comes from (owner, 2026-12-10: 「如果会话归档了，那就要从办公室去掉」).
+ */
+function sessionGone(s) {
+  return Boolean(s && (s.hiddenAt || (s.status && s.status !== 'active')));
+}
+
+/**
+ * Candidate registered-project roots from session rows (verified later with projectTasks). Only
+ * sessions still shown in Cindy count: a project whose recent sessions are all archived is not
+ * kept in the office by them.
+ */
 function deriveProjectRoots(rows) {
   const out = new Map();
   for (const s of rows || []) {
-    if (!s || s.workspaceKind !== 'project' || s.status === 'deleted') continue;
+    if (!s || s.workspaceKind !== 'project' || sessionGone(s)) continue;
     const root = projectRootOf(s.workingDir);
     if (!root) continue;
     const t = Date.parse(s.lastActivityAt || s.updatedAt || '') || 0;
@@ -4090,7 +4829,7 @@ function sessionRows(data, device = 'local', deviceName) {
  *  unregistered  task in a directory that is not a registered project
  */
 function classifySession(s, ctx) {
-  if (!s || s.hiddenAt || (s.status && s.status !== 'active')) return 'skip';
+  if (!s || sessionGone(s)) return 'skip';
   if (s.orcaRole && s.orcaRole !== 'lead' && s.orcaRole !== 'main' && s.parentSessionId) return 'worker';
   if (s.companion && s.companion.id) return s.companion.role === 'canonical' ? 'companionMain' : 'companionSide';
   const remote = s.deviceId && s.deviceId !== 'local';
@@ -4157,6 +4896,19 @@ class SessionTracker {
     }
     // Rows that fell out of the window keep their last digest a little while, then go.
     for (const [id, e] of this.rows) if (!seen.has(id) && now - (e.seenAt || 0) > 10 * 60000) this.rows.delete(id);
+  }
+
+  /** Whether the latest session list reports this session (its key here) archived, hidden or deleted. */
+  isGone(id) {
+    const e = this.rows.get(String(id));
+    return Boolean(e && e.kind === 'skip');
+  }
+
+  /** The keys of the sessions the latest session lists report archived, hidden or deleted. */
+  goneIds() {
+    const out = new Set();
+    for (const [id, e] of this.rows) if (e.kind === 'skip') out.add(id);
+    return out;
   }
 
   /**
@@ -4412,7 +5164,7 @@ function phaseForTool(name) {
   return 'processing';
 }
 
-return { sessionsQuery, projectRootOf, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool };
+return { sessionsQuery, projectRootOf, sessionGone, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool };
 })();
 
 // ---- kvstore.js ----
@@ -4470,7 +5222,7 @@ return { KV_LOCK, readKv, updateKv, pageLocks };
 })();
 
 // ---- customstore.js ----
-const { LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, deleteLibraryLook, renameLibraryLook } = (function () {
+const { LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, keepLook, deleteLibraryLook, renameLibraryLook } = (function () {
 // Custom looks kept in the plugin's one /kv object (owner, 2026-12-10: custom looks for buddies).
 // Only the office frames are kept, never the uploaded picture: per look its colours once and each
 // given frame as one colour number per pixel, deflated. Poses made from the standing pictures
@@ -4984,6 +5736,37 @@ async function saveLook(targetKey, input, { fetchFn, locks = null, now } = {}) {
 }
 
 /**
+ * Keep a look in the library without putting it on anyone (owner, 2026-12-10: 「生成形象后，现在只有
+ * 换上或者取消的功能，要加个只保存到形象库的功能」). input: { look, name? } as saveLook takes it: the
+ * same pictures as a look there already are that look (a name given replaces its name, an empty one
+ * keeps it); a new look is dated `now`. Nobody's look changes. Returns { ok: true, ref ('u:<id>'),
+ * kept (false when it was there already), assign, library }, or { ok: false, code }: 'budget'
+ * (used, need, budget as saveLook gives them), 'look' (a bad input or look), 'kv'. Inside the
+ * shared lock, like saveLook. Never throws.
+ */
+async function keepLook(input, { fetchFn, locks = null, now } = {}) {
+  let want;
+  try {
+    want = isMap(input) && own(input, 'look') && !own(input, 'ref') ? saveInput(input) : { ok: false, code: 'look' };
+  } catch (_) {
+    want = { ok: false, code: 'look' };
+  }
+  if (!want.ok) return want;
+  const day = Math.floor((Number.isFinite(now) ? now : Date.now()) / DAY_MS);
+  const alone = roomOf({}, { [libraryId(want.look)]: entryOf(want.look, want.name, day) });
+  if (alone > LOOKS_BUDGET) return budgetFull(0, alone);
+  return change((assign, library) => {
+    const used = roomOf(assign, library);
+    const id = placeIn(library, want.look);
+    const old = own(library, id) ? library[id] : null;
+    library[id] = entryOf(want.look, want.name || (old && old.n), old && old.t !== undefined ? old.t : day);
+    const after = roomOf(assign, library);
+    if (after > LOOKS_BUDGET) return budgetFull(used, after);
+    return { ok: true, ref: LIBRARY_REF + id, kept: !old, assign, library };
+  }, { fetchFn, locks });
+}
+
+/**
  * Delete a look from the library — not while anyone wears it: then { ok: false, code: 'inUse',
  * targets (the look keys wearing it, in order) } and nothing changes. One that is not there is
  * fine (another window may have just deleted it). Returns { ok: true, assign, library }, or
@@ -5019,7 +5802,7 @@ async function renameLibraryLook(id, name, { fetchFn, locks = null } = {}) {
   }, { fetchFn, locks });
 }
 
-return { LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, deleteLibraryLook, renameLibraryLook };
+return { LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, keepLook, deleteLibraryLook, renameLibraryLook };
 })();
 
 // ---- customui.js ----
@@ -5318,7 +6101,7 @@ function libraryTiles(state, key, t, lang, presets = PRESETS) {
  * area always). Keys the office does not know now (a project not shown, a buddy gone) are left out.
  */
 function lookOwners(keys, model) {
-  const known = new Map([[AREA_LOOK + blockKey({ kind: 'standalone' }), { scope: 'standalone', name: '' }]]);
+  const known = new Map([[AREA_LOOK + blockKey({ kind: 'standalone' }), { scope: 'standalone', name: '' }], [ME_LOOK, { scope: 'me', name: '' }]]); // the owner in their own office: "me"
   for (const team of (model && model.teams) || []) {
     const scope = AREA_SCOPES.get(team.kind);
     if (!scope) continue;
@@ -5797,6 +6580,7 @@ async function runLookTool(tool, args, deps) {
   const releaseUnshared = async (old, prevs, key) => {
     if (old && !Object.entries(prevs).some(([k, h]) => k !== key && h === old)) await deps.release(old).catch(() => {});
   };
+  if (tool === 'set_look' && a.save_only === true && (a.restore === true || (typeof a.look === 'string' && a.look.trim()))) return fail('INVALID_ARGS', t('custom_tool_keepNeedsPicture'));
   if (tool === 'set_look' && a.restore === true) {
     const r = await deps.saveLook(target.key, null);
     if (!r || !r.ok) return fail('SAVE_FAILED', t('custom_saveFailed'));
@@ -5869,8 +6653,12 @@ async function runLookTool(tool, args, deps) {
   }
   const obj = await encodeLook(res.frames, res.kind, { outlined: res.outlined });
   if (!obj) return fail('SAVE_FAILED', t('custom_saveFailed'));
-  // Kept in the owner's library and put on: under the name given; else a drawing already there keeps
-  // its name, and a new one is called "My look N", as the window calls it.
+  // save_only (owner, 2026-12-10: 「生成形象后，现在只有换上或者取消的功能，要加个只保存到形象库的功能」):
+  // the picture goes into the library and nobody puts it on.
+  const keepOnly = a.save_only === true;
+  // Kept in the owner's library (and put on): under the name given; else a drawing already there
+  // keeps its name, and a new one is called "My look N", as the window calls it. Kept only, a
+  // drawing there without a name gets one too, to be put on by later.
   let name = typeof a.name === 'string' ? a.name.trim().slice(0, 40) : '';
   let shown = name;
   if (!name) {
@@ -5878,7 +6666,14 @@ async function runLookTool(tool, args, deps) {
     const id = libraryId(obj);
     const same = Object.values(lib).find((e) => e && typeof e === 'object' && libraryId(withoutMeta(e)) === id);
     if (same) shown = typeof same.n === 'string' ? same.n : '';
-    else name = shown = nextLookName(lib, t);
+    if (!shown && (!same || keepOnly)) name = shown = nextLookName(lib, t);
+  }
+  if (keepOnly) {
+    const kept = await deps.keepLook({ look: obj, name });
+    if (!kept || !kept.ok) return failed(kept);
+    deps.notify();
+    const note = t(kept.kept ? 'custom_tool_kept' : 'custom_tool_keptSame', { look: shown });
+    return { ok: true, result: await preview(res.frames, res.outlined, { target: who, saved: true, worn: false, look: shown, kind: res.kind, warnings, note }, CHECK_KEY) };
   }
   const saved = await deps.saveLook(target.key, { look: obj, name });
   if (!saved || !saved.ok) return failed(saved);
@@ -5893,7 +6688,7 @@ return { TOOL_NAMES, toolLang, lookTargets, resolveTarget, candidateText, templa
 })();
 
 // ---- viewtool.js ----
-const { VIEW_TOOL, viewToolArgs, runViewTool, ViewLocks } = (function () {
+const { VIEW_TOOL, PHOTO_OP, PHOTO_MAX_BYTES, viewToolArgs, photoArgs, runViewTool, ViewLocks } = (function () {
 // The office in Cindy's right sidebar on every page, a new conversation too, opened from an icon at
 // the top right of Cindy's window (owner, 2026-12-10). Cindy 0.1.168 allows that only as an MCP Apps
 // view: a page served on an origin of its own (cindy-mcp-app://…). It cannot reach the plugin's /kv
@@ -5907,7 +6702,11 @@ const { VIEW_TOOL, viewToolArgs, runViewTool, ViewLocks } = (function () {
 //   open / retry     open a conversation in Cindy; try again after a refusal;
 //   kv-get / kv-put  /kv, through the logic page's own fetch;
 //   lock / unlock    the pages' /kv lock, held here on the view's behalf, so a write from the
-//                    sidebar and one from another page never overwrite each other.
+//                    sidebar and one from another page never overwrite each other;
+//   answer           the owner's answer to a buddy's request, clicked in the view (answers.js);
+//                    the call lasts until Cindy took it, a confirmation box of Cindy's included;
+//   photo            the group photo (More → 拍合影): kept in Cindy's media library, and handed back
+//                    as a link the view can save as a file (app.downloadFile).
 // The logic page runs it (logic.js) with what each op needs passed in; everything here is plain.
 
 
@@ -5915,9 +6714,21 @@ const { VIEW_TOOL, viewToolArgs, runViewTool, ViewLocks } = (function () {
 const VIEW_TOOL = 'office_view';
 
 const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock'];
+OPS.push('answer'); // a buddy's request answered from the view (answers.js)
 const BODY_MAX = 60000; // the whole stored object as JSON text (the host itself takes at most 64 KB)
 const LOCK_WAIT_MS = 10000; // a tool call is not kept waiting longer: the view can try again
 const LOCK_HOLD_MS = 15000; // a view closed before it unlocked holds the other pages up no longer
+
+// The group photo (photo.js) comes as its PNG in base64 text. Cindy takes at most 4 MiB in one
+// message from a view (MCP_APPS_MAX_BYTES), so the picture is at most PHOTO_MAX_BYTES (apphost.js
+// keeps the same number: the page takes the photo smaller when it would not fit).
+const PHOTO_OP = 'photo';
+const PHOTO_MAX_BYTES = 2900000;
+const PHOTO_B64_MAX = Math.ceil(PHOTO_MAX_BYTES / 3) * 4;
+const PNG_B64 = 'iVBORw0KGgo'; // what the base64 of a PNG starts with (its signature)
+const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+// A file name, no folders: what the owner's save dialog offers.
+const PHOTO_NAME_RE = /^[^\\/:*?"<>|\u0000-\u001f\u007f]{1,76}\.png$/u;
 
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
@@ -5930,8 +6741,9 @@ const coded = (code) => Object.assign(new Error(code), { code });
 function viewToolArgs(args) {
   if (!isObj(args)) return { error: 'arguments must be an object' };
   const op = args.op;
-  if (!OPS.includes(op)) return { error: `unknown op ${typeof op === 'string' ? op.slice(0, 40) : typeof op}` };
+  if (!OPS.includes(op) && op !== PHOTO_OP) return { error: `unknown op ${typeof op === 'string' ? op.slice(0, 40) : typeof op}` };
   if (op === 'kv-get') return { op };
+  if (op === PHOTO_OP) return photoArgs(args);
   if (op === 'kv-put') {
     const body = args.body;
     if (typeof body !== 'string' || body.length > BODY_MAX) return { error: `body must be JSON text of at most ${BODY_MAX} characters` };
@@ -5955,12 +6767,38 @@ function viewToolArgs(args) {
   }
   // The target is checked by the logic page's open(), as one from a page on the channel.
   if (op === 'open') return { op, viewId: args.viewId, target: args.target };
+  // { companionId, interactionRef, answer }: checked by the logic page's answer(), as from the channel.
+  if (op === 'answer') return { op, viewId: args.viewId, target: args.target };
   return { op, viewId: args.viewId };
+}
+
+/**
+ * The group photo's arguments, checked (from the title-bar view's office_view, or a page on the
+ * channel): { op: 'photo', data (the PNG as base64 text, at most PHOTO_MAX_BYTES of picture),
+ * fileName (what to save it as: a name ending in .png, no folders) }, or { error }.
+ */
+function photoArgs(args) {
+  const data = isObj(args) ? args.data : null;
+  if (typeof data !== 'string' || data.length > PHOTO_B64_MAX || data.length % 4 || !B64_RE.test(data)) return { error: `data must be base64 text of at most ${PHOTO_B64_MAX} characters` };
+  if (!data.startsWith(PNG_B64)) return { error: 'data must be a PNG picture' };
+  const fileName = args.fileName;
+  if (typeof fileName !== 'string' || !PHOTO_NAME_RE.test(fileName)) return { error: 'fileName must be a file name ending in .png (at most 80 characters, no folders)' };
+  return { op: PHOTO_OP, data, fileName };
 }
 
 /** A tool result: the data as JSON text (what any MCP client reads) and as structuredContent. */
 const answer = (data) => ({ ok: true, result: { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data } });
 const fail = (errorCode, message) => ({ ok: false, errorCode, message });
+
+/**
+ * The photo's answer: { hash, fileName } as for any op, and the picture itself as a resource_link
+ * (its cindy-media address, named fileName), which Cindy grants to the view that called, so the view
+ * can offer it in a save dialog (app.downloadFile) and show it from its own origin.
+ */
+function photoAnswer(d) {
+  const data = { hash: d.hash, fileName: d.fileName };
+  return { ok: true, result: { content: [{ type: 'text', text: JSON.stringify(data) }, { type: 'resource_link', uri: d.url, name: d.fileName, mimeType: 'image/png' }], structuredContent: data } };
+}
 
 /** fetch on /kv; a fetch that throws, or gives no response, is KV_FAILED. */
 async function kvFetch(fetchFn, init) {
@@ -5988,6 +6826,7 @@ async function runOp(a, deps) {
     return {};
   }
   if (a.op === 'open') return deps.open(a.target);
+  if (a.op === 'answer') return deps.answer(a.target);
   if (a.op === 'retry') {
     await deps.retry();
     return { ok: true };
@@ -6005,6 +6844,7 @@ async function runOp(a, deps) {
     return { status: statusOf(r), value };
   }
   if (a.op === 'kv-put') return { status: statusOf(await kvFetch(deps.fetch, { method: 'PUT', body: a.body })) };
+  if (a.op === PHOTO_OP) return deps.photo(a.data, a.fileName);
   if (a.op === 'lock') return { token: await deps.locks.take(a.name) };
   if (a.op === 'unlock') {
     deps.locks.release(a.token);
@@ -6019,18 +6859,23 @@ async function runOp(a, deps) {
  *     when there is no room for another (it is not added); bye(viewId);
  *   revs() → { rev, looksRev }; snapshot() → the snapshot, as the logic page broadcasts it;
  *   open(target) → what a page on the channel gets back ({ ok: true } or { ok: false, error });
+ *   answer(target) → the same for an answer ({ ok: true, answered } or { ok: false, error });
  *   retry() → settles once the refresh is done;
- *   fetch: the logic page's fetch (for /kv); locks: a ViewLocks.
+ *   fetch: the logic page's fetch (for /kv); locks: a ViewLocks;
+ *   photo(data, fileName) → { hash, url, fileName } once Cindy keeps the photo (throws, code
+ *     DEPOSIT_FAILED, when it does not).
  * Returns { ok: true, result } (an MCP tool result) or { ok: false, errorCode, message }; never throws.
  */
 async function runViewTool(args, deps) {
   const a = viewToolArgs(args);
   if (a.error) return fail('INVALID_ARGS', a.error);
   try {
-    return answer(await runOp(a, deps));
+    const data = await runOp(a, deps);
+    return a.op === PHOTO_OP ? photoAnswer(data) : answer(data);
   } catch (e) {
     const code = e && e.code;
     if (code === 'LOCK_TIMEOUT') return fail(code, `${KV_LOCK} stayed taken for ${LOCK_WAIT_MS / 1000} s; try again.`);
+    if (code === 'DEPOSIT_FAILED') return fail(code, 'Cindy did not keep the photo in its media library; try again.');
     if (code === 'KV_FAILED') return fail(code, '/kv could not be reached.');
     if (code === 'NO_ROOM') return fail('TOOL_FAILED', 'Too many offices are open at once; try again in a moment.');
     return fail('TOOL_FAILED', 'Something went wrong in Office Buddies; please try again.');
@@ -6106,17 +6951,20 @@ class ViewLocks {
   }
 }
 
-return { VIEW_TOOL, viewToolArgs, runViewTool, ViewLocks };
+return { VIEW_TOOL, PHOTO_OP, PHOTO_MAX_BYTES, viewToolArgs, photoArgs, runViewTool, ViewLocks };
 })();
 
 // ---- logic.js ----
 const { LOGIC_CHANNEL, HOST_TOOLS, errorCode, stateFor, parseToolResult, CallQueue, withTimeout, LogicPage, startLogicPage } = (function () {
 // Logic page (main.js): reads companions, project tasks and other sessions through the host APIs
 // and broadcasts snapshots to the main view; the view in Cindy's sidebar, which cannot hear the
-// broadcast, gets them through the office_view tool (viewtool.js). Read-only: it never answers,
-// approves, sends or changes anything. Replies and titles live only in memory and are never
-// written to storage.
+// broadcast, gets them through the office_view tool (viewtool.js). It changes nothing by itself: the
+// one thing it ever sends is the owner's answer to a buddy's question or tool approval, when the
+// owner clicks it in a view (answer(), answers.js), and an Allow is confirmed once more in Cindy's
+// own box. Replies, titles and what a request asks live only in memory and are never written to
+// storage.
 /* global cindy */
+
 
 
 
@@ -6154,6 +7002,8 @@ const ORIGIN_SAVE_MS = 30000; // new answers are written to /kv at most this oft
 const SPECIALIST_BUDGET = 2;
 const SPECIALIST_ROWS = 40;
 const TASK_DETAIL_BUDGET = 3;
+const REQUEST_DETAIL_BUDGET = 4; // what a buddy's waiting request asks: read once per request, a few per round
+const REQUEST_DETAIL_RETRY_MS = 30000;
 const TASKS_PER_CYCLE = 6;
 const QUIET_PROJECT_MS = 20000; // something happened in the last 6 hours
 const IDLE_PROJECT_MS = 2 * 60000; // in the last day
@@ -6275,6 +7125,10 @@ class LogicPage {
     this.originsSavedAt = 0;
     this.specialists = new SpecialistTracker();
     this.taskDetails = new Map(); // task id → digest pieces for waiting / failed / finished tasks
+    // What each waiting request of a buddy asks ("companionId\nref" → { detail, gone, retryAt }), and
+    // the requests being answered right now (one answer at a time for each).
+    this.requestDetails = new Map();
+    this.answering = new Set();
     this.queue = new CallQueue();
     this.remoteQueue = new CallQueue(); // other computers are slow: never in the local line
     this.devices = new Map(); // deviceId → { id, name, available, online, fails, nextAt }
@@ -6297,6 +7151,10 @@ class LogicPage {
   }
   hasHostCall() {
     return Boolean(this.host && this.host.host && typeof this.host.host.call === 'function');
+  }
+  /** Whether this Cindy takes the owner's answers to a buddy's requests from the plugin. */
+  hasAnswer() {
+    return this.hasCompanions() && typeof this.host.companions.answer === 'function';
   }
 
   /**
@@ -6339,10 +7197,17 @@ class LogicPage {
       this.viewHello(m.viewId, m.visible !== false, true);
     } else if (m.type === 'bye' && id(m.viewId)) {
       this.viewBye(m.viewId);
+    } else if (m.type === 'photo' && id(m.reqId)) {
+      // The group photo from a page of the plugin's own (the title-bar view sends it through office_view).
+      const a = photoArgs(m);
+      const done = a.error ? Promise.resolve({ ok: false, error: 'INVALID_ARGS' }) : this.photo(a.data, a.fileName).then((r) => ({ ok: true, hash: r.hash, fileName: r.fileName }), (e) => ({ ok: false, error: errorCode(e) }));
+      done.then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'open' && id(m.reqId)) {
       this.open(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'retry' && id(m.reqId)) {
       this.retryRefused().then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
+    } else if (m.type === 'answer' && id(m.reqId)) {
+      this.answer(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     }
   }
 
@@ -6570,6 +7435,7 @@ class LogicPage {
       decode: decodePicture,
       library: async () => looksFromStore(await readKv(this.fetch)),
       saveLook: (key, input) => saveLook(key, input, kvOpts),
+      keepLook: (input) => keepLook(input, kvOpts),
       previews: async () => {
         const kv = await readKv(this.fetch);
         return kv.lookPreviews && typeof kv.lookPreviews === 'object' && !Array.isArray(kv.lookPreviews) ? kv.lookPreviews : {};
@@ -6582,6 +7448,26 @@ class LogicPage {
       }, kvOpts),
       notify: () => this.looksChanged(),
     };
+  }
+
+  /**
+   * Keep a group photo (photo.js: a PNG as base64 text, checked by viewtool.js photoArgs) in Cindy's
+   * media library, under this plugin's name like the custom looks' pictures: from a page on the
+   * channel, or the title-bar view through office_view. No tool call is behind it, and none is
+   * needed (the host takes deposit_media without a callId). Returns { hash, url, fileName }; throws
+   * (code DEPOSIT_FAILED) when the host does not keep it. Nothing about it is stored here: the page
+   * shows it and offers to save it as a file.
+   */
+  async photo(data, fileName) {
+    let r = null;
+    try {
+      r = await this.host.send({ type: 'cindy-request', kind: 'deposit_media', data, label: `Office Buddies group photo ${fileName}`.slice(0, 200) });
+    } catch (_) { /* below */ }
+    const url = r && typeof r.url === 'string' ? r.url : '';
+    // The picture's sha256, as the pages' /media/ and /preview/ addresses name it.
+    const hash = r && typeof r.hash === 'string' && /^[0-9a-f]{64}$/i.test(r.hash) ? r.hash.toLowerCase() : (url.match(/([0-9a-f]{64})\.png$/i) || [])[1];
+    if (!r || r.ok === false || !url || !hash) throw Object.assign(new Error('DEPOSIT_FAILED'), { code: 'DEPOSIT_FAILED' });
+    return { hash: hash.toLowerCase(), url, fileName };
   }
 
   /** A look was changed from a chat: the pages read the looks again, and the sidebar's view on its next hello. */
@@ -6599,8 +7485,10 @@ class LogicPage {
       snapshot: () => this.snapshot(),
       open: (target) => this.open(target),
       retry: () => this.retryRefused(),
+      answer: (target) => this.answer(target),
       fetch: this.fetch,
       locks: this.viewLocks,
+      photo: (data, fileName) => this.photo(data, fileName),
     };
   }
 
@@ -6618,6 +7506,7 @@ class LogicPage {
       const wants = items.filter((c) => c.lastReplyAt && c.status !== 'offline' && (!this.replies.has(c.id) || this.replies.get(c.id).lastReplyAt !== c.lastReplyAt));
       for (const c of wants.slice(0, 4)) await this.fetchReply(c);
       for (const c of items.filter((x) => !this.avatars.has(x.id)).slice(0, 4)) await this.fetchAvatar(c);
+      await this.readRequestDetails(items);
       this.companions = { state: 'ok', observedAt: (r && r.observedAt) || this.now(), items: items.map((c) => this.shapeCompanion(c)) };
     } catch (e) {
       const code = errorCode(e);
@@ -6625,6 +7514,95 @@ class LogicPage {
     } finally {
       this.busy.companions = false;
       this.broadcastSoon();
+      if (this.companionsAgain) {
+        this.companionsAgain = false;
+        this.refreshCompanions();
+      }
+    }
+  }
+
+  /** Read the buddies again now, or right after the read under way (an answer just changed them). */
+  refreshCompanionsSoon() {
+    if (this.busy.companions) this.companionsAgain = true;
+    else this.refreshCompanions();
+  }
+
+  /**
+   * What the buddies' waiting questions and tool approvals ask (the questions and their options,
+   * which tool wants to do what), for answering them from the office: read once per request, a few
+   * per round, only while Cindy still lists the request, and only when this Cindy takes answers from
+   * the plugin. Plans and Cindy's own confirmations are not read: they are dealt with in Cindy.
+   */
+  async readRequestDetails(items) {
+    const now = this.now();
+    const live = new Set();
+    const want = [];
+    for (const c of items) {
+      if (!Array.isArray(c.interactions) || c.status === 'offline' || (c.home && c.home.online === false)) continue;
+      for (const i of c.interactions.slice(0, 8)) {
+        if (!i || typeof i.ref !== 'string' || !i.ref || i.ref.length > 200) continue;
+        const key = c.id + '\n' + i.ref;
+        live.add(key);
+        if (i.kind !== 'question' && i.kind !== 'permission') continue;
+        const had = this.requestDetails.get(key);
+        if (had && (had.detail || had.gone || now < (had.retryAt || 0))) continue;
+        want.push({ companionId: c.id, ref: i.ref, key });
+      }
+    }
+    for (const k of [...this.requestDetails.keys()]) if (!live.has(k)) this.requestDetails.delete(k);
+    if (!this.hasAnswer() || typeof this.host.companions.interaction !== 'function') return;
+    for (const w of want.slice(0, REQUEST_DETAIL_BUDGET)) {
+      try {
+        const r = await this.timed('companions', () => this.host.companions.interaction({ companionId: w.companionId, interactionRef: w.ref }));
+        const detail = requestDetail(r && r.interaction);
+        this.requestDetails.set(w.key, detail ? { detail } : { detail: null, retryAt: this.now() + REQUEST_DETAIL_RETRY_MS });
+      } catch (e) {
+        const code = errorCode(e);
+        this.requestDetails.set(w.key, { detail: null, gone: code === 'TARGET_UNAVAILABLE', retryAt: this.now() + REQUEST_DETAIL_RETRY_MS });
+        if (code === 'PERMISSION_DENIED') break; // the rest wait too: never asked again in a loop
+      }
+    }
+  }
+
+  /**
+   * The owner's answer to a buddy's request, sent from a click in a view ({ companionId,
+   * interactionRef, answer }, answers.js). Checked against the request as Cindy lists it now: a buddy
+   * of theirs, a request it waits on (in its own conversation or a task it sent out), an answer that
+   * request can take. Then handed to Cindy; an Allow opens Cindy's own confirmation box and waits for
+   * the owner there, so it is never timed out. Resolves to { ok: true, answered } (answered false: the
+   * owner cancelled in Cindy's box) or { ok: false, error }. The buddies are read again after, and the
+   * request leaves the snapshot once Cindy no longer lists it.
+   */
+  async answer(target) {
+    const t = answerTarget(target);
+    if (!t) return { ok: false, error: 'INVALID_PARAMS' };
+    if (!this.hasAnswer()) return { ok: false, error: 'UNSUPPORTED_CAPABILITY' };
+    const c = (this.companions.items || []).find((x) => x && x.id === t.companionId);
+    const req = c && c.status !== 'offline' ? (c.interactions || []).find((i) => i.ref === t.interactionRef) : null;
+    if (!req) return { ok: false, error: 'TARGET_UNAVAILABLE' };
+    const key = c.id + '\n' + req.ref;
+    if (this.answering.has(key)) return { ok: false, error: 'TASK_BUSY' };
+    this.answering.add(key);
+    try {
+      let detail = (this.requestDetails.get(key) || {}).detail || null;
+      if (!detail && typeof this.host.companions.interaction === 'function') {
+        const r = await this.timed('companions', () => this.host.companions.interaction({ companionId: c.id, interactionRef: req.ref }));
+        detail = requestDetail(r && r.interaction);
+        if (detail) this.requestDetails.set(key, { detail });
+      }
+      if (!detail || detail.kind !== req.kind) return { ok: false, error: 'TARGET_UNAVAILABLE' };
+      const checked = checkAnswer(detail, t.answer);
+      if (checked.error) return { ok: false, error: checked.error };
+      const r = await this.host.companions.answer({ companionId: c.id, interactionRef: req.ref, answer: checked.answer });
+      const answered = !(r && r.answered === false);
+      if (answered) this.requestDetails.delete(key);
+      return { ok: true, answered };
+    } catch (e) {
+      return { ok: false, error: errorCode(e) };
+    } finally {
+      this.answering.delete(key);
+      if (this.last) this.last.sessions = 0; // the task it was in moves on: look again soon
+      this.refreshCompanionsSoon();
     }
   }
 
@@ -6641,7 +7619,10 @@ class LogicPage {
       status: c.status,
       // Only the fields the office draws; anything else the host adds stays here.
       activity: act ? { phase: str(act.phase, 40), workingPhase: str(act.workingPhase, 40), summary: str(act.summary, 160), startedAt: num(act.startedAt), lastActivityAt: num(act.lastActivityAt) } : null,
-      interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8).map((i) => ({ ref: i.ref, kind: i.kind, title: i.title == null ? null : truncateText(String(i.title), 120) })) : [],
+      interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8).map((i) => {
+        const d = typeof i.ref === 'string' ? (this.requestDetails.get(c.id + '\n' + i.ref) || {}).detail : null;
+        return { ref: i.ref, kind: i.kind, title: i.title == null ? null : truncateText(String(i.title), 120), ...(d ? { detail: d } : {}) };
+      }) : [],
       lastReplyAt: c.lastReplyAt || 0,
       unread: c.unread === true,
       reply: rep ? rep.reply : null,
@@ -6708,6 +7689,7 @@ class LogicPage {
       this.noteProjectActivity(rows, now);
       const ctx = { projectPaths: this.registeredPaths(), discoveryReady: Boolean(this.discovery.at) };
       this.tracker.ingest(rows, ctx, now);
+      this.dropGoneTasks();
       const local = (id, e) => !e.row.deviceId || e.row.deviceId === 'local';
       for (const c of this.tracker.digestCandidates(DIGEST_BUDGET, now, local)) {
         try {
@@ -7021,7 +8003,9 @@ class LogicPage {
   noteProjectActivity(rows, now) {
     let unknownRoot = false;
     for (const r of rows) {
-      if (!r || r.workspaceKind !== 'project' || (r.deviceId && r.deviceId !== 'local')) continue;
+      // An archived session is never drawn, so its project is no reason to look for projects again
+      // (discovery skips such sessions too: otherwise it would run again every half minute).
+      if (!r || sessionGone(r) || r.workspaceKind !== 'project' || (r.deviceId && r.deviceId !== 'local')) continue;
       const root = projectRootOf(r.workingDir);
       if (!root) continue;
       const la = Date.parse(r.lastActivityAt || r.updatedAt || '') || 0;
@@ -7054,48 +8038,86 @@ class LogicPage {
       due.sort((a, b) => (a.nextAt || 0) - (b.nextAt || 0));
       const budget = due.some((p) => p.state === 'unknown') ? TASKS_PER_CYCLE * 2 : TASKS_PER_CYCLE;
       for (const p of due.slice(0, budget)) {
-        try {
-          const r = await this.timed('observe', () => this.host.observe.projectTasks({ project: p.path }));
-          const tasks = Array.isArray(r && r.tasks) ? r.tasks : [];
-          p.tasks = tasks
-            .filter((t) => t && !t.archived) // archived tasks are never drawn; their titles stay here
-            .slice(0, 200)
-            .map((t) => ({
-              id: String(t.id),
-              title: typeof t.title === 'string' ? truncateText(t.title, 120) : '',
-              agentKind: t.agentKind,
-              status: t.status,
-              lastActivityAt: t.lastActivityAt || 0,
-            }));
-          for (const t of p.tasks) this.decorateTask(t);
-          p.state = 'ok';
-          p.at = this.now();
-          p.fails = 0;
-          p.nextAt = p.at + this.projectInterval(p, p.at);
-          delete p.message;
-        } catch (e) {
-          const code = errorCode(e);
-          if (code === 'PERMISSION_DENIED') {
-            this.observeState = 'denied'; // stays until the owner presses retry
-            break;
-          }
-          p.at = this.now();
-          p.message = code;
-          if (code === 'TARGET_UNAVAILABLE') {
-            p.state = 'notProject';
-            p.tasks = [];
-            p.nextAt = p.at + NOT_PROJECT_RETRY_MS;
-          } else {
-            p.state = 'error';
-            p.fails = (p.fails || 0) + 1;
-            p.nextAt = p.at + backoff(PROJECT_RETRY_MS, p.fails);
-          }
-        }
+        if ((await this.refreshProject(p)) === 'denied') break;
       }
     } finally {
       this.busy.tasks = false;
       this.broadcastSoon();
     }
+  }
+
+  /**
+   * Ask the host for one project's tasks. Returns 'ok', 'error' or 'denied' (the owner refused:
+   * nothing more is asked until they retry).
+   */
+  async refreshProject(p) {
+    try {
+      const r = await this.timed('observe', () => this.host.observe.projectTasks({ project: p.path }));
+      const tasks = Array.isArray(r && r.tasks) ? r.tasks : [];
+      const gone = this.tracker.goneIds();
+      p.tasks = tasks
+        // Archived tasks are never drawn (their titles stay here), nor ones the session list
+        // already reports archived, hidden or deleted.
+        .filter((t) => t && !t.archived && !gone.has(String(t.id)))
+        .slice(0, 200)
+        .map((t) => ({
+          id: String(t.id),
+          title: typeof t.title === 'string' ? truncateText(t.title, 120) : '',
+          agentKind: t.agentKind,
+          status: t.status,
+          lastActivityAt: t.lastActivityAt || 0,
+        }));
+      for (const t of p.tasks) this.decorateTask(t);
+      p.state = 'ok';
+      p.at = this.now();
+      p.fails = 0;
+      p.nextAt = p.at + this.projectInterval(p, p.at);
+      delete p.message;
+      return 'ok';
+    } catch (e) {
+      const code = errorCode(e);
+      if (code === 'PERMISSION_DENIED') {
+        this.observeState = 'denied'; // stays until the owner presses retry
+        return 'denied';
+      }
+      p.at = this.now();
+      p.message = code;
+      if (code === 'TARGET_UNAVAILABLE') {
+        p.state = 'notProject';
+        p.tasks = [];
+        p.nextAt = p.at + NOT_PROJECT_RETRY_MS;
+      } else {
+        p.state = 'error';
+        p.fails = (p.fails || 0) + 1;
+        p.nextAt = p.at + backoff(PROJECT_RETRY_MS, p.fails);
+      }
+      return 'error';
+    }
+  }
+
+  /**
+   * Sessions the session list now reports archived, hidden or deleted leave their project's task
+   * list at once (owner, 2026-12-10): before, an archived task stayed in the office until its
+   * project was asked again, and opening it showed a task Cindy's sidebar no longer lists.
+   */
+  dropGoneTasks() {
+    const gone = this.tracker.goneIds();
+    if (!gone.size) return;
+    for (const p of this.projects.values()) {
+      if (p.tasks && p.tasks.some((t) => gone.has(t.id))) p.tasks = p.tasks.filter((t) => !gone.has(t.id));
+    }
+  }
+
+  /**
+   * Whether a project task was archived (or removed) since its project was last asked. Cindy still
+   * opens an archived task by id though its sidebar no longer lists it, so the project is asked
+   * again first; when that fails, the task is opened as before.
+   */
+  async taskGone(id) {
+    if (this.tracker.isGone(id)) return true;
+    const p = [...this.projects.values()].find((q) => (q.tasks || []).some((t) => t.id === id));
+    if (!p || !this.hasObserve()) return false;
+    return (await this.refreshProject(p)) === 'ok' && !p.tasks.some((t) => t.id === id);
   }
 
   /** Attach digest details and an inferred working phase (from the agent's latest tool call). */
@@ -7133,12 +8155,20 @@ class LogicPage {
         return { ok: true };
       }
       if (target.kind === 'task' && h.observe && typeof h.observe.openTask === 'function') {
+        if (await this.taskGone(String(target.taskId))) {
+          this.broadcastSoon(); // the office lets it go too
+          return { ok: false, error: 'ARCHIVED' };
+        }
         await h.observe.openTask({ taskId: String(target.taskId) });
         return { ok: true };
       }
       if (target.kind === 'session' && h.observe && typeof h.observe.openSession === 'function') {
         const args = { sessionId: String(target.sessionId) };
         if (typeof target.deviceId === 'string' && target.deviceId && target.deviceId !== 'local') args.deviceId = target.deviceId;
+        if (this.tracker.isGone(args.deviceId ? `${args.deviceId}::${args.sessionId}` : args.sessionId)) {
+          this.broadcastSoon();
+          return { ok: false, error: 'ARCHIVED' };
+        }
         try {
           await h.observe.openSession(args);
           return { ok: true };
@@ -7171,11 +8201,13 @@ class LogicPage {
     const ps = this.projectsState();
     const now = this.now();
     // Tasks older than the 7-day window are never drawn; they stay out of the page entirely.
-    const drawn = (t) => t.status === 'running' || t.status === 'awaiting' || t.status === 'error' || now - (t.lastActivityAt || 0) <= PROJECT_WINDOW_MS;
+    const gone = this.tracker.goneIds();
+    const drawn = (t) => !gone.has(t.id) && (t.status === 'running' || t.status === 'awaiting' || t.status === 'error' || now - (t.lastActivityAt || 0) <= PROJECT_WINDOW_MS);
     return {
       v: 1,
       observedAt: this.now(),
-      companions: this.companions,
+      // answer: whether a buddy's requests can be answered from the office (this Cindy takes them).
+      companions: { ...this.companions, answer: this.hasAnswer() },
       projects: {
         state: ps.state,
         message: ps.message,

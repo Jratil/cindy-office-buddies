@@ -2,7 +2,8 @@
 
 A pixel office for [Cindy](https://github.com/makecindy/cindy): your buddies and working agent
 sessions as little pixel staff. Who is working, who is waiting for you, who hit an error and who
-is done, at a glance. Read-only: click anyone to open that conversation in Cindy.
+is done, at a glance. Click anyone to open that conversation in Cindy, or answer a buddy's question
+right in the office.
 
 中文说明在后半部分。
 
@@ -40,13 +41,42 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   shows first. New work sends them back to their desks.
 - A ginger-and-white office cat naps, wanders, rubs against people on a break and meows when
   clicked. It is never counted.
+- **Answer a buddy right in the office**: click a buddy with an amber **?** (or a task a buddy sent
+  out) and the details panel lists what they are waiting on: a question with a button for each option
+  (one click answers a single question; with several questions or multiple choice, pick, then
+  **Send answer**), a tool approval with **Allow…** and **Deny**. Deny takes effect at once; Allow
+  opens Cindy's own confirmation box with the whole request, and only your click there lets it go
+  ahead. Steps that box can't show whole (such as writing a file), plans, questions that need a typed
+  answer and Cindy's own confirmations get a button into Cindy instead. Shows busy while answering
+  and says how it went; a request answered anywhere else leaves the panel. Nothing is sent unless you
+  click. Your own tasks still open in Cindy.
+- **Little scenes** tell you things without a number. Someone who has waited 10 minutes for you
+  stands up and waves; after 30 minutes the cat runs over and lies down on their keyboard (the
+  longest wait, when there are several; click the cat to pick them, and their card says why), and
+  goes back to its usual life once the wait is over. Work finishing as you watch gets a stretch
+  and a little confetti; work that fails, a wisp of smoke from the monitor and a scratch of the
+  head; a second or two, once. When a buddy sends a task, they walk a file over to its desk; when
+  it is done, the result is carried back to the buddy's desk. A custom look, which has no pictures
+  for these, hops, wiggles or gets a small mark by its head instead.
 - Hover for a card, click for a one-line "what I'm doing" and a details panel with **Open in
   Cindy**. Follows Cindy's light and dark themes. December decorations (optional): red Santa
   hats for everyone, garlands with lights, wreaths, a big tree with presents, stockings, snow on
   the outer walls.
+- **Spring Festival decorations** (optional, under **More** in their days): up from half a month
+  before the Lunar New Year until the Lantern Festival. Red lanterns along the north wall and
+  paper-cuts on its glass (in the rooms style, strings of lanterns along the walls), couplets, a
+  banner and an upside-down fu sign at the front door (and at each buddy's room door), kumquat trees
+  by it, a New Year table of sweets, mandarins and red envelopes where the Christmas tree stands, and
+  a red scarf for everyone, custom looks included. The dates come from a table, checked up to 2050.
+- **Today's summary**: a whiteboard beside your office (the rooms style: in the lounge) says, in small
+  writing, how many tasks were done today, how many went wrong, who was busiest and who has waited
+  longest for you. Click it (or reach it with Tab) for the
+  details: what finished, what went wrong, the busiest buddies and projects, everyone waiting, each a
+  click away. Counted from midnight, from what the office already reads.
 - **Office style** (top bar, under **More**): the open plan is the default, one big open office. Its north wall is
   glass from end to end, onto a business district's glass towers, the sky following the time of
-  day; buddies sit at wooden desks for three, their names on the desk front and plants on the ends;
+  day (in winter, December to February, light snow falls past the glass and lies on the roofs);
+  buddies sit at wooden desks for three, their names on the desk front and plants on the ends;
   the lounges have no wall, each on a rug of its own; projects work at shared developer desks for
   three, side by side, in aligned columns (narrower windows close up the room between them before
   wrapping, at least two across, buddies' desks too, and scroll sideways below that), with a plant, water cooler or
@@ -57,28 +87,44 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   project (or the standalone conversations, another computer, a buddy's own conversations),
   including tasks that start later and the specialists who help. The window offers three ways:
   1. **Put on a saved look**: every look you have made stays in the look library, next to the
-     built-in Raincoat girl; pick one, see it walk in the office, **Put on**.
+     built-in ones: the Raincoat girl and the six looks the office dresses its buddies in; pick one,
+     see it walk in the office, **Put on**.
   2. **Have Cindy draw a new one**: copy the ready-made message (it names whom the look is for),
      start a new Cindy chat, attach your character and send it. Cindy gets the template from the
-     office, draws it with an image tool such as Art, shows you how it looks and asks; only once you
-     agree does it put it on (and you confirm once more).
+     office, draws it with an image tool such as Art, shows you how it looks and asks whether to put
+     it on or only keep it in the look library; nothing changes until you say (and you confirm once
+     more).
   3. **Already have a drawn picture?** (folded): copy the prompt and give an image AI your character
      together with the template shown (three views, or the full set of 28 poses); then choose, drop
      or paste what it draws (PNG, JPG or WebP). The picture is converted on your computer: the
      background is removed, the figures are found (three views or the full set, told apart by
      themselves), shrunk to the office's pixel size and checked, and you see the result before
-     saving it, under a name if you like, into the library. Poses missing from three views are made
-     from them.
+     saving it, under a name if you like, into the library and on, or with **Keep in library only**
+     into the library alone. Poses missing from three views are made from them.
   **Restore default look** brings back the office's own little people.
 - **Look library** (top bar): every look, built-in first, then yours, newest first, each with who
   wears it now. Rename yours in place; delete the ones you no longer need (not while someone wears
-  one: it says who). Putting a look on is done from someone's card.
+  one: it says who). Putting a look on is done from someone's card. **Set as me** on a look
+  dresses you in it in your own office.
+- **My office**: you sit in the office too, in the top row (the open plan: a roomy glass office by the
+  windows, with the summary board beside it and the buddies' desks right next to them, together in the
+  middle of the row; the rooms style: a room of your own at the right-hand end), as a plain little person until
+  you pick a look with **Set as me** in the look library. Whoever is waiting for you (a question or
+  a confirmation) gets up and lines up at your door, the one who has waited longest first, and walks
+  back when the wait is over; click anyone in the line for their details. In a narrow window your
+  office (with the board) takes a row of its own on top.
+- **Group photo** (top bar, under **More**): the whole office, the parts out of view too, as a sharp
+  pixel picture at twice the art's size, dated in the corner like a film camera, kept in your media
+  library under the plugin's name. To save it as a file: in the full page click the photo to open it in
+  Cindy's viewer and choose Save As (or right-click it to download or copy it); in the title-bar view,
+  **Save as…**. The photo shows task and buddy names: have a look before you share it. The preview
+  only shows it.
 - **Arrange** (top bar, under **More**): drag buddies and areas to change their order, each
   within its own band, or use the keyboard (Tab to pick, arrow keys to move). The order is
   remembered; the floor plan still wraps to the window, so a wider window fits more side by side
   instead of zooming.
 - The top bar keeps the look library, **Hide quiet projects** and **More**; the switches used less
-  often (arrange, office style, decorations, demo data, language) are in **More**, each saying how
+  often (arrange, group photo, office style, decorations, demo data, language) are in **More**, each saying how
   it is set. The buttons in the bar explain themselves on hover or keyboard focus: what they do, how
   they are set now and what a click will do.
 - English or Chinese: **Language** under **More** switches the whole interface (demo data too). It
@@ -88,6 +134,8 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   sidebar. Click someone there and their conversation opens alongside. The tab shows the name, so the
   office drops its own title there and keeps the counters and buttons on one row.
 - Crisp pixel art at any size (whole device pixels only), from a narrow sidebar to a full screen.
+  The building always reaches the bottom of the window: with little in it, it gets more floor (a tall
+  plant against each side wall every few rows) instead of leaving the page blank below.
 
 ## Install
 
@@ -111,24 +159,27 @@ Then install the `plugin/` folder with Cindy's plugin tools, or open
 | Permission | Used for |
 | --- | --- |
 | `mainView`, `mcpApps` (a `window.titlebar` button and the view it opens) | Where the office shows: a full page from the left navigation (`main-view.html`), and a page in the right sidebar opened from an icon in the window's title bar (`app-view.html`, the same office in Cindy's sandbox for plugin pages). Places to show it, no data access of their own; Cindy lists them in the plugin's details and asks once when they are added |
-| `tools`: `office_view` (only the title-bar page can call it) | How that page gets the office's data and keeps its settings and looks: the same snapshot, the same open and the same storage as the full page, through the plugin's logic page. Hidden from the AI |
-| `agent.companions` | Buddy list, status, working phase, pending request titles, latest reply, avatar; opening a buddy's conversation |
+| `tools`: `office_view` (only the title-bar page can call it) | How that page gets the office's data and keeps its settings, looks and group photos: the same snapshot, the same open, the same storage and the same media library as the full page, through the plugin's logic page. Hidden from the AI |
+| `agent.companions` | Buddy list, status, working phase, pending requests (their titles, and what a question or tool approval asks, read only to answer it in the office), latest reply, avatar; opening a buddy's conversation |
+| `agent.tasks` | Cindy requires it, together with `agent.targets`, before a plugin may pass your answers on to a buddy (`cindy.companions.answer`). Cindy lists it as "Can create and manage its own Cindy tasks"; the plugin creates and manages no tasks (no code calls `cindy.tasks`; a test checks). Cindy lists it on its own when you update, for you to approve |
+| `agent.targets` | The other half of answering a buddy; Cindy lists it as "Can send messages to projects, existing tasks and companions". Used only when you click in the office, to answer a buddy's (or a buddy-sent task's) question with one of its options, deny a tool approval, or allow one, which Cindy then confirms once more in its own box. The plugin never sends a message, creates a task or calls `cindy.targets` (a test checks) |
 | `agent.observe` | Read-only task list per project; opening a task or session |
 | `agent.hostTools: ["history"]` | Only `list_history_devices`, `list_sessions`, `get_task_digest`, `get_chat_history` (hard-coded): finding projects from recent sessions, standalone chats, other computers, task status and last line, who delegated a task, specialists |
 | `tools`: `look_template` (read-only) | A tool Cindy's agent can call in a chat: finds the buddy, project or area you named among those the office already shows, draws its template picture (the built-in Raincoat girl in three views or 28 poses), puts it into your media library and returns its address, the prompt, the next steps and the names of your saved looks. Follows the chat's permission mode |
 | `tools`: `check_look` (read-only) | The second tool: takes the picture Cindy drew (PNG, JPEG or WebP; only its pixels are read), converts and checks it like the **Custom look** window and returns a small preview of how it would look, so you can say whether to put it on. Saves nothing. Follows the chat's permission mode |
-| `tools`: `set_look` (`approval: "each-call"`) | The third tool, once you agree: puts the picture Cindy drew (checked the same way) on that buddy or area and keeps its look in the look library, or puts on a saved look by its name, or removes the look with `restore`; returns a small preview. Cindy asks you to confirm every call, whatever the chat's permission mode |
-| `cindy.media: ["deposit"]` | Putting those template pictures and previews into your media library under the plugin's name (shown in the plugin's details as permission to put pictures into your media library; Cindy caps it at 1 GB per plugin; removed with the plugin) |
+| `tools`: `set_look` (`approval: "each-call"`) | The third tool, once you agree: puts the picture Cindy drew (checked the same way) on that buddy or area and keeps its look in the look library, or with `save_only` only keeps it in the library, on nobody, or puts on a saved look by its name, or removes the look with `restore`; returns a small preview. Cindy asks you to confirm every call, whatever the chat's permission mode |
+| `cindy.media: ["deposit"]` | Putting those template pictures and previews, and the group photos you take, into your media library under the plugin's name (shown in the plugin's details as permission to put pictures into your media library; Cindy caps it at 1 GB per plugin; removed with the plugin) |
 
 No network, no model calls (when Cindy draws a look in a chat, the drawing is its own image-tool call,
-under your model settings), no messages sent. Replies and titles stay in the page's memory. Saved
+under your model settings), no messages sent: the one thing it ever sends is an answer you click to a
+buddy's question or tool approval. Replies, titles and what a request asks stay in the page's memory. Saved
 in the plugin's own storage on this computer: the top-bar switches (demo data, decorations, hide
 quiet projects, the office style once you pick one, language), your order of buddies and areas (as short hashes), which buddy sent each task (a hashed task key and the buddy's id, at most 500,
 dropped after 30 days unseen) so the "sent by" tags show as soon as the office opens, and the
 little people made for custom looks, kept in the look library with their names (small frames, never
-the picture itself). Put into your media library under the plugin's name, for drawing a look in a chat:
+the picture itself), and which of them is you in your office. Put into your media library under the plugin's name, for drawing a look in a chat:
 the template pictures (a few KB to a few tens of KB) and small previews (a new one replaces the last for
-that buddy or area, or the last check);
+that buddy or area, or the last check); and each group photo you take (a few hundred KB);
 they go when the plugin is uninstalled. See [SECURITY.md](SECURITY.md).
 
 ## Known limitations
@@ -140,11 +191,22 @@ they go when the plugin is uninstalled. See [SECURITY.md](SECURITY.md).
 - Up to 12 desks per team; more show as "+N".
 - The whole office is drawn on one canvas; very large offices lower the resolution to save memory.
 - No phone view yet.
+- Answering in the office: Cindy does not say which of a buddy's conversations a request is in, so a
+  task a buddy sent out finds its requests by their title; while its own digest names none yet (a
+  tool approval has no title there), its panel lists the buddy's requests and says they are the
+  buddy's. Typed answers, plans and steps Cindy's box can't show whole are answered in Cindy.
+- Today's summary counts what the office sees now: a task that went wrong this morning and has run
+  again since no longer counts as an error. The Spring Festival decorations know the dates up to 2050.
 - Custom looks: Cindy does not let a plugin page copy a picture or save a file, so in the window drag
   the template into the AI's chat or send a screenshot of it; asking Cindy in a chat avoids this, as
   Cindy gets the template from the office itself. Made from three views, the seated and lounge poses
   are the standing pictures moved down (no typing hands, eyes open when napping); a full set has them
   all. Saved looks share about 28 KB: some 25 three-views or a few full sets.
+- Group photo: Cindy 0.1.168 has no page listing what plugins put in the media library, so save the
+  photo as a file from its window. In the full page, the name Cindy's viewer suggests is the
+  picture's fingerprint (such as `3f2a….png`); the title-bar view suggests `office-photo-<date>.png`.
+  A photo is at most 2.9 MB (what Cindy takes at once from the title-bar view); a very large office
+  is taken at the art's own size to fit.
 
 ## Acknowledgements
 
@@ -163,7 +225,7 @@ uses none of its code or art, and is not an official project of it. See
 # Cindy 伙伴办公室
 
 把你的 [Cindy](https://github.com/makecindy/cindy) 伙伴和正在工作的 agent 会话画成像素办公室里的小人。
-谁在干活、谁在等你、谁出错了、谁做完了，一眼看清。只读：点谁就在 Cindy 里打开那段对话。
+谁在干活、谁在等你、谁出错了、谁做完了，一眼看清。点谁就在 Cindy 里打开那段对话，伙伴的提问也可以直接在办公室里答复。
 
 ![宽窗口，演示数据](docs/screenshots/demo-wide-light-zh.png)
 
@@ -190,31 +252,51 @@ uses none of its code or art, and is not an official project of it. See
   打盹、发呆、聊天、撸猫……），悬停卡片里写成文字；等你处理的 **?** 和出错的 **!** 永远优先显示。
   有新工作就回工位。
 - 休息区有一只橘白猫：睡觉、溜达、蹭休息的人，点它会「喵」一声。它不算进任何人数里。
+- **在办公室里直接答复伙伴**：点头上冒琥珀色 **?** 的伙伴（或伙伴派出去的任务），详情侧栏里列出在等你答复的请求：
+  提问的每个选项一个按钮（只有一个问题时点一下就答复；几个问题或可多选的，选好后点「发送答复」），工具确认给「允许…」
+  和「拒绝」。拒绝立即生效；允许会弹出 Cindy 自己的确认框，显示完整请求，你在框里再点允许才执行。框里显示不全的（比如写文件）、
+  计划审阅、要自己写答案的提问和 Cindy 自己的确认，给一个去 Cindy 里处理的按钮。答复时显示「正在答复」，结果或出错原因写在下面；
+  在别处答复过的会自己消失。不点就什么都不会发出去。你自己开的任务还是只能在 Cindy 里打开。
+- **小场景**，不用看数字：等你超过 10 分钟的人会站起来朝你挥手；超过 30 分钟，橘猫会跑过去趴在他的键盘上
+  （有好几个时去等得最久的那个；点猫就选中他，名片上写着为什么），等待结束后猫回到平常的生活。任务当场做完，小人伸个懒腰、
+  头顶飘一小串彩纸；出错时显示器冒一缕烟、小人挠挠头；一两秒就停，每次只放一回。伙伴派出任务时，会拿着一份文件走到那个工位
+  放下再走回来；任务做完，接活的人把结果送回伙伴桌上。换了形象的人没有这些姿势的画面，用跳一下、晃一晃或头边的小记号代替。
 - 悬停看卡片；点一下，小人用一句话说在干嘛，并打开详情侧栏，带「在 Cindy 里打开」。跟随 Cindy 明暗
   主题；12 月有可关的圣诞装饰：人人一顶红色圣诞帽、花环彩灯、房门花环、大圣诞树和礼物、壁炉袜子、外墙积雪。
-- **办公室样式**（顶栏「更多」里）：默认是开放式办公室，整层一个大开间。北墙整面是玻璃窗，窗外是 CBD 的玻璃写字楼，天色跟着时间变；
+- **春节装饰**（可关，「更多」里只在这段日子出现）：春节前半个月挂上，元宵节过后收起。北墙挂红灯笼、玻璃上贴窗花（旧样式里沿墙挂一串灯笼），
+  大门口贴春联、横批，倒贴福字（旧样式里每位伙伴的房门也贴），门边摆两盆年桔，圣诞树的位置换成一张摆着零食、橘子和红包的年货桌，
+  每人一条红围巾，换了形象的也有。日期按一张核对过的春节日期表，到 2050 年。
+- **今日小结**：你的办公室旁边立着一块白板（旧样式里在休息区），用小字写着今天做完几个、出错几次、谁最忙、谁等你最久。点白板（或用 Tab 移到它）看明细：
+  做完的、出错的、最忙的伙伴和项目、在等你的人，点名字就跳过去。从零点算起，数字都来自办公室本来就读到的状态。
+- **办公室样式**（顶栏「更多」里）：默认是开放式办公室，整层一个大开间。北墙整面是玻璃窗，窗外是 CBD 的玻璃写字楼，天色跟着时间变（冬天 12 月到 2 月窗外飘小雪，楼顶和街上积着雪）；
   伙伴们三人一张木桌，名字做成桌子正面的名牌，桌子两头放绿植；休息区没有墙，各铺一张自己的地毯；项目坐三人连排的程序员工位，
   按列对齐（窗口变窄时先收紧项目之间的空隙再换行，至少两列并排，再窄就左右滚动；伙伴的桌子也至少两张并排），空地上零星放些花草、饮水机或游戏机。点一下换成每位伙伴一间房的旧样式，选过会记住。更新后第一次打开时，「更多」下面会提示一次。
 - **换形象**（任何人的名片上都有）：把你自己的卡通角色变成某位伙伴的小人，或者给整个区域换上：从任务、对话或专家那里点，
   换的是整个项目（或独立对话、某台其他电脑、某位伙伴开的对话）里的所有人，以后新来的任务和来帮忙的专家也一样。窗口里有三种换法：
-  1. **直接换上**：做过的形象都留在形象库里，和自带的雨衣女孩放在一起；选一个，先看它在办公室里走动的样子，再点「换上」。
+  1. **直接换上**：做过的形象都留在形象库里，和自带的形象放在一起（雨衣女孩，以及办公室给伙伴穿的 6 套）；选一个，先看它在办公室里走动的样子，再点「换上」。
   2. **让 Cindy 画一个新的**：复制窗口里写好的一段话（写明了给谁换），新开一个 Cindy 对话，附上你的角色图发过去。
-     Cindy 会从办公室取模板图，用 Art 这类图像工具画好，先把效果给你看、问你要不要换上，你同意后才换（换的时候还会弹一次确认）。
+     Cindy 会从办公室取模板图，用 Art 这类图像工具画好，先把效果给你看、问你换上还是只存进形象库，你说了才动（换上或存进去时还会弹一次确认）。
   3. **已经有画好的图？**（收起的）：复制提示词，把你的角色图和窗口里的模板图（三视图，或全套 28 个动作）一起交给图像 AI；
      再把它画好的图选择、拖进来或粘贴进来（PNG、JPG 或 WebP）。图片在你的电脑上转换：去掉背景、找出小人（三视图还是全套会自己认出来）、
-     缩成办公室的像素尺寸并检查，保存前先看到效果，可以起个名字放进形象库。三视图缺的姿势由三视图生成。
+     缩成办公室的像素尺寸并检查，保存前先看到效果，可以起个名字放进形象库并换上，也可以「只存进形象库」先不换。三视图缺的姿势由三视图生成。
   「恢复默认形象」换回办公室自己画的小人。
 - **形象库**（顶栏）：所有形象，自带的在前，你做的按新旧排，每个都写着现在谁在用。自己做的可以直接改名；不要的可以删掉
-  （还有人在用的删不掉，会说是谁在用）。给某人换上要从他的名片上点「换形象」。
+  （还有人在用的删不掉，会说是谁在用）。给某人换上要从他的名片上点「换形象」。点形象上的「设为我」，办公室里的你就穿上它。
+- **我的办公室**：你也坐进办公室，在最上面一排（开放式：靠窗的宽敞玻璃隔间，今日小结白板立在它旁边，伙伴的桌子紧挨着，一起摆在这一排中间；旧样式：最右头你自己的一间房）。没选形象前是一个普通小人，
+  在形象库里点「设为我」就换上那个形象。谁在等你（有问题或确认要你回），谁就起身走到你门口排队，先等的排前面，等完了就走回去；
+  点队伍里的人打开他的详情。窗口窄时，你的办公室（连同白板）单独占最上面一排。
+- **拍合影**（顶栏「更多」里）：把整间办公室（窗口外的部分也拍上）拍成一张清晰的像素图，按两倍像素画，角上像胶片相机一样印日期，
+  存进你的媒体库，记在插件名下。要存成文件：整页里点照片，在 Cindy 的看图窗口里点「另存为…」（也可以右键照片「下载到本地」或「复制图片」）；
+  标题栏打开的办公室里点「另存为…」。照片里有任务名和伙伴的名字，发给别人前最好自己看一眼。独立预览里只显示，不存。
 - **整理布局**（顶栏「更多」里）：拖动伙伴和区域调整先后顺序，各在自己那一段里调，也能用键盘（Tab
   选中，方向键移动）。顺序会记住；楼层仍按窗口宽度自动换行，窗口拉宽时并排多放几个，不会放大。
-- 顶栏只留「形象库」、「隐藏安静的项目」和「更多」；不常用的开关（整理布局、办公室样式、圣诞装饰、演示数据、界面语言）都在「更多」里，
+- 顶栏只留「形象库」、「隐藏安静的项目」和「更多」；不常用的开关（整理布局、拍合影、办公室样式、圣诞装饰、春节装饰、演示数据、界面语言）都在「更多」里，
   每项写着现在的状态。顶栏的按钮鼠标停一下或用键盘移上去都会弹出说明：是什么、现在的状态、点了会怎样。
 - 中英文切换：「更多」里的「界面语言」切换整个界面（演示数据也跟着换），没选过时跟随 Cindy 的语言，选过会记住。
 - **标题栏图标**：除了左侧导航进的整页，Cindy 窗口右上角还有一个伙伴办公室图标，任何页面上都有（新建对话也一样），
   点一下就在右侧栏打开办公室。在这里点某个人，他的对话就在旁边打开。页签上已经写了名字，所以这里不再显示办公室自己的标题，
   计数和按钮排成一行。
-- 任何尺寸都锐利（只用整数倍像素），从窄侧栏到全屏。
+- 任何尺寸都锐利（只用整数倍像素），从窄侧栏到全屏。办公室总是铺到窗口底部：东西少时多铺一段地板（两侧墙边每隔几行一盆高盆栽），下面不再空白。
 
 ## 安装
 
@@ -236,19 +318,21 @@ npm test        # 单元测试
 | 权限 | 用途 |
 | --- | --- |
 | `mainView`、`mcpApps`（一个 `window.titlebar` 按钮和它打开的视图） | 办公室显示在哪里：左侧导航进的整页（`main-view.html`），以及从窗口标题栏图标打开、在右侧栏里的页面（`app-view.html`，同一个办公室，运行在 Cindy 给插件页面的沙箱里）。只是显示的位置，本身不读任何数据；Cindy 会把它们列在插件详情里，加上时请你确认一次 |
-| `tools`：`office_view`（只有标题栏页面能调用） | 这个页面怎么拿到办公室的数据、保存设置和形象：和整页同一份快照、同样的打开、同一份存储，都经过插件的逻辑页。AI 看不到 |
-| `agent.companions` | 伙伴名单、状态、工作阶段、待处理请求标题、最后一条回复、头像；打开伙伴对话 |
+| `tools`：`office_view`（只有标题栏页面能调用） | 这个页面怎么拿到办公室的数据、保存设置、形象和合影：和整页同一份快照、同样的打开、同一份存储、同一个媒体库，都经过插件的逻辑页。AI 看不到 |
+| `agent.companions` | 伙伴名单、状态、工作阶段、待处理请求（标题，以及提问和工具确认的具体内容，只为在办公室里答复时用）、最后一条回复、头像；打开伙伴对话 |
+| `agent.tasks` | Cindy 要求和 `agent.targets` 一起声明，插件才能把你的答复交给伙伴（`cindy.companions.answer`）。插件详情里显示为「可创建和管理本插件的 Cindy 任务」；插件不建也不管任何任务（代码里没有调用 `cindy.tasks`，有测试检查）。更新时 Cindy 会单独列出来请你批准 |
+| `agent.targets` | 答复伙伴的另一半，插件详情里显示为「可向项目、已有任务和伙伴投递消息」。只在你在办公室里点了以后使用：用提问自己的选项回答伙伴（或伙伴派出去的任务）、拒绝工具确认，或者允许，允许时 Cindy 还会在自己的确认框里再问你一次。插件从不发消息、不建任务，也不调用 `cindy.targets`（有测试检查） |
 | `agent.observe` | 按项目只读列任务；打开任务或会话 |
 | `agent.hostTools: ["history"]` | 只调用 `list_history_devices`、`list_sessions`、`get_task_digest`、`get_chat_history`（代码里写死）：从最近的会话推出项目、独立对话、其他电脑、任务状态和最后一句、委派来源、专家 |
 | `tools`：`look_template`「取模板图」（只读） | Cindy 的 agent 在对话里可以调用的工具：按你说的名字，在办公室里已有的伙伴、项目和区域中找到对象，画出它的模板图（自带的雨衣女孩，三视图或 28 个动作），存进你的媒体库，返回地址、提示词、下一步和形象库里已有形象的名字。沿用对话的权限模式 |
 | `tools`：`check_look`「检查效果」（只读） | 第二个工具：收下 Cindy 画好的图（PNG、JPEG 或 WebP，只读像素），按「换形象」窗口一样的规则转换、检查，返回一张换上后的效果小图，你看了再说换不换。什么都不存。沿用对话的权限模式 |
-| `tools`：`set_look`「换上形象」（`approval: "each-call"`） | 第三个工具，你同意以后才用：把 Cindy 画好的图（同样检查一遍）换到那位伙伴或那个区域身上，形象留在形象库里；也可以按名字换上形象库里已有的形象，带 `restore` 时取下形象；返回一张效果小预览图。不管对话是什么权限模式，每次都要你确认 |
-| `cindy.media: ["deposit"]` | 把上面的模板图和预览图存进你的媒体库，记在插件名下（插件详情里显示为可以把图片存进你的媒体库；Cindy 给每个插件的上限是 1 GB；卸下插件时一起清除） |
+| `tools`：`set_look`「换上形象」（`approval: "each-call"`） | 第三个工具，你同意以后才用：把 Cindy 画好的图（同样检查一遍）换到那位伙伴或那个区域身上，形象留在形象库里；带 `save_only` 时只存进形象库、谁也不换；也可以按名字换上形象库里已有的形象，带 `restore` 时取下形象；返回一张效果小预览图。不管对话是什么权限模式，每次都要你确认 |
+| `cindy.media: ["deposit"]` | 把上面的模板图、预览图和你拍的合影存进你的媒体库，记在插件名下（插件详情里显示为可以把图片存进你的媒体库；Cindy 给每个插件的上限是 1 GB；卸下插件时一起清除） |
 
-不联网、不调模型（在对话里画形象时，画图是 Cindy 自己调用的图像工具，按你的模型设置来）、不发消息。回复和标题只在页面内存里。存在这台电脑的插件存储里的只有：顶栏的几个开关（演示数据、圣诞装饰、
+不联网、不调模型（在对话里画形象时，画图是 Cindy 自己调用的图像工具，按你的模型设置来）、不发消息：唯一会发出去的，是你点了以后对伙伴提问或工具确认的答复。回复、标题和请求的具体内容只在页面内存里。存在这台电脑的插件存储里的只有：顶栏的几个开关（演示数据、圣诞装饰、春节装饰、
 隐藏安静的项目、点过开关后的办公室样式、界面语言）、你排的伙伴和区域顺序（存成短哈希）、每个任务是哪位伙伴派的（任务编号的哈希短键加伙伴编号，最多 500 条，30 天没出现就清掉；这样重开
-办公室时「X派」牌子立刻就有），以及换形象转换出的小人，连同名字放在形象库里（小画面，不存原图）。在对话里画形象时，模板图（几 KB 到几十 KB）和效果小预览图会存进你的媒体库，
-记在插件名下（同一位伙伴或同一个区域有了新预览，或者又检查了一次，旧的就释放），卸下插件时一起清除。详见 [SECURITY.md](SECURITY.md)。
+办公室时「X派」牌子立刻就有），以及换形象转换出的小人，连同名字放在形象库里（小画面，不存原图），还有你在自己办公室里穿哪一个。在对话里画形象时，模板图（几 KB 到几十 KB）和效果小预览图会存进你的媒体库，
+记在插件名下（同一位伙伴或同一个区域有了新预览，或者又检查了一次，旧的就释放）；你拍的每张合影（几百 KB）也存在那里。卸下插件时一起清除。详见 [SECURITY.md](SECURITY.md)。
 
 ## 已知限制
 
@@ -258,9 +342,15 @@ npm test        # 单元测试
 - 每个团队最多 12 张工位，多出的显示「+N」。
 - 整间办公室画在一张画布上；特别大的办公室会自动降低清晰度来省内存。
 - 暂时没有手机版。
+- 在办公室里答复：Cindy 不说伙伴的请求在哪段对话里，所以伙伴派出去的任务按标题认出自己的请求；任务自己的摘要还没写出请求时（工具确认在摘要里没有标题），
+  它的侧栏列出这位伙伴的请求，并写明是伙伴那边的。要自己写答案的提问、计划审阅和 Cindy 确认框里显示不全的步骤要去 Cindy 里处理。
+- 今日小结只按办公室现在读到的状态算：早上出错、后来又跑起来的任务，不再算出错。春节装饰的日期表到 2050 年。
 - 换形象：Cindy 不让插件页面复制图片或存文件，所以在窗口里，模板图要拖到 AI 的对话框里，或截图发给它；在对话里让 Cindy 画就没有这一步，
   模板图由办公室直接交给它。用三视图生成时，坐着和休息区的姿势是
   站立图往下挪（没有打字的手，打盹时眼睛睁着）；全套 28 个动作就都有。所有形象共用约 28 KB：大约 25 个三视图，或几套全套。
+- 拍合影：Cindy 0.1.168 没有列出插件存进媒体库内容的页面，所以要留照片，在照片窗口里存成文件。整页里 Cindy 看图窗口给的文件名是图片的指纹
+  （类似 `3f2a….png`）；标题栏打开的办公室给的是「办公室合影-日期.png」。一张照片最多 2.9 MB（标题栏页面一次能交给 Cindy 的上限），
+  特别大的办公室会按一倍像素拍，好放得下。
 
 ## 致谢
 

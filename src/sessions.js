@@ -30,11 +30,23 @@ export function projectRootOf(workingDir) {
   return workingDir.replace(WORKTREE_SUFFIX, '').replace(/[\\/]+$/, '');
 }
 
-/** Candidate registered-project roots from session rows (verified later with projectTasks). */
+/**
+ * Archived, hidden or deleted in Cindy (the session list says so): never drawn, whichever list it
+ * comes from (owner, 2026-12-10: 「如果会话归档了，那就要从办公室去掉」).
+ */
+export function sessionGone(s) {
+  return Boolean(s && (s.hiddenAt || (s.status && s.status !== 'active')));
+}
+
+/**
+ * Candidate registered-project roots from session rows (verified later with projectTasks). Only
+ * sessions still shown in Cindy count: a project whose recent sessions are all archived is not
+ * kept in the office by them.
+ */
 export function deriveProjectRoots(rows) {
   const out = new Map();
   for (const s of rows || []) {
-    if (!s || s.workspaceKind !== 'project' || s.status === 'deleted') continue;
+    if (!s || s.workspaceKind !== 'project' || sessionGone(s)) continue;
     const root = projectRootOf(s.workingDir);
     if (!root) continue;
     const t = Date.parse(s.lastActivityAt || s.updatedAt || '') || 0;
@@ -73,7 +85,7 @@ export function sessionRows(data, device = 'local', deviceName) {
  *  unregistered  task in a directory that is not a registered project
  */
 export function classifySession(s, ctx) {
-  if (!s || s.hiddenAt || (s.status && s.status !== 'active')) return 'skip';
+  if (!s || sessionGone(s)) return 'skip';
   if (s.orcaRole && s.orcaRole !== 'lead' && s.orcaRole !== 'main' && s.parentSessionId) return 'worker';
   if (s.companion && s.companion.id) return s.companion.role === 'canonical' ? 'companionMain' : 'companionSide';
   const remote = s.deviceId && s.deviceId !== 'local';
@@ -140,6 +152,19 @@ export class SessionTracker {
     }
     // Rows that fell out of the window keep their last digest a little while, then go.
     for (const [id, e] of this.rows) if (!seen.has(id) && now - (e.seenAt || 0) > 10 * 60000) this.rows.delete(id);
+  }
+
+  /** Whether the latest session list reports this session (its key here) archived, hidden or deleted. */
+  isGone(id) {
+    const e = this.rows.get(String(id));
+    return Boolean(e && e.kind === 'skip');
+  }
+
+  /** The keys of the sessions the latest session lists report archived, hidden or deleted. */
+  goneIds() {
+    const out = new Set();
+    for (const [id, e] of this.rows) if (e.kind === 'skip') out.add(id);
+    return out;
   }
 
   /**

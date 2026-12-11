@@ -3,13 +3,20 @@
 // furniture using the shared path planner.
 
 import { hashStr, makeRng } from './util.js';
-import { PathPlanner, TileGrid, TILE_BLOCKED } from './path.js';
+import { PathPlanner, TileGrid, TILE_BLOCKED, TILE_FREE } from './path.js';
+import { CAT_AFTER_MS, MOMENT_MS, ERRAND_MAX_MS, DROP_MS, FILE_STAYS_MS, ERRAND_MAX_STEPS, longestWaiter, momentFor, bringsFile, returnsResult } from './cues.js';
 
 export const TILE = 24; // world (and art) pixels per tile
 export const TICK_MS = 125; // 8 fps
 const SPEED_PX_PER_TICK = 6; // a quarter tile per tick → 2 tiles per second
+const ERRAND_PX_PER_TICK = 10; // carrying a file, and hurrying back to work after: quicker
 const ACTIVITY_MIN_MS = 25000;
 const ACTIVITY_SPAN_MS = 50000;
+// The cat going to a long wait's keyboard (cues.js): it runs there and strolls back.
+const CAT_RUN_PX = 10;
+const CAT_STROLL_PX = 4;
+/** The cat's jump onto a desk, or down from it (ms). */
+export const CAT_HOP_MS = 500;
 
 /** Where an entity wants to be, given its status. */
 export function desiredPlace(entity) {
@@ -30,6 +37,41 @@ function tileOf(px) {
   return Math.floor(px / TILE);
 }
 
+const samePoint = (p, q) => Boolean(p) === Boolean(q) && (!p || (p.x === q.x && p.y === q.y));
+
+/**
+ * Whether two floor plans put every desk, stool, lounge spot, the cat's bed and the owner's office
+ * with the line at its door in the same place: the same office, only stretched to another window
+ * height (Office.extendFloor).
+ */
+export function sameSeats(a, b) {
+  if (!a || !b || a.w !== b.w || !a.desks || !b.desks || !samePoint(a.catHome, b.catHome)) return false;
+  if (a.desks.size !== b.desks.size) return false;
+  for (const [id, d] of a.desks) {
+    const e = b.desks.get(id);
+    if (!e || !samePoint(d.seat, e.seat) || d.facing !== e.facing) return false;
+    const s1 = d.stools || [];
+    const s2 = e.stools || [];
+    if (s1.length !== s2.length || s1.some((s, i) => !samePoint(s, s2[i]))) return false;
+  }
+  // The owner's office and the line at its door (layout.js placeMe), where there is one.
+  if (Boolean(a.me) !== Boolean(b.me) || (a.me && !samePoint(a.me.seat, b.me.seat))) return false;
+  const q1 = (a.me && a.me.queue) || [];
+  const q2 = (b.me && b.me.queue) || [];
+  if (q1.length !== q2.length || q1.some((q, i) => !samePoint(q, q2[i]))) return false;
+  const r1 = a.restSpots || [];
+  const r2 = b.restSpots || [];
+  return r1.length === r2.length && r1.every((r, i) => r.id === r2[i].id && samePoint(r, r2[i]));
+}
+
+/** Which way someone on tile `t` faces to look at a desk (a rectangle of tiles). */
+function facingToward(t, desk) {
+  const dy = desk.y + desk.h / 2 - (t.y + 0.5);
+  const dx = desk.x + desk.w / 2 - (t.x + 0.5);
+  if (Math.abs(dy) >= 0.5) return dy < 0 ? 'up' : 'down';
+  return dx < 0 ? 'left' : 'right';
+}
+
 export class Office {
   constructor(layout, opts = {}) {
     this.layout = layout;
@@ -40,8 +82,32 @@ export class Office {
     this.firstSync = true;
     this.spotOwner = new Map(); // restSpot id → actor id
     this.stoolOwner = new Map(); // `${parent entity id}#${stool index}` → actor id
+    this.drops = new Map(); // desk owner id → a file just put down on that desk: { kind, at, until }
     this.cat = null;
     this._catInit(layout);
+  }
+
+  /**
+   * Who stands in the line at the owner's door (layout.me.queue; owner, 2026-12-10: 「谁在等你，谁就走到
+   * 你门口排队，先等的排前面」), in order: entity ids, as myoffice.js ownerQueue gives them. As many as
+   * the line has places stand in it; the rest wait at their own desks. Their status and how long they
+   * have waited stay as they are: only where they stand changes. Leaving the line (no longer waiting,
+   * or the line moved on), they walk back where their status says.
+   */
+  setQueue(ids) {
+    this.queueIds = Array.isArray(ids) ? ids.slice() : [];
+  }
+
+  /** Someone's place in the line at the owner's door (0 is at the door), or -1. */
+  queueSlot(id) {
+    const line = this.layout && this.layout.me && this.layout.me.queue;
+    const i = line && this.queueIds ? this.queueIds.indexOf(id) : -1;
+    return i >= 0 && i < line.length ? i : -1;
+  }
+
+  /** Where someone wants to be: in the line at the owner's door while waiting for them, else as desiredPlace says. */
+  _want(a) {
+    return a.entity && a.entity.status === 'awaiting' && this.queueSlot(a.id) >= 0 ? 'queue' : desiredPlace(a.entity);
   }
 
   /** Within the settle window (first seconds of data), changes place people directly. */
@@ -54,14 +120,19 @@ export class Office {
     this.layout = layout;
     this.planner.setGrid(layout.grid);
     this._catInit(layout, this.cat);
+    this._catRelayout();
     this.spotOwner.clear();
     this.stoolOwner.clear();
-    for (const a of this.actors.values()) a.stool = null;
+    for (const a of this.actors.values()) {
+      a.stool = null;
+      this._endErrand(a, true); // its way there was on the old floor plan
+      a.holdUntil = 0;
+    }
     if (this.settling()) {
       for (const a of this.actors.values()) {
         a.path = null;
         a.spot = null;
-        const t = this._chooseTarget(a, a.leaving ? 'exit' : desiredPlace(a.entity));
+        const t = this._chooseTarget(a, a.leaving ? 'exit' : this._want(a));
         if (t) {
           this._place(a, t.x, t.y);
           a.target = t;
@@ -96,6 +167,105 @@ export class Office {
     }
   }
 
+  /**
+   * The same office stretched to another window height (sameSeats): swap the floor plan in without
+   * getting anyone up. Desks, stools, lounge spots and the cat's corner are where they were, so
+   * whoever sits, rests or walks on open floor carries on. Only the bottom changed, the door with
+   * it: someone headed out, standing where a new plant went, or with a way across a tile that is
+   * no longer open floor plans again from where they are. Anything more changed: setLayout.
+   */
+  extendFloor(layout) {
+    if (!sameSeats(this.layout, layout)) return this.setLayout(layout);
+    const prev = this.layout;
+    const grid = layout.grid;
+    const open = (x, y) => grid.inBounds(x, y) && grid.get(x, y) !== TILE_BLOCKED;
+    this.layout = layout;
+    this.planner.setGrid(grid); // drops the searches under way: those people ask again below
+    this._catKeep(prev, layout);
+    for (const a of this.actors.values()) {
+      if (a.mode === 'gone') continue;
+      const tx = tileOf(a.x);
+      const ty = tileOf(a.y);
+      const moved = !open(tx, ty);
+      if (moved) {
+        const free = grid.nearestFree(tx, ty, 40) || layout.entrance;
+        if (free) this._place(a, free.x, free.y);
+        a.path = null;
+      }
+      const t = a.target;
+      if (!t) continue; // tick picks one
+      if (a.errand && a.errand.phase === 'go') {
+        // Off with a file: on a way still open it carries on; else that errand is dropped, as on a
+        // new floor plan (while its search is under way its target is only where it set off from).
+        if (!moved && a.mode === 'walking' && a.path && a.path.every((p) => open(p.x, p.y)) && open(t.x, t.y)) continue;
+        this._endErrand(a);
+        continue; // tick picks what is next
+      }
+      if (t.kind === 'exit') {
+        // On the way out: the door is in the bottom wall, which moved.
+        const exit = this._chooseTarget(a, 'exit');
+        if (exit) this._goto(a, exit);
+        else {
+          a.path = null;
+          a.target = null;
+        }
+        continue;
+      }
+      const onTheWay = a.mode === 'walking' || a.mode === 'waiting';
+      if (!onTheWay && !moved) continue; // sitting or on a break where they were
+      if (!open(t.x, t.y)) {
+        this._release(a);
+        a.path = null;
+        a.target = null;
+        continue;
+      }
+      if (moved || a.mode === 'waiting' || !a.path || a.path.some((p) => !open(p.x, p.y))) this._goto(a, t);
+    }
+  }
+
+  /**
+   * extendFloor for the cat: its lounge did not move, so it carries on unless its corner changed.
+   * Out to a long wait or on its way home it walks on the people's floor plan: a search that was
+   * under way (dropped with the old floor) or a way across what is no longer open floor is asked again.
+   */
+  _catKeep(prev, layout) {
+    const c = this.cat;
+    const home = layout.catHome;
+    const zone = c && home ? (layout.lounges || []).find((z) => home.x >= z.x && home.x < z.x + z.w && home.y >= z.y && home.y < z.y + z.h) || layout.lounge : null;
+    let same = Boolean(c && zone && c.zone && zone.x === c.zone.x && zone.y === c.zone.y && zone.w === c.zone.w && zone.h === c.zone.h);
+    for (let y = zone ? zone.y : 0; same && y < zone.y + zone.h; y++) {
+      for (let x = zone.x; x < zone.x + zone.w; x++) {
+        if (prev.grid.get(x, y) !== layout.grid.get(x, y)) {
+          same = false;
+          break;
+        }
+      }
+    }
+    if (!same) {
+      this._catInit(layout, c);
+      this._catRelayout();
+      return;
+    }
+    Object.assign(c, { home, zone });
+    const grid = layout.grid;
+    const open = (x, y) => grid.inBounds(x, y) && grid.get(x, y) !== TILE_BLOCKED;
+    const tx = tileOf(c.x);
+    const ty = tileOf(c.y);
+    const moved = !open(tx, ty);
+    if (moved) {
+      const free = grid.nearestFree(tx, ty, 40);
+      if (free) {
+        c.x = free.x * TILE + TILE / 2;
+        c.y = free.y * TILE + TILE / 2;
+      }
+    }
+    const v = c.visit;
+    if (!v) return; // its usual life in the lounge, on its own floor plan
+    const lost = moved || !c.path || c.path.some((p) => !open(p.x, p.y));
+    if (v.phase === 'plan' || (v.phase === 'go' && lost)) this._catVisit(v.id, this.now);
+    else if (v.phase === 'home' && lost) this._catHome(this.now);
+  }
+
   _place(a, tx, ty) {
     a.x = tx * TILE + TILE / 2;
     a.y = ty * TILE + TILE / 2;
@@ -106,6 +276,9 @@ export class Office {
     this.now = now;
     // The settle window starts with the first snapshot that has anyone in it.
     if (this.settleUntil == null && entities.size) this.settleUntil = now + 6000;
+    // Seen as it happens (cues.js): not what the first snapshots bring in, never with reduced motion.
+    const live = !this.settling() && !this.reduced;
+    const sent = []; // tasks a buddy has just sent: the buddy brings each a file
     const seen = new Set();
     for (const e of entities.values()) {
       seen.add(e.id);
@@ -113,6 +286,7 @@ export class Office {
       if (!a) {
         a = this._spawn(e);
         this.actors.set(e.id, a);
+        if (live && bringsFile(e)) sent.push(e);
       }
       if (a.leaving) {
         // Back before reaching the door: stay.
@@ -124,28 +298,46 @@ export class Office {
       if (prevStatus && prevStatus !== e.status) {
         a.changedAt = now;
         const urgent = e.status === 'awaiting' || e.status === 'error';
-        if (this.settling() || urgent) {
+        // Done: a stretch and a little confetti; an error: smoke from the monitor. Once, briefly.
+        const moment = live ? momentFor(prevStatus, e.status) : null;
+        a.moment = moment ? { kind: moment, at: now, until: now + MOMENT_MS } : null;
+        a.holdUntil = 0;
+        if (urgent) this._endErrand(a, true); // needed at the desk: no errands now
+        if (live && returnsResult(prevStatus, e)) this._queueErrand(a, { kind: 'result', to: `companion:${e.delegatedById}` }, now);
+        // (Someone joining the line at the owner's door gets up and walks there, below.)
+        if (moment === 'cheer' && a.target && (a.mode === 'sitting' || a.mode === 'activity' || a.mode === 'standing')) {
+          // The stretch happens where they are; then on to the lounge (or with the result to the
+          // buddy who sent the work).
+          a.holdUntil = now + MOMENT_MS;
+        } else if (this.settling() || (urgent && this._want(a) !== 'queue')) {
           // Someone who needs the owner appears at their own desk at once, instead of walking
           // across other teams with a "?" or "!" over their head.
           this._release(a);
-          const t = this._chooseTarget(a, desiredPlace(e));
+          const t = this._chooseTarget(a, this._want(a));
           if (t) {
             this._place(a, t.x, t.y);
             a.target = t;
             this._arrive(a);
           }
-        } else {
-          a.target = null; // re-decide next tick: walk there
+        } else if (!a.errand) {
+          a.target = null; // re-decide next tick: walk there (after an errand under way, when it is over)
         }
       }
     }
     for (const [id, a] of this.actors) {
       if (!seen.has(id) && !a.leaving) {
         a.leaving = true;
+        this._endErrand(a, true);
         a.target = null;
         this._releaseStool(a);
         a.entity = { ...a.entity, status: 'idle' };
       }
+    }
+    // A buddy brings the work it has just sent a file, if it was in the office before (not someone
+    // arriving with it, as when the demo is switched on).
+    for (const e of sent) {
+      const buddy = this.actors.get(`companion:${e.delegatedById}`);
+      if (buddy && buddy.bornAt < now && !buddy.leaving) this._queueErrand(buddy, { kind: 'file', to: e.id }, now);
     }
     this.firstSync = this.settling();
   }
@@ -171,7 +363,7 @@ export class Office {
       changedAt: this.now,
       bornAt: this.now,
     };
-    const place = desiredPlace(e);
+    const place = this._want(a);
     const L = this.layout;
     if (this.firstSync || !L.entrance) {
       // Initial load: everyone is already where they belong.
@@ -223,6 +415,15 @@ export class Office {
       return t;
     }
     if (place === 'desk') return this._deskFor(a) || this._restTarget(a);
+    if (place === 'queue') {
+      // Their place in the line at the owner's door: whatever spot or stool they had is free meanwhile.
+      const slot = this.queueSlot(a.id);
+      const spot = slot >= 0 ? L.me.queue[slot] : null;
+      if (!spot) return this._deskFor(a) || this._restTarget(a);
+      this._release(a);
+      this._releaseStool(a);
+      return { kind: 'queue', x: spot.x, y: spot.y, facing: spot.facing || 'up', slot };
+    }
     if (place === 'exit') return L.entrance ? { kind: 'exit', x: L.entrance.x, y: L.entrance.y, facing: 'down' } : null;
     return this._restTarget(a);
   }
@@ -259,6 +460,7 @@ export class Office {
   _arrive(a) {
     const t = a.target;
     a.path = null;
+    a.hurry = false;
     a.facing = t.facing || 'down';
     if (t.kind === 'desk' || t.kind === 'stool') {
       a.mode = 'sitting';
@@ -270,6 +472,13 @@ export class Office {
       a.activityUntil = this.now + ACTIVITY_MIN_MS + a.rng() * ACTIVITY_SPAN_MS;
     } else if (t.kind === 'exit') {
       a.mode = 'gone';
+    } else if (t.kind === 'errand') {
+      // Beside the desk with the file: put it down (cues.js DROP_MS), then the errand is over.
+      a.mode = 'standing';
+      if (a.errand) {
+        a.errand.phase = 'drop';
+        a.errand.dropAt = this.now;
+      }
     } else {
       a.mode = 'standing';
     }
@@ -314,7 +523,10 @@ export class Office {
     this.planner.tick();
     for (const a of this.actors.values()) {
       a.step++;
-      const want = a.leaving ? 'exit' : desiredPlace(a.entity);
+      if (a.moment && now >= a.moment.until) a.moment = null;
+      if (a.holdUntil > now) continue; // stretching where they are after finishing (cues.js)
+      if ((a.errand || (a.errands && a.errands.length)) && !a.leaving && this._errandTick(a, now)) continue;
+      const want = a.leaving ? 'exit' : this._want(a);
       // Decide a target when needed.
       if (!a.target) {
         const t = this._chooseTarget(a, want);
@@ -325,12 +537,14 @@ export class Office {
       const atDeskWanted = (want === 'desk' && tk === 'desk') || (want === 'stool' && tk === 'stool');
       const restWanted = want === 'rest' && tk === 'rest';
       const exitWanted = want === 'exit' && tk === 'exit';
-      if (!atDeskWanted && !restWanted && !exitWanted) {
+      // In the line, at their own place in it (someone ahead left: step up).
+      const queueWanted = want === 'queue' && tk === 'queue' && a.target.slot === this.queueSlot(a.id);
+      if (!atDeskWanted && !restWanted && !exitWanted && !queueWanted) {
         const t = this._chooseTarget(a, want);
         if (t) this._goto(a, t);
         continue;
       }
-      if (a.mode === 'walking') this._walk(a);
+      if (a.mode === 'walking') this._walk(a, a.hurry ? ERRAND_PX_PER_TICK : SPEED_PX_PER_TICK);
       else if (a.mode === 'activity' && now >= a.activityUntil) {
         // Staggered: each actor's timer is independent and jittered.
         const t = this._restTarget(a);
@@ -343,7 +557,97 @@ export class Office {
       this._releaseStool(a);
       this.actors.delete(id);
     }
+    for (const [id, d] of this.drops) if (now >= d.until) this.drops.delete(id);
     this._catTick(now);
+  }
+
+  // ── Errands: a file for the work a buddy sends, the result back (cues.js) ───────────────────
+  // The buddy walks over with a file to the desk of a task it has just sent, puts it down and goes
+  // back; whoever finishes a buddy's task takes the result to the buddy's desk, then goes on to the
+  // lounge. Given up when there is no way there, when it takes too long, or when they are needed at
+  // their own desk (a "?" or "!"): a small scene never keeps anyone from what they would be doing.
+
+  _queueErrand(a, job, now) {
+    if (!a.errands) a.errands = [];
+    if (a.errands.length < 3) a.errands.push({ ...job, at: now });
+  }
+
+  /** Drop the errand under way (and with `all`, the ones waiting); returns null. */
+  _endErrand(a, all = false) {
+    if (a.errand && a.target && a.target.kind === 'errand') {
+      a.target = null;
+      a.path = null;
+    }
+    a.errand = null;
+    a.carry = null;
+    if (all) a.errands = null;
+    return null;
+  }
+
+  _freeForErrand(a) {
+    const s = a.entity && a.entity.status;
+    return !a.leaving && a.mode !== 'gone' && !(a.benched && !a.target) && s !== 'awaiting' && s !== 'error' && s !== 'offline';
+  }
+
+  /** True while an errand moves them this tick (the usual rules wait). */
+  _errandTick(a, now) {
+    let er = a.errand;
+    if (er && (now - er.startedAt > ERRAND_MAX_MS || !this.layout.desks.has(er.to))) er = this._endErrand(a);
+    if (!er) {
+      // What has waited too long (the page was hidden, they were busy) is dropped.
+      while (a.errands && a.errands.length && now - a.errands[0].at > ERRAND_MAX_MS) a.errands.shift();
+      if (!a.errands || !a.errands.length || !this._freeForErrand(a)) return false;
+      er = this._startErrand(a, a.errands.shift(), now);
+      if (!er) return false;
+    }
+    if (er.phase === 'go') {
+      if (!a.target) {
+        this._endErrand(a); // lost its way (nothing should do this): back to the usual rules
+        return false;
+      }
+      if (a.mode === 'walking') this._walk(a, ERRAND_PX_PER_TICK);
+      return true;
+    }
+    if (er.phase === 'drop' && now - er.dropAt >= DROP_MS) {
+      this.drops.set(er.to, { kind: er.kind, at: now, until: now + FILE_STAYS_MS });
+      this._endErrand(a);
+      a.target = null; // and back to whatever they would be doing
+      a.hurry = er.kind === 'file'; // a buddy hurries back to work (whoever brought a result takes a break)
+      return false;
+    }
+    return true;
+  }
+
+  /** Set off with a file to the desk of `job.to`: to the tile beside its chair, facing the desk. */
+  _startErrand(a, job, now) {
+    const d = this.layout.desks.get(job.to);
+    if (!d || job.to === a.id) return null;
+    const from = { x: tileOf(a.x), y: tileOf(a.y) };
+    const er = { ...job, phase: 'go', startedAt: now };
+    this._release(a); // a lounge spot is given back: they are off
+    a.errand = er;
+    a.carry = job.kind;
+    a.path = null;
+    a.mode = 'waiting';
+    a.target = { kind: 'errand', x: from.x, y: from.y, facing: a.facing };
+    this.planner.request(a.id, from, d.seat, (path) => {
+      const cur = this.actors.get(a.id);
+      if (!cur || cur.errand !== er) return;
+      if (!path || path.length > ERRAND_MAX_STEPS) {
+        this._endErrand(cur); // no way there (or a very long one): skipped
+        return;
+      }
+      const walk = path.slice(0, -1); // the chair is someone's: stop beside it
+      const stop = walk.length ? walk[walk.length - 1] : from;
+      cur.target = { kind: 'errand', x: stop.x, y: stop.y, facing: facingToward(stop, d.desk) };
+      if (!walk.length) {
+        this._arrive(cur);
+        return;
+      }
+      cur.path = walk;
+      cur.mode = 'walking';
+    });
+    return er;
   }
 
   // ── The office cat ─────────────────────────────────────────────────────────────────────
@@ -498,12 +802,12 @@ export class Office {
     return this._catGo({ kind: 'bed' }, c.home);
   }
 
-  /** Clicked: a meow, and the cat stops for a moment to look up. */
+  /** Clicked: a meow, and the cat stops for a moment to look up (not on its way to a long wait). */
   catMeow(now = this.now) {
     const c = this.cat;
     if (!c) return false;
     c.meowUntil = now + 1600;
-    if (c.mode === 'walk' || c.mode === 'sit') {
+    if (!c.visit && (c.mode === 'walk' || c.mode === 'sit')) {
       c.mode = 'sit';
       c.path = null;
       c.goal = null;
@@ -512,11 +816,174 @@ export class Office {
     return true;
   }
 
+  // ── The cat and a long wait (cues.js) ─────────────────────────────────────────────────────
+  // Someone has waited half an hour for the owner: the cat leaves its lounge, runs over and lies down
+  // on their keyboard (the longest wait, when several), whether or not they are at their desk; when
+  // that wait is over it hops down and strolls home to its usual life. When the office opens (and
+  // with reduced motion) it is simply there already. c.visit: { id, phase, base, t0, next }, phase
+  // 'plan' (waiting for a path) → 'go' → 'hop' (onto the desk) → 'on' → 'down' → 'home'.
+
+  /** Whose keyboard the cat belongs on now (an entity), or null. */
+  catWaiter(now = this.now) {
+    const people = [];
+    for (const a of this.actors.values()) if (!a.leaving && a.entity) people.push(a.entity);
+    return longestWaiter(people, now, CAT_AFTER_MS, (e) => this.layout.desks.has(e.id));
+  }
+
+  /** A free floor tile beside a desk's chair, for the cat to jump up from (or the chair's own). */
+  _beside(seat) {
+    for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) if (this.layout.grid.get(seat.x + dx, seat.y + dy) === TILE_FREE) return { x: seat.x + dx, y: seat.y + dy };
+    return { x: seat.x, y: seat.y };
+  }
+
+  /** Put the cat on `id`'s keyboard at once (first load, reduced motion, a rebuilt floor plan). */
+  _catOnDesk(id, now) {
+    const c = this.cat;
+    const d = this.layout.desks.get(id);
+    if (!d) return false;
+    const base = this._beside(d.seat);
+    c.visit = { id, phase: 'on', base, t0: now };
+    c.x = base.x * TILE + TILE / 2;
+    c.y = base.y * TILE + TILE / 2;
+    Object.assign(c, { mode: 'visit', where: 'desk', path: null, goal: null, seat: null });
+    return true;
+  }
+
+  /** Off to `id`'s keyboard from wherever the cat is. */
+  _catVisit(id, now) {
+    const c = this.cat;
+    const d = this.layout.desks.get(id);
+    if (!d) return;
+    if (this.settling() || this.reduced) {
+      this._catOnDesk(id, now);
+      return;
+    }
+    const from = { x: tileOf(c.x), y: tileOf(c.y) };
+    const v = { id, phase: 'plan', base: null, t0: now };
+    c.visit = v;
+    Object.assign(c, { mode: 'walk', where: 'floor', path: null, goal: null, seat: null });
+    // On the people's floor plan: the cat leaves its lounge for this.
+    this.planner.request('cat', from, d.seat, (path) => {
+      if (this.cat !== c || c.visit !== v) return;
+      if (!path) {
+        // No way there: it stays home, and does not ask again for a while.
+        c.visit = null;
+        c.noWay = { id, until: this.now + 60000 };
+        Object.assign(c, { mode: 'sit', until: this.now + 4000 });
+        return;
+      }
+      c.path = path.slice(0, -1); // to beside the chair, then a jump onto the desk
+      v.base = c.path.length ? c.path[c.path.length - 1] : from;
+      v.phase = 'go';
+    });
+  }
+
+  /** The wait is over: down from the desk, and home to its bed. */
+  _catHome(now) {
+    const c = this.cat;
+    const v = c.visit;
+    if (v && (v.phase === 'on' || v.phase === 'hop') && !this.reduced) {
+      Object.assign(v, { phase: 'down', t0: now, next: null });
+      return;
+    }
+    const back = { id: null, phase: 'home', base: null, t0: now };
+    c.visit = back;
+    Object.assign(c, { mode: 'walk', where: 'floor', path: null, goal: null });
+    const settle = () => {
+      c.visit = null;
+      c.x = c.home.x * TILE + TILE / 2;
+      c.y = c.home.y * TILE + TILE / 2;
+      Object.assign(c, { mode: 'sleep', where: 'bed', path: null, until: now + 20000 + c.rng() * 20000 });
+    };
+    if (this.reduced) return settle();
+    this.planner.request('cat', { x: tileOf(c.x), y: tileOf(c.y) }, c.home, (path) => {
+      if (this.cat !== c || c.visit !== back) return;
+      if (!path) settle();
+      else c.path = path;
+    });
+  }
+
+  /** Move the cat along its path by `budget` px; true when it has got there. */
+  _catAlong(budget) {
+    const c = this.cat;
+    while (budget > 0 && c.path.length) {
+      const n = c.path[0];
+      const nx = n.x * TILE + TILE / 2;
+      const ny = n.y * TILE + TILE / 2;
+      const dx = nx - c.x;
+      const dy = ny - c.y;
+      if (dx) c.facing = dx > 0 ? 'right' : 'left';
+      const dist = Math.abs(dx) + Math.abs(dy);
+      if (dist <= budget) {
+        c.x = nx;
+        c.y = ny;
+        budget -= dist;
+        c.path.shift();
+      } else {
+        if (dx) c.x += Math.sign(dx) * Math.min(Math.abs(dx), budget);
+        else c.y += Math.sign(dy) * Math.min(Math.abs(dy), budget);
+        budget = 0;
+      }
+    }
+    return !c.path.length;
+  }
+
+  /** True while a long wait has the cat (its usual life is on hold). */
+  _catVisitTick(now) {
+    const c = this.cat;
+    const who = this.catWaiter(now);
+    const want = who && !(c.noWay && c.noWay.id === who.id && now < c.noWay.until) ? who.id : null;
+    const v = c.visit;
+    // Where it belongs has changed: someone else has waited longer, or the wait is over.
+    if (!v || v.phase === 'home') {
+      if (want) this._catVisit(want, now);
+    } else if (v.phase === 'down') {
+      v.next = want;
+    } else if (v.id !== want) {
+      if ((v.phase === 'on' || v.phase === 'hop') && !this.reduced) Object.assign(v, { phase: 'down', t0: now, next: want });
+      else if (want) this._catVisit(want, now);
+      else this._catHome(now);
+    }
+    const cur = c.visit;
+    if (!cur) return false;
+    if (cur.phase === 'go') {
+      if (this._catAlong(CAT_RUN_PX)) Object.assign(cur, { phase: 'hop', t0: now });
+    } else if (cur.phase === 'hop') {
+      if (now - cur.t0 >= CAT_HOP_MS) {
+        cur.phase = 'on';
+        Object.assign(c, { mode: 'visit', where: 'desk' });
+      }
+    } else if (cur.phase === 'down') {
+      if (now - cur.t0 >= CAT_HOP_MS) {
+        c.where = 'floor';
+        if (cur.next) this._catVisit(cur.next, now);
+        else this._catHome(now);
+      }
+    } else if (cur.phase === 'home' && c.path && this._catAlong(CAT_STROLL_PX)) {
+      c.visit = null;
+      Object.assign(c, { mode: 'sleep', where: 'bed', until: now + 20000 + c.rng() * 20000 });
+    }
+    return true;
+  }
+
+  /** A new floor plan: the cat stays on the keyboard it was on, if that desk is still there; else home. */
+  _catRelayout() {
+    const c = this.cat;
+    const v = c && c.visit;
+    if (!v) return;
+    c.visit = null;
+    if (v.phase === 'on' && this.layout.desks.has(v.id) && this._catOnDesk(v.id, this.now)) return;
+    c.x = c.home.x * TILE + TILE / 2;
+    c.y = c.home.y * TILE + TILE / 2;
+    Object.assign(c, { mode: 'sleep', where: 'bed', path: null, goal: null, until: this.now + 20000 });
+  }
+
   _catTick(now) {
     const c = this.cat;
     if (!c) return;
     c.step++;
     this.catPlanner.tick();
+    if (this._catVisitTick(now)) return;
     if (this.reduced) {
       // No wandering with reduced motion: asleep in its bed.
       c.x = c.home.x * TILE + TILE / 2;
@@ -549,34 +1016,14 @@ export class Office {
     }
     if (c.mode === 'walk') {
       if (!c.path) return; // waiting for the planner
-      let budget = 3; // half a person's pace
-      while (budget > 0 && c.path.length) {
-        const n = c.path[0];
-        const nx = n.x * TILE + TILE / 2;
-        const ny = n.y * TILE + TILE / 2;
-        const dx = nx - c.x;
-        const dy = ny - c.y;
-        if (dx) c.facing = dx > 0 ? 'right' : 'left';
-        const dist = Math.abs(dx) + Math.abs(dy);
-        if (dist <= budget) {
-          c.x = nx;
-          c.y = ny;
-          budget -= dist;
-          c.path.shift();
-        } else {
-          if (dx) c.x += Math.sign(dx) * Math.min(Math.abs(dx), budget);
-          else c.y += Math.sign(dy) * Math.min(Math.abs(dy), budget);
-          budget = 0;
-        }
-      }
-      if (!c.path.length) this._catArrive();
+      if (this._catAlong(3)) this._catArrive(); // half a person's pace
       return;
     }
     if (now >= c.until && c.mode !== 'petted') this._catNext();
   }
 
-  _walk(a) {
-    let budget = SPEED_PX_PER_TICK;
+  _walk(a, speed = SPEED_PX_PER_TICK) {
+    let budget = speed;
     while (budget > 0 && a.path && a.path.length) {
       const next = a.path[0];
       const nx = next.x * TILE + TILE / 2;
@@ -606,6 +1053,7 @@ export class Office {
    */
   shownActivity(a) {
     if (!a || a.mode !== 'activity' || !a.activity) return null;
+    if (a.activity === 'cat' && this.cat && this.cat.visit) return 'daydream'; // the cat is out on someone's keyboard
     if (a.activity !== 'chat') return a.activity;
     for (const b of this.actors.values()) {
       if (b === a || b.mode !== 'activity' || b.leaving) continue;

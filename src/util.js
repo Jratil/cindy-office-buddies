@@ -121,3 +121,59 @@ export function isDecember(d) {
 export function xmasOn(pref, date = new Date()) {
   return Boolean(pref) && isDecember(date);
 }
+
+/**
+ * Winter by the local date, December to February (the sky is a northern one, sky.js): snow falls
+ * past the north windows and lies on the roofs outside (owner, 2026-12-11: 「外面窗外加点雪吧，冬天下点
+ * 雪好点」). Weather, not a decoration: no switch.
+ */
+export function isWinter(d = new Date()) {
+  const m = d.getMonth();
+  return m === 11 || m === 0 || m === 1;
+}
+
+// Spring Festival decorations (owner, 2026-12-10: 「春节装饰：和 12 月的圣诞装饰一样，到日子自动出现，也能关」,
+// 「可以和圣诞一样提前半个月左右就开始装饰」): up from 15 days before the New Year (正月初一) until the
+// Lantern Festival (正月十五, 14 days after it), both days included, by the local date. The New Year
+// moves with the moon, so its dates are a table: the Beijing-time day of the new moon that starts the
+// first month, worked out with Meeus's new-moon and solstice formulas (Astronomical Algorithms ch. 27
+// and 49) and checked against published lists. 2034 is the 2033 leap eleventh month's year: the third
+// new moon after the solstice, not the second. ICU's Chinese calendar (Intl) is not used: it puts
+// 2027 and 2030 a day out, their new moons falling a few minutes either side of midnight in Beijing.
+export const SPRING_FESTIVAL = {
+  2027: [2, 6], 2028: [1, 26], 2029: [2, 13], 2030: [2, 3], 2031: [1, 23], 2032: [2, 11],
+  2033: [1, 31], 2034: [2, 19], 2035: [2, 8], 2036: [1, 28], 2037: [2, 15], 2038: [2, 4],
+  2039: [1, 24], 2040: [2, 12], 2041: [2, 1], 2042: [1, 22], 2043: [2, 10], 2044: [1, 30],
+  2045: [2, 17], 2046: [2, 6], 2047: [1, 26], 2048: [2, 14], 2049: [2, 2], 2050: [1, 23],
+};
+export const SPRING_BEFORE = 15; // days before the New Year the decorations go up
+export const SPRING_AFTER = 14; // days after it they stay up: the Lantern Festival is the last
+
+/** A local date as a day count (calendar days, so a change of clocks in between does not matter). */
+function dayNumber(y, m, d) {
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+/** The New Year (正月初一) of a year: { month (1–12), day }, or null for a year not in the table. */
+export function springFestivalOf(year) {
+  const at = SPRING_FESTIVAL[year];
+  return at ? { month: at[0], day: at[1] } : null;
+}
+
+/**
+ * Whether a local date falls in the Spring Festival decorations' days. The days start in January at
+ * the earliest and end by early March, so only that year's New Year matters; outside the table
+ * (before 2027, after 2050) there are none.
+ */
+export function isSpringFestival(d) {
+  const at = SPRING_FESTIVAL[d.getFullYear()];
+  if (!at) return false;
+  const day = dayNumber(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  const ny = dayNumber(d.getFullYear(), at[0], at[1]);
+  return day >= ny - SPRING_BEFORE && day <= ny + SPRING_AFTER;
+}
+
+/** Spring Festival decorations: in their days (local time) and only while the owner's switch is on. */
+export function springOn(pref, date = new Date()) {
+  return Boolean(pref) && isSpringFestival(date);
+}

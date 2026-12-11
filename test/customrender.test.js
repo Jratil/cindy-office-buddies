@@ -594,14 +594,45 @@ test('markers, tags, the hit box and the portrait go over a custom head on every
   }
 });
 
-// ── Everyone else exactly as before (base: 2450c41, before custom looks were drawn) ──────────
+// ── Everyone else exactly as before (base: 2450c41, before custom looks were drawn; today's glasses) ─
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 let base = null;
 let baseWhy = '';
 const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-base-'));
+// The glasses were redrawn since (owner, 2026-12-10: thin round silver frames, sprites.js <glasses>):
+// the base gets today's glasses, so everything else must still be as it was.
+function withTodaysGlasses(file) {
+  const now = fs.readFileSync(path.join(ROOT, 'src', 'sprites.js'), 'utf8');
+  const glasses = now.slice(now.indexOf('// <glasses>'), now.indexOf('// </glasses>') + '// </glasses>'.length);
+  let text = fs.readFileSync(file, 'utf8');
+  const swap = (from, to) => {
+    if (!text.includes(from)) throw new Error(`base sprites.js: not found: ${from.slice(0, 60)}`);
+    text = text.replace(from, to);
+  };
+  swap("const FRAME = '#3a3f58';\n", '');
+  swap(`    case 'glasses':
+      for (const x0 of [8, 12]) {
+        b.rect(x0, 11 + dy, 4, 1, FRAME);
+        b.rect(x0, 14 + dy, 4, 1, FRAME);
+        b.rect(x0, 12 + dy, 1, 2, FRAME);
+        b.rect(x0 + 3, 12 + dy, 1, 2, FRAME);
+      }
+      break;`, `    case 'glasses':
+      glassesFront(b, dy);
+      break;`);
+  swap(`    if (look.accessory === 'glasses') {
+      b.rect(7, 11 + dy, 4, 1, FRAME);
+      b.rect(7, 14 + dy, 4, 1, FRAME);
+      b.rect(10, 12 + dy, 1, 2, FRAME);
+      b.rect(11, 12 + dy, 2, 1, FRAME);
+    }`, "    if (look.accessory === 'glasses') glassesSide(b, dy);");
+  swap('function accessoryFront(', `${glasses}\n\nfunction accessoryFront(`);
+  fs.writeFileSync(file, text);
+}
 try {
   execFileSync('sh', ['-c', 'git archive 2450c41 src | tar -x -C "$0"', baseDir], { cwd: ROOT, stdio: 'pipe' });
+  withTodaysGlasses(path.join(baseDir, 'src', 'sprites.js'));
   base = await import(pathToFileURL(path.join(baseDir, 'src', 'render.js')).href);
 } catch (e) {
   baseWhy = `base commit not available (${String(e.message).split('\n')[0]})`;

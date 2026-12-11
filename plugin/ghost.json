@@ -2,10 +2,10 @@
   "schemaVersion": 3,
   "id": "office-buddies",
   "name": "Cindy Office Buddies",
-  "description": "Your Cindy buddies and agent sessions as little staff in a pixel office: who is working, waiting for you, stuck or done. Reads your Cindy data only; click anyone to open the conversation. Cindy can dress a buddy or project as your own character. Open source: github.com/Jratil/cindy-office-buddies",
+  "description": "Your Cindy buddies and agent sessions as little staff in a pixel office: who is working, waiting for you, stuck or done. Click anyone to open the conversation or answer a buddy's question (only when you click). Dress them as your own characters. Open source: github.com/Jratil/cindy-office-buddies",
   "whenToUse": "When the owner wants to see at a glance what their buddies and project tasks are doing, who is waiting for them, who failed or who just finished, as a pixel office view; or wants a buddy or a project in the office to look like their own cartoon character.",
-  "version": "0.1.5",
-  "releaseNotes": "相较已上架的 0.1.4：\n1. 换形象：可以把你自己的卡通角色变成办公室里的像素小人。任何人的名片上都有「换形象」：伙伴换的是他自己；从任务、对话或专家那里换的是整个项目或区域（独立对话、某台其他电脑、某位伙伴开的对话），之后来的新任务和帮忙的专家也穿这一身。三种换法：从形象库直接选（自带一个「雨衣女孩」），让 Cindy 画（复制一句现成的话发给 Cindy，附上角色图），或者自己照模板画好后上传。顶栏新增形象库，能看到所有形象和谁在用，可以改名、删除（有人在用的删不掉）。\n2. 让 Cindy 画形象：新增三个对话工具。look_template 取模板图和提示词，并列出形象库里已有的形象；check_look 检查画好的图并给出效果图，不换上；set_look 换上形象，每次都会请你确认。模板图和效果图会存进 Cindy 的媒体库。\n3. 窗口右上角的图标：Cindy 标题栏多了伙伴办公室按钮，在任何页面（包括新建对话）点一下，就在右侧栏打开办公室。\n4. 窄窗口：项目之间先收紧间距再换行，至少两列并排；四位以上伙伴时，伙伴的桌子也至少两张并排；再窄就左右滚动。\n5. 开放式的间距：伙伴自己开的对话离他的桌子更近；窄窗口里下一排伙伴紧挨着上一排前面的椅子。\n6. 不常用的开关收进了顶栏的「更多」菜单。\n这次新增了对话工具、媒体库存图、标题栏按钮和它打开的页面，更新时 Cindy 会请你确认新增的权限。需要 Cindy 0.1.168 或更高版本。",
+  "version": "0.1.6",
+  "releaseNotes": "相较已上架的 0.1.5：\n1. 在办公室里直接答复伙伴：点头上冒「?」的伙伴（或伙伴派出去的任务），侧栏列出他在等你答复的提问和工具确认，点一下就能答复；点「允许」会弹出 Cindy 自己的确认框。只有你点了才会发出去。\n2. 我的办公室：你也坐进办公室，在最上面一排的玻璃隔间里（旧样式是一间房），在形象库点「设为我」换上自己的形象。在等你的人会走到你门口排队，先等的排前面，最多 8 个；点队伍里的人打开他的详情。很多人同时开始等你时只冒一个「N 个人在等你」的气泡。\n3. 今日小结白板：立在你的办公室旁边（旧样式在休息区），写着今天做完几个、出错几次、谁最忙、谁等你最久，点它看明细。\n4. 拍合影：「更多」里点「拍合影」，把整间办公室拍成一张印着日期的像素照片，可以存成文件。\n5. 小场景：等你 10 分钟以上的人起身朝你挥手，等到半小时猫会跑去趴在他的键盘上；做完的人伸懒腰、撒彩纸，出错的显示器冒烟、人挠头；伙伴派活时拿着文件送过去，做完再把结果送回来。\n6. 节日和天气：春节前半个月到元宵节挂灯笼、贴春联和福字、摆年货桌，人人一条红围巾（「更多」里可关）；冬天（12 月到 2 月）窗外飘小雪。\n7. 形象库：画好的形象可以「只存进形象库」先不换上；伙伴的 6 套自带形象也放进了形象库。\n8. 其他：办公室始终从上到下铺满窗口；在 Cindy 里归档的会话会立刻从办公室去掉。\n这次新增两项权限：「可创建和管理本插件的 Cindy 任务」和「可向项目、已有任务和伙伴投递消息」。Cindy 要求答复伙伴必须有这两项；插件只用它们把你点的答复交给 Cindy，不建任务、不发别的消息。更新时 Cindy 会请你确认。需要 Cindy 0.1.168 或更高版本。",
   "minCindyVersion": "0.1.168",
   "entry": "main.js",
   "launch": "on-demand",
@@ -13,6 +13,8 @@
   "agent": {
     "companions": true,
     "observe": true,
+    "tasks": true,
+    "targets": true,
     "hostTools": [
       "history"
     ]
@@ -20,7 +22,7 @@
   "tools": [
     {
       "name": "look_template",
-      "description": "Office Buddies custom look, step 1 of 3: when the user wants a buddy, a project or another area of their office to look like their own character (usually a picture they attached), get the template for it. Returns which buddy or area it is, a template picture (a cindy-media address, also shown in the chat: the built-in Raincoat girl in the 3 standing views, or all 28 poses with kind 'full'), the prompt to draw with, and saved_looks: looks already in the look library that set_look can put on by name without drawing. To draw: give an image tool (e.g. Art edit_image) image 1 = the user's character picture and image 2 = the template, with the prompt; then check_look the drawn picture, show the user, and set_look only once they agree. Read-only: it only stores the template picture in the media library under Office Buddies.",
+      "description": "Office Buddies custom look, step 1 of 3: when the user wants a buddy, a project or another area of their office to look like their own character (usually a picture they attached), get the template for it. Returns which buddy or area it is, a template picture (a cindy-media address, also shown in the chat: the built-in Raincoat girl in the 3 standing views, or all 28 poses with kind 'full'), the prompt to draw with, and saved_looks: looks already in the look library that set_look can put on by name without drawing. To draw: give an image tool (e.g. Art edit_image) image 1 = the user's character picture and image 2 = the template, with the prompt; then check_look the drawn picture, show the user, and set_look only once they have said (to put it on, or with save_only to only keep it in the library). Read-only: it only stores the template picture in the media library under Office Buddies.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -52,7 +54,7 @@
     },
     {
       "name": "check_look",
-      "description": "Office Buddies custom look, step 2 of 3: check a picture drawn from look_template's template (hand it over in ghost_call's top-level attachments; PNG, JPEG or WebP) and show how the buddy, project or area would look, without putting it on. It is converted on this computer into the office's little pixel people; returns whether it can be used (or why not, so it can be redrawn: e.g. the figures touch, no plain background) and a preview picture shown in the chat. Then ask the user whether to put it on, and call set_look with the same picture only if they agree. Saves nothing; only the preview picture is stored in the media library under Office Buddies.",
+      "description": "Office Buddies custom look, step 2 of 3: check a picture drawn from look_template's template (hand it over in ghost_call's top-level attachments; PNG, JPEG or WebP) and show how the buddy, project or area would look, without putting it on. It is converted on this computer into the office's little pixel people; returns whether it can be used (or why not, so it can be redrawn: e.g. the figures touch, no plain background) and a preview picture shown in the chat. Then ask the user whether to put it on, only keep it in the look library, or redraw it; call set_look with the same picture once they have said (save_only: true to only keep it). Saves nothing; only the preview picture is stored in the media library under Office Buddies.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -76,7 +78,7 @@
     },
     {
       "name": "set_look",
-      "description": "Office Buddies custom look, step 3 of 3, only after the user has seen check_look's preview and agreed: put a look on a buddy, project or area — the picture drawn from look_template's template (hand it over in ghost_call's top-level attachments; it is kept in the look library, under name if given), or a look already in the library by its name (look), or, with restore: true, the office's own look again. The picture is converted on this computer and checked; if it doesn't fit, nothing changes and the reasons come back. On success any open office updates and a preview picture comes back. Changes only Office Buddies' own looks; asks the user to confirm every call.",
+      "description": "Office Buddies custom look, step 3 of 3, only after the user has seen check_look's preview and said what to do: put a look on a buddy, project or area — the picture drawn from look_template's template (hand it over in ghost_call's top-level attachments; it is kept in the look library, under name if given), or a look already in the library by its name (look), or, with restore: true, the office's own look again; or, with save_only: true and the drawn picture, only keep it in the look library without putting it on anyone. The picture is converted on this computer and checked; if it doesn't fit, nothing changes and the reasons come back. On success any open office updates and a preview picture comes back. Changes only Office Buddies' own looks; asks the user to confirm every call.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -91,6 +93,10 @@
           "name": {
             "type": "string",
             "description": "A short name for the new picture's look in the look library (optional, only with a picture; without one it is called 'My look N')."
+          },
+          "save_only": {
+            "type": "boolean",
+            "description": "true with a new picture: only keep it in the look library (under name if given), without putting it on target or anyone; target then only says whom it was drawn for."
           },
           "restore": {
             "type": "boolean",
@@ -113,13 +119,16 @@
     },
     {
       "name": "office_view",
-      "description": "Used only by the Office Buddies page opened from its icon in Cindy's title bar, to read the office's data and keep its settings and looks. Not for the AI.",
+      "description": "Used only by the Office Buddies page opened from its icon in Cindy's title bar, to read the office's data, keep its settings and looks, and keep its group photos. Not for the AI.",
       "parameters": {
         "type": "object",
         "properties": {
           "op": {
             "type": "string",
-            "enum": ["hello", "bye", "open", "retry", "kv-get", "kv-put", "lock", "unlock"]
+            "enum": [
+              "hello", "bye", "open", "retry", "kv-get", "kv-put", "lock", "unlock",
+              "answer", "photo"
+            ]
           },
           "viewId": { "type": "string", "maxLength": 80 },
           "visible": { "type": "boolean" },
@@ -127,7 +136,9 @@
           "target": { "type": "object" },
           "body": { "type": "string", "maxLength": 60000 },
           "name": { "type": "string", "maxLength": 64 },
-          "token": { "type": "string", "maxLength": 80 }
+          "token": { "type": "string", "maxLength": 80 },
+          "data": { "type": "string", "maxLength": 3866668 },
+          "fileName": { "type": "string", "maxLength": 80 }
         },
         "required": ["op"]
       }

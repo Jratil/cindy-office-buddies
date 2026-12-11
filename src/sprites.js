@@ -111,7 +111,6 @@ const EYE_HI = '#f4f2f7';
 const BLUSH = 'rgba(240,120,120,0.42)';
 const SHOE = '#2f2a30';
 const SHOE_HI = '#5a525e';
-const FRAME = '#3a3f58';
 const PHONES = '#3b3d46';
 
 function shade(hex, t) {
@@ -290,15 +289,33 @@ function hairSide(b, look, dy) {
   hairClip(b, look, dy, 'side');
 }
 
+// <glasses> (test/customrender.test.js puts these into the code it compares with)
+// Glasses (owner, 2026-12-10: 「给默认形象的眼镜换一下样式，现在的眼镜看着怪怪的」; of four drawn, the owner
+// chose 「B 银色细圆框」): thin round silver frames, a ring round each eye with its corners left out,
+// so the eye shows inside. They were dark square frames round the 2×2 eyes, which ran together into
+// one dark band, like sunglasses.
+const GLASSES = '#8c96a8';
+function glassesFront(b, dy) {
+  for (const x0 of [8, 12]) {
+    b.rect(x0 + 1, 11 + dy, 2, 1, GLASSES);
+    b.rect(x0 + 1, 14 + dy, 2, 1, GLASSES);
+    b.rect(x0, 12 + dy, 1, 2, GLASSES);
+    b.rect(x0 + 3, 12 + dy, 1, 2, GLASSES);
+  }
+}
+function glassesSide(b, dy) {
+  b.rect(8, 11 + dy, 2, 1, GLASSES);
+  b.rect(8, 14 + dy, 2, 1, GLASSES);
+  b.rect(7, 12 + dy, 1, 2, GLASSES);
+  b.rect(10, 12 + dy, 1, 2, GLASSES);
+  b.rect(11, 12 + dy, 2, 1, GLASSES); // the arm to the ear
+}
+// </glasses>
+
 function accessoryFront(b, look, dy) {
   switch (look.accessory) {
     case 'glasses':
-      for (const x0 of [8, 12]) {
-        b.rect(x0, 11 + dy, 4, 1, FRAME);
-        b.rect(x0, 14 + dy, 4, 1, FRAME);
-        b.rect(x0, 12 + dy, 1, 2, FRAME);
-        b.rect(x0 + 3, 12 + dy, 1, 2, FRAME);
-      }
+      glassesFront(b, dy);
       break;
     case 'headphones':
       b.rect(7, 6 + dy, 10, 1, PHONES);
@@ -352,6 +369,25 @@ function santaHat(b, dy, facing, grey) {
 }
 
 /**
+ * Both arms raised for a stretch (front or back view, the same from either side): from the shoulders
+ * up and out in a V, the hands clear of the head; `full` all the way up, otherwise half way (elbows
+ * out at the shoulders).
+ */
+function stretchArms(b, full, dy, sleeve, skin) {
+  for (const [x, dir] of [[5, -1], [17, 1]]) {
+    if (full) {
+      b.rect(x, 15 + dy, 2, 5, sleeve);
+      b.rect(x + dir, 12 + dy, 2, 3, sleeve);
+      b.rect(x + 2 * dir, 9 + dy, 2, 3, sleeve);
+      b.rect(x + 3 * dir, 7 + dy, 2, 2, skin);
+    } else {
+      b.rect(x + dir, 15 + dy, 2, 5, sleeve);
+      b.rect(x + 2 * dir, 13 + dy, 2, 2, skin);
+    }
+  }
+}
+
+/**
  * The December hat alone, where a standing code-drawn person wears it (tip on row 2, brim on rows
  * 7–8 across columns 6–17): for people not painted here (custom looks, render.js), who get the very
  * same hat moved onto their own head. Facing right is the mirror of facing left, as for the people.
@@ -360,6 +396,54 @@ export function paintSantaHat(facing, grey) {
   if (facing === 'right') return paintSantaHat('left', grey).flipX();
   const b = new PixelBuffer(CHAR_W, CHAR_H);
   santaHat(b, 1, facing, grey);
+  return b;
+}
+
+/**
+ * The Spring Festival scarf (owner, 2026-12-10: 「每人一条红围巾」): Chinese red with a gold fringe, a
+ * band round the neck (rows 18–20 of a standing person, `dy` lower or higher with the pose) and an
+ * end hanging down the front (beside the face from the side, down the back from behind). Grey for
+ * someone offline, like the December hat. It covers the collar and a scarf of their own.
+ */
+function newYearScarf(b, dy, facing, grey) {
+  const R = grey ? '#9a9894' : '#c8202c';
+  const Rhi = grey ? '#b0aea9' : '#e0444a';
+  const Rsh = grey ? '#85837f' : '#951722';
+  const G = grey ? '#c4c2bd' : '#f2c14e';
+  if (facing === 'left') {
+    b.rect(9, 18 + dy, 7, 3, R);
+    b.rect(9, 18 + dy, 7, 1, Rhi);
+    b.rect(10, 20 + dy, 6, 1, Rsh);
+    b.rect(7, 20 + dy, 3, 4, R);
+    b.rect(7, 20 + dy, 1, 4, Rhi);
+    b.rect(7, 24 + dy, 3, 1, G);
+  } else if (facing === 'up') {
+    b.rect(7, 17 + dy, 10, 3, R);
+    b.rect(7, 17 + dy, 10, 1, Rhi);
+    b.rect(7, 19 + dy, 10, 1, Rsh);
+    b.rect(13, 20 + dy, 3, 3, R);
+    b.rect(15, 20 + dy, 1, 3, Rsh);
+    b.rect(13, 23 + dy, 3, 1, G);
+  } else {
+    b.rect(8, 18 + dy, 8, 3, R);
+    b.rect(8, 18 + dy, 8, 1, Rhi);
+    b.rect(8, 20 + dy, 8, 1, Rsh);
+    b.rect(13, 21 + dy, 3, 4, R);
+    b.rect(15, 21 + dy, 1, 4, Rsh);
+    b.rect(13, 25 + dy, 3, 1, G);
+    b.px(10, 19 + dy, G);
+  }
+}
+
+/**
+ * The Spring Festival scarf alone, where a standing code-drawn person wears it (band on rows 18–20 in
+ * front, 17–19 from behind): for people not painted here (custom looks, render.js), who get the very
+ * same scarf moved to their own neck. Facing right is the mirror of facing left.
+ */
+export function paintNewYearScarf(facing, grey) {
+  if (facing === 'right') return paintNewYearScarf('left', grey).flipX();
+  const b = new PixelBuffer(CHAR_W, CHAR_H);
+  newYearScarf(b, 0, facing, grey);
   return b;
 }
 
@@ -387,7 +471,10 @@ export function greyPixels(buf, theme) {
 
 /**
  * Paint a character. pose: 'stand' | 'walk' | 'sitBack' | 'sitFront' | 'sitSide' | 'reach' |
- * 'stretch' | 'nap' | 'chat'. facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
+ * 'stretch' | 'nap' | 'chat', and for the office's little scenes (cues.js): 'wave' (standing, a hand
+ * up waving at you; frames swing it), 'sitBackStretch' / 'sitFrontStretch' (arms up at the desk when
+ * work is done; frames 1–2 all the way) and 'sitBackScratch' / 'sitFrontScratch' (a hand scratching
+ * the head when it failed). facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
  */
 export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
   if (facing === 'right') {
@@ -408,12 +495,15 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
   const bodyHi = tint(body, 0.14);
   const collar = coat ? C : T;
   const f = frame & 3;
+  const seatedBack = pose === 'sitBack' || pose === 'sitBackStretch' || pose === 'sitBackScratch';
+  const seatedFront = pose === 'sitFront' || pose === 'sitFrontStretch' || pose === 'sitFrontScratch';
   let dy = 0;
   if (pose === 'nap') dy = 4;
-  if (pose === 'sitBack' || pose === 'sitFront') dy = 1;
+  if (seatedBack || seatedFront) dy = 1;
   if (pose === 'sitSofa') dy = 2;
   if (pose === 'kneel') dy = 3;
   if ((pose === 'walk' && (f === 1 || f === 3)) || (pose === 'stretch' && f >= 2)) dy -= 1;
+  if ((pose === 'sitBackStretch' || pose === 'sitFrontStretch') && f === 2) dy -= 1; // a little bob at the top of the stretch
   const swing = pose === 'walk' ? [0, 1, 0, -1][f] : 0;
 
   const shoes = (x, y, w) => {
@@ -464,12 +554,7 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
     if (!look.grey) b.px(8, 12 + dy, EYE_HI);
     b.px(7, 16 + dy, shade(S, 0.38));
     if (!look.grey) b.px(8, 15 + dy, BLUSH);
-    if (look.accessory === 'glasses') {
-      b.rect(7, 11 + dy, 4, 1, FRAME);
-      b.rect(7, 14 + dy, 4, 1, FRAME);
-      b.rect(10, 12 + dy, 1, 2, FRAME);
-      b.rect(11, 12 + dy, 2, 1, FRAME);
-    }
+    if (look.accessory === 'glasses') glassesSide(b, dy);
     if (look.accessory === 'headphones') {
       b.rect(8, 6 + dy, 8, 1, PHONES);
       b.rect(11, 11 + dy, 3, 4, PHONES);
@@ -480,10 +565,11 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(9, 18 + dy, 7, 3, T);
       b.rect(8, 21 + dy, 2, 3, T);
     }
+    if (opts.scarf) newYearScarf(b, dy, 'left', opts.greyScarf);
     if (opts.hat) santaHat(b, dy + 1, 'left', opts.greyHat);
   } else if (facing === 'up') {
     // ── Back view ──
-    if (pose !== 'sitBack') {
+    if (!seatedBack) {
       const liftL = pose === 'walk' && f === 1 ? 1 : 0;
       const liftR = pose === 'walk' && f === 3 ? 1 : 0;
       b.rect(8, 27 + dy, 8, 1, P);
@@ -505,6 +591,16 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(6, 24 + dy + tl, 2, 2, bodyShade);
       b.rect(17, 19 + dy + tr, 2, 5, body);
       b.rect(16, 24 + dy + tr, 2, 2, bodyShade);
+    } else if (pose === 'sitBackStretch') {
+      // Done: both arms go up and out in a V, clear of the head (and of a December hat): frames 0
+      // and 3 on the way, 1 and 2 all the way up.
+      stretchArms(b, f === 1 || f === 2, dy, body, S);
+    } else if (pose === 'sitBackScratch') {
+      // Failed: one hand still on the desk, the other up scratching the back of the head.
+      b.rect(5, 19 + dy, 2, 5, body);
+      b.rect(6, 24 + dy, 2, 2, bodyShade);
+      b.rect(17, 14 + dy, 2, 6, body);
+      b.rect(16, 12 + dy, 2, 2, body);
     } else if (pose === 'reach') {
       const up = f < 2;
       b.rect(5, 19 + dy, 2, 6, body);
@@ -535,6 +631,13 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
     }
     if (look.accessory === 'visor') b.rect(6, 10 + dy, 12, 1, '#2a9a80');
     if (look.accessory === 'scarf' && T) b.rect(7, 17 + dy, 10, 3, T);
+    if (opts.scarf) newYearScarf(b, dy, 'up', opts.greyScarf);
+    if (pose === 'sitBackScratch') {
+      // The scratching hand, over the hair (it moves a pixel from frame to frame).
+      const k = f & 1;
+      b.rect(15, 11 + dy, 2, 2, body);
+      b.rect(13 + k, 9 + dy + k, 2, 2, S);
+    }
     if (opts.hat) santaHat(b, dy + 1, 'up', opts.greyHat);
   } else {
     // ── Front view ──
@@ -547,7 +650,7 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(10, 28 + dy, 1, 3, Ps);
       shoes(7, 31 + dy, 4);
       shoes(13, 31 + dy, 4);
-    } else if (pose !== 'sitFront') {
+    } else if (!seatedFront) {
       const liftL = pose === 'walk' && f === 1 ? 1 : 0;
       const liftR = pose === 'walk' && f === 3 ? 1 : 0;
       b.rect(8, 27 + dy, 8, 1, P);
@@ -579,6 +682,21 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(rx, 10 + dy, 2, 10, body);
       b.rect(lx, 8 + dy, 2, 2, S);
       b.rect(rx, 8 + dy, 2, 2, S);
+    } else if (pose === 'sitFrontStretch') {
+      // Done, behind the desk: both arms up and out (frames 0 and 3 on the way, 1 and 2 all the way).
+      stretchArms(b, f === 1 || f === 2, dy, body, S);
+    } else if (pose === 'sitFrontScratch') {
+      // Failed: a forearm on the desk, the other hand up at the head (drawn over it below).
+      b.rect(5, 19 + dy, 2, 5, body);
+      b.rect(6, 24 + dy, 4, 2, body);
+      b.rect(9, 25 + dy, 2, 2, S);
+      b.rect(17, 14 + dy, 2, 6, body);
+    } else if (pose === 'wave') {
+      // One arm down, the other raised (the hand, drawn over the head's edge below).
+      b.rect(5, 19 + dy, 2, 6, body);
+      b.rect(6, 19 + dy, 1, 6, bodyHi);
+      b.rect(5, 25 + dy, 2, 2, S);
+      b.rect(17, 15 + dy, 2, 5, body);
     } else if (pose === 'sitSofa') {
       // Hands on the knees; when chatting, one hand comes up now and then.
       const talk = opts.gesture && f >= 2;
@@ -610,6 +728,7 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
     hairFront(b, look, dy);
     let eyes = 'open';
     if (pose === 'nap' || opts.eyes === 'closed') eyes = 'closed';
+    else if (pose === 'sitFrontScratch') eyes = 'worried';
     else if (opts.blink && f === 2) eyes = 'blink';
     else if (opts.mood === 'worried') eyes = 'worried';
     face(b, S, dy, eyes, look);
@@ -618,6 +737,22 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(8, 18 + dy, 8, 3, T);
       b.rect(14, 21 + dy, 2, 4, T);
       b.rect(8, 20 + dy, 8, 1, shade(T, 0.15));
+    }
+    if (opts.scarf) newYearScarf(b, dy, 'down', opts.greyScarf);
+    if (pose === 'wave') {
+      // Waving at you: the forearm and hand swing out and back (frames 0/2 up, 1/3 out).
+      if (f & 1) {
+        b.rect(19, 11 + dy, 2, 4, body);
+        b.rect(20, 9 + dy, 2, 2, S);
+      } else {
+        b.rect(18, 10 + dy, 2, 5, body);
+        b.rect(18, 8 + dy, 2, 2, S);
+      }
+    } else if (pose === 'sitFrontScratch') {
+      // The hand at the side of the head, scratching (it moves a pixel from frame to frame).
+      const k = f & 1;
+      b.rect(16, 11 + dy, 2, 3, body);
+      b.rect(15 + k, 9 + dy - k, 2, 2, S);
     }
     if (opts.hat) santaHat(b, dy + 1, 'down', opts.greyHat);
   }
@@ -994,6 +1129,28 @@ export function paintLeisureIcon(activity, theme) {
   return sticker(b, night ? '#34343b' : '#fdfdf8');
 }
 
+/**
+ * A sheet carried between desks (cues.js): 'file', a page of text for work a buddy sends; 'result',
+ * the same with a green tick, the work done. 9×10 with its outline, a corner turned down.
+ */
+export function paintPaper(kind, theme) {
+  const b = new PixelBuffer(9, 10);
+  const paper = theme.night ? '#e4e1d8' : '#fbfaf5';
+  b.rect(1, 1, 6, 8, paper);
+  b.rect(7, 2, 1, 7, paper);
+  b.px(6, 1, shade(paper, 0.18)); // the turned-down corner
+  b.px(7, 2, shade(paper, 0.1));
+  if (kind === 'result') {
+    for (const [x, y] of [[2, 5], [3, 6], [4, 5], [5, 4], [6, 3]]) b.px(x, y, '#3f9a5c');
+    b.px(3, 7, '#3f9a5c');
+  } else {
+    b.rect(2, 3, 3, 1, '#98a2b3');
+    b.rect(2, 5, 5, 1, '#98a2b3');
+    b.rect(2, 7, 4, 1, '#98a2b3');
+  }
+  return b.outline(theme.outline);
+}
+
 // ── The office cat (original design: a ginger-and-white cat) ───────────────────────────────
 
 const CAT_FRAMES = {
@@ -1091,7 +1248,10 @@ const CAT_FRAMES = {
   ],
 };
 
-/** The cat: pose 'walk' | 'sit' | 'sleep', facing 'left' | 'right', frame 0/1, opts { scarf, happy }. */
+/**
+ * The cat: pose 'walk' | 'sit' | 'sleep', facing 'left' | 'right', frame 0/1, opts { scarf, happy };
+ * scarf: true for the December one, 'spring' for the Spring Festival one.
+ */
 export function paintCat(pose, facing, frame, theme, opts = {}) {
   const art = CAT_FRAMES[(pose === 'walk' ? 'walk' : pose === 'sleep' ? 'sleep' : 'sit') + (frame & 1)];
   const night = theme.night;
@@ -1107,11 +1267,14 @@ export function paintCat(pose, facing, frame, theme, opts = {}) {
   const b = new PixelBuffer(18, 13);
   art.forEach((row, y) => [...row].forEach((ch, x) => { if (C[ch]) b.px(x, y, opts.happy && ch === 'e' ? C.k : C[ch]); }));
   if (opts.scarf) {
-    // A red Christmas scarf with a white stripe: a band at the neck and a short dangling end.
-    const red = '#a3242c';
-    if (pose === 'walk') { b.rect(1, 6, 5, 2, red); b.rect(3, 8, 2, 2, red); b.px(4, 9, '#fbf8f2'); }
-    else if (pose === 'sit') { b.rect(4, 6, 6, 2, red); b.rect(8, 8, 2, 2, red); b.px(8, 9, '#fbf8f2'); }
-    else { b.rect(2, 9, 4, 2, red); b.px(5, 10, '#fbf8f2'); }
+    // A red Christmas scarf with a white stripe: a band at the neck and a short dangling end; at the
+    // Spring Festival a brighter red with a gold fringe, like everyone's.
+    const spring = opts.scarf === 'spring';
+    const red = spring ? '#c8202c' : '#a3242c';
+    const end = spring ? '#f2c14e' : '#fbf8f2';
+    if (pose === 'walk') { b.rect(1, 6, 5, 2, red); b.rect(3, 8, 2, 2, red); b.px(4, 9, end); }
+    else if (pose === 'sit') { b.rect(4, 6, 6, 2, red); b.rect(8, 8, 2, 2, red); b.px(8, 9, end); }
+    else { b.rect(2, 9, 4, 2, red); b.px(5, 10, end); }
   }
   b.outline(theme.outline);
   return facing === 'right' ? b.flipX() : b;

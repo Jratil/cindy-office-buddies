@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Office, desiredPlace, TILE, TICK_MS } from '../src/behavior.js';
+import { Office, desiredPlace, sameSeats, TILE, TICK_MS } from '../src/behavior.js';
 import { buildLayout } from '../src/layout.js';
 import { buildModel } from '../src/model.js';
 import { demoSnapshot } from '../src/demo.js';
@@ -230,4 +230,133 @@ test('a rebuild after settling keeps people in the lounge on their spots', () =>
   let same = 0;
   for (const [id, spot] of before) if (office.actors.get(id).spot === spot) same++;
   assert.equal(same, before.size, 'everyone in the lounge kept their spot');
+});
+
+// ── The building stretched to the window's height (owner, 2026-12-10: the office flickered
+// when the height above it changed, because each change rebuilt the floor and got everyone up) ──
+
+function stretched(model, mem, minHeight, style) {
+  return buildLayout(model.teams, 60, mem, { entities: model.entities, minHeight, style });
+}
+
+test('a taller or shorter window is the same office: desks, stools, lounge spots and the cat bed stay put', () => {
+  for (const style of ['open', 'rooms']) {
+    const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
+    const mem = new Map();
+    const base = stretched(model, mem, 0, style);
+    for (const extra of [1, 7, 20]) {
+      const tall = stretched(model, mem, base.h + extra, style);
+      assert.equal(tall.h, base.h + extra);
+      assert.ok(sameSeats(base, tall), `${style} +${extra}`);
+      assert.ok(sameSeats(tall, stretched(model, mem, base.h + extra + 3, style)));
+    }
+    // Another width is another office.
+    assert.ok(!sameSeats(base, buildLayout(model.teams, 30, mem, { entities: model.entities, style })));
+    // With the owner's office (and the line at its door), at every width: the same when only taller.
+    for (const w of [16, 20, 26, 30, 40, 60, 90]) {
+      const meMem = new Map();
+      const me = buildLayout(model.teams, w, meMem, { entities: model.entities, style, me: true });
+      const meTall = buildLayout(model.teams, w, meMem, { entities: model.entities, style, me: true, minHeight: me.h + 8 });
+      assert.ok(me.me && me.me.queue.length, `${style} ${w}: an office with a line`);
+      assert.equal(meTall.h, me.h + 8);
+      assert.ok(sameSeats(me, meTall), `${style} ${w}: the same office, only taller`);
+      assert.ok(!sameSeats(me, base), 'with and without the owner\'s office differ');
+    }
+  }
+});
+
+test('stretching the floor keeps everyone sitting or on a break where they are, and nobody gets stuck', () => {
+  const { model, office, mem, layout } = setup(60);
+  let now = NOW + 10000;
+  office.tick(now);
+  const before = new Map([...office.actors.values()].map((a) => [a.id, { x: a.x, y: a.y, mode: a.mode, target: a.target, spot: a.spot }]));
+  const cat = office.cat && { x: office.cat.x, y: office.cat.y, mode: office.cat.mode };
+  const tall = buildLayout(model.teams, 60, mem, { entities: model.entities, minHeight: layout.h + 9 });
+  assert.ok(tall.h > layout.h);
+  office.extendFloor(tall);
+  assert.equal(office.layout, tall);
+  for (const a of office.actors.values()) {
+    const b = before.get(a.id);
+    if (b.mode !== 'sitting' && b.mode !== 'activity') continue;
+    assert.deepEqual({ x: a.x, y: a.y, mode: a.mode, spot: a.spot }, { x: b.x, y: b.y, mode: b.mode, spot: b.spot }, a.id);
+    assert.equal(a.target, b.target, a.id);
+  }
+  if (cat) assert.deepEqual({ x: office.cat.x, y: office.cat.y, mode: office.cat.mode }, cat);
+  // And back to the shorter window: the same again.
+  office.extendFloor(layout);
+  for (const a of office.actors.values()) {
+    const b = before.get(a.id);
+    if (b.mode === 'sitting' || b.mode === 'activity') assert.deepEqual({ x: a.x, y: a.y, mode: a.mode }, { x: b.x, y: b.y, mode: b.mode }, a.id);
+  }
+  // Someone sent to the lounge gets there on the new floor (no search lost with the old one).
+  const worker = [...office.actors.values()].find((a) => a.mode === 'sitting' && a.entity.kind !== 'worker');
+  const entities = new Map(model.entities);
+  entities.set(worker.id, { ...worker.entity, status: 'idle' });
+  office.sync(entities, now);
+  now += TICK_MS;
+  office.tick(now); // the search for the way to the lounge is queued
+  office.extendFloor(tall);
+  for (let i = 0; i < 400 && office.actors.get(worker.id).mode !== 'activity'; i++) {
+    now += TICK_MS;
+    office.tick(now);
+  }
+  assert.equal(office.actors.get(worker.id).mode, 'activity');
+});
+
+test('someone on the way out heads for the door where it is now, at the bottom of the stretched floor', () => {
+  const { model, office, mem, layout } = setup(60);
+  let now = NOW + 10000;
+  office.tick(now);
+  const gone = [...model.entities.keys()].find((id) => id.startsWith('task:'));
+  const rest = new Map(model.entities);
+  rest.delete(gone);
+  office.sync(rest, now);
+  now += TICK_MS;
+  office.tick(now);
+  assert.equal(office.actors.get(gone).target.kind, 'exit');
+  const tall = buildLayout(model.teams, 60, mem, { entities: model.entities, minHeight: layout.h + 9 });
+  office.extendFloor(tall);
+  assert.deepEqual({ x: office.actors.get(gone).target.x, y: office.actors.get(gone).target.y }, tall.entrance);
+  for (let i = 0; i < 3000 && office.actors.has(gone); i++) {
+    now += TICK_MS;
+    office.tick(now);
+  }
+  assert.ok(!office.actors.has(gone));
+});
+
+test('shrinking the floor moves whoever stood on the part that went to open floor, and they carry on', () => {
+  const { model, office, mem, layout } = setup(60);
+  let now = NOW + 10000;
+  office.tick(now);
+  const tall = buildLayout(model.teams, 60, mem, { entities: model.entities, minHeight: layout.h + 12 });
+  office.extendFloor(tall);
+  // A worker walking back to their desk from the far end of the stretched floor.
+  const a = [...office.actors.values()].find((x) => x.mode === 'sitting' && x.entity.kind !== 'worker');
+  const desk = a.target;
+  office._place(a, tall.entrance.x, tall.h - 4);
+  office._goto(a, desk);
+  now += TICK_MS;
+  office.tick(now);
+  office.extendFloor(layout);
+  const here = tileOf(a);
+  assert.ok(layout.grid.inBounds(here.x, here.y) && layout.grid.get(here.x, here.y) !== TILE_BLOCKED, 'on open floor');
+  for (let i = 0; i < 400 && a.mode !== 'sitting'; i++) {
+    now += TICK_MS;
+    office.tick(now);
+  }
+  assert.equal(a.mode, 'sitting');
+  assert.deepEqual(tileOf(a), { x: desk.x, y: desk.y });
+});
+
+test('anything more than the height changed: extendFloor rebuilds as setLayout does', () => {
+  const { model, office, mem } = setup(60);
+  const narrow = buildLayout(model.teams, 30, mem, { entities: model.entities });
+  office.extendFloor(narrow);
+  assert.equal(office.layout, narrow);
+  for (const e of model.entities.values()) {
+    if (desiredPlace(e) !== 'desk') continue;
+    const a = office.actors.get(e.id);
+    assert.equal(a.mode, 'sitting');
+    assert.deepEqual(tileOf(a), narrow.desks.get(e.id).seat);
+  }
 });
