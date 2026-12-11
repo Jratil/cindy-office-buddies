@@ -382,9 +382,14 @@ test('the portrait: the code-drawn bust as before; a custom look cropped round i
 
 const NOW = Date.parse('2026-12-10T15:00:00+08:00');
 
-/** The demo office, a few seconds in, as the page would draw it. */
-function office(style, ticks = 40) {
-  const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
+/**
+ * The demo office, a few seconds in, as the page would draw it. `earned: false`: without the
+ * snapshot's stats, so no desk shows anything earned (furniture.js), as before there were any.
+ */
+function office(style, ticks = 40, { earned = true } = {}) {
+  const snap = demoSnapshot(0, NOW);
+  if (!earned) delete snap.stats;
+  const model = buildModel(snap, { now: NOW });
   const layout = buildLayout(model.teams, 60, new Map(), { entities: model.entities, style });
   const helpers = planHelpers(model.entities, layout.desks);
   const folded = new Set([...helpers.folded.values()].flat().map((w) => w.id));
@@ -630,9 +635,18 @@ function withTodaysGlasses(file) {
   swap('function accessoryFront(', `${glasses}\n\nfunction accessoryFront(`);
   fs.writeFileSync(file, text);
 }
+// A buddy's desk no longer gets a trophy at random (owner, 2026-12-11: a desk earns its trophy,
+// furniture.js): books where one stood, in the base too.
+function withTodaysDeskThings(file) {
+  const from = "const kinds = ['mug', 'pens', 'plant', 'frame', 'globe', 'succulent', 'trophy', 'mug'];";
+  const text = fs.readFileSync(file, 'utf8');
+  if (!text.includes(from)) throw new Error('base furniture.js: the things on a buddy desk not found');
+  fs.writeFileSync(file, text.replace(from, from.replace("'trophy'", "'books'")));
+}
 try {
   execFileSync('sh', ['-c', 'git archive 2450c41 src | tar -x -C "$0"', baseDir], { cwd: ROOT, stdio: 'pipe' });
   withTodaysGlasses(path.join(baseDir, 'src', 'sprites.js'));
+  withTodaysDeskThings(path.join(baseDir, 'src', 'furniture.js'));
   base = await import(pathToFileURL(path.join(baseDir, 'src', 'render.js')).href);
 } catch (e) {
   baseWhy = `base commit not available (${String(e.message).split('\n')[0]})`;
@@ -671,7 +685,8 @@ test('code-drawn people: every sprite byte for byte as before custom looks', { s
 
 test('the whole office draws exactly as before custom looks when nobody has one, open plan and rooms', { skip: base ? false : baseWhy }, () => {
   for (const style of ['open', 'rooms']) {
-    const o = office(style);
+    // The desks as they were then: nothing earned yet (what desks earn has tests of its own: desks.test.js).
+    const o = office(style, 40, { earned: false });
     const ids = [...o.office.actors.keys()];
     const seated = [...o.office.actors.values()].find((a) => a.mode === 'sitting');
     const bubbles = new Map([['companion:demo-buddy-xiaoman', { text: '调研结论写好了', until: o.now + 5000, kind: 'say' }]]);

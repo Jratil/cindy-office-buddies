@@ -6,6 +6,7 @@
 // finished today and started again no longer counts as done. Pure, so it can be tested.
 
 import { needsOwner } from './model.js';
+import { stuckList } from './cues.js';
 
 /** The whiteboard where the page expects someone's id (selection, hover, keyboard order). */
 export const BOARD_ID = 'board:today';
@@ -20,7 +21,7 @@ export function dayStart(now) {
 const AT_IT = new Set(['running', 'awaiting', 'error']);
 
 /**
- * The summary: { since, now, done, errors, busiest, waiting }.
+ * The summary: { since, now, done, errors, busiest, waiting, stuck }.
  * - done: what finished today and is still finished, the latest first (specialists leave the
  *   floor when they finish, so they are never here);
  * - errors: what went wrong today and is still stuck, the latest first, each once (not a specialist
@@ -30,11 +31,13 @@ const AT_IT = new Set(['running', 'awaiting', 'error']);
  *   that are at it now. A buddy counts its own chat, what it sent out (to a project too) and its
  *   group chats; a project its tasks. Nobody with none;
  * - waiting: everyone waiting for the owner now ({ e, ms }: how long, from their last activity),
- *   the longest first, each once as in the "need you" counter.
+ *   the longest first, each once as in the "need you" counter;
+ * - stuck: everyone at work with nothing new for a long time now ({ e, ms }: how long, cues.js
+ *   looksStuck), the longest first; a specialist only when the one it helps does not look stuck too.
  */
 export function daySummary(model, now) {
   const since = dayStart(now);
-  const out = { since, now, done: [], errors: [], busiest: [], waiting: [] };
+  const out = { since, now, done: [], errors: [], busiest: [], waiting: [], stuck: [] };
   if (!model || !model.entities) return out;
   const all = [...model.entities.values()];
   const today = (e) => (e.lastActivityAt || 0) >= since;
@@ -45,6 +48,9 @@ export function daySummary(model, now) {
     .filter((e) => e.status === 'awaiting' && needsOwner(e, model.entities))
     .map((e) => ({ e, ms: Math.max(0, now - (e.lastActivityAt || now)) }))
     .sort((a, b) => b.ms - a.ms || (a.e.id < b.e.id ? -1 : 1));
+  const stuck = stuckList(all, now);
+  const stuckIds = new Set(stuck.map((s) => s.e.id));
+  out.stuck = stuck.filter((s) => !(s.e.kind === 'worker' && stuckIds.has(s.e.parentId)));
 
   const tally = new Map();
   for (const t of model.teams || []) if (t.kind === 'companion' || t.kind === 'project') tally.set(t.id, { teamId: t.id, kind: t.kind, name: t.title || '', n: 0, running: 0 });

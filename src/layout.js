@@ -661,6 +661,22 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   if (open) placeLoungeDividers();
   if (open) placeBuddyBenches();
   const meOffice = me ? placeMe(me) : null;
+  // The cat's bowl (owner, 2026-12-11: 「休息区放一个猫碗，点一下添猫粮，猫跑过去吃，吃完碗是空的」), with
+  // opts.bowl: on the floor just above its bed (or beside it), a goal only the cat ever has, so
+  // nobody walks across it. Where the cat's bed is decides where it is: a taller window never
+  // moves it (sameSeats). render.js draws it, full or empty (behavior.js keeps which).
+  let catBowl = null;
+  if (opts.bowl && catHome) {
+    for (const [dx, dy] of [[0, -1], [-1, 0], [0, 1]]) {
+      const x = catHome.x + dx;
+      const y = catHome.y + dy;
+      if (grid.inBounds(x, y) && grid.get(x, y) === TILE_FREE && !restSpots.some((s) => s.x === x && s.y === y)) {
+        catBowl = { x, y };
+        grid.set(x, y, TILE_GOAL_ONLY);
+        break;
+      }
+    }
+  }
 
   function block(f) {
     furniture.push(f);
@@ -964,9 +980,11 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
       for (const [gi, g] of groups.entries()) {
         const x0 = edge(g).x0 - (closeTo(groups[gi - 1], g) ? 0 : BENCH_END);
         const x1 = edge(g).x1 + (closeTo(g, groups[gi + 1]) ? 0 : BENCH_END);
+        // teamId: whose place it is, for what the buddy's desk has earned (render.js deskEarned); not
+        // in the key, which is the desk's shape.
         const places = g.map((z) => {
           const own = [...desks.values()].find((d) => d.teamId === z.teamId && d.facing === 'down');
-          return { s: z.x - x0, e: z.x + z.w - x0, c: own ? own.desk.x - x0 : -1, v: z.team.seed || 1 };
+          return { s: z.x - x0, e: z.x + z.w - x0, c: own ? own.desk.x - x0 : -1, v: z.team.seed || 1, teamId: z.teamId };
         });
         block({ type: 'buddyBench', x: x0, y: zy + 2, w: x1 - x0, h: 1, places, key: places.map((p) => `${p.s}.${p.e}.${p.c}.${p.v}`).join(',') });
       }
@@ -1117,12 +1135,13 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     narrow,
     // With the owner's office, and a stretched building changing with the window's height (that
     // mark last: app.js strips it to tell a new height from a new office).
-    signature: layoutSignature(teams, W, order) + (open ? '|open' : '') + (meOffice ? '|me' : '') + (H > baseH ? `|h${H}` : ''),
+    signature: layoutSignature(teams, W, order) + (open ? '|open' : '') + (meOffice ? '|me' : '') + (catBowl ? '|bowl' : '') + (H > baseH ? `|h${H}` : ''),
     style: open ? 'open' : 'rooms',
     me: meOffice, // the owner's office and the line at its door (placeMe), or null without opts.me
     order: roomBlocks.concat(teamBlocks).map((b) => b.key), // block keys as drawn (arrange.js): rooms, then project areas
     rowCount: rows.length,
     catHome, // the cat's bed in the lounge
+    catBowl, // its bowl, a tile by the bed (null without opts.bowl)
     lounge: zones.find((z) => z.kind === 'lounge' && (z.theme === 'main' || z.theme === 'mixed')) || null, // the one with the cat and the tree
     lounges: zones.filter((z) => z.kind === 'lounge'),
     lobby, // always null now: kept for callers that check it

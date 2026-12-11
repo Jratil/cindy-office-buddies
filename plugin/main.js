@@ -187,10 +187,11 @@ return { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDurat
 })();
 
 // ---- arrange.js ----
-const { MAX_ORDER, blockKey, validateOrder, mergeOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome } = (function () {
-// The owner's arrangement of the office: an order of blocks (buddy rooms, project areas, the
-// conversation area, other computers). The floor plan still wraps by window width; only the order
-// is the owner's. Since the three-tier layout (owner, 2026-12-07) a block moves only within its
+const { MAX_ORDER, blockKey, validateOrder, mergeOrder, keepOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome } = (function () {
+// The order of the office's blocks (buddy rooms, project areas, the conversation area, other
+// computers): kept once they are on the floor, newcomers at the end (keepOrder), and the owner's
+// own arrangement when they move something. The floor plan still wraps by window width; only the
+// order is kept. Since the three-tier layout (owner, 2026-12-07) a block moves only within its
 // own tier: buddy rooms on top, project areas below; the lounge in the middle is fixed. Pure
 // functions so they can be tested.
 //
@@ -259,6 +260,37 @@ function mergeOrder(auto, saved) {
     placed.add(k);
   }
   return out;
+}
+
+/**
+ * The order kept once blocks are on the floor (owner, 2026-12-11: 「其他项目固定后或者手动调整布局后顺序
+ * 不能变了」, 「加进来的对话应该排到右边或者下面开始排，而不是挤占其他项目」): the remembered order with
+ * every block never seen before added at the end, in the order `present` lists them, so a newcomer
+ * lands after the others of its tier (to the right in the last row, or a new row below) and nothing
+ * already placed moves, whoever is busy or quiet. `present`: the keys of the blocks on the floor now,
+ * in the automatic order. The same array back when nothing is new. Beyond `max` keys, the oldest
+ * blocks that are away go first.
+ */
+function keepOrder(saved, present, max = MAX_ORDER) {
+  const list = Array.isArray(saved) ? saved : [];
+  const have = new Set(list);
+  const fresh = [];
+  for (const k of present || []) {
+    if (!k || k === 'lounge' || have.has(k)) continue;
+    have.add(k);
+    fresh.push(k);
+  }
+  if (!fresh.length) return list;
+  const out = list.concat(fresh);
+  const here = new Set(present);
+  for (let i = 0; out.length > max && i < out.length; ) {
+    if (here.has(out[i])) i++;
+    else out.splice(i, 1);
+  }
+  const capped = out.slice(0, max);
+  // Over the cap the newest blocks are cut again each time: the same contents are no change.
+  if (capped.length === list.length && capped.every((k, i) => k === list[i])) return list;
+  return capped;
 }
 
 /**
@@ -394,7 +426,7 @@ function rowOutcome(zones, key, target) {
   return a.y === b.y ? 'same' : a.y < b.y ? 'above' : 'below';
 }
 
-return { MAX_ORDER, blockKey, validateOrder, mergeOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome };
+return { MAX_ORDER, blockKey, validateOrder, mergeOrder, keepOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome };
 })();
 
 // ---- i18n.js ----
@@ -457,6 +489,14 @@ const STRINGS = {
     field_last: '最近动静',
     field_team: '所在',
     field_device: '电脑',
+    // How long a buddy or project has been here and how many tasks it has done (history.js).
+    field_tenure: '工龄',
+    field_projectTenure: '项目工龄',
+    desk_days: '来了 {days} 天',
+    desk_days_one: '来了 1 天',
+    desk_tasks: '做过 {n} 个任务',
+    desk_tasks_one: '做过 1 个任务',
+    desk_join: '，',
     field_engine: '引擎',
     field_requests: '等你处理的请求',
     field_reply: '最后一条回复',
@@ -489,6 +529,44 @@ const STRINGS = {
     more: '更多',
     menu_on: '开',
     menu_off: '关',
+    menu_current: '当前',
+    // Demo time (democlock.js): demo data only, the office clock set to a moment.
+    demoTime: '演示时间',
+    tip_demoTime: '只在演示数据里有：把办公室的时钟拨到某个时刻，看跨年、午饭、下午茶、四季这些到了日子或钟点才有的场景。时间从那一刻接着走；关掉演示数据就回到现在。',
+    tip_now_demoTime: '现在：{name}',
+    tip_click_demoTime: '点开选一个时刻',
+    demoTime_now: '现在（真实时间）',
+    demoTime_lunch: '午饭前（11:59:30）',
+    demoTime_lunchBack: '午饭回来前（12:59:30）',
+    demoTime_tea: '下午茶前（14:59:30）',
+    demoTime_night: '今晚 9 点',
+    demoTime_xmas: '平安夜晚上',
+    demoTime_nyeDays: '跨年前几天（12 月 27 日下午）',
+    demoTime_nyeEvening: '跨年夜晚上 8 点',
+    demoTime_nye: '跨年零点前 20 秒',
+    demoTime_newYear: '元旦晚上',
+    demoTime_springFestival: '春节当天',
+    demoTime_spring: '春天（4 月）',
+    demoTime_summer: '夏天下雨的下午',
+    demoTime_storm: '夏天的雨夜（会打闪）',
+    demoTime_autumn: '秋天（10 月）',
+    demoTime_fullMoon: '满月的晚上',
+    demoTimeShort_now: '现在',
+    demoTimeShort_lunch: '午饭',
+    demoTimeShort_lunchBack: '午饭回来',
+    demoTimeShort_tea: '下午茶',
+    demoTimeShort_night: '夜里',
+    demoTimeShort_xmas: '平安夜',
+    demoTimeShort_nyeDays: '跨年前几天',
+    demoTimeShort_nyeEvening: '跨年夜',
+    demoTimeShort_nye: '跨年',
+    demoTimeShort_newYear: '元旦',
+    demoTimeShort_springFestival: '春节',
+    demoTimeShort_spring: '春天',
+    demoTimeShort_summer: '夏天',
+    demoTimeShort_storm: '雨夜',
+    demoTimeShort_autumn: '秋天',
+    demoTimeShort_fullMoon: '满月',
     menu_arrangeDone: '完成整理',
     arrange: '整理布局',
     arrangeBar: '拖动伙伴或区域调整位置，各在自己那一段里',
@@ -546,6 +624,30 @@ const STRINGS = {
     board_how: '只看办公室现在读到的状态，从今天零点算起。做完：今天做完、现在还是做完的任务和对话；出错：今天出的错、现在还没好的；最忙：今天有动静（或正在忙、在等你、出错）的任务和对话最多的伙伴或项目，伙伴也算上它派出去的和群聊；等你最久：现在等你处理的里面等得最久的。',
     board_hint: '点一下看明细',
     board_sr: '今日小结白板',
+    // 跨年装饰：12 月 31 日白板倒计时、最后 10 秒读秒、零点烟花、派对帽，1 月 1 日门口新年横幅
+    newYear: '跨年装饰',
+    tip_newYear: '12 月 25 日起白板变成离新年的倒计时（还有几天几小时，31 日写几小时几分），最后 10 秒在办公室中间读秒，零点窗外放一大波烟花；31 日傍晚起大家戴派对帽，戴到 1 月 1 日；1 月 1 日门口挂新年份的横幅，晚上窗外时不时放几朵烟花。12 月 25 日到 1 月 1 日出现。',
+    ny_board_title: '离 {year} 年还有',
+    ny_left_dh: '{d} 天 {h} 小时',
+    ny_left_dh_one: '{d} 天 {h} 小时',
+    ny_left_d: '{d} 天',
+    ny_left_d_one: '{d} 天',
+    ny_left_hm: '{h} 小时 {m} 分',
+    ny_left_m: '{m} 分钟',
+    ny_left_s: '{s} 秒',
+    ny_board_foot: '今天做完 {done} · 出错 {errors}',
+    ny_board_foot2: '卡住 {stuck} · 撸猫 {pets}',
+    ny_say: '离 {year} 年还有 {left}。',
+    ny_note: '跨年烟花秀：12 月 31 日 23:59:50 开始读秒，零点窗外放烟花，1 月 1 日晚上还有。',
+    ny_note_rooms: '跨年烟花秀在开放式办公室的窗外：12 月 31 日 23:59:50 开始读秒，零点放烟花，1 月 1 日晚上还有（「更多」里换成开放式办公室就能看到）。',
+    // New colleagues and anniversaries (newcomers.js): the banner at the door, and what the hover
+    // card and the side panel add on a buddy's day.
+    welcome_one: '欢迎 {name} 加入',
+    welcome_two: '欢迎 {name} 和 {name2} 加入',
+    anniv_days: '今天是 {name} 来的第 {n} 天。',
+    anniv_year: '今天是 {name} 来的一周年。',
+    anniv_years: '今天是 {name} 来的 {n} 周年。',
+    joined_today: '{name} 今天刚加入。',
     tip_openPlan: '默认的样式：不分房间，整层是一个大开间。北墙整面是玻璃窗，窗外的天色跟着时间变；伙伴们三人一张木桌坐在窗下，中间是休息区，下面每个项目坐三人连排的桌子，空地上放些花草、饮水机和游戏机。关掉就是每位伙伴一间房，选过会记住。',
     tip_now_openPlan: '现在：开放式',
     tip_now_rooms: '现在：每位伙伴一间房',
@@ -565,8 +667,8 @@ const STRINGS = {
     tip_click_demo: '点一下：换成演示数据，再点一下切回来',
     tip_click_live: '点一下：切回真实数据',
     tip_arrange: '拖动伙伴或项目区调整位置，各在自己那一段里，位置会记住。休息区固定在中间。',
-    tip_now_autoOrder: '现在：自动排列（等你的在前，安静的在后）',
-    tip_now_ownOrder: '现在：按你排的顺序',
+    tip_now_autoOrder: '现在：按第一次出现的先后排好、固定下来，新出现的排在最后',
+    tip_now_ownOrder: '现在：按你排的顺序，新出现的排在最后',
     tip_now_arranging: '现在：正在整理',
     tip_click_arrange: '点一下：开始整理',
     tip_click_arrangeDone: '点一下：完成整理',
@@ -625,6 +727,25 @@ const STRINGS = {
     cat_meow: '喵～',
     // Little scenes (cues.js): the hover card of whoever the cat lies on the keyboard of.
     cat_longest: '等得最久，猫来催了',
+    // After 0.1.6: perhaps stuck (cues.js), petting the cat and its bowl, lunch and afternoon tea (routines.js).
+    hc_quiet: '已经 {d}没有新动静',
+    field_stuck: '可能卡住',
+    quiet_for: '已经 {d}没有新动静',
+    board_stuck: '卡住', // the board has room for two characters beside the number; the panel says 可能卡住
+    board_pets: '撸猫',
+    board_say_stuck: '可能卡住 {n} 个',
+    board_say_pets: '撸猫 {n} 次',
+    board_f_stuck: '可能卡住 {n}',
+    board_f_pets: '今天撸猫',
+    board_pets_n: '{n} 次',
+    board_quiet: '已经 {d}没有新动静',
+    board_none_stuck: '现在没有人卡住',
+    board_how_more: '可能卡住：正在干活、20 分钟没有任何新动静的（等你的、出错的不算）。撸猫：今天点或按住猫的次数，午夜清零。',
+    cat_purr: '呼噜呼噜',
+    lunch_sign: '午饭中',
+    lunch_out: '出去吃午饭了，1 点左右回来',
+    field_where: '去向',
+    activity_milktea: '喝奶茶',
     lang: '界面语言',
     langName: '中文',
     langShort: '中',
@@ -726,6 +847,108 @@ const STRINGS = {
     photo_done: '完成',
     photo_savedFile: '已另存为文件。',
     photo_saveFileFailed: '没能另存为文件，请再试一次。',
+    // The group photo with names (owner, 2026-12-11): the switch, the owner's own plate, and what the
+    // media library keeps once the switch was flipped.
+    photo_namesToggle: '显示名字',
+    photo_me: '我',
+    photo_altNames: '{date} 的办公室合影，每个人身边有名牌',
+    photo_keptOne: '媒体库里只留你现在看到的这一张。',
+    // 年度报告（更多 →「2026 年度报告」：几页像素小报，最后一页是全体合影；点「存为图片」才存）
+    report_title: '{year} 年度报告',
+    report_tip: '把这一年翻成几页像素小报：开了多少任务和对话、最忙的一天和一个月、最晚开工、最长的对话、最常找的伙伴、最常去的项目和最常用的模型，最后一页是全体合影',
+    report_tipNow: '打开只是翻看；点「存为图片」，整份小报才会拼成一张图存进 Cindy 的媒体库',
+    report_tipClick: '点一下：翻开小报',
+    report_meta: '办公室小报 · 年终特刊 · 共 {n} 版',
+    report_meta_one: '办公室小报 · 年终特刊 · 共 {n} 版',
+    // While the year is still going (a report of the year so far): not yet the year-end issue.
+    report_meta_sofar: '办公室小报 · 年度特刊 · 共 {n} 版',
+    report_meta_sofar_one: '办公室小报 · 年度特刊 · 共 {n} 版',
+    report_prev: '上一页',
+    report_next: '下一页',
+    report_pageOf: '第 {i} 版，共 {n} 版',
+    report_names: '小报里有项目名、伙伴的名字和对话标题，存成图片或发给别人前最好自己看一眼。',
+    report_save: '存为图片',
+    report_making: '正在把整份小报拼成一张图…',
+    report_saving: '正在存进 Cindy 的媒体库…',
+    // Checked before it is saved (security check before 0.1.7): the titled conversations looked at again.
+    report_checking: '正在核对报告里的对话…',
+    report_checkFailed: '没能核对报告里的对话（会话列表读不到），这时不存图；请过一会儿再试。',
+    report_changed: '有对话刚被删除或隐藏，报告已经更新；看一眼再点「存为图片」。',
+    report_saved_page: '整份小报拼成了一张图，存进了 Cindy 的媒体库。要存成文件：点缩略图，在 Cindy 的看图窗口里点「另存为…」。',
+    report_saved_app: '整份小报拼成了一张图，存进了 Cindy 的媒体库。点「另存为…」存成文件。',
+    report_preview: '这是预览：拼好的图只显示在这里，不存进媒体库。',
+    report_failed: '没能拼成图，请再试一次。',
+    report_tooBig: '拼成的图超过了 Cindy 一次能收的 {mb} MB，没有存。',
+    report_saveFailed: '图拼好了，但没能存进 Cindy 的媒体库（{why}），请再试一次。',
+    report_imgAlt: '整份 {year} 年度报告拼成的一张图',
+    report_paper: '办公室小报',
+    report_issue: '{year} 年终特刊',
+    report_issue_sofar: '{year} 年度特刊',
+    report_byline: 'Cindy 伙伴办公室 · 年度报告',
+    report_folio: '第 {n} 版',
+    report_footer: '办公室小报 · {year}',
+    report_cover_days: '这一年，办公室忙了 {n} 天',
+    report_cover_days_one: '这一年，办公室忙了 {n} 天',
+    report_cover_total: '这一年，办公室开了 {n} 个任务和对话',
+    report_cover_total_one: '这一年，办公室开了 {n} 个任务和对话',
+    report_cover_empty: '这一年还没开过任务和对话',
+    report_cover_loading: '还在翻这一年的记录，过一会儿再打开看看',
+    report_cover_missing: '这一年的数字没能统计出来',
+    report_inside: '本期看点',
+    report_k_counts: '开了多少',
+    report_k_busiest: '最忙的日子',
+    report_k_latest: '夜猫子',
+    report_k_longest: '最长的对话',
+    report_k_buddy: '伙伴',
+    report_k_project: '项目',
+    report_k_model: '模型',
+    report_k_photo: '合影',
+    report_h_counts: '这一年开了 {n} 个任务和对话',
+    report_h_counts_one: '这一年开了 {n} 个任务和对话',
+    report_tasks: '个任务',
+    report_tasks_one: '个任务',
+    report_chats: '个对话',
+    report_chats_one: '个对话',
+    report_days: '在办公室忙了 {n} 天',
+    report_days_one: '在办公室忙了 {n} 天',
+    report_first: '新年第一件事',
+    report_h_busiest: '最忙的一天和一个月',
+    report_busiestDay: '最忙的一天',
+    report_busiestDay_n: '这一天开了 {n} 个任务和对话',
+    report_busiestDay_n_one: '这一天开了 {n} 个任务和对话',
+    report_busiestMonth: '最忙的一个月',
+    report_busiestMonth_n: '这个月开了 {n} 个任务和对话',
+    report_busiestMonth_n_one: '这个月开了 {n} 个任务和对话',
+    report_months: '每个月开了多少',
+    report_h_latest: '最晚开工',
+    report_latest_note: '凌晨 5 点前开工的，算前一天的晚上',
+    report_h_longest: '最长的一次对话',
+    report_messages: '条消息',
+    report_messages_one: '条消息',
+    report_bubble: '一个气泡 = {n} 条消息',
+    report_bubble_one: '一个气泡 = {n} 条消息',
+    report_h_buddy: '最常找的伙伴',
+    report_h_project: '最常去的项目',
+    report_h_model: '最常用的模型',
+    report_rank: '第 {n} 名',
+    report_aBuddy: '一位伙伴',
+    report_timeUnit: '次',
+    report_timeUnit_one: '次',
+    report_taskUnit: '个任务',
+    report_taskUnit_one: '个任务',
+    report_h_photo: '全体合影',
+    report_photo_caption: '{date} · 办公室全体',
+    report_photo_taking: '正在拍合影…',
+    report_end: '全文完',
+    report_kind_task: '任务',
+    report_kind_chat: '对话',
+    report_untitled: '没有标题',
+    report_quote: '「{title}」',
+    report_date: '{month} 月 {day} 日',
+    report_month: '{month} 月',
+    report_weekdays: '星期日|星期一|星期二|星期三|星期四|星期五|星期六',
+    report_when: '{date} {time}',
+    report_dayWeek: '{date} {weekday}',
     custom_put_title: '直接换上',
     custom_put_hint: '选一个，再点「换上」',
     custom_cindy_title: '让 Cindy 画一个新的',
@@ -833,6 +1056,26 @@ const STRINGS = {
     ask_err_UNSUPPORTED: '这个版本的 Cindy 还不能在办公室里答复，请去 Cindy 里处理。',
     ask_err_TIMEOUT: '没等到结果。如果已经在 Cindy 里处理过，这里稍后会自己更新。',
     ask_err_other: '没能答复（{code}），请稍后再试，或去 Cindy 里处理。',
+    // 提示音、你不在时发生了什么、你自己走过去（sounds.js、away.js、behavior.js 的 ownerVisit）
+    sound: '提示音',
+    tip_sound: '有人开始等你时「叮」一声，做完「叮咚」，出错「咚」。只为办公室开着时发生的变化响；好几个人一起变也只响一声，不会响个不停。',
+    tip_now_soundOn: '现在：有声音',
+    tip_now_soundOff: '现在：已静音',
+    tip_click_mute: '点一下：静音',
+    tip_click_unmute: '点一下：恢复声音',
+    said_muted: '提示音已静音',
+    said_unmuted: '提示音已打开',
+    away_label: '你不在时发生了什么',
+    away_title: '你离开的 {time}里：',
+    away_seconds: '{n} 秒',
+    away_done: '做完 {n} 个',
+    away_done_one: '做完 1 个：{name}',
+    away_errors: '出错 {n} 个',
+    away_errors_one: '出错 1 个：{name}',
+    away_waiting: '{n} 个在等你，最久等了 {time}',
+    away_waiting_one: '{name} 在等你，等了 {time}',
+    away_close: '关闭',
+    said_away: '你不在时：{rows}',
     custom_tool_savedAs: '「{target}」换上了新形象，打开着的伙伴办公室已经更新。这个形象在形象库里叫「{look}」，以后可以直接换给别人（set_look 的 look 传这个名字）。',
     custom_tool_restored: '「{target}」恢复了默认形象。',
     custom_tool_reused: '「{target}」换上了形象库里的「{look}」，打开着的伙伴办公室已经更新。',
@@ -920,6 +1163,14 @@ const STRINGS = {
     field_last: 'Last activity',
     field_team: 'Where',
     field_device: 'Computer',
+    // How long a buddy or project has been here and how many tasks it has done (history.js).
+    field_tenure: 'Tenure',
+    field_projectTenure: "Project's tenure",
+    desk_days: '{days} days here',
+    desk_days_one: '1 day here',
+    desk_tasks: '{n} tasks done',
+    desk_tasks_one: '1 task done',
+    desk_join: ', ',
     field_engine: 'Engine',
     field_requests: 'Waiting for you',
     field_reply: 'Last reply',
@@ -952,6 +1203,43 @@ const STRINGS = {
     more: 'More',
     menu_on: 'On',
     menu_off: 'Off',
+    menu_current: 'Current',
+    demoTime: 'Demo time',
+    tip_demoTime: 'Demo data only: set the office clock to a moment to see the scenes that come with a day or an hour, such as New Year\'s Eve, lunch, afternoon tea or the seasons. Time runs on from that moment; turning demo data off brings back the real time.',
+    tip_now_demoTime: 'Now: {name}',
+    tip_click_demoTime: 'Click to pick a moment',
+    demoTime_now: 'Now (the real time)',
+    demoTime_lunch: 'Just before lunch (11:59:30)',
+    demoTime_lunchBack: 'Just before they are back from lunch (12:59:30)',
+    demoTime_tea: 'Just before tea (14:59:30)',
+    demoTime_night: 'Tonight at 9 pm',
+    demoTime_xmas: 'Christmas Eve, evening',
+    demoTime_nyeDays: 'Days before New Year (27 December, afternoon)',
+    demoTime_nyeEvening: 'New Year\'s Eve, 8 pm',
+    demoTime_nye: '20 s before midnight, New Year\'s Eve',
+    demoTime_newYear: 'New Year\'s Day, evening',
+    demoTime_springFestival: 'Spring Festival day',
+    demoTime_spring: 'Spring (April)',
+    demoTime_summer: 'A rainy summer afternoon',
+    demoTime_storm: 'A stormy summer night',
+    demoTime_autumn: 'Autumn (October)',
+    demoTime_fullMoon: 'A full-moon night',
+    demoTimeShort_now: 'Now',
+    demoTimeShort_lunch: 'Lunch',
+    demoTimeShort_lunchBack: 'Back from lunch',
+    demoTimeShort_tea: 'Tea',
+    demoTimeShort_night: 'Night',
+    demoTimeShort_xmas: 'Xmas Eve',
+    demoTimeShort_nyeDays: 'NY countdown',
+    demoTimeShort_nyeEvening: 'NYE',
+    demoTimeShort_nye: 'Midnight',
+    demoTimeShort_newYear: 'New Year',
+    demoTimeShort_springFestival: 'Spring Fest.',
+    demoTimeShort_spring: 'Spring',
+    demoTimeShort_summer: 'Summer',
+    demoTimeShort_storm: 'Storm',
+    demoTimeShort_autumn: 'Autumn',
+    demoTimeShort_fullMoon: 'Full moon',
     menu_arrangeDone: 'Finish arranging',
     arrange: 'Arrange',
     arrangeBar: 'Drag buddies or areas to move them, each within its band',
@@ -1009,6 +1297,28 @@ const STRINGS = {
     board_how: 'Only what the office reads now, counted from midnight. Done: tasks and conversations finished today that are still finished. Errors: what went wrong today and is still stuck. Busiest: the buddy or project with the most tasks and conversations that had something happen today (or are working, waiting for you or stuck now); a buddy counts the ones it sent out and its group chats too. Longest wait: of those waiting for you now, the one waiting longest.',
     board_hint: 'Click for the details',
     board_sr: "Today's summary whiteboard",
+    // New Year decorations: the board counting down on 31 December, the last ten seconds, fireworks at midnight, party hats, the banner on 1 January
+    newYear: 'New Year decor',
+    tip_newYear: 'From 25 December the whiteboard counts down to the new year (days and hours; on the 31st hours and minutes), the last ten seconds are read out in the middle of the office and fireworks go up outside at midnight; party hats from the evening of the 31st to the end of the 1st; on 1 January a banner with the new year over the door and a few fireworks now and then in the evening. Shown from 25 December to 1 January.',
+    ny_board_title: 'Until {year}',
+    ny_left_dh: '{d} days {h} h',
+    ny_left_dh_one: '{d} day {h} h',
+    ny_left_d: '{d} days',
+    ny_left_d_one: '{d} day',
+    ny_left_hm: '{h} h {m} min',
+    ny_left_m: '{m} min',
+    ny_left_s: '{s} s',
+    ny_board_foot: '{done} done · {errors} errors',
+    ny_board_foot2: 'Stuck? {stuck} · Cat pets {pets}',
+    ny_say: '{left} until {year}.',
+    ny_note: 'New Year fireworks: the countdown starts at 23:59:50 on 31 December, fireworks outside the windows at midnight, and more on the evening of 1 January.',
+    ny_note_rooms: 'New Year fireworks are outside the open plan\'s windows: the countdown starts at 23:59:50 on 31 December, fireworks at midnight, and more on the evening of 1 January (switch to the open plan under More to see them).',
+    welcome_one: 'Welcome, {name}!',
+    welcome_two: 'Welcome, {name} and {name2}!',
+    anniv_days: "Today is {name}'s {n}th day here.",
+    anniv_year: '{name} came a year ago today.',
+    anniv_years: '{name} came {n} years ago today.',
+    joined_today: '{name} joined today.',
     tip_openPlan: "The default: one big open floor instead of rooms. The north wall is glass from end to end, the sky outside following the time of day; buddies at wooden desks for three under the windows, the lounges in the middle, projects below at shared desks for three, with a few plants, water coolers and games in the free space. Off: a room for each buddy; your choice is remembered.",
     tip_now_openPlan: 'Now: open plan',
     tip_now_rooms: 'Now: a room for each buddy',
@@ -1028,8 +1338,8 @@ const STRINGS = {
     tip_click_demo: 'Click: switch to demo data (click again to come back)',
     tip_click_live: 'Click: back to real data',
     tip_arrange: 'Drag buddies or project areas to move them, each within its own band. The order is remembered; the lounge stays in the middle.',
-    tip_now_autoOrder: 'Now: automatic order (waiting first, quiet last)',
-    tip_now_ownOrder: 'Now: your order',
+    tip_now_autoOrder: 'Now: kept in the order they first appeared; new ones go last',
+    tip_now_ownOrder: 'Now: your order; new ones go last',
     tip_now_arranging: 'Now: arranging',
     tip_click_arrange: 'Click: start arranging',
     tip_click_arrangeDone: 'Click: done',
@@ -1088,6 +1398,24 @@ const STRINGS = {
     cat_meow: 'Meow!',
     // Little scenes (cues.js): the hover card of whoever the cat lies on the keyboard of.
     cat_longest: 'longest wait: the cat is on it',
+    hc_quiet: 'nothing new for {d}',
+    field_stuck: 'Perhaps stuck',
+    quiet_for: 'Nothing new for {d}',
+    board_stuck: 'Stuck?',
+    board_pets: 'Cat pets',
+    board_say_stuck: '{n} perhaps stuck',
+    board_say_pets: 'the cat petted {n} times',
+    board_f_stuck: 'Perhaps stuck {n}',
+    board_f_pets: 'Cat petted today',
+    board_pets_n: '{n} times',
+    board_quiet: 'nothing new for {d}',
+    board_none_stuck: 'Nobody looks stuck',
+    board_how_more: 'Perhaps stuck: at work with nothing new at all for 20 minutes (not those waiting for you or failed). Cat pets: clicks and holds on the cat today, from midnight.',
+    cat_purr: 'Purr…',
+    lunch_sign: 'At lunch',
+    lunch_out: 'Out for lunch, back around 1 pm',
+    field_where: 'Where',
+    activity_milktea: 'having bubble tea',
     lang: 'Language',
     langName: 'English',
     langShort: 'EN',
@@ -1186,6 +1514,108 @@ const STRINGS = {
     photo_done: 'Done',
     photo_savedFile: 'Saved as a file.',
     photo_saveFileFailed: "Couldn't save the file; please try again.",
+    // The group photo with names (owner, 2026-12-11): the switch, the owner's own plate, and what the
+    // media library keeps once the switch was flipped.
+    photo_namesToggle: 'Show names',
+    photo_me: 'Me',
+    photo_altNames: 'The office on {date}, everyone with a name plate',
+    photo_keptOne: 'Only the photo you see now is kept in the media library.',
+    // Year in review (More → "2026 in review": a few pages of a little pixel newspaper, the group photo last; kept only when saved)
+    report_title: '{year} in review',
+    report_tip: 'This year as a few pages of a little pixel newspaper: tasks and conversations opened, the busiest day and month, the latest start, the longest conversation, the buddy, project and model used most, and the group photo on the last page',
+    report_tipNow: "Opening it only shows it; choose Save as image to keep the whole report as one picture in Cindy's media library",
+    report_tipClick: 'Click: open the report',
+    report_meta: 'Office Gazette · year-end issue · {n} pages',
+    report_meta_one: 'Office Gazette · year-end issue · {n} page',
+    // While the year is still going (a report of the year so far): not yet the year-end issue.
+    report_meta_sofar: 'Office Gazette · annual issue · {n} pages',
+    report_meta_sofar_one: 'Office Gazette · annual issue · {n} page',
+    report_prev: 'Previous',
+    report_next: 'Next',
+    report_pageOf: 'Page {i} of {n}',
+    report_names: "The report shows project names, buddies' names and conversation titles: have a look before you save it or send it to anyone.",
+    report_save: 'Save as image',
+    report_making: 'Putting the whole report into one picture…',
+    report_saving: "Keeping it in Cindy's media library…",
+    // Checked before it is saved (security check before 0.1.7): the titled conversations looked at again.
+    report_checking: 'Checking the conversations in the report…',
+    report_checkFailed: "Couldn't check the conversations in the report (the session list can't be read), so it isn't saved now; please try again in a moment.",
+    report_changed: 'A conversation was just deleted or hidden, so the report has changed; have a look, then choose Save as image again.',
+    report_saved_page: "The whole report is now one picture in Cindy's media library. To save it as a file, click the thumbnail and choose Save As… in Cindy's viewer.",
+    report_saved_app: "The whole report is now one picture in Cindy's media library. Choose Save as… to save it as a file.",
+    report_preview: 'This is the preview: the picture is only shown here, not kept in the media library.',
+    report_failed: "Couldn't make the picture; please try again.",
+    report_tooBig: "The picture is over the {mb} MB Cindy takes at once, so it wasn't kept.",
+    report_saveFailed: "Made the picture, but Cindy didn't keep it in its media library ({why}); please try again.",
+    report_imgAlt: 'The whole {year} report in one picture',
+    report_paper: 'Office Gazette',
+    report_issue: '{year} year-end issue',
+    report_issue_sofar: '{year} annual issue',
+    report_byline: 'Cindy Office Buddies · year in review',
+    report_folio: 'Page {n}',
+    report_footer: 'Office Gazette · {year}',
+    report_cover_days: 'The office was busy on {n} days this year',
+    report_cover_days_one: 'The office was busy on {n} day this year',
+    report_cover_total: '{n} tasks and conversations opened this year',
+    report_cover_total_one: '{n} task or conversation opened this year',
+    report_cover_empty: 'No tasks or conversations yet this year',
+    report_cover_loading: "Still going through this year's records; open it again in a little while",
+    report_cover_missing: "This year's numbers couldn't be counted",
+    report_inside: 'In this issue',
+    report_k_counts: 'The numbers',
+    report_k_busiest: 'Busiest times',
+    report_k_latest: 'Night owl',
+    report_k_longest: 'Longest chat',
+    report_k_buddy: 'Buddies',
+    report_k_project: 'Projects',
+    report_k_model: 'Models',
+    report_k_photo: 'Group photo',
+    report_h_counts: '{n} tasks and conversations this year',
+    report_h_counts_one: '{n} task or conversation this year',
+    report_tasks: 'tasks',
+    report_tasks_one: 'task',
+    report_chats: 'conversations',
+    report_chats_one: 'conversation',
+    report_days: 'Busy on {n} days',
+    report_days_one: 'Busy on {n} day',
+    report_first: 'First of the year',
+    report_h_busiest: 'The busiest day and month',
+    report_busiestDay: 'Busiest day',
+    report_busiestDay_n: '{n} opened that day',
+    report_busiestDay_n_one: '{n} opened that day',
+    report_busiestMonth: 'Busiest month',
+    report_busiestMonth_n: '{n} opened that month',
+    report_busiestMonth_n_one: '{n} opened that month',
+    report_months: 'Month by month',
+    report_h_latest: 'The latest start',
+    report_latest_note: 'A start before 5 am counts as the night before',
+    report_h_longest: 'The longest conversation',
+    report_messages: 'messages',
+    report_messages_one: 'message',
+    report_bubble: 'One bubble = {n} messages',
+    report_bubble_one: 'One bubble = {n} message',
+    report_h_buddy: 'The buddy you asked most',
+    report_h_project: 'The busiest project',
+    report_h_model: 'The model used most',
+    report_rank: 'No. {n}',
+    report_aBuddy: 'A buddy',
+    report_timeUnit: 'times',
+    report_timeUnit_one: 'time',
+    report_taskUnit: 'tasks',
+    report_taskUnit_one: 'task',
+    report_h_photo: 'Everyone together',
+    report_photo_caption: 'The whole office, {date}',
+    report_photo_taking: 'Taking the group photo…',
+    report_end: 'The end',
+    report_kind_task: 'Task',
+    report_kind_chat: 'Chat',
+    report_untitled: 'Untitled',
+    report_quote: '“{title}”',
+    report_date: '{month} {day}',
+    report_month: '{month}',
+    report_weekdays: 'Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday',
+    report_when: '{date}, {time}',
+    report_dayWeek: '{weekday}, {date}',
     custom_put_title: 'Put on a saved look',
     custom_put_hint: 'Pick one, then Put on',
     custom_cindy_title: 'Have Cindy draw a new one',
@@ -1293,6 +1723,26 @@ const STRINGS = {
     ask_err_UNSUPPORTED: "This version of Cindy can't take answers from the office yet; please handle it in Cindy.",
     ask_err_TIMEOUT: "No result came back. If it was handled in Cindy meanwhile, this updates by itself shortly.",
     ask_err_other: "Couldn't answer ({code}); try again in a moment, or handle it in Cindy.",
+    // Sounds, what happened while you were away, and you walking over (sounds.js, away.js, behavior.js ownerVisit)
+    sound: 'Sounds',
+    tip_sound: 'A "ding" when someone starts waiting for you, a "ding-dong" when work is done, a "dong" on an error. Only for what changes while the office is open; several at once still make one sound, and never over and over.',
+    tip_now_soundOn: 'Now: on',
+    tip_now_soundOff: 'Now: muted',
+    tip_click_mute: 'Click: mute',
+    tip_click_unmute: 'Click: turn sounds back on',
+    said_muted: 'Sounds muted',
+    said_unmuted: 'Sounds on',
+    away_label: 'What happened while you were away',
+    away_title: 'While you were away ({time}):',
+    away_seconds: '{n} s',
+    away_done: '{n} done',
+    away_done_one: '1 done: {name}',
+    away_errors: '{n} failed',
+    away_errors_one: '1 failed: {name}',
+    away_waiting: '{n} waiting for you, the longest for {time}',
+    away_waiting_one: '{name} is waiting for you ({time})',
+    away_close: 'Close',
+    said_away: 'While you were away: {rows}',
     custom_tool_savedAs: '"{target}" has a new look; any open Office Buddies has updated. It is kept in the look library as "{look}", so it can be put on others later (set_look with look set to that name).',
     custom_tool_restored: '"{target}" is back to the default look.',
     custom_tool_reused: '"{target}" now wears "{look}" from the look library; any open Office Buddies has updated.',
@@ -1588,8 +2038,410 @@ function answerErrorKey(code) {
 return { REQUEST_KINDS, ACTIONS, MAX_QUESTIONS, requestDetail, requestList, answerTarget, checkAnswer, requestOfTask, requestsFor, oneClick, answerErrorKey };
 })();
 
+// ---- sounds.js ----
+const { SOUND_KINDS, SOUND_GAP_MS, SOUND_REPEAT_MS, HIDDEN_CLAIM_DELAY_MS, SOUND_VOLUME, soundOf, SoundGate, tonesFor, playTones, SoundPlayer } = (function () {
+// Sounds (owner, 2026-12-11: 「提示音（需要加个静音开关）」): someone starting to wait for you goes
+// "ding", work done "ding-dong", an error "dong" — short pixel-game blips made on the spot with Web
+// Audio (no audio files), quietly. Only for changes that happen while an office is open (not what is
+// already so when it opens), one sound per update however many people changed, and never over and
+// over. The logic page holds the one gate the pages ask before playing (SoundGate), so with the full
+// page and the title-bar view both open only one of them plays; it also reads the mute switch (the
+// top bar's speaker, kept in /kv as `muted`), so muting in one page silences the other at once.
+
+const SOUND_KINDS = ['wait', 'done', 'error'];
+/** Any two sounds are at least this far apart. */
+const SOUND_GAP_MS = 8000;
+/** The same sound again only after this. */
+const SOUND_REPEAT_MS = 30000;
+/** A page out of sight asks this much later, so that one in sight (if any) is the one that plays. */
+const HIDDEN_CLAIM_DELAY_MS = 700;
+/** How loud (the peak of the gain), on a 0–1 scale: quiet. */
+const SOUND_VOLUME = 0.05;
+
+/**
+ * The one sound for an update, from how many people changed in it ({ wait, done, error }: started
+ * waiting for you, finished, failed): the most pressing first — waiting (you can do something about
+ * it), then an error, then done. Null when nothing did.
+ */
+function soundOf(changes) {
+  const c = changes || {};
+  if (c.wait > 0) return 'wait';
+  if (c.error > 0) return 'error';
+  if (c.done > 0) return 'done';
+  return null;
+}
+
+/**
+ * Whether a sound may play now: none within SOUND_GAP_MS of the last, and the same one not within
+ * SOUND_REPEAT_MS. A sound let through counts as played. `now` in ms.
+ */
+class SoundGate {
+  constructor() {
+    this.last = -Infinity;
+    this.lastOf = {};
+  }
+
+  /** Whether a sound of this kind may play now, without using the gate up (allow() does). */
+  wouldAllow(kind, now) {
+    if (!SOUND_KINDS.includes(kind) || !Number.isFinite(now)) return false;
+    if (now - this.last < SOUND_GAP_MS) return false;
+    return now - (this.lastOf[kind] ?? -Infinity) >= SOUND_REPEAT_MS;
+  }
+
+  allow(kind, now) {
+    if (!this.wouldAllow(kind, now)) return false;
+    this.last = now;
+    this.lastOf[kind] = now;
+    return true;
+  }
+}
+
+/**
+ * The notes of a sound: [{ f (Hz), at (s from its start), len (s), type (oscillator), slide (Hz
+ * the pitch falls to, or none) }]. A ding is one high square note (E6); ding-dong the same note and
+ * then a lower one (C6), like a doorbell; a dong one low triangle note (G3) falling to D3.
+ */
+function tonesFor(kind) {
+  if (kind === 'wait') return [{ f: 1318.5, at: 0, len: 0.16, type: 'square' }];
+  if (kind === 'done') return [{ f: 1318.5, at: 0, len: 0.12, type: 'square' }, { f: 1046.5, at: 0.13, len: 0.24, type: 'square' }];
+  if (kind === 'error') return [{ f: 196, at: 0, len: 0.28, type: 'triangle', slide: 146.8 }];
+  return [];
+}
+
+/**
+ * Schedule a sound in an AudioContext (from now). Each note rises in 8 ms and fades out over its
+ * length, so it never clicks; a square wave is louder than a triangle for its amplitude, so it is
+ * played softer.
+ */
+function playTones(ctx, kind, volume = SOUND_VOLUME) {
+  const t0 = ctx.currentTime + 0.01;
+  for (const n of tonesFor(kind)) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const start = t0 + n.at;
+    const end = start + n.len;
+    osc.type = n.type;
+    osc.frequency.setValueAtTime(n.f, start);
+    if (n.slide) osc.frequency.exponentialRampToValueAtTime(n.slide, end);
+    const peak = Math.max(0.0002, volume * (n.type === 'square' ? 0.55 : 1));
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(end + 0.02);
+  }
+}
+
+/**
+ * A page's player. Its AudioContext is made when first needed. Browsers may keep a context quiet
+ * until the page has been clicked (autoplay rules): the page calls unlock() on the owner's clicks
+ * and keys, and a sound asked for while the context is still asleep plays only if it wakes within a
+ * second (else it is dropped: never a stale sound later). `win`: where AudioContext lives (tests).
+ */
+class SoundPlayer {
+  constructor(win = globalThis) {
+    this.win = win;
+    this.ctx = null;
+  }
+
+  _context() {
+    if (this.ctx) return this.ctx;
+    const C = this.win && (this.win.AudioContext || this.win.webkitAudioContext);
+    if (!C) return null;
+    try {
+      this.ctx = new C();
+    } catch (_) {
+      this.ctx = null;
+    }
+    return this.ctx;
+  }
+
+  /** The owner clicked or typed: the context may play from now on. */
+  unlock() {
+    const c = this._context();
+    if (c && c.state === 'suspended' && typeof c.resume === 'function') c.resume().catch(() => {});
+  }
+
+  /** Play a sound now. Returns whether it was played (or will be, once the context wakes). */
+  play(kind, now = Date.now()) {
+    if (!SOUND_KINDS.includes(kind)) return false;
+    const c = this._context();
+    if (!c) return false;
+    if (c.state !== 'suspended') {
+      playTones(c, kind);
+      return true;
+    }
+    if (typeof c.resume !== 'function') return false;
+    c.resume().then(() => {
+      if (Date.now() - now < 1000) playTones(c, kind);
+    }, () => {});
+    return true;
+  }
+}
+
+return { SOUND_KINDS, SOUND_GAP_MS, SOUND_REPEAT_MS, HIDDEN_CLAIM_DELAY_MS, SOUND_VOLUME, soundOf, SoundGate, tonesFor, playTones, SoundPlayer };
+})();
+
+// ---- history.js ----
+const { DESK_TIERS, DESK_THINGS, deskTier, buddyIdTime, daysIn, reportYear, cleanReport, statsPart, deskFacts } = (function () {
+// What the office knows of the past (owner, 2026-12-11: 「年度报告」 and 「桌子越用越有样子」). The
+// logic page counts over Cindy's session list (stats.js) and sends the counts with every snapshot as
+// `stats`; this module is what the views need of them: the desk tiers, a buddy's or a project's days
+// in the office, which year's report the More menu offers, and the stats part of a snapshot, read
+// defensively (a report is drawn from it, so every field is checked here once). Pure functions; safe
+// in the view, the logic page and tests.
+//
+// The snapshot's stats part, as the logic page sends it:
+//   { state: 'loading' | 'ok' | 'error' | 'denied' | 'unsupported', at (ms, when counted),
+//     buddies: { [companionId]: { n, since } }, projects: { [project path]: { n, since } },
+//     reports: { [year]: report } }
+// n: tasks done (see stats.js for what counts), since: ms of the first day in the office. A report:
+//   { year, tasks, chats, days, months: [12 numbers], busiestDay: { date: 'YYYY-MM-DD', n },
+//     busiestMonth: { month: 1–12, n }, latest: { at, title, task }, longest: { at, title, n, task },
+//     first: { at, title, task }, buddies: [{ id, name, n }], projects: [{ path, name, n }],
+//     models: [{ id, n }] }
+// tasks: project tasks opened that year, chats: every other conversation; latest: the one opened
+// latest in the day (a start before 5 am counts as the night before); longest: the most messages;
+// buddies / projects / models: the three found most often, most first. Any of the objects may be null.
+
+const DAY = 24 * 3600 * 1000;
+
+/**
+ * Tasks done → what a desk has (owner, 2026-12-11): 10 a pothos, 50 a second screen, 200 a little
+ * trophy, 1000 a gold keyboard. Each comes on top of the ones before.
+ */
+const DESK_TIERS = Object.freeze([10, 50, 200, 1000]);
+const DESK_THINGS = Object.freeze(['pothos', 'dualScreen', 'trophy', 'goldKeyboard']);
+
+/** How many of DESK_TIERS `n` tasks have reached: 0 (a plain desk) to 4 (everything). */
+function deskTier(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return 0;
+  let tier = 0;
+  for (const k of DESK_TIERS) if (v >= k) tier++;
+  return tier;
+}
+
+/**
+ * When a buddy came, from its id: Cindy names a buddy `bot_<the time it was made, 13 digits of ms>_…`.
+ * Null for any other id (the first buddy, cindy-default, has none: stats.js then takes the day of
+ * its first conversation).
+ */
+function buddyIdTime(id) {
+  const m = typeof id === 'string' ? id.match(/^bot_(\d{13})_/) : null;
+  if (!m) return null;
+  const t = Number(m[1]);
+  return t >= 1e12 && t < 4e12 ? t : null;
+}
+
+/** Calendar days in the office, the first day counted as day 1 (local time): came today → 1. 0 when unknown. */
+function daysIn(since, now) {
+  if (!Number.isFinite(since) || !Number.isFinite(now) || since <= 0 || since > now) return 0;
+  const a = new Date(since);
+  const b = new Date(now);
+  const days = Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / DAY);
+  return Math.max(1, days + 1);
+}
+
+/** Which year's report the More menu offers on `date`: this year so far; in January, last year's. */
+function reportYear(date) {
+  return date.getMonth() === 0 ? date.getFullYear() - 1 : date.getFullYear();
+}
+
+const STATES = new Set(['loading', 'ok', 'error', 'denied', 'unsupported']);
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+const time = (v) => (Number.isFinite(v) && v > 0 ? v : null);
+const text = (v, max = 80) => (typeof v === 'string' ? Array.from(v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).slice(0, max).join('') : '');
+
+function counts(raw) {
+  const out = new Map();
+  if (!isObj(raw)) return out;
+  for (const [key, v] of Object.entries(raw)) {
+    if (!key || key.length > 600 || !isObj(v)) continue;
+    const n = count(v.n);
+    const since = time(v.since);
+    if (n !== null || since !== null) out.set(key, { n, since });
+  }
+  return out;
+}
+
+/** A report from the snapshot, every field checked (see the top); null when it is not one. */
+function cleanReport(r) {
+  if (!isObj(r) || !Number.isSafeInteger(r.year)) return null;
+  const at = (o) => (isObj(o) && time(o.at) !== null ? o : null);
+  // The three most found: buddies and projects with a name to show, models by their id alone.
+  const top = (list, key, named) =>
+    (Array.isArray(list) ? list : [])
+      .filter((x) => isObj(x) && count(x.n) && typeof x[key] === 'string' && x[key])
+      .slice(0, 3)
+      .map((x) => (named ? { [key]: text(x[key], 600), name: text(x.name, 60), n: x.n } : { [key]: text(x[key], 600), n: x.n }));
+  const months = Array.from({ length: 12 }, (_, i) => (Array.isArray(r.months) ? count(r.months[i]) || 0 : 0));
+  const day = isObj(r.busiestDay) && /^\d{4}-\d{2}-\d{2}$/.test(r.busiestDay.date) && count(r.busiestDay.n) ? { date: r.busiestDay.date, n: r.busiestDay.n } : null;
+  const month = isObj(r.busiestMonth) && Number.isSafeInteger(r.busiestMonth.month) && r.busiestMonth.month >= 1 && r.busiestMonth.month <= 12 && count(r.busiestMonth.n) ? { month: r.busiestMonth.month, n: r.busiestMonth.n } : null;
+  const latest = at(r.latest);
+  const longest = at(r.longest) && count(r.longest.n) ? r.longest : null;
+  const first = at(r.first);
+  return {
+    year: r.year,
+    tasks: count(r.tasks) || 0,
+    chats: count(r.chats) || 0,
+    days: count(r.days) || 0,
+    months,
+    busiestDay: day,
+    busiestMonth: month,
+    latest: latest ? { at: latest.at, title: text(latest.title), task: latest.task === true } : null,
+    longest: longest ? { at: longest.at, title: text(longest.title), n: longest.n, task: longest.task === true } : null,
+    first: first ? { at: first.at, title: text(first.title), task: first.task === true } : null,
+    buddies: top(r.buddies, 'id', true),
+    projects: top(r.projects, 'path', true),
+    models: top(r.models, 'id', false),
+  };
+}
+
+/**
+ * The stats part of a snapshot, checked: { state, at, buddies: Map, projects: Map, reports: Map
+ * year → report }, or null when the snapshot has none (an older logic page).
+ */
+function statsPart(raw) {
+  if (!isObj(raw)) return null;
+  const reports = new Map();
+  if (isObj(raw.reports)) {
+    for (const [y, r] of Object.entries(raw.reports)) {
+      const clean = /^\d{4}$/.test(y) ? cleanReport(r) : null;
+      if (clean && clean.year === Number(y)) reports.set(clean.year, clean);
+    }
+  }
+  return {
+    state: STATES.has(raw.state) ? raw.state : 'error',
+    at: time(raw.at) || 0,
+    buddies: counts(raw.buddies),
+    projects: counts(raw.projects),
+    reports,
+  };
+}
+
+/**
+ * What a team's desk has: { n (tasks done, null while not counted yet), since (ms of its first day,
+ * null when unknown), tier (deskTier) }, or null when nothing is known. A buddy's first day is the
+ * one in its id (buddyIdTime) when there is one, else the counted one; a project's, the day of its
+ * first task. `stats`: statsPart(); `kind`: 'buddy' (key: companion id) or 'project' (key: its path).
+ */
+function deskFacts(stats, kind, key) {
+  const row = stats ? (kind === 'buddy' ? stats.buddies : stats.projects).get(key) : null;
+  const n = row ? row.n : null;
+  const since = (kind === 'buddy' ? buddyIdTime(key) : null) || (row ? row.since : null);
+  if (n === null && since === null) return null;
+  return { n, since, tier: deskTier(n || 0) };
+}
+
+return { DESK_TIERS, DESK_THINGS, deskTier, buddyIdTime, daysIn, reportYear, cleanReport, statsPart, deskFacts };
+})();
+
+// ---- newcomers.js ----
+const { ARRIVAL_MS, WELCOME_MS, BOX_MS, CLAP_MS, HUNDRED_DAYS, timeOf, anniversaryOf, justMade, isArrival, isNewProject, hasBox, welcomeNames, claps, dayLine } = (function () {
+// New colleagues and their anniversaries (owner, 2026-12-11: 「新同事入职、入职纪念日」): a buddy just made
+// in Cindy walks in at the front door with a cardboard box, takes it to their desk and puts it down
+// while whoever is idle stands up and claps, and a banner welcomes them at the door for a day; a new
+// project's desk is carried in by two movers; on a buddy's 100th day, and every whole year, a cake
+// on their desk and a birthday hat. What "new" is comes from when a thing was really made, never
+// from when the office first saw it, so reinstalling the plugin or opening the office again does
+// not make anyone new: a buddy came when their desk says (history.js deskFacts: the time in their id,
+// else their first conversation), a project when its first task was opened. The rules live here,
+// pure, so they can be tested.
+
+
+
+/** Made this recently (ms) and showing up while the office is open: they walk (their desk is carried) in. */
+const ARRIVAL_MS = 10 * 60000;
+/** The welcome banner hangs this long after a buddy was made. */
+const WELCOME_MS = 24 * 3600000;
+/** The newcomer's box stays on their desk this long after they were made (then it is unpacked). */
+const BOX_MS = 2 * 3600000;
+/** How long the idle stand and clap for a new colleague. */
+const CLAP_MS = 1600;
+/** The 100th day (the first day counted as day 1, as the desks' "here N days" count them). */
+const HUNDRED_DAYS = 100;
+
+/** A time as ms: a number, or an ISO string; null when it is neither. */
+function timeOf(v) {
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? v : null;
+  if (typeof v !== 'string' || !v) return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) && t > 0 ? t : null;
+}
+
+/**
+ * The anniversary today, if any: { kind: 'days', n: 100 } on the 100th day (history.js daysIn: the
+ * day the desk says "here 100 days"), { kind: 'years', n } on each whole year (the same month and
+ * day; one made on 29 February has it on the 28th in other years); null on every other day, and
+ * when the day they came is unknown.
+ */
+function anniversaryOf(since, now) {
+  const days = daysIn(since, now);
+  if (days < 2) return null;
+  if (days === HUNDRED_DAYS) return { kind: 'days', n: HUNDRED_DAYS };
+  const a = new Date(since);
+  const b = new Date(now);
+  const years = b.getFullYear() - a.getFullYear();
+  if (years < 1 || b.getMonth() !== a.getMonth()) return null;
+  const leapDay = a.getMonth() === 1 && a.getDate() === 29;
+  const day = leapDay && new Date(b.getFullYear(), 1, 29).getMonth() !== 1 ? 28 : a.getDate();
+  return b.getDate() === day ? { kind: 'years', n: years } : null;
+}
+
+/** Made within ARRIVAL_MS before `now`. */
+function justMade(since, now) {
+  return Number.isFinite(since) && since > 0 && since <= now && now - since <= ARRIVAL_MS;
+}
+
+/** A buddy who walks in now, box in hand (when they show up while the office is open). */
+function isArrival(e, now) {
+  return Boolean(e && e.kind === 'companion' && justMade(e.since, now));
+}
+
+/** A project whose desk is carried in now (when it shows up while the office is open): its first task was opened a few minutes ago. */
+function isNewProject(team, now) {
+  return Boolean(team && team.kind === 'project' && justMade(team.since, now));
+}
+
+/** A newcomer's box is still on their desk (made less than BOX_MS ago). */
+function hasBox(e, now) {
+  return Boolean(e && e.kind === 'companion' && Number.isFinite(e.since) && e.since <= now && now - e.since < BOX_MS);
+}
+
+/** The buddies welcomed at the door now (made within WELCOME_MS), the newest first, at most two names. */
+function welcomeNames(entities, now) {
+  const out = [];
+  for (const e of entities || []) {
+    if (e && e.kind === 'companion' && Number.isFinite(e.since) && e.since <= now && now - e.since < WELCOME_MS) out.push(e);
+  }
+  return out.sort((p, q) => q.since - p.since).slice(0, 2).map((e) => e.name);
+}
+
+/**
+ * Who stands up and claps for a new colleague: anyone idle (on a break, or done and sitting about);
+ * not those working, waiting for the owner, stuck on an error, or away.
+ */
+function claps(e) {
+  return Boolean(e && (e.status === 'idle' || e.status === 'done'));
+}
+
+/** What is said of a buddy's day (`t`: the page's words): their 100th day or an anniversary, or that they came today; '' otherwise. */
+function dayLine(e, now, t) {
+  if (!e || e.kind !== 'companion') return '';
+  const a = anniversaryOf(e.since, now);
+  if (a) return a.kind === 'days' ? t('anniv_days', { name: e.name, n: a.n }) : t(a.n === 1 ? 'anniv_year' : 'anniv_years', { name: e.name, n: a.n });
+  return daysIn(e.since, now) === 1 ? t('joined_today', { name: e.name }) : '';
+}
+
+return { ARRIVAL_MS, WELCOME_MS, BOX_MS, CLAP_MS, HUNDRED_DAYS, timeOf, anniversaryOf, justMade, isArrival, isNewProject, hasBox, welcomeNames, claps, dayLine };
+})();
+
 // ---- model.js ----
-const { STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
+const { NAME_MAX, STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
 // Snapshot → office model. A snapshot is what the logic page (or the demo generator) sends:
 // raw host fields with light pre-processing. The model groups characters into teams (companion
 // rooms, project teams, conversations, other computers), normalizes status, and counts the
@@ -1598,6 +2450,11 @@ const { STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normali
 
 
 
+
+
+
+/** A buddy's name is cut to this many characters (titles are cut to 120). */
+const NAME_MAX = 60;
 
 const STATUSES = ['awaiting', 'error', 'running', 'done', 'idle', 'offline'];
 
@@ -1627,6 +2484,14 @@ const SESSION_PHASE_TO_STATUS = {
 function companionOfWorkspace(path) {
   const m = typeof path === 'string' && path.match(/[\\/]bots[\\/]([^\\/]+)[\\/]workspace[\\/]?$/);
   return m ? m[1] : null;
+}
+
+/**
+ * When someone at work last showed a sign of life (ms, from the logic page: sessions.js lastMotion),
+ * or 0 when not known: anything but a plain positive number is not known.
+ */
+function signOfLife(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
 }
 
 /** Companion status → visual status + unread flag. */
@@ -1707,7 +2572,9 @@ function byUrgency(a, b) {
 }
 
 /**
- * Build the model. Returns { teams, entities (Map), counts, hiddenTeams, staleTeams, problems }.
+ * Build the model. Returns { teams, entities (Map), counts, hiddenTeams, staleTeams, problems, stats }
+ * (stats: the snapshot's counts over Cindy's history, history.js statsPart, or null; a buddy's or
+ * project's team carries what its desk has earned as `desk`, history.js deskFacts).
  * Quiet project tasks are entities with `quiet: true`: they get a desk but no person.
  * Team kinds: 'companion' | 'project' | 'standalone' | 'remote'.
  */
@@ -1736,13 +2603,15 @@ function buildModel(snapshot, options = {}) {
     const { status, unread } = normalizeCompanionStatus(c);
     const act = c.activity || {};
     const teamId = `companion:${c.id}`;
-    addTeam({ id: teamId, kind: 'companion', title: c.name || '?', companionId: c.id, seed: hashStr(c.id) });
+    // Names are cut like titles: the canvas measures them several times a frame.
+    const name = truncateText(c.name || '?', NAME_MAX);
+    addTeam({ id: teamId, kind: 'companion', title: name, companionId: c.id, seed: hashStr(c.id) });
     const e = {
       id: `companion:${c.id}`,
       kind: 'companion',
       teamId,
-      name: c.name || '?',
-      title: c.name || '?',
+      name,
+      title: name,
       description: c.description || '',
       status,
       unread,
@@ -1752,6 +2621,7 @@ function buildModel(snapshot, options = {}) {
       errorText: status === 'error' && typeof act.summary === 'string' ? act.summary : '',
       startedAt: act.startedAt || 0,
       lastActivityAt: act.lastActivityAt || c.lastReplyAt || 0,
+      quietSince: status === 'running' ? signOfLife(c.quietSince) : 0, // perhaps stuck (cues.js)
       interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8) : [],
       // The same requests as Cindy lists them (with what each asks, when read), for answering them
       // from the side panel (answers.js); `interactions` above may be an IM chat's instead.
@@ -1763,6 +2633,9 @@ function buildModel(snapshot, options = {}) {
       open: { kind: 'companion', companionId: c.id },
       seed: hashStr(c.id),
       parentId: null,
+      // When they came (newcomers.js), as their desk counts it (history.js deskFacts, below): the
+      // time in their id, else their first conversation; null while that is not known.
+      since: null,
     };
     entities.set(e.id, e);
     teamById.get(teamId).members.push(e.id);
@@ -1801,6 +2674,7 @@ function buildModel(snapshot, options = {}) {
         summary: '',
         startedAt: d.startedAt || 0,
         lastActivityAt: t.lastActivityAt || 0,
+        quietSince: status === 'running' ? signOfLife(t.quietSince) : 0,
         archived: Boolean(t.archived),
         agentKind: t.agentKind || '',
         interactions: status === 'awaiting' && (d.question || d.waitingKind) ? [{ ref: null, kind: d.waitingKind || 'question', title: d.question || null }] : [],
@@ -1856,7 +2730,8 @@ function buildModel(snapshot, options = {}) {
   // Alphabetical, so the floor plan stays put; projects where nobody is around come last.
   projectTeams.sort((a, b) => (a.p.name || baseName(a.p.path)).localeCompare(b.p.name || baseName(b.p.path)));
   for (const { p, visible, quiet } of projectTeams) {
-    const team = addTeam({ id: `project:${p.path}`, kind: 'project', title: p.name || baseName(p.path), path: p.path, seed: hashStr(p.path), quietOnly: !visible.length });
+    // since: when its first task was opened, when the logic page knows (newcomers.js: a new project's desk is carried in).
+    const team = addTeam({ id: `project:${p.path}`, kind: 'project', title: p.name || baseName(p.path), path: p.path, seed: hashStr(p.path), quietOnly: !visible.length, since: timeOf(p.since) });
     const all = visible.concat(quiet); // people first, then the most recently used empty desks
     const kept = all.slice(0, opts.maxDesksPerTeam);
     team.overflow = all.length - kept.length;
@@ -1887,6 +2762,7 @@ function buildModel(snapshot, options = {}) {
       summary: s.summary || '',
       startedAt: s.startedAt || 0,
       lastActivityAt: s.lastActivityAt || 0,
+      quietSince: status === 'running' ? signOfLife(s.quietSince) : 0,
       archived: Boolean(s.archived),
       agentKind: s.agentKind || '',
       interactions: Array.isArray(s.interactions) ? s.interactions : [],
@@ -1913,7 +2789,7 @@ function buildModel(snapshot, options = {}) {
     if (buddy) {
       // A buddy chatting in an IM group is still that buddy: list the chat on them instead of
       // drawing a second person in their room.
-      buddy.sideChats.push({ id: e.id, title: e.title, status, lastActivityAt: e.lastActivityAt, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit });
+      buddy.sideChats.push({ id: e.id, title: e.title, status, lastActivityAt: e.lastActivityAt, quietSince: e.quietSince, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit });
       continue;
     }
     if (s.companionId && teamById.has(`companion:${s.companionId}`)) {
@@ -1956,6 +2832,7 @@ function buildModel(snapshot, options = {}) {
     } else if (top.status === 'running' && c.status === 'idle') {
       c.status = 'running';
       c.via = top.title;
+      c.quietSince = top.quietSince || 0; // busy in that chat: its sign of life
     }
   }
 
@@ -1987,12 +2864,26 @@ function buildModel(snapshot, options = {}) {
     entities.set(w.id, w);
   }
 
-  // Order: companion rooms first, then project teams, conversations, other computers, and last
-  // the projects where nobody is around (only empty desks), so the first screen shows the work.
+  // Order: companion rooms first, then project teams (the ones where nobody is around, only empty
+  // desks, after the others), conversations, other computers. Only the first order the office
+  // lays out, or the one after "back to automatic order": from then on it is kept as it is and
+  // newcomers join at the end (arrange.js keepOrder), so a project going quiet no longer drops
+  // below the conversations (owner, 2026-12-11: 「其他项目固定后……顺序不能变了」).
   const order = { companion: 0, project: 1, standalone: 2, remote: 3 };
-  const rank = (t) => (t.quietOnly ? 4 : order[t.kind]);
+  const rank = (t) => (t.kind === 'project' && t.quietOnly ? 1.5 : order[t.kind]);
   teams.sort((a, b) => rank(a) - rank(b));
   const shown = teams.filter((t) => t.kind === 'companion' || t.members.length);
+
+  // What each buddy's and project's desk has earned (history.js): the counts come with the snapshot.
+  const stats = statsPart(snap.stats);
+  for (const t of teams) {
+    if (t.kind === 'companion') t.desk = deskFacts(stats, 'buddy', t.companionId);
+    else if (t.kind === 'project') t.desk = deskFacts(stats, 'project', t.path);
+    // When a buddy came, and when a project's first task was opened (newcomers.js), the same as the
+    // desk's "here N days" counts from; a project new since the last count has the logic page's.
+    if (t.kind === 'companion' && entities.has(t.id)) entities.get(t.id).since = t.desk ? t.desk.since : null;
+    else if (t.kind === 'project' && t.desk && t.desk.since) t.since = t.desk.since;
+  }
 
   // Whose custom look each person wears (owner, 2026-12-10: "换的是整个项目或区域，以后来的新任务也用这一身；
   // 凳子上的专家跟着他帮的项目走").
@@ -2024,7 +2915,7 @@ function buildModel(snapshot, options = {}) {
   }
   // Whether the side panel may answer a buddy's requests (the logic page says this Cindy takes them).
   const canAnswer = comp.answer === true;
-  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now, canAnswer };
+  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now, canAnswer, stats };
 }
 
 const normTitle = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -2089,7 +2980,7 @@ function attentionList(model) {
   return [...model.entities.values()].filter((e) => needsOwner(e, model.entities)).sort(byUrgency);
 }
 
-return { STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList };
+return { NAME_MAX, STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList };
 })();
 
 // ---- palette.js ----
@@ -2319,7 +3210,7 @@ return { THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, 
 })();
 
 // ---- sprites.js ----
-const { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintPaper, paintCat, bufferToCanvas, SpriteCache } = (function () {
+const { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, PARTY_HAT_COUNT, BIRTHDAY_HAT, paintPartyHat, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, paintStuckIcon, LEISURE, paintLeisureIcon, paintPaper, paintBox, paintCake, paintCat, paintTeaBag, paintCatBowl, bufferToCanvas, SPRITE_CACHE_MAX, SpriteCache } = (function () {
 // Code-drawn pixel sprites. Everything is painted into a PixelBuffer (plain RGBA array, testable
 // without a canvas), outlined, and only then copied to an offscreen canvas in the browser.
 // No image files are loaded.
@@ -2709,6 +3600,44 @@ function stretchArms(b, full, dy, sleeve, skin) {
   }
 }
 
+// New Year party hats (owner, 2026-12-11: 「大家戴上派对帽（31 日傍晚起戴到 1 月 1 日）」): a striped cone
+// with a pompom, in one of four colourings (by the person), as tall as the December hat (rows 2–8
+// standing) so the markers over heads sit where they do then.
+const PARTY_HATS = [
+  ['#4f7cc4', '#f2c14e', '#fbf8f2'],
+  ['#e8577a', '#fbf8f2', '#f2c14e'],
+  ['#3fae5c', '#f2c14e', '#ff6b6b'],
+  ['#8b6cc0', '#7fdcff', '#ffd447'],
+];
+const PARTY_HAT_COUNT = PARTY_HATS.length;
+// A buddy's 100th day or anniversary (newcomers.js): the same cone in gold with red stripes, unlike
+// any of the party colourings, so the one whose day it is stands out on New Year's Eve too.
+const BIRTHDAY_HAT = 'b';
+const BIRTHDAY_COLOURS = ['#f2b736', '#e8483f', '#ffffff'];
+
+function partyHat(b, dy, variant, grey) {
+  const [C, S, P] = grey ? ['#9a9894', '#c4c2bd', '#d6d4cf'] : variant === BIRTHDAY_HAT ? BIRTHDAY_COLOURS : PARTY_HATS[((variant % PARTY_HATS.length) + PARTY_HATS.length) % PARTY_HATS.length];
+  const hi = tint(C, 0.3);
+  // The cone from its tip (row 2 + dy) to its brim (row 6 + dy), a stripe across its middle.
+  b.rect(11, 2 + dy, 2, 1, C);
+  b.rect(10, 3 + dy, 4, 1, S);
+  b.rect(10, 4 + dy, 4, 1, C);
+  b.rect(9, 5 + dy, 6, 1, C);
+  b.rect(8, 6 + dy, 8, 1, S);
+  b.px(10, 4 + dy, hi);
+  b.px(9, 5 + dy, hi);
+  // The pompom on the tip.
+  b.rect(11, dy, 2, 2, P);
+  b.px(11, dy, '#ffffff');
+}
+
+/** The party hat alone, where a standing code-drawn person wears it (pompom on row 2, brim on row 8): for custom looks (render.js). */
+function paintPartyHat(variant, grey) {
+  const b = new PixelBuffer(CHAR_W, CHAR_H);
+  partyHat(b, 2, variant, grey);
+  return b;
+}
+
 /**
  * The December hat alone, where a standing code-drawn person wears it (tip on row 2, brim on rows
  * 7–8 across columns 6–17): for people not painted here (custom looks, render.js), who get the very
@@ -2795,14 +3724,16 @@ function greyPixels(buf, theme) {
  * Paint a character. pose: 'stand' | 'walk' | 'sitBack' | 'sitFront' | 'sitSide' | 'reach' |
  * 'stretch' | 'nap' | 'chat', and for the office's little scenes (cues.js): 'wave' (standing, a hand
  * up waving at you; frames swing it), 'sitBackStretch' / 'sitFrontStretch' (arms up at the desk when
- * work is done; frames 1–2 all the way) and 'sitBackScratch' / 'sitFrontScratch' (a hand scratching
- * the head when it failed). facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
+ * work is done; frames 1–2 all the way), 'sitBackScratch' / 'sitFrontScratch' (a hand scratching
+ * the head when it failed) and 'clap' (standing, facing you, clapping for a new colleague; odd
+ * frames hands together). facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
  */
 function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
   if (facing === 'right') {
     return paintCharacter(look, pose, 'left', frame, opts).flipX();
   }
-  if (opts.hat && (look.style === 'cap' || look.accessory === 'visor')) {
+  const party = opts.party != null && opts.party !== false; // a New Year party hat instead of December's
+  if ((opts.hat || party) && (look.style === 'cap' || look.accessory === 'visor')) {
     look = { ...look, style: look.style === 'cap' ? 'short' : look.style, accessory: look.accessory === 'visor' ? 'none' : look.accessory };
   }
   const b = new PixelBuffer(CHAR_W, CHAR_H);
@@ -2888,7 +3819,8 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(8, 21 + dy, 2, 3, T);
     }
     if (opts.scarf) newYearScarf(b, dy, 'left', opts.greyScarf);
-    if (opts.hat) santaHat(b, dy + 1, 'left', opts.greyHat);
+    if (party) partyHat(b, dy + 2, opts.party, opts.greyHat);
+    else if (opts.hat) santaHat(b, dy + 1, 'left', opts.greyHat);
   } else if (facing === 'up') {
     // ── Back view ──
     if (!seatedBack) {
@@ -2960,7 +3892,8 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(15, 11 + dy, 2, 2, body);
       b.rect(13 + k, 9 + dy + k, 2, 2, S);
     }
-    if (opts.hat) santaHat(b, dy + 1, 'up', opts.greyHat);
+    if (party) partyHat(b, dy + 2, opts.party, opts.greyHat);
+    else if (opts.hat) santaHat(b, dy + 1, 'up', opts.greyHat);
   } else {
     // ── Front view ──
     if (pose === 'sitSofa') {
@@ -3019,6 +3952,24 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(6, 19 + dy, 1, 6, bodyHi);
       b.rect(5, 25 + dy, 2, 2, S);
       b.rect(17, 15 + dy, 2, 5, body);
+    } else if (pose === 'clap') {
+      // Clapping for a new colleague (newcomers.js): elbows in, forearms up in front of the chest,
+      // the hands apart on even frames and together on odd ones.
+      b.rect(5, 19 + dy, 2, 4, body);
+      b.rect(17, 19 + dy, 2, 4, body);
+      b.rect(6, 19 + dy, 1, 4, bodyHi);
+      if (f & 1) {
+        b.rect(6, 22 + dy, 4, 2, body);
+        b.rect(14, 22 + dy, 4, 2, body);
+        b.rect(10, 20 + dy, 2, 3, S);
+        b.rect(12, 20 + dy, 2, 3, S);
+        b.px(12, 20 + dy, shade(S, 0.12)); // where the palms meet
+      } else {
+        b.rect(6, 22 + dy, 3, 2, body);
+        b.rect(15, 22 + dy, 3, 2, body);
+        b.rect(8, 20 + dy, 2, 3, S);
+        b.rect(14, 20 + dy, 2, 3, S);
+      }
     } else if (pose === 'sitSofa') {
       // Hands on the knees; when chatting, one hand comes up now and then.
       const talk = opts.gesture && f >= 2;
@@ -3076,7 +4027,8 @@ function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(16, 11 + dy, 2, 3, body);
       b.rect(15 + k, 9 + dy - k, 2, 2, S);
     }
-    if (opts.hat) santaHat(b, dy + 1, 'down', opts.greyHat);
+    if (party) partyHat(b, dy + 2, opts.party, opts.greyHat);
+    else if (opts.hat) santaHat(b, dy + 1, 'down', opts.greyHat);
   }
   return b;
 }
@@ -3167,6 +4119,12 @@ function paintStatusIcon(kind, theme) {
   if (kind === 'awaiting') {
     const b = badge(st.awaiting, theme.night ? theme.outline : '#7a4e00');
     glyph(b, '?', 5, 2, ink.awaiting);
+    return sticker(b, edge);
+  }
+  if (kind === 'ack') {
+    // Got it (the owner just answered them): the "?" bubble's shape in Cindy's blue, with a "!".
+    const b = badge(st.running, theme.night ? theme.outline : '#1d3f7a');
+    glyph(b, '!', 5, 2, ink.running);
     return sticker(b, edge);
   }
   if (kind === 'error') {
@@ -3303,6 +4261,52 @@ function paintPhaseIcon(phase, theme) {
   return b;
 }
 
+/**
+ * Perhaps stuck (cues.js STUCK_AFTER_MS): an hourglass in the work icons' style, turning over and
+ * over. Frames 0–2 upright, the sand running from the top bulb to the bottom; 3 on its side, being
+ * turned. Wooden caps, a light glass, tan sand (not the waiting amber).
+ */
+function paintStuckIcon(frame, theme) {
+  const f = ((frame | 0) % 4 + 4) % 4;
+  const b = new PixelBuffer(16, 16);
+  const ink = theme.night ? '#e9e6f0' : '#4a4852';
+  const cap = theme.night ? '#b78452' : '#8f5f37';
+  const glass = theme.night ? '#cfdbe6' : '#eaf2f8';
+  const sand = '#c9a26b';
+  const R = (x, y, w, h, c) => b.rect(x, y, w, h, c);
+  // The glass: two bulbs and the neck, each row's span (x0, x1) from the top bulb down.
+  const rows = [[4, 11], [4, 11], [5, 10], [6, 9], [7, 8], [7, 8], [6, 9], [5, 10], [4, 11], [4, 11]];
+  rows.forEach(([x0, x1], i) => R(x0, 3 + i, x1 - x0 + 1, 1, glass));
+  // Sand: the top bulb empties as the bottom one fills (rows from the top: 3–6 top, 9–12 bottom).
+  const top = [4, 2, 1, 1][f];
+  const bottom = [1, 2, 4, 4][f];
+  for (let i = 0; i < top; i++) {
+    const [x0, x1] = rows[3 - i];
+    R(x0, 6 - i, x1 - x0 + 1, 1, sand);
+  }
+  for (let i = 0; i < bottom; i++) {
+    const [x0, x1] = rows[9 - i];
+    R(x0, 12 - i, x1 - x0 + 1, 1, sand);
+  }
+  if (f < 2) R(7, 7, 1, 2, sand); // the stream through the neck
+  R(2, 1, 12, 2, cap);
+  R(2, 13, 12, 2, cap);
+  R(3, 1, 10, 1, tint(cap, 0.3));
+  R(3, 3, 1, 10, ink); // the posts either side
+  R(12, 3, 1, 10, ink);
+  b.outline(theme.outline);
+  if (f < 3) return b;
+  // On its side, half way through being turned over.
+  const side = new PixelBuffer(16, 16);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const i = (y * 16 + x) * 4;
+    if (!b.data[i + 3]) continue;
+    const j = (x * 16 + (15 - y)) * 4;
+    for (let k = 0; k < 4; k++) side.data[j + k] = b.data[i + k];
+  }
+  return side;
+}
+
 // ── Leisure icons (what someone in the lounge is doing) ──────────────────────────────────────
 
 /**
@@ -3310,7 +4314,9 @@ function paintPhaseIcon(phase, theme) {
  * one or two accent colours). Each has its own silhouette, and none uses a status colour's shape:
  * no amber bubble, no red diamond, no green check.
  */
-const LEISURE = ['coffee', 'tea', 'fire', 'books', 'arcade', 'music', 'fish', 'snack', 'chat', 'daydream', 'cat', 'foosball', 'chess', 'nap', 'guitar'];
+// What people do on a break, each with its icon (paintLeisureIcon also draws 'smile', the face now and
+// then over a cup of milk tea, which is not something anyone does on its own).
+const LEISURE = ['coffee', 'tea', 'fire', 'books', 'arcade', 'music', 'fish', 'snack', 'chat', 'daydream', 'cat', 'foosball', 'chess', 'nap', 'guitar', 'milktea'];
 
 function paintLeisureIcon(activity, theme) {
   const b = new PixelBuffer(16, 16);
@@ -3431,6 +4437,24 @@ function paintLeisureIcon(activity, theme) {
       R(3, 4, 3, 3, ink); R(7, 7, 3, 3, paper); R(11, 10, 3, 3, ink);
       break;
     }
+    case 'milktea': { // afternoon tea (routines.js): a cup of milk tea with pearls, a domed lid and a straw
+      const tea = night ? '#b39a7a' : '#d9bf98';
+      R(10, 0, 1, 2, soft); R(9, 2, 1, 2, soft); // the straw
+      R(5, 3, 6, 1, paper); R(4, 4, 8, 1, paper); // the lid
+      R(3, 5, 10, 1, shade(paper, 0.12));
+      R(4, 6, 8, 3, tea); R(4, 9, 8, 2, tea); R(5, 11, 6, 3, tea); R(5, 14, 6, 1, shade(tea, 0.2));
+      R(4, 6, 1, 5, tint(tea, 0.35)); // the light on the cup
+      P(6, 12, ink); P(8, 13, ink); P(9, 11, ink); P(7, 10, ink); P(10, 12, ink); // pearls
+      break;
+    }
+    case 'smile': { // a happy face, warm (not the white one miles away), eyes shut, a big smile: a sip of milk tea
+      disc(8, 8, 6.4, night ? '#c9b79a' : '#f7e4c6');
+      P(4, 7, ink); P(5, 6, ink); P(6, 7, ink); P(9, 7, ink); P(10, 6, ink); P(11, 7, ink);
+      P(4, 10, ink); P(5, 11, ink); R(6, 12, 4, 1, ink); P(10, 11, ink); P(11, 10, ink);
+      R(6, 11, 4, 1, rose);
+      P(3, 9, rose); P(12, 9, rose);
+      break;
+    }
     case 'nap': { // Zz
       const z = night ? '#8484a6' : '#8f8fb3';
       R(2, 7, 7, 2, z); R(6, 9, 2, 1, z); R(5, 10, 2, 1, z); R(4, 11, 2, 1, z); R(3, 12, 2, 1, z); R(2, 13, 7, 2, z);
@@ -3462,6 +4486,17 @@ function paintPaper(kind, theme) {
   b.rect(7, 2, 1, 7, paper);
   b.px(6, 1, shade(paper, 0.18)); // the turned-down corner
   b.px(7, 2, shade(paper, 0.1));
+  if (kind === 'note') {
+    // The owner's note to someone they answered (behavior.js ownerVisit): a small yellow sticky.
+    const n = new PixelBuffer(9, 9);
+    const yel = theme.night ? '#e3c95a' : '#f6dc6b';
+    n.rect(1, 1, 7, 7, yel);
+    n.rect(1, 1, 7, 1, shade(yel, 0.12)); // the sticky strip
+    n.px(7, 7, shade(yel, 0.22)); // a lifted corner
+    n.rect(2, 3, 4, 1, '#8a7a3a');
+    n.rect(2, 5, 3, 1, '#8a7a3a');
+    return n.outline(theme.outline);
+  }
   if (kind === 'result') {
     for (const [x, y] of [[2, 5], [3, 6], [4, 5], [5, 4], [6, 3]]) b.px(x, y, '#3f9a5c');
     b.px(3, 7, '#3f9a5c');
@@ -3470,6 +4505,61 @@ function paintPaper(kind, theme) {
     b.rect(2, 5, 5, 1, '#98a2b3');
     b.rect(2, 7, 4, 1, '#98a2b3');
   }
+  return b.outline(theme.outline);
+}
+
+/**
+ * A newcomer's cardboard box (newcomers.js), carried in and left on their desk: brown, its flaps
+ * taped shut, a plant poking out of it. 13×12.
+ */
+function paintBox(theme) {
+  const b = new PixelBuffer(13, 12);
+  const card = theme.night ? '#b98a57' : '#d2a26a';
+  const dark = shade(card, 0.2);
+  const tape = theme.night ? '#d9cfb8' : '#efe6cf';
+  // The plant's leaves over the top edge.
+  b.rect(8, 0, 2, 1, '#4f9a55');
+  b.rect(7, 1, 4, 1, '#62b067');
+  b.px(9, 2, '#3f7f45');
+  // The box: front and top, a strip of tape down the middle of the lid and the front.
+  b.rect(1, 3, 11, 2, tint(card, 0.12));
+  b.rect(1, 5, 11, 6, card);
+  b.rect(1, 5, 11, 1, dark);
+  b.rect(11, 5, 1, 6, dark);
+  b.rect(6, 3, 1, 2, tape);
+  b.rect(6, 5, 1, 3, tape);
+  b.rect(3, 8, 3, 1, dark); // a handle slot
+  return b.outline(theme.outline);
+}
+
+/**
+ * A buddy's 100th day or anniversary cake (newcomers.js): two layers with icing, a candle on top;
+ * its flame flickers by frame (frame 0 is the still one, for reduced motion). 11×13.
+ */
+function paintCake(theme, frame = 0) {
+  const b = new PixelBuffer(11, 13);
+  const sponge = '#f6d29b';
+  const icing = '#fbf3f6';
+  const berry = '#e8483f';
+  // The flame and the candle.
+  const lean = frame & 1;
+  b.rect(5 + lean, 0, 1, 1, '#ffe27a');
+  b.rect(5, 1, 1, 2, '#ffb43d');
+  b.px(5, 2, '#ff7a2f');
+  b.rect(5, 3, 1, 3, '#7fb7f0');
+  b.px(5, 4, '#ffffff');
+  // The top layer, with icing dripping over its edge and a berry either side of the candle.
+  b.rect(2, 6, 7, 1, icing);
+  b.rect(2, 7, 7, 2, sponge);
+  b.px(3, 7, icing);
+  b.px(7, 7, icing);
+  b.px(3, 6, berry);
+  b.px(7, 6, berry);
+  // The bottom layer, wider, and the plate.
+  b.rect(1, 9, 9, 1, icing);
+  b.rect(1, 10, 9, 1, sponge);
+  b.px(4, 10, '#e9b26f');
+  b.rect(0, 11, 11, 1, theme.night ? '#c9ccd2' : '#e7e9ee');
   return b.outline(theme.outline);
 }
 
@@ -3568,14 +4658,78 @@ const CAT_FRAMES = {
     '...ffffffffff.....',
     '..................',
   ],
+  // Rolled on its back (petted, behavior.js petCat): the head on its side on the left, the white
+  // belly up, four paws in the air (frame 1: a kick), the striped back and the tail on the floor.
+  belly0: [
+    '..................',
+    '..................',
+    '..................',
+    '.......ww.....ww..',
+    '.f...f..ff...ff...',
+    '.pf.fp...ff.ff....',
+    '.fffffwwwwwwwwf...',
+    'feffefwwwwwwwwwf..',
+    'fwwnwfffffffffff..',
+    '.wwwffsfsfsfsfsff.',
+    '....fffffffffffff.',
+    '................ff',
+    '..................',
+  ],
+  belly1: [
+    '..................',
+    '..................',
+    '..............ww..',
+    '.......ww.....ff..',
+    '.f...f..ff...ff...',
+    '.pf.fp...ff.ff....',
+    '.fffffwwwwwwwwf...',
+    'feffefwwwwwwwwwf..',
+    'fwwnwfffffffffff..',
+    '.wwwffsfsfsfsfsfff',
+    '....ffffffffffff.f',
+    '..................',
+    '..................',
+  ],
+  // Eating at its bowl (behavior.js feedCat): standing, the head down in the bowl on its left
+  // (frame 1: a bite, the head a little lower), the tail up.
+  eat0: [
+    '................f.',
+    '...............f..',
+    '...............f..',
+    '..............f...',
+    '.....sfsfsfs.ff...',
+    '.f...ffsfsfsfff...',
+    '.pf.fpffffffffw...',
+    '.ffffffffffffw....',
+    'feffefff..ff.ff...',
+    'fwwnwff...ff.ff...',
+    '.www.ff...ff.ff...',
+    '.....ww...ww.ww...',
+    '..................',
+  ],
+  eat1: [
+    '................f.',
+    '...............f..',
+    '...............f..',
+    '..............f...',
+    '.....sfsfsfs.ff...',
+    '.....ffsfsfsfff...',
+    '.f...fffffffffw...',
+    '.pf.fpfffffffw....',
+    '.fffffff..ff.ff...',
+    'feffeff...ff.ff...',
+    'fwwnwff...ff.ff...',
+    '.www.ww...ww.ww...',
+    '..................',
+  ],
 };
 
 /**
- * The cat: pose 'walk' | 'sit' | 'sleep', facing 'left' | 'right', frame 0/1, opts { scarf, happy };
+ * The cat: pose 'walk' | 'sit' | 'sleep' | 'belly' | 'eat', facing 'left' | 'right', frame 0/1, opts { scarf, happy };
  * scarf: true for the December one, 'spring' for the Spring Festival one.
  */
 function paintCat(pose, facing, frame, theme, opts = {}) {
-  const art = CAT_FRAMES[(pose === 'walk' ? 'walk' : pose === 'sleep' ? 'sleep' : 'sit') + (frame & 1)];
+  const art = CAT_FRAMES[(CAT_FRAMES[pose + '0'] ? pose : 'sit') + (frame & 1)];
   const night = theme.night;
   const C = {
     f: night ? '#d8924f' : '#e8a35a',
@@ -3596,10 +4750,67 @@ function paintCat(pose, facing, frame, theme, opts = {}) {
     const end = spring ? '#f2c14e' : '#fbf8f2';
     if (pose === 'walk') { b.rect(1, 6, 5, 2, red); b.rect(3, 8, 2, 2, red); b.px(4, 9, end); }
     else if (pose === 'sit') { b.rect(4, 6, 6, 2, red); b.rect(8, 8, 2, 2, red); b.px(8, 9, end); }
+    else if (pose === 'eat') { b.rect(5, 5, 2, 4, red); b.rect(7, 8, 1, 2, red); b.px(7, 9, end); }
+    else if (pose === 'belly') { b.rect(5, 6, 2, 4, red); b.px(4, 9, red); b.px(4, 10, end); }
     else { b.rect(2, 9, 4, 2, red); b.px(5, 10, end); }
   }
   b.outline(theme.outline);
   return facing === 'right' ? b.flipX() : b;
+}
+
+/**
+ * The bag of milk tea the courier brings at three (routines.js), 12×13 with its outline: a kraft paper
+ * bag, two cups standing in it (domed lids, straws) and a plain label.
+ */
+function paintTeaBag(theme) {
+  const night = theme.night;
+  const kraft = night ? '#a8865a' : '#caa16b';
+  const lid = night ? '#d8d4cb' : '#fbfaf6';
+  const tea = night ? '#b39a7a' : '#d9bf98';
+  const straw = night ? '#8e8b98' : '#9a96a3';
+  const b = new PixelBuffer(12, 13);
+  b.rect(4, 1, 1, 2, straw);
+  b.rect(8, 1, 1, 2, straw);
+  b.rect(3, 3, 3, 1, lid);
+  b.rect(7, 3, 3, 1, lid);
+  b.rect(3, 4, 6, 1, tea);
+  b.px(9, 4, tea);
+  b.rect(2, 5, 8, 1, tint(kraft, 0.2)); // the bag's top, folded over
+  b.rect(2, 6, 8, 6, kraft);
+  b.rect(2, 6, 8, 1, shade(kraft, 0.18));
+  b.rect(4, 8, 4, 2, lid); // a plain label
+  b.rect(9, 7, 1, 5, shade(kraft, 0.12));
+  return b.outline(theme.outline);
+}
+
+/**
+ * The cat's bowl in the lounge (behavior.js feedCat), 12×8 with its outline: a red pet bowl seen a
+ * little from above, empty (its dark inside showing) or heaped with brown kibble.
+ */
+function paintCatBowl(full, theme) {
+  const night = theme.night;
+  const red = night ? '#c0585e' : '#de6a6f';
+  const light = night ? '#d8797e' : '#f29498';
+  const dark = night ? '#8f3c41' : '#b34a50';
+  const inside = night ? '#4a3032' : '#6e4245';
+  const kib = night ? '#9a6234' : '#b5743c';
+  const kibLight = night ? '#c08a52' : '#dca066';
+  const b = new PixelBuffer(12, 8);
+  b.rect(3, 2, 6, 1, red); // the back of the rim
+  b.rect(2, 3, 8, 1, inside);
+  b.px(1, 3, red);
+  b.px(10, 3, red);
+  b.rect(1, 4, 10, 1, light); // the front of the rim
+  b.rect(1, 5, 10, 1, red);
+  b.rect(2, 6, 8, 1, dark); // its foot
+  if (full) {
+    b.rect(5, 1, 2, 1, kib);
+    b.rect(3, 2, 6, 1, kib);
+    b.rect(2, 3, 8, 1, kib);
+    for (const [x, y] of [[5, 1], [4, 2], [7, 2], [3, 3], [6, 3], [9, 3]]) b.px(x, y, kibLight);
+  }
+  b.outline(theme.outline);
+  return b;
 }
 
 // ── Canvas conversion + cache (browser only) ──────────────────────────────────────────────
@@ -3613,12 +4824,19 @@ function bufferToCanvas(buf) {
   return c;
 }
 
+const SPRITE_CACHE_MAX = 4000;
+
 class SpriteCache {
-  constructor() {
+  constructor(max = SPRITE_CACHE_MAX) {
     this.map = new Map();
+    this.max = max;
   }
   clear() {
     this.map.clear();
+  }
+  /** Within its size: the oldest entries go first, as many as it takes. */
+  _trim() {
+    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value);
   }
   get(key, make) {
     let c = this.map.get(key);
@@ -3626,13 +4844,26 @@ class SpriteCache {
       const buf = make();
       c = buf ? bufferToCanvas(buf) : null;
       this.map.set(key, c);
-      if (this.map.size > 4000) this.map.delete(this.map.keys().next().value);
+      this._trim();
     }
     return c;
   }
+  /**
+   * Any value under a key (a canvas together with what was painted on it), made once and kept within
+   * the same size limit as the canvases (a page left open for days keeps meeting new desks).
+   */
+  entry(key, make) {
+    let e = this.map.get(key);
+    if (e === undefined) {
+      e = make();
+      this.map.set(key, e);
+      this._trim();
+    }
+    return e;
+  }
 }
 
-return { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, LEISURE, paintLeisureIcon, paintPaper, paintCat, bufferToCanvas, SpriteCache };
+return { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, PARTY_HAT_COUNT, BIRTHDAY_HAT, paintPartyHat, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, paintStuckIcon, LEISURE, paintLeisureIcon, paintPaper, paintBox, paintCake, paintCat, paintTeaBag, paintCatBowl, bufferToCanvas, SPRITE_CACHE_MAX, SpriteCache };
 })();
 
 // ---- custom.js ----
@@ -4785,18 +6016,23 @@ function sessionGone(s) {
 /**
  * Candidate registered-project roots from session rows (verified later with projectTasks). Only
  * sessions still shown in Cindy count: a project whose recent sessions are all archived is not
- * kept in the office by them.
+ * kept in the office by them. `first`: when the earliest of the rows there was opened, archived
+ * ones too (they were there before), 0 when none says (newcomers.js: is the project new?).
  */
 function deriveProjectRoots(rows) {
   const out = new Map();
+  const first = new Map();
   for (const s of rows || []) {
-    if (!s || s.workspaceKind !== 'project' || sessionGone(s)) continue;
+    if (!s || s.workspaceKind !== 'project') continue;
     const root = projectRootOf(s.workingDir);
     if (!root) continue;
+    const c = Date.parse(s.createdAt || '') || 0;
+    if (c && (!first.has(root) || first.get(root) > c)) first.set(root, c);
+    if (sessionGone(s)) continue;
     const t = Date.parse(s.lastActivityAt || s.updatedAt || '') || 0;
     if (!out.has(root) || out.get(root) < t) out.set(root, t);
   }
-  return [...out.entries()].sort((a, b) => b[1] - a[1]).map(([path, last]) => ({ path, last }));
+  return [...out.entries()].sort((a, b) => b[1] - a[1]).map(([path, last]) => ({ path, last, first: first.get(path) || 0 }));
 }
 
 /**
@@ -4863,10 +6099,11 @@ function digestToSession(d, now = Date.now()) {
 /** Keeps per-session motion state between polls and decides where digests are spent. */
 class SessionTracker {
   constructor() {
-    this.rows = new Map(); // id → { row, kind, mc, la, moved, digest, digestAt, quiet }
+    this.rows = new Map(); // id → { row, kind, mc, la, moved, digest, digestAt, quiet, firstAt, movedAt }
     this.origins = new Map(); // task/session id → companion id | null (looked up this run)
     this.originFails = new Map(); // id → { n, at }
     this.store = new OriginStore(); // answers kept in the plugin's /kv (see origins.js)
+    this.polled = new Map(); // computer ('local' or a device id) → when its latest session list came
   }
 
   ingest(rows, ctx, now) {
@@ -4882,20 +6119,47 @@ class SessionTracker {
       // A change stays pending until a digest is actually fetched for it: when more sessions
       // move at once than one round can digest, the rest are picked up in later rounds.
       const changed = Boolean(prev) && (prev.mc !== mc || prev.la !== la);
-      const e = prev || { digest: null, digestAt: 0, quiet: 0, moved: false };
+      const e = prev || { digest: null, digestAt: 0, quiet: 0, moved: false, firstAt: now, movedAt: 0 };
       e.row = r;
       e.kind = kind;
       if (changed) {
         e.moved = true;
         e.quiet = 0;
+        e.movedAt = now; // a sign of life (lastMotion)
       }
       e.mc = mc;
       e.la = la;
       e.seenAt = now;
       this.rows.set(id, e);
+      this.polled.set(r.deviceId || 'local', now);
     }
     // Rows that fell out of the window keep their last digest a little while, then go.
     for (const [id, e] of this.rows) if (!seen.has(id) && now - (e.seenAt || 0) > 10 * 60000) this.rows.delete(id);
+  }
+
+  /**
+   * When a session last showed a sign of life, as far as the session lists and digests tell (ms),
+   * or 0 when nobody knows (it was not in its computer's latest list): a new message or a new
+   * last-activity time since the list before; the last-activity time itself (a turn's start or
+   * end: it does not move while a turn runs); the host's idle_minutes in a digest, its own or
+   * `told` (ms, a project task's digest kept by the logic page). With no digest, nothing new since
+   * it was first seen: quiet since then at least, and not taken as longer, which nobody knows.
+   * For "perhaps stuck" (cues.js STUCK_AFTER_MS).
+   */
+  lastMotion(id, told = 0) {
+    const e = this.rows.get(String(id));
+    if (!e || e.seenAt !== this.polled.get(e.row.deviceId || 'local')) return 0;
+    const d = e.digest;
+    const own = d && !d.error && typeof d.idleMinutes === 'number' ? e.digestAt - d.idleMinutes * 60000 : 0;
+    const host = Math.max(told || 0, own);
+    return Math.max(e.movedAt || 0, Date.parse(e.la) || 0, host || e.firstAt || 0);
+  }
+
+  /** A buddy's latest sign of life over its conversations (its own and its chats), or 0. */
+  companionMotion(companionId) {
+    let at = 0;
+    for (const [id, e] of this.rows) if (e.row.companion && e.row.companion.id === companionId) at = Math.max(at, this.lastMotion(id));
+    return at;
   }
 
   /** Whether the latest session list reports this session (its key here) archived, hidden or deleted. */
@@ -5044,6 +6308,7 @@ class SessionTracker {
         lastActivityAt: last,
         phase,
         startedAt: d.startedAt,
+        quietSince: phase === 'running' || phase === 'provisioning' ? this.lastMotion(id) || undefined : undefined,
         interactions: d.interactions,
         replyText: phase === 'finished' ? d.replyText : undefined,
         errorText: d.errorText || undefined,
@@ -5165,6 +6430,375 @@ function phaseForTool(name) {
 }
 
 return { sessionsQuery, projectRootOf, sessionGone, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool };
+})();
+
+// ---- stats.js ----
+const { LATE_WRAP_HOUR, historyRecord, buddyOf, deskCounts, lateness, yearReport, FULL_SCAN_MS, RECENT_SCAN_MS, MAX_PAGES, PAGE_GAP_MS, MAX_FAILS, HistoryScan } = (function () {
+// Counts over Cindy's session list (owner, 2026-12-11: 「这两个都要从 Cindy 的会话列表统计历史，请建一个
+// 共用的统计模块」): how many tasks each buddy and project has done and since when (the desks), and
+// each year's report. Only what the list says of a session is used — when it was opened, how many
+// messages it has, its title, model, folder and which buddy it belongs to — never what was said.
+// Archived sessions count, deleted ones do not (the list leaves them out), nor the ones Cindy hides.
+//
+// The logic page reads the whole list of this computer a page at a time (HistoryScan), letting the
+// office's own calls go first between pages, once when it starts and again every few hours, with a small read of what
+// moved in between; it keeps the sessions in memory only (nothing of this goes to /kv) and sends
+// the views the counts alone (history.js has their shape).
+//
+// What counts (docs/ACCEPTANCE.md §32): a project's tasks are the sessions in its folder or one of
+// its worktrees, whoever started them. A buddy's are its own conversations (main chat, IM chats,
+// group chats, routine runs), the tasks in its own workspace, and the tasks it sent out (the
+// session they came from is one of its own, or the office learned who sent them: origins.js).
+
+
+
+
+
+/** A start before this hour counts as the night before (02:30 is a later start than 23:00). */
+const LATE_WRAP_HOUR = 5;
+const TITLE_CHARS = 80;
+const TOP = 3;
+
+/**
+ * One session row as the counts need it, or null for one that does not count (deleted, hidden by
+ * Cindy, or without a creation time): { id, at (opened, ms), task (a project task), root (its
+ * project folder, worktrees folded in), buddy (whose own it is: its conversations and its
+ * workspace's tasks), parent, model, title (one line, cut), n (messages), auto (opened by a schedule
+ * or a buddy's routine, not by someone) }.
+ */
+function historyRecord(row) {
+  if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !row.id || row.id.length > 200) return null;
+  if (row.hiddenAt || (row.status && row.status !== 'active' && row.status !== 'archived')) return null;
+  const at = Date.parse(row.createdAt);
+  if (!Number.isFinite(at)) return null;
+  const task = row.workspaceKind === 'project';
+  const c = row.companion && typeof row.companion === 'object' ? row.companion : null;
+  const root = task ? projectRootOf(row.workingDir) : '';
+  const buddy = c && typeof c.id === 'string' && c.id ? c.id : (root && companionOfWorkspace(root)) || '';
+  return {
+    id: row.id,
+    at,
+    task,
+    root,
+    buddy: buddy.slice(0, 120),
+    parent: typeof row.parentSessionId === 'string' ? row.parentSessionId : '',
+    model: typeof row.model === 'string' ? row.model.trim().slice(0, 80) : '',
+    title: typeof row.title === 'string' ? truncateText(row.title.replace(/\s+/g, ' ').trim(), TITLE_CHARS) : '',
+    n: Number.isSafeInteger(row.messageCount) && row.messageCount > 0 ? row.messageCount : 0,
+    auto: row.source === 'scheduler' || Boolean(c && c.role === 'routine'),
+  };
+}
+
+/**
+ * The buddy a session counts for: its own, else the one whose session it came from (up to three
+ * steps back: a helper of a task a buddy sent), else the one the office learned sent it. '' for none.
+ */
+function buddyOf(r, records, originOf) {
+  let cur = r;
+  for (let i = 0; i < 4 && cur; i++) {
+    if (cur.buddy) return cur.buddy;
+    cur = cur.parent ? records.get(cur.parent) : null;
+  }
+  const o = typeof originOf === 'function' ? originOf(r.id) : null;
+  return typeof o === 'string' ? o : '';
+}
+
+/** A real project's folder: a buddy's own workspace is not one (its tasks count for the buddy). */
+const projectOf = (r) => (r.task && r.root && !companionOfWorkspace(r.root) ? r.root : '');
+
+/**
+ * What every desk has done: { buddies: Map id → { n, since }, projects: Map folder → { n, since } },
+ * since being when the first of them was opened. `records`: Map id → historyRecord.
+ */
+function deskCounts(records, originOf) {
+  const buddies = new Map();
+  const projects = new Map();
+  const add = (map, key, at) => {
+    const v = map.get(key);
+    if (!v) map.set(key, { n: 1, since: at });
+    else {
+      v.n++;
+      if (at < v.since) v.since = at;
+    }
+  };
+  for (const r of records.values()) {
+    const b = buddyOf(r, records, originOf);
+    if (b) add(buddies, b, r.at);
+    const p = projectOf(r);
+    if (p) add(projects, p, r.at);
+  }
+  return { buddies, projects };
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+/** Hours into the day, a start before LATE_WRAP_HOUR counting as the night before (past 24). */
+function lateness(at) {
+  const d = new Date(at);
+  const h = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+  return h < LATE_WRAP_HOUR ? h + 24 : h;
+}
+
+/** The TOP most found keys of a count map, most first (ties: by key, so the order stays put). */
+function topOf(map) {
+  return [...map].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).slice(0, TOP);
+}
+
+/**
+ * The report of `year` (local time), as history.js describes it, or null when nothing was opened
+ * that year. `opts`: { originOf (who sent a task, origins.js), nameOf (a buddy's name now, by id),
+ * picks (an array: the records it names by their title are added to it) }.
+ * The latest start leaves out what a schedule or a buddy's routine opened (nobody started those).
+ */
+function yearReport(records, year, opts = {}) {
+  const start = new Date(year, 0, 1).getTime();
+  const end = new Date(year + 1, 0, 1).getTime();
+  let tasks = 0;
+  let chats = 0;
+  const months = new Array(12).fill(0);
+  const days = new Map();
+  const buddies = new Map();
+  const projects = new Map();
+  const models = new Map();
+  let latest = null;
+  let latestBy = -1;
+  let longest = null;
+  let first = null;
+  const inc = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+  for (const r of records.values()) {
+    if (r.at < start || r.at >= end) continue;
+    if (r.task) tasks++;
+    else chats++;
+    const d = new Date(r.at);
+    months[d.getMonth()]++;
+    inc(days, dayKey(d));
+    if (!r.auto) {
+      const late = lateness(r.at);
+      if (late > latestBy || (late === latestBy && r.at > latest.at)) {
+        latestBy = late;
+        latest = r;
+      }
+    }
+    if (r.n && (!longest || r.n > longest.n || (r.n === longest.n && r.at > longest.at))) longest = r;
+    if (!first || r.at < first.at) first = r;
+    const b = buddyOf(r, records, opts.originOf);
+    if (b) inc(buddies, b);
+    const p = projectOf(r);
+    if (p) inc(projects, p);
+    if (r.model) inc(models, r.model);
+  }
+  if (!tasks && !chats) return null;
+  // The sessions the report names by their title (checked again before it is saved: checkReport).
+  if (opts.picks) opts.picks.push(...[latest, longest, first].filter(Boolean));
+  // The busiest day and month: the most opened; on a tie, the earlier one.
+  let busiestDay = null;
+  for (const [date, n] of days) if (!busiestDay || n > busiestDay.n || (n === busiestDay.n && date < busiestDay.date)) busiestDay = { date, n };
+  let peak = 0;
+  for (let m = 1; m < 12; m++) if (months[m] > months[peak]) peak = m;
+  const nameOf = typeof opts.nameOf === 'function' ? opts.nameOf : () => '';
+  const brief = (r) => (r ? { at: r.at, title: r.title, task: r.task } : null);
+  return {
+    year,
+    tasks,
+    chats,
+    days: days.size,
+    months,
+    busiestDay,
+    busiestMonth: { month: peak + 1, n: months[peak] },
+    latest: brief(latest),
+    longest: longest ? { ...brief(longest), n: longest.n } : null,
+    first: brief(first),
+    buddies: topOf(buddies).map(([id, n]) => ({ id, name: nameOf(id) || '', n })),
+    projects: topOf(projects).map(([path, n]) => ({ path, name: baseName(path), n })),
+    models: topOf(models).map(([id, n]) => ({ id, n })),
+  };
+}
+
+// ── Reading the list ──────────────────────────────────────────────────────────────────────────
+
+/** A whole read again this often; in between, only what moved (both while the office is open). */
+const FULL_SCAN_MS = 6 * 3600 * 1000;
+const RECENT_SCAN_MS = 10 * 60000;
+/** At most this many pages in one read (the host ends a page at about 64 KiB: some 80–200 sessions). */
+const MAX_PAGES = 500;
+/**
+ * Between two pages, at least this long or as long as the last page took (security check before
+ * 0.1.7): the office's own calls, which share the one-at-a-time line, get in between.
+ */
+const PAGE_GAP_MS = 250;
+/** A read failing this many times in a row is given up: what it read so far counts, marked partial. */
+const MAX_FAILS = 3;
+const RETRY_MS = [30000, 60000, 120000, 300000, 600000];
+
+const coded = (code) => Object.assign(new Error(code), { code });
+
+/**
+ * The session list in memory, kept up to date. deps: { call(tool, args) → the tool's data (the
+ * logic page's one-at-a-time line), now(), wait(ms) → a promise resolved after about that long,
+ * live() → false once the logic page stopped (a read in progress stops, to carry on later) }.
+ * refresh() does what is due: the first read, a whole read every FULL_SCAN_MS, or a read of the
+ * sessions with activity since the last one (new sessions, new titles and messages; deleted and
+ * hidden rows are read too and dropped; a deletion that did not move the activity shows with the
+ * next whole read, and checkReport() looks again at the few a report names by their title). It
+ * resolves to true when the sessions changed. A read goes a page at a time, waiting between pages;
+ * one that fails carries on from the last page it got (after RETRY_MS), and is given up after
+ * MAX_FAILS failures in a row, as is one whose cursor comes round again or whose page brings no
+ * new session: what it read counts, marked partial.
+ */
+class HistoryScan {
+  constructor(deps) {
+    this.deps = deps;
+    this.records = new Map();
+    this.state = 'loading'; // 'loading' | 'ok' | 'error' | 'denied' | 'unsupported'
+    this.message = '';
+    this.fullAt = 0; // when the last whole read started
+    this.recentAt = 0; // when the last read of what moved started
+    this.fails = 0;
+    this.retryAt = 0;
+    this.busy = false;
+    this.partial = false; // the last whole read did not get to the end (MAX_PAGES, a loop, given up)
+    this.reading = null; // a read under way: { kind, args, started, cursor, cursors, rows, pages, fails, lastMs }
+  }
+
+  /** What is due now: 'full', 'recent' or null (a read that failed carries on when its retry is due). */
+  due(now) {
+    if (this.busy || this.state === 'denied' || this.state === 'unsupported') return null;
+    if (now < this.retryAt) return null;
+    if (this.reading) return this.reading.kind;
+    if (!this.fullAt || now - this.fullAt >= FULL_SCAN_MS) return 'full';
+    if (now - this.recentAt >= RECENT_SCAN_MS) return 'recent';
+    return null;
+  }
+
+  async refresh() {
+    const kind = this.due(this.deps.now());
+    if (!kind) return false;
+    this.busy = true;
+    if (!this.reading) this.reading = this.startRead(kind);
+    const read = this.reading;
+    try {
+      const done = await this.readPages(read);
+      this.finish(read, done);
+      this.state = 'ok';
+      this.message = '';
+      this.fails = 0;
+      this.retryAt = 0;
+      return true;
+    } catch (e) {
+      const code = (e && e.code) || 'UNKNOWN';
+      if (code === 'STOPPED') return false; // carried on from where it was when the page runs again
+      this.fails++;
+      read.fails++;
+      this.message = code;
+      if (code === 'PERMISSION_DENIED') this.state = 'denied';
+      else if (code === 'UNSUPPORTED_CAPABILITY' || code === 'METHOD_NOT_FOUND' || code === 'TOOL_NOT_ALLOWED') this.state = 'unsupported';
+      else if (!this.fullAt || this.state !== 'ok') this.state = 'error';
+      this.retryAt = this.deps.now() + RETRY_MS[Math.min(RETRY_MS.length - 1, this.fails - 1)];
+      if (this.state === 'denied' || this.state === 'unsupported') this.reading = null;
+      else if (read.fails >= MAX_FAILS) {
+        // Given up: what it read so far counts, marked partial; nothing read, the next read starts afresh.
+        this.reading = null;
+        if (read.pages) {
+          this.finish(read, false);
+          this.state = 'ok';
+          return true;
+        }
+      }
+      return false;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** A read from its first page: the whole list (created, newest first), or what moved since the last read. */
+  startRead(kind) {
+    const started = this.deps.now();
+    const args = kind === 'full'
+      ? { device: 'local', time_field: 'created', order: 'desc', limit: 1000, include_deleted: false }
+      : { device: 'local', time_field: 'activity', from: new Date(Math.max(0, this.recentAt - 60000)).toISOString(), order: 'desc', limit: 1000, include_deleted: true };
+    return { kind, args, started, cursor: null, cursors: new Set(), rows: new Map(), pages: 0, fails: 0, lastMs: 0 };
+  }
+
+  /**
+   * Read the pages still to come of `read`, from its cursor: true when the list ended, false when
+   * it stopped short (MAX_PAGES, a cursor come round again, a page with no new session). Waits
+   * between pages; throws when a page fails (the read keeps its place).
+   */
+  async readPages(read) {
+    while (read.pages < MAX_PAGES) {
+      if (read.pages) await this.deps.wait(Math.max(PAGE_GAP_MS, read.lastMs));
+      if (!this.deps.live()) throw coded('STOPPED');
+      const t0 = this.deps.now();
+      const data = await this.deps.call('list_sessions', read.cursor ? { ...read.args, cursor: read.cursor } : read.args);
+      read.lastMs = Math.max(0, this.deps.now() - t0);
+      read.pages++;
+      read.fails = 0;
+      let fresh = 0;
+      for (const row of sessionRows(data)) {
+        if (!row || typeof row.id !== 'string' || read.rows.has(row.id)) continue;
+        fresh++;
+        read.rows.set(row.id, row);
+      }
+      if (!data || !data.hasMore || !data.nextCursor) return true;
+      // Round in a loop, or nothing new: stop rather than ask for the same page again and again.
+      if (!fresh || read.cursors.has(data.nextCursor)) return false;
+      read.cursors.add(data.nextCursor);
+      read.cursor = data.nextCursor;
+    }
+    return false;
+  }
+
+  /**
+   * What a read brings, into the records: a whole read takes their place (what was deleted or hidden
+   * meanwhile goes); a read of what moved adds the new and changed sessions and drops the deleted and
+   * hidden ones it was given.
+   */
+  finish(read, done) {
+    if (read.kind === 'full') {
+      const next = new Map();
+      for (const row of read.rows.values()) {
+        const r = historyRecord(row);
+        if (r) next.set(r.id, r);
+      }
+      this.records = next;
+      this.partial = !done;
+      this.fullAt = read.started;
+    } else {
+      for (const [id, row] of read.rows) {
+        const r = historyRecord(row);
+        if (r) this.records.set(id, r);
+        else this.records.delete(id);
+      }
+    }
+    this.recentAt = read.started;
+    if (this.reading === read) this.reading = null;
+  }
+
+  /**
+   * Look again at these sessions (a report's titled ones) in the session list as it is now, each at
+   * its own opening time, deleted and hidden rows included: one deleted, hidden or not there any more
+   * is dropped from the records, one still there is taken as it is now (a new title). Returns whether
+   * any was dropped; throws when the list cannot be read.
+   */
+  async verify(list) {
+    let gone = false;
+    for (const r of list) {
+      if (!this.deps.live()) throw coded('STOPPED');
+      const data = await this.deps.call('list_sessions', { device: 'local', time_field: 'created', from: new Date(r.at - 1000).toISOString(), to: new Date(r.at + 1000).toISOString(), order: 'desc', limit: 100, include_deleted: true });
+      const row = sessionRows(data).find((x) => x && x.id === r.id);
+      const now = row ? historyRecord(row) : null;
+      if (now) this.records.set(r.id, now);
+      else {
+        this.records.delete(r.id);
+        gone = true;
+      }
+    }
+    return gone;
+  }
+}
+
+return { LATE_WRAP_HOUR, historyRecord, buddyOf, deskCounts, lateness, yearReport, FULL_SCAN_MS, RECENT_SCAN_MS, MAX_PAGES, PAGE_GAP_MS, MAX_FAILS, HistoryScan };
 })();
 
 // ---- kvstore.js ----
@@ -6705,9 +8339,15 @@ const { VIEW_TOOL, PHOTO_OP, PHOTO_MAX_BYTES, viewToolArgs, photoArgs, runViewTo
 //                    sidebar and one from another page never overwrite each other;
 //   answer           the owner's answer to a buddy's request, clicked in the view (answers.js);
 //                    the call lasts until Cindy took it, a confirmation box of Cindy's included;
+//   sound            may the view play a sound for what it just saw (sounds.js): the logic page
+//                    says yes to one page, not every page that is open, and never when muted;
 //   photo            the group photo (More → 拍合影): kept in Cindy's media library, and handed back
-//                    as a link the view can save as a file (app.downloadFile).
+//                    as a link the view can save as a file (app.downloadFile); with `replaces`, the
+//                    photo of the same shot this view kept before is let go (the 「显示名字」 switch);
+//   report-check     the year in review about to be shown or saved: the sessions it names by their
+//                    title looked at again (deleted or hidden ones dropped), the report as it stands.
 // The logic page runs it (logic.js) with what each op needs passed in; everything here is plain.
+
 
 
 
@@ -6715,6 +8355,9 @@ const VIEW_TOOL = 'office_view';
 
 const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock'];
 OPS.push('answer'); // a buddy's request answered from the view (answers.js)
+// The year in review about to be shown or saved: its titled sessions looked at again (logic.js checkReport).
+OPS.push('report-check');
+OPS.push('sound'); // may the view play a sound (sounds.js): name is wait, done or error
 const BODY_MAX = 60000; // the whole stored object as JSON text (the host itself takes at most 64 KB)
 const LOCK_WAIT_MS = 10000; // a tool call is not kept waiting longer: the view can try again
 const LOCK_HOLD_MS = 15000; // a view closed before it unlocked holds the other pages up no longer
@@ -6765,10 +8408,12 @@ function viewToolArgs(args) {
     if (args.rev !== undefined && !(Number.isSafeInteger(args.rev) && args.rev >= 0)) return { error: 'rev must be a whole number, 0 or more' };
     return { op, viewId: args.viewId, visible: args.visible, rev: args.rev };
   }
+  if (op === 'report-check') return Number.isSafeInteger(args.year) && args.year >= 2000 && args.year <= 2100 ? { op, viewId: args.viewId, year: args.year } : { error: 'year must be a whole number from 2000 to 2100' };
   // The target is checked by the logic page's open(), as one from a page on the channel.
   if (op === 'open') return { op, viewId: args.viewId, target: args.target };
   // { companionId, interactionRef, answer }: checked by the logic page's answer(), as from the channel.
   if (op === 'answer') return { op, viewId: args.viewId, target: args.target };
+  if (op === 'sound') return SOUND_KINDS.includes(args.name) ? { op, viewId: args.viewId, name: args.name } : { error: `name must be one of ${SOUND_KINDS.join(', ')}` };
   return { op, viewId: args.viewId };
 }
 
@@ -6783,7 +8428,13 @@ function photoArgs(args) {
   if (!data.startsWith(PNG_B64)) return { error: 'data must be a PNG picture' };
   const fileName = args.fileName;
   if (typeof fileName !== 'string' || !PHOTO_NAME_RE.test(fileName)) return { error: 'fileName must be a file name ending in .png (at most 80 characters, no folders)' };
-  return { op: PHOTO_OP, data, fileName };
+  // The photo of the same shot kept before, to be let go once this one is kept (the photo window's
+  // 「显示名字」 switch flipped); the logic page lets go only a photo it kept itself.
+  // The view it comes from, when given: only that view may later have this photo replaced.
+  const view = isId(args.viewId) ? { viewId: args.viewId } : {};
+  if (args.replaces === undefined) return { op: PHOTO_OP, data, fileName, ...view };
+  if (typeof args.replaces !== 'string' || !/^[0-9a-f]{64}$/.test(args.replaces)) return { error: 'replaces must be the hash of a photo kept before (64 hex digits)' };
+  return { op: PHOTO_OP, data, fileName, replaces: args.replaces, ...view };
 }
 
 /** A tool result: the data as JSON text (what any MCP client reads) and as structuredContent. */
@@ -6827,6 +8478,8 @@ async function runOp(a, deps) {
   }
   if (a.op === 'open') return deps.open(a.target);
   if (a.op === 'answer') return deps.answer(a.target);
+  if (a.op === 'report-check') return deps.checkReport(a.year);
+  if (a.op === 'sound') return deps.sound(a.name);
   if (a.op === 'retry') {
     await deps.retry();
     return { ok: true };
@@ -6844,7 +8497,7 @@ async function runOp(a, deps) {
     return { status: statusOf(r), value };
   }
   if (a.op === 'kv-put') return { status: statusOf(await kvFetch(deps.fetch, { method: 'PUT', body: a.body })) };
-  if (a.op === PHOTO_OP) return deps.photo(a.data, a.fileName);
+  if (a.op === PHOTO_OP) return deps.photo(a.data, a.fileName, a.replaces, a.viewId);
   if (a.op === 'lock') return { token: await deps.locks.take(a.name) };
   if (a.op === 'unlock') {
     deps.locks.release(a.token);
@@ -6862,8 +8515,9 @@ async function runOp(a, deps) {
  *   answer(target) → the same for an answer ({ ok: true, answered } or { ok: false, error });
  *   retry() → settles once the refresh is done;
  *   fetch: the logic page's fetch (for /kv); locks: a ViewLocks;
- *   photo(data, fileName) → { hash, url, fileName } once Cindy keeps the photo (throws, code
- *     DEPOSIT_FAILED, when it does not).
+ *   photo(data, fileName, replaces, viewId) → { hash, url, fileName } once Cindy keeps the photo
+ *     (throws, code DEPOSIT_FAILED, when it does not), the one it replaces let go;
+ *   checkReport(year) → { ok: true, changed, report } or { ok: false, error }.
  * Returns { ok: true, result } (an MCP tool result) or { ok: false, errorCode, message }; never throws.
  */
 async function runViewTool(args, deps) {
@@ -6955,7 +8609,7 @@ return { VIEW_TOOL, PHOTO_OP, PHOTO_MAX_BYTES, viewToolArgs, photoArgs, runViewT
 })();
 
 // ---- logic.js ----
-const { LOGIC_CHANNEL, HOST_TOOLS, errorCode, stateFor, parseToolResult, CallQueue, withTimeout, LogicPage, startLogicPage } = (function () {
+const { LOGIC_CHANNEL, HOST_TOOLS, errorCode, stateFor, parseToolResult, CallQueue, withTimeout, depositLabel, LogicPage, startLogicPage } = (function () {
 // Logic page (main.js): reads companions, project tasks and other sessions through the host APIs
 // and broadcasts snapshots to the main view; the view in Cindy's sidebar, which cannot hear the
 // broadcast, gets them through the office_view tool (viewtool.js). It changes nothing by itself: the
@@ -6964,6 +8618,9 @@ const { LOGIC_CHANNEL, HOST_TOOLS, errorCode, stateFor, parseToolResult, CallQue
 // own box. Replies, titles and what a request asks live only in memory and are never written to
 // storage.
 /* global cindy */
+
+
+
 
 
 
@@ -7002,6 +8659,8 @@ const ORIGIN_SAVE_MS = 30000; // new answers are written to /kv at most this oft
 const SPECIALIST_BUDGET = 2;
 const SPECIALIST_ROWS = 40;
 const TASK_DETAIL_BUDGET = 3;
+// A task at work: its digest (for the host's idle_minutes) again after this long, while it looks quiet.
+const RUNNING_DETAIL_MS = 5 * 60000;
 const REQUEST_DETAIL_BUDGET = 4; // what a buddy's waiting request asks: read once per request, a few per round
 const REQUEST_DETAIL_RETRY_MS = 30000;
 const TASKS_PER_CYCLE = 6;
@@ -7021,6 +8680,8 @@ const REMOTE_SESSIONS_LIMIT = 30;
 const REMOTE_DIGEST_MIN_MS = 15000;
 const REMOTE_DIGEST_BUDGET = 2;
 const REMOTE_RETRY_MS = [30000, 60000, 120000, 240000, 300000];
+/** How many times a report's titled sessions are looked at again when one was gone (checkReport). */
+const CHECK_ROUNDS = 5;
 const REMOTE_DOWN = new Set(['REMOTE_UNAVAILABLE', 'REMOTE_DEVICE_OFFLINE', 'REMOTE_DISABLED', 'TIMEOUT']);
 
 const backoff = (table, n) => table[Math.min(table.length - 1, Math.max(0, n - 1))];
@@ -7082,6 +8743,16 @@ function withTimeout(p, ms, setT, clearT) {
   return Promise.race([p, timer]).finally(() => clearT(handle));
 }
 
+/**
+ * What a picture kept in the media library is, by the name it is saved under: the year in review
+ * (report.js reportFileName: "办公室年度报告-2026.png", "office-year-2026.png") or the group photo.
+ */
+const isViewId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
+
+function depositLabel(fileName) {
+  return /^(办公室年度报告|office-year)-\d{4}\.png$/.test(String(fileName)) ? 'year in review' : 'group photo';
+}
+
 /** A picture's pixels, decoded by the browser (only called after its bytes were checked). */
 async function decodePicture(bytes) {
   const bmp = await createImageBitmap(new Blob([bytes]));
@@ -7131,6 +8802,19 @@ class LogicPage {
     this.answering = new Set();
     this.queue = new CallQueue();
     this.remoteQueue = new CallQueue(); // other computers are slow: never in the local line
+    // The whole session list, read a page at a time in the same line as everything else, for the
+    // desks' counts and the year's report (stats.js); in memory only.
+    this.history = new HistoryScan({
+      call: (tool, args) => this.call(tool, args),
+      now: () => this.now(),
+      wait: (ms) => new Promise((resolve) => this.setTimeout(resolve, ms)),
+      live: () => this.running,
+    });
+    this.historyCounts = null; // { at, desks, reports } once the list was read
+    // The group photos this page kept in the media library this run, each with the view it was kept
+    // for (photo()): only that view may have it replaced, and nothing else is ever let go.
+    this.photosKept = new Map(); // hash → { kind: 'group photo', viewId }
+    this.historyPicks = new Map(); // year → the records its report names by their title (checkReport)
     this.devices = new Map(); // deviceId → { id, name, available, online, fails, nextAt }
     this.devicesAt = 0;
     this.firstCall = new Set(); // capabilities whose first call returned (it may wait on a prompt)
@@ -7200,12 +8884,17 @@ class LogicPage {
     } else if (m.type === 'photo' && id(m.reqId)) {
       // The group photo from a page of the plugin's own (the title-bar view sends it through office_view).
       const a = photoArgs(m);
-      const done = a.error ? Promise.resolve({ ok: false, error: 'INVALID_ARGS' }) : this.photo(a.data, a.fileName).then((r) => ({ ok: true, hash: r.hash, fileName: r.fileName }), (e) => ({ ok: false, error: errorCode(e) }));
+      const done = a.error ? Promise.resolve({ ok: false, error: 'INVALID_ARGS' }) : this.photo(a.data, a.fileName, a.replaces, m.viewId).then((r) => ({ ok: true, hash: r.hash, fileName: r.fileName }), (e) => ({ ok: false, error: errorCode(e) }));
       done.then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
+    } else if (m.type === 'report-check' && id(m.reqId)) {
+      // The year in review about to be shown or saved: its titled sessions looked at again (checkReport).
+      this.checkReport(m.year).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'open' && id(m.reqId)) {
       this.open(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'retry' && id(m.reqId)) {
       this.retryRefused().then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
+    } else if (m.type === 'sound' && id(m.reqId)) {
+      this.sound(m.name).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     } else if (m.type === 'answer' && id(m.reqId)) {
       this.answer(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
     }
@@ -7243,6 +8932,7 @@ class LogicPage {
     if (this.observeState === 'denied') this.observeState = 'ok';
     if (this.discovery.state === 'denied' || this.discovery.state === 'error') this.discovery = { ...this.discovery, state: 'loading', retryAt: 0 };
     if (this.sessions.state === 'denied') this.sessions.state = 'loading';
+    if (this.history.state === 'denied') Object.assign(this.history, { state: 'loading', retryAt: 0 });
     return this.refreshAll(true);
   }
 
@@ -7311,6 +9001,7 @@ class LogicPage {
       this.last.companions = now;
       this.refreshCompanions();
     }
+    if (this.hasHostCall() && this.history.due(now)) this.refreshHistory();
   }
 
   maybeStop() {
@@ -7458,16 +9149,31 @@ class LogicPage {
    * (code DEPOSIT_FAILED) when the host does not keep it. Nothing about it is stored here: the page
    * shows it and offers to save it as a file.
    */
-  async photo(data, fileName) {
+  async photo(data, fileName, replaces, viewId) {
     let r = null;
     try {
-      r = await this.host.send({ type: 'cindy-request', kind: 'deposit_media', data, label: `Office Buddies group photo ${fileName}`.slice(0, 200) });
+      r = await this.host.send({ type: 'cindy-request', kind: 'deposit_media', data, label: `Office Buddies ${depositLabel(fileName)} ${fileName}`.slice(0, 200) });
     } catch (_) { /* below */ }
     const url = r && typeof r.url === 'string' ? r.url : '';
     // The picture's sha256, as the pages' /media/ and /preview/ addresses name it.
     const hash = r && typeof r.hash === 'string' && /^[0-9a-f]{64}$/i.test(r.hash) ? r.hash.toLowerCase() : (url.match(/([0-9a-f]{64})\.png$/i) || [])[1];
     if (!r || r.ok === false || !url || !hash) throw Object.assign(new Error('DEPOSIT_FAILED'), { code: 'DEPOSIT_FAILED' });
-    return { hash: hash.toLowerCase(), url, fileName };
+    const kept = hash.toLowerCase();
+    // The photo window's 「显示名字」 switch flipped: the shot's photo kept before goes, so a shot leaves
+    // one photo in the media library. Only a group photo this page kept this run for the same view
+    // (security check before 0.1.7), never the one just kept (the same picture), never anything else.
+    const was = replaces && replaces !== kept ? this.photosKept.get(replaces) : null;
+    if (was && was.kind === 'group photo' && isViewId(viewId) && was.viewId === viewId) {
+      this.photosKept.delete(replaces);
+      try {
+        await this.host.send({ type: 'cindy-request', kind: 'release_media', hash: replaces });
+      } catch (_) { /* it stays; nothing else depends on it */ }
+    }
+    // Remembered only as a group photo (the year in review is not one) and only when Cindy kept it
+    // new: the same bytes already there (deduplicated, or not said) may be another of this plugin's
+    // pictures, a look's preview say, which letting the photo go would take away too.
+    if (depositLabel(fileName) === 'group photo' && isViewId(viewId) && r.deduplicated === false) this.photosKept.set(kept, { kind: 'group photo', viewId });
+    return { hash: kept, url, fileName };
   }
 
   /** A look was changed from a chat: the pages read the looks again, and the sidebar's view on its next hello. */
@@ -7486,9 +9192,11 @@ class LogicPage {
       open: (target) => this.open(target),
       retry: () => this.retryRefused(),
       answer: (target) => this.answer(target),
+      sound: (kind) => this.sound(kind),
       fetch: this.fetch,
       locks: this.viewLocks,
-      photo: (data, fileName) => this.photo(data, fileName),
+      photo: (data, fileName, replaces, viewId) => this.photo(data, fileName, replaces, viewId),
+      checkReport: (year) => this.checkReport(year),
     };
   }
 
@@ -7745,10 +9453,28 @@ class LogicPage {
       .slice(0, MAX_PROJECTS);
     const keep = new Set(roots.map((r) => r.path));
     for (const r of roots) {
-      if (!this.projects.has(r.path)) this.projects.set(r.path, { path: r.path, name: baseName(r.path), state: 'unknown', tasks: [], at: 0, nextAt: 0, fails: 0 });
+      if (this.projects.has(r.path)) continue;
+      const since = await this.projectSince(r, now);
+      this.projects.set(r.path, { path: r.path, name: baseName(r.path), state: 'unknown', tasks: [], at: 0, nextAt: 0, fails: 0, ...(since ? { since } : {}) });
     }
     for (const k of [...this.projects.keys()]) if (!keep.has(k)) this.projects.delete(k);
     this.discovery = { state: 'ok', at: now, fails: 0, retryAt: 0, paths: roots.map((r) => r.path) };
+  }
+
+  /**
+   * When a project's first task was opened, if the project is new (newcomers.js: its desk is carried
+   * in): the earliest of the week's sessions there is from the last few minutes, and one more look
+   * finds nothing older there (the week's list only has the sessions active lately, so an old
+   * project coming back would look new). Null otherwise, and when unsure.
+   */
+  async projectSince(r, now) {
+    if (!justMade(r.first, now)) return null;
+    try {
+      const data = await this.call('list_sessions', { device: 'local', workdir: r.path, to: new Date(r.first - 1).toISOString(), limit: 1, order: 'asc', include_deleted: true });
+      return sessionRows(data).length ? null : r.first;
+    } catch (_) {
+      return null;
+    }
   }
 
   /**
@@ -7852,7 +9578,9 @@ class LogicPage {
 
   /**
    * observe gives a task's status but not why: for tasks that wait, failed or just finished, one
-   * digest each tells the pending question, the error, the last line and how long it ran.
+   * digest each tells the pending question, the error, the last line and how long it ran. A task at
+   * work gets one too, last, for how long it has been idle (the host's idle_minutes: "perhaps
+   * stuck", taskQuietSince): when it starts working, then every 5 minutes while it looks quiet.
    */
   async readTaskDetails() {
     const now = this.now();
@@ -7861,15 +9589,20 @@ class LogicPage {
     for (const p of this.projects.values()) {
       for (const t of p.tasks || []) {
         live.add(t.id);
-        if (!['awaiting', 'error', 'done'].includes(t.status)) continue;
+        if (!['awaiting', 'error', 'done', 'running'].includes(t.status)) continue;
         if (t.status === 'done' && now - (t.lastActivityAt || 0) > 60 * 60000) continue;
         const d = this.taskDetails.get(t.id);
-        if (d && d.status === t.status && now - d.at < (t.status === 'done' ? 10 * 60000 : 60000)) continue;
+        if (t.status === 'running') {
+          if (d && d.status === 'running') {
+            const quiet = now - (this.taskQuietSince(t.id) || now);
+            if (now - d.at < (d.error ? 60000 : RUNNING_DETAIL_MS) || (!d.error && quiet < RUNNING_DETAIL_MS * 2)) continue;
+          }
+        } else if (d && d.status === t.status && now - d.at < (t.status === 'done' ? 10 * 60000 : 60000)) continue;
         want.push(t);
       }
     }
     for (const k of [...this.taskDetails.keys()]) if (!live.has(k)) this.taskDetails.delete(k);
-    const rank = { error: 0, awaiting: 1, done: 2 };
+    const rank = { error: 0, awaiting: 1, done: 2, running: 3 };
     want.sort((a, b) => rank[a.status] - rank[b.status] || (b.lastActivityAt || 0) - (a.lastActivityAt || 0));
     for (const t of want.slice(0, TASK_DETAIL_BUDGET)) {
       try {
@@ -8120,6 +9853,16 @@ class LogicPage {
     return (await this.refreshProject(p)) === 'ok' && !p.tasks.some((t) => t.id === id);
   }
 
+  /**
+   * When a project task at work last showed a sign of life (ms), or 0 when not known: the session
+   * list's (a new message: sessions.js lastMotion) and its digest's idle_minutes (readTaskDetails).
+   */
+  taskQuietSince(id) {
+    const d = this.taskDetails.get(id);
+    const told = d && d.status === 'running' && !d.error && typeof d.idleMinutes === 'number' ? d.at - d.idleMinutes * 60000 : 0;
+    return this.tracker.lastMotion(id, told);
+  }
+
   /** Attach digest details and an inferred working phase (from the agent's latest tool call). */
   decorateTask(t) {
     const d = this.taskDetails.get(t.id);
@@ -8187,6 +9930,110 @@ class LogicPage {
     }
   }
 
+  // ── Sounds (sounds.js) ────────────────────────────────────────────────────────────────
+  /**
+   * A page heard a change and asks to play its sound: { ok: true, play } — play only when the owner
+   * has not muted them (the switch in /kv, read now, so muting in one page silences the other at
+   * once) and the shared gate lets it through (one page plays, not every page that is open; never
+   * over and over).
+   */
+  async sound(kind) {
+    if (!SOUND_KINDS.includes(kind)) return { ok: false, error: 'INVALID_PARAMS' };
+    if (!this.soundGate) this.soundGate = new SoundGate();
+    // Throttled anyway: no reading /kv for it (security check before 0.1.7). The gate is only used
+    // up once the sound will really play, below.
+    if (!this.soundGate.wouldAllow(kind, this.now())) return { ok: true, play: false };
+    if (this.fetch) {
+      try {
+        const kv = await readKv(this.fetch);
+        if (kv && kv.muted === true) return { ok: true, play: false, muted: true };
+      } catch (_) { /* unreadable: the page that asked was not muted */ }
+    }
+    return { ok: true, play: this.soundGate.allow(kind, this.now()) };
+  }
+
+  // ── History: the desks' counts and the year's report (stats.js) ───────────────────────────
+  /** Read what is due of the session list; count again when it changed. */
+  async refreshHistory() {
+    const changed = await this.history.refresh();
+    if (changed) this.countHistory();
+    this.broadcastSoon();
+  }
+
+  /**
+   * Count over the sessions in memory: every buddy's and project's desk, and the reports of this
+   * year and the last (the views pick the one the More menu offers). Who sent a task comes from what
+   * the office learned (origins.js); a buddy's name, from the buddies as they are now.
+   */
+  countHistory() {
+    const originOf = (id) => this.tracker.originOf(id);
+    const names = new Map((this.companions.items || []).map((c) => [c.id, c.name]));
+    const nameOf = (id) => names.get(id) || '';
+    const year = new Date(this.now()).getFullYear();
+    const reports = {};
+    this.historyPicks = new Map();
+    for (const y of [year, year - 1]) {
+      const picks = [];
+      const r = yearReport(this.history.records, y, { originOf, nameOf, picks });
+      if (r) reports[y] = r;
+      this.historyPicks.set(y, picks);
+    }
+    this.historyCounts = { at: this.now(), desks: deskCounts(this.history.records, originOf), reports };
+  }
+
+  /**
+   * The year in review about to be shown or saved (security check before 0.1.7): the sessions it
+   * names by their title (the latest start, the longest, the first) are looked at again in the
+   * session list as it is now; one deleted or hidden since the last read is dropped and the year
+   * counted again, and those it then names are looked at in turn (CHECK_ROUNDS at most). Resolves to
+   * { ok: true, changed, report } — the report as it stands now, for the view to show and save — or
+   * { ok: false, error } when the list could not be read (the view then saves nothing).
+   */
+  async checkReport(year) {
+    if (!Number.isSafeInteger(year)) return { ok: false, error: 'INVALID_ARGS' };
+    if (!this.historyCounts) return { ok: true, changed: false, report: null }; // nothing counted yet: no titles
+    const before = JSON.stringify(this.historyCounts.reports[year] || null);
+    const checked = new Set();
+    try {
+      for (let round = 0; round < CHECK_ROUNDS; round++) {
+        const picks = (this.historyPicks.get(year) || []).filter((r) => !checked.has(r.id));
+        if (!picks.length) break;
+        await this.history.verify(picks);
+        for (const r of picks) checked.add(r.id);
+        this.countHistory(); // a title may have changed too
+      }
+      if ((this.historyPicks.get(year) || []).some((r) => !checked.has(r.id))) return { ok: false, error: 'NOT_CHECKED' };
+    } catch (e) {
+      return { ok: false, error: errorCode(e) };
+    }
+    const report = this.historyCounts.reports[year] || null;
+    const changed = JSON.stringify(report) !== before;
+    if (changed) this.broadcastSoon();
+    return { ok: true, changed, report };
+  }
+
+  /**
+   * The snapshot's stats part (history.js): the counts of the buddies and projects the office shows
+   * (only those, to keep it small), and the reports.
+   */
+  statsPart() {
+    if (!this.hasHostCall()) return { state: 'unsupported' };
+    const h = this.history;
+    const c = this.historyCounts;
+    if (!c) return { state: h.state === 'ok' ? 'loading' : h.state, message: h.message || undefined };
+    const buddies = {};
+    for (const item of this.companions.items || []) {
+      const v = c.desks.buddies.get(item.id);
+      if (v) buddies[item.id] = v;
+    }
+    const projects = {};
+    for (const p of this.shownProjects()) {
+      const v = c.desks.projects.get(p.path);
+      if (v) projects[p.path] = v;
+    }
+    return { state: 'ok', at: c.at, partial: h.partial || undefined, buddies, projects, reports: c.reports };
+  }
+
   // ── Snapshot ──────────────────────────────────────────────────────────────────────────
   projectsState() {
     if (!this.hasObserve()) return { state: 'unsupported' };
@@ -8195,6 +10042,11 @@ class LogicPage {
     if (this.discovery.at) return { state: 'ok' };
     if (this.discovery.state === 'loading') return { state: 'loading' };
     return { state: this.discovery.state, message: this.discovery.message };
+  }
+
+  /** The projects the snapshot has: verified ones, and failing ones that still have tasks to show. */
+  shownProjects() {
+    return [...this.projects.values()].filter((p) => p.state === 'ok' || (p.state === 'error' && p.tasks.length));
   }
 
   snapshot() {
@@ -8207,16 +10059,17 @@ class LogicPage {
       v: 1,
       observedAt: this.now(),
       // answer: whether a buddy's requests can be answered from the office (this Cindy takes them).
-      companions: { ...this.companions, answer: this.hasAnswer() },
+      // A buddy at work carries its latest sign of life over its conversations (perhaps stuck).
+      companions: { ...this.companions, items: (this.companions.items || []).map((c) => (c.status === 'running' ? { ...c, quietSince: this.tracker.companionMotion(c.id) || undefined } : c)), answer: this.hasAnswer() },
       projects: {
         state: ps.state,
         message: ps.message,
-        items: [...this.projects.values()]
-          .filter((p) => p.state === 'ok' || (p.state === 'error' && p.tasks.length))
+        items: this.shownProjects()
           // Who sent a task is looked up separately and may arrive after the task list: added here.
-          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, tasks: p.tasks.filter(drawn).map((t) => ({ ...t, companionId: this.tracker.originOf(t.id) || undefined })) })),
+          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, ...(p.since ? { since: p.since } : {}), tasks: p.tasks.filter(drawn).map((t) => ({ ...t, companionId: this.tracker.originOf(t.id) || undefined, quietSince: t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined })) })),
       },
       sessions: { state: this.sessions.state, message: this.sessions.message, items: this.sessions.items },
+      stats: this.statsPart(),
     };
   }
 
@@ -8251,7 +10104,7 @@ function startLogicPage() {
   return page;
 }
 
-return { LOGIC_CHANNEL, HOST_TOOLS, errorCode, stateFor, parseToolResult, CallQueue, withTimeout, LogicPage, startLogicPage };
+return { LOGIC_CHANNEL, HOST_TOOLS, errorCode, stateFor, parseToolResult, CallQueue, withTimeout, depositLabel, LogicPage, startLogicPage };
 })();
 startLogicPage();
 })(typeof self !== 'undefined' ? self : globalThis);

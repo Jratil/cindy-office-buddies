@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TIP_FOR, MORE_ITEMS, chipTip, menuItem, statTip, placeTip } from '../src/tips.js';
+import { TIP_FOR, MORE_ITEMS, chipTip, menuItem, demoTimeItems, statTip, placeTip } from '../src/tips.js';
+import { DEMO_TIMES } from '../src/democlock.js';
 import { makeT, hasString, LANGS } from '../src/i18n.js';
 
 const base = { hideQuiet: false, hidden: 0, xmas: true, demo: false, arranging: false, arranged: false };
 
 test('every top-bar switch, in the bar or in the More menu, has a tip with its name, what it does, how it is set now and what a click does', () => {
-  assert.deepEqual(Object.keys(TIP_FOR), ['libraryToggle', 'quietToggle'], 'the bar keeps the look library and the eye');
-  assert.deepEqual(MORE_ITEMS, ['arrangeToggle', 'photoShot', 'styleToggle', 'xmasToggle', 'springToggle', 'demoToggle', 'langToggle'], 'the rest is under More, the group photo after arranging');
+  assert.deepEqual(Object.keys(TIP_FOR), ['libraryToggle', 'quietToggle', 'soundToggle'], 'the bar keeps the look library, the eye and the speaker (owner, 2026-12-11: 「顶栏放一个喇叭按钮」)');
+  assert.deepEqual(MORE_ITEMS, ['arrangeToggle', 'photoShot', 'yearReport', 'styleToggle', 'xmasToggle', 'newYearToggle', 'springToggle', 'demoToggle', 'demoTime', 'langToggle'], 'the rest is under More, the group photo after arranging, the year in review after it, demo time after demo data');
   for (const lang of LANGS) {
     const t = makeT(lang);
     for (const id of [...Object.keys(TIP_FOR), ...MORE_ITEMS]) {
@@ -46,7 +47,7 @@ test('the tip follows the current state', () => {
   assert.match(chipTip('demoToggle', { ...base, demo: true }, zh).now, /演示数据/);
   assert.match(chipTip('demoToggle', { ...base, demo: true }, zh).click, /切回真实数据/);
   assert.match(chipTip('arrangeToggle', base, zh).body, /位置会记住/);
-  assert.match(chipTip('arrangeToggle', base, zh).now, /自动排列/);
+  assert.match(chipTip('arrangeToggle', base, zh).now, /第一次出现的先后[\s\S]*新出现的排在最后/);
   assert.match(chipTip('arrangeToggle', { ...base, arranged: true }, zh).now, /你排的顺序/);
   assert.match(chipTip('arrangeToggle', { ...base, arranging: true }, zh).click, /完成/);
   const en = makeT('en');
@@ -152,6 +153,14 @@ test('the More menu: each switch says how it is set (on or off, the language); a
   assert.equal(menuItem('photoShot', base, zh).label, '拍合影');
   assert.equal(menuItem('photoShot', base, en).label, 'Group photo');
   assert.match(menuItem('photoShot', base, zh).title, /角上印日期[\s\S]*媒体库[\s\S]*拍一张/);
+  // The year in review is an action too, named with its year (the state's, else the one offered today).
+  assert.deepEqual(on('yearReport', { year: 2026 }, zh), ['menuitem', null, '']);
+  assert.equal(menuItem('yearReport', { ...base, year: 2026 }, zh).label, '2026 年度报告');
+  assert.equal(menuItem('yearReport', { ...base, year: 2026 }, en).label, '2026 in review');
+  assert.equal(chipTip('yearReport', { ...base, year: 2025 }, en).title, '2025 in review');
+  assert.match(menuItem('yearReport', base, zh).label, /^\d{4} 年度报告$/, 'no year in the state: the one offered today');
+  assert.match(menuItem('yearReport', base, zh).title, /像素小报[\s\S]*全体合影[\s\S]*只是翻看[\s\S]*存为图片[\s\S]*翻开小报/);
+  assert.match(menuItem('yearReport', base, en).title, /newspaper[\s\S]*group photo[\s\S]*only shows it[\s\S]*Save as image/);
   // The look library button counts the looks (the built-in one too).
   assert.match(chipTip('libraryToggle', { looks: 4 }, zh).now, /4 个形象/);
   assert.equal(chipTip('libraryToggle', { looks: 1 }, en).now, 'Now: 1 look');
@@ -159,4 +168,27 @@ test('the More menu: each switch says how it is set (on or off, the language); a
   for (const k of ['more', 'menu_on', 'menu_off', 'menu_arrangeDone', 'tip_library', 'tip_now_looks', 'tip_now_looks_one', 'tip_click_library']) {
     for (const lang of ['zh-CN', 'en']) assert.ok(hasString(lang, k), `${lang} ${k}`);
   }
+});
+
+test('demo time: the item says which moment the clock is set to, and its list checks that moment', () => {
+  for (const lang of LANGS) {
+    const t = makeT(lang);
+    const it = menuItem('demoTime', { ...base, demo: true, demoTime: 'nye' }, t);
+    assert.equal(it.role, 'menuitem');
+    assert.equal(it.state, t('demoTimeShort_nye'));
+    assert.match(chipTip('demoTime', { ...base, demoTime: 'nye' }, t).now, new RegExp(t('demoTime_nye').replace(/[()]/g, '.')));
+    const list = demoTimeItems(DEMO_TIMES, 'nye', t);
+    assert.deepEqual(list.map((x) => x.id), DEMO_TIMES.map((k) => 'time:' + k));
+    assert.deepEqual(list.filter((x) => x.checked).map((x) => x.id), ['time:nye']);
+    for (const x of list) {
+      assert.equal(x.role, 'menuitemradio');
+      assert.ok(x.label && !/^demoTime/.test(x.label), `${lang} ${x.id} label`);
+    }
+    for (const k of DEMO_TIMES) {
+      for (const key of ['demoTime_' + k, 'demoTimeShort_' + k]) assert.ok(hasString(lang, key), `${lang} ${key}`);
+    }
+    // Not set yet: the real time.
+    assert.deepEqual(demoTimeItems(DEMO_TIMES, undefined, t).filter((x) => x.checked).map((x) => x.id), ['time:now']);
+  }
+  assert.equal(menuItem('demoTime', { ...base, demoTime: 'lunch' }, makeT('zh-CN')).state, '午饭');
 });

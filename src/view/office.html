@@ -18,6 +18,8 @@
     <div class="tools" id="tools">
       <button type="button" class="chip" id="libraryToggle" data-tip="libraryTip" aria-haspopup="dialog" aria-describedby="libraryTip"></button>
       <button type="button" class="chip" id="quietToggle" data-tip="quietTip" aria-pressed="false" aria-describedby="quietTip"></button>
+      <!-- Sounds on or muted (sounds.js): pressed while sounds are on. -->
+      <button type="button" class="chip" id="soundToggle" data-tip="soundTip" aria-pressed="true" aria-describedby="soundTip"></button>
       <!-- The switches used less often (arrange, office style, holiday decor, Spring Festival decor, demo data, language) are in this menu. -->
       <button type="button" class="chip" id="moreToggle" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu"></button>
     </div>
@@ -40,9 +42,19 @@
         <div class="sheet-spacer" id="sheetSpacer" aria-hidden="true"></div>
       </div>
       <button type="button" class="offscreen" id="offscreen" hidden></button>
+      <!-- What happened while you were away (away.js): made by the page, folds away by itself. -->
+      <section class="away" id="away" aria-labelledby="awayTitle" hidden>
+        <div class="away-head">
+          <span class="away-title" id="awayTitle"></span>
+          <button type="button" class="icon-btn" id="awayClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+        <div class="away-rows" id="awayRows"></div>
+      </section>
       <div class="hovercard" id="hovercard" role="tooltip" hidden></div>
       <div class="hc-leader" id="hcLeader" aria-hidden="true" hidden></div>
       <div class="empty" id="empty" hidden></div>
+      <!-- New Year's Eve: the last ten seconds, then the new year, big in the middle (app.js _updateCountdown; the pointer goes through). -->
+      <div class="ny-count" id="nyCount" aria-hidden="true" hidden><canvas id="nyCountDigits" width="1" height="1"></canvas></div>
       <ul class="sr-only" id="srList" aria-label="office staff"></ul>
       <p class="sr-only" id="srLive" role="status" aria-live="polite"></p>
     </main>
@@ -57,6 +69,7 @@
       </div>
       <div class="sp-status" id="spStatus"></div>
       <p class="sp-say" id="spSay"></p>
+      <p class="sp-note" id="spNote" hidden></p>
       <!-- What a buddy (or a task a buddy sent out) waits on, answered right here (made by the page). -->
       <section class="sp-asks" id="spAsks" aria-labelledby="spAsksTitle" hidden>
         <h3 class="sp-asks-title" id="spAsksTitle"></h3>
@@ -73,6 +86,7 @@
   <!-- Tips for the top-bar buttons (drawn by the page; also read through aria-describedby). -->
   <div class="tip" id="libraryTip" role="tooltip" hidden></div>
   <div class="tip" id="quietTip" role="tooltip" hidden></div>
+  <div class="tip" id="soundTip" role="tooltip" hidden></div>
   <!-- More: the switches used less often, each saying how it is set (items made by the page). -->
   <div class="menu" id="moreMenu" role="menu" aria-labelledby="moreToggle" hidden></div>
   <div class="tip tip-name" id="labelTip" role="tooltip" hidden></div>
@@ -231,6 +245,7 @@
     </div>
     <div class="look-body photo-body" id="photoBody">
       <a class="photo-frame" id="photoFrame"><img id="photoImg" alt="" hidden></a>
+      <label class="photo-switch"><input type="checkbox" id="photoNamesToggle" role="switch"><span class="photo-switch-track" aria-hidden="true"></span><span id="photoNamesLabel"></span></label>
       <p class="look-advice photo-names"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="photoNames"></span></p>
       <p class="photo-state" id="photoState" role="status" aria-live="polite"></p>
     </div>
@@ -240,6 +255,47 @@
         <a class="secondary photo-open" id="photoOpen" hidden></a>
         <button type="button" class="primary" id="photoSave" hidden></button>
         <button type="button" class="secondary" id="photoDone"></button>
+      </span>
+    </div>
+  </div>
+</div>
+<!-- The year in review (More): a little pixel newspaper, one page at a time (Previous / Next, ← →), the group photo
+     last; the page is drawn on the canvas, its words for screen readers in reportText. Nothing is kept until the
+     owner saves the whole report as one picture, the way the group photo is kept; the names warning is beside that button. -->
+<div class="look-layer" id="reportLayer" hidden>
+  <div class="look report" id="reportDialog" role="dialog" aria-modal="true" aria-labelledby="reportTitle" aria-describedby="reportMeta reportNames">
+    <div class="look-head">
+      <span class="look-num gallery-ico" aria-hidden="true"><svg class="look-num-ico" viewBox="0 0 16 16"><path d="M2.75 3.25h8.5v9c0 .55.45 1 1 1H3.75c-.55 0-1-.45-1-1z"/><path d="M11.25 6.25h2v6c0 .55-.45 1-1 1"/><path d="M4.75 5.5h4.5M4.75 8h4.5M4.75 10.5h2.75"/></svg></span>
+      <div class="look-titles">
+        <h2 class="look-title" id="reportTitle"></h2>
+        <p class="look-who" id="reportMeta"></p>
+      </div>
+      <button type="button" class="icon-btn" id="reportClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="look-body report-body" id="reportBody">
+      <div class="report-stage" id="reportStage">
+        <canvas class="report-page" id="reportUnder" aria-hidden="true" hidden></canvas>
+        <canvas class="report-page" id="reportPage" role="img" aria-labelledby="reportText"></canvas>
+      </div>
+      <p class="sr-only" id="reportText"></p>
+      <div class="report-nav">
+        <button type="button" class="secondary is-small report-turn" id="reportPrev"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.75 4 5.75 8l4 4"/></svg><span id="reportPrevText"></span></button>
+        <span class="report-count" id="reportCount" aria-hidden="true"></span>
+        <button type="button" class="secondary is-small report-turn" id="reportNext"><span id="reportNextText"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.25 4l4 4-4 4"/></svg></button>
+      </div>
+      <p class="sr-only" id="reportLive" role="status" aria-live="polite"></p>
+    </div>
+    <div class="look-foot report-foot">
+      <p class="look-advice report-names"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="reportNames"></span></p>
+      <div class="report-saved is-empty" id="reportSaved">
+        <a class="report-thumb" id="reportFrame" hidden><img id="reportImg" alt=""></a>
+        <p class="photo-state report-state" id="reportState" role="status" aria-live="polite"></p>
+      </div>
+      <span class="look-foot-buttons">
+        <a class="secondary photo-open" id="reportOpen" hidden></a>
+        <button type="button" class="secondary" id="reportSaveFile" hidden></button>
+        <button type="button" class="primary" id="reportSave"></button>
+        <button type="button" class="secondary" id="reportDone"></button>
       </span>
     </div>
   </div>

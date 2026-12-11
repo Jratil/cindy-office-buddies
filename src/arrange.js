@@ -1,6 +1,7 @@
-// The owner's arrangement of the office: an order of blocks (buddy rooms, project areas, the
-// conversation area, other computers). The floor plan still wraps by window width; only the order
-// is the owner's. Since the three-tier layout (owner, 2026-12-07) a block moves only within its
+// The order of the office's blocks (buddy rooms, project areas, the conversation area, other
+// computers): kept once they are on the floor, newcomers at the end (keepOrder), and the owner's
+// own arrangement when they move something. The floor plan still wraps by window width; only the
+// order is kept. Since the three-tier layout (owner, 2026-12-07) a block moves only within its
 // own tier: buddy rooms on top, project areas below; the lounge in the middle is fixed. Pure
 // functions so they can be tested.
 //
@@ -69,6 +70,37 @@ export function mergeOrder(auto, saved) {
     placed.add(k);
   }
   return out;
+}
+
+/**
+ * The order kept once blocks are on the floor (owner, 2026-12-11: 「其他项目固定后或者手动调整布局后顺序
+ * 不能变了」, 「加进来的对话应该排到右边或者下面开始排，而不是挤占其他项目」): the remembered order with
+ * every block never seen before added at the end, in the order `present` lists them, so a newcomer
+ * lands after the others of its tier (to the right in the last row, or a new row below) and nothing
+ * already placed moves, whoever is busy or quiet. `present`: the keys of the blocks on the floor now,
+ * in the automatic order. The same array back when nothing is new. Beyond `max` keys, the oldest
+ * blocks that are away go first.
+ */
+export function keepOrder(saved, present, max = MAX_ORDER) {
+  const list = Array.isArray(saved) ? saved : [];
+  const have = new Set(list);
+  const fresh = [];
+  for (const k of present || []) {
+    if (!k || k === 'lounge' || have.has(k)) continue;
+    have.add(k);
+    fresh.push(k);
+  }
+  if (!fresh.length) return list;
+  const out = list.concat(fresh);
+  const here = new Set(present);
+  for (let i = 0; out.length > max && i < out.length; ) {
+    if (here.has(out[i])) i++;
+    else out.splice(i, 1);
+  }
+  const capped = out.slice(0, max);
+  // Over the cap the newest blocks are cut again each time: the same contents are no change.
+  if (capped.length === list.length && capped.every((k, i) => k === list[i])) return list;
+  return capped;
 }
 
 /**

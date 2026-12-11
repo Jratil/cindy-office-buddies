@@ -13,6 +13,11 @@
 export const WAVE_AFTER_MS = 10 * 60000;
 /** Waiting this long (ms): the cat goes and lies on their keyboard (the longest wait, when several). */
 export const CAT_AFTER_MS = 30 * 60000;
+/**
+ * At work with nothing new for this long (ms): perhaps stuck, an hourglass over their head and a
+ * bead of sweat (owner, 2026-12-11: 「正在干活的人如果 20 分钟没有任何新动静，头上转一个小沙漏、冒汗」).
+ */
+export const STUCK_AFTER_MS = 20 * 60000;
 
 /**
  * How long someone has been waiting for you (ms): while waiting (a "?" over their head), since
@@ -45,6 +50,30 @@ export function longestWaiter(people, now, minMs = CAT_AFTER_MS, keep = null) {
     }
   }
   return best;
+}
+
+// ── At work, but nothing new for a long time ─────────────────────────────────────────────────
+// The sign of life is the logic page's (sessions.js lastMotion): a new message in the conversation,
+// a new last-activity time, or the host's own "idle for N minutes" in a digest. It comes with the
+// person as `quietSince`. Only someone at work can look stuck: waiting for you is waiting, a failure
+// stays a failure, and nothing is said when nobody knows (no quietSince).
+
+/** How long someone at work has shown no sign of life (ms); 0 when not at work or not known. */
+export function quietMs(e, now) {
+  if (!e || e.status !== 'running' || !(e.quietSince > 0)) return 0;
+  return Math.max(0, now - e.quietSince);
+}
+
+/** At work with nothing new for `ms` (by default STUCK_AFTER_MS) or longer. */
+export function looksStuck(e, now, ms = STUCK_AFTER_MS) {
+  return ms > 0 && quietMs(e, now) >= ms;
+}
+
+/** Everyone who looks stuck among `people`, the longest quiet first ({ e, ms }), each once. */
+export function stuckList(people, now, ms = STUCK_AFTER_MS) {
+  const out = [];
+  for (const e of people || []) if (looksStuck(e, now, ms)) out.push({ e, ms: quietMs(e, now) });
+  return out.sort((a, b) => b.ms - a.ms || (a.e.id < b.e.id ? -1 : 1));
 }
 
 // ── A finish's confetti, an error's smoke ───────────────────────────────────────────────────
@@ -84,4 +113,29 @@ export function bringsFile(e) {
 /** A task a buddy sent that has just been done: whoever did it takes the result to the buddy's desk. */
 export function returnsResult(prev, e) {
   return sentWork(e) && e.status === 'done' && momentFor(prev, e.status) === 'cheer';
+}
+
+// ── Petting the cat (owner, 2026-12-11: 「今天撸猫 N 次」) ──────────────────────────────────────
+// A click or a hold on the cat is one pet. The count is the local day's: it starts again after
+// midnight, and is kept in the plugin's /kv as { day, n }, added to inside the lock the plugin's
+// pages share (so two open pages add up instead of one overwriting the other).
+
+/** At most this many pets in a day are counted. */
+export const PETS_MAX = 99999;
+
+/** The local day `now` falls in, as 'YYYY-MM-DD'. */
+export function dayKey(now) {
+  const d = new Date(now);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Pets today from what is stored ({ day, n }): another day's count, or anything odd, is 0. */
+export function petsToday(stored, now) {
+  const s = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : null;
+  return s && s.day === dayKey(now) && Number.isInteger(s.n) && s.n > 0 ? Math.min(s.n, PETS_MAX) : 0;
+}
+
+/** What to store with `add` more pets today on top of what is stored now (another day: from 0). */
+export function addPets(stored, add, now) {
+  return { day: dayKey(now), n: Math.min(PETS_MAX, petsToday(stored, now) + Math.max(0, Math.floor(Number(add) || 0))) };
 }

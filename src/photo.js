@@ -97,16 +97,18 @@ export function stampPlace(layout, stamp) {
  * Draw the photo on `canvas` (a canvas element of its own, sized here) and return its size
  * { w, h, factor }. `from`: the renderer showing the office now, for its colours and the looks people
  * wear (already read); `state`: what Renderer.draw takes, as the office was last drawn; `date` for the
- * corner; `factor`: photo pixels per art pixel (photoFactor). The photo's corridors are opaque, also
- * where the office is drawn over a wallpaper.
+ * corner; `factor`: photo pixels per art pixel (photoFactor). Everyone faces the camera (owner,
+ * 2026-12-11: 「让大家都看向镜头」; render.js cameraPose); `names`: a name plate by each person (the
+ * photo window's switch, 「加个选项展示他们的名字」). The photo's corridors are opaque, also where the
+ * office is drawn over a wallpaper.
  */
-export function renderPhoto(canvas, { layout, from, state, date, factor = photoFactor(layout) }) {
+export function renderPhoto(canvas, { layout, from, state, date, factor = photoFactor(layout), names = false }) {
   const r = new Renderer(canvas);
   r.setTheme(from.theme);
   r.setLayout(layout);
   r.customLooks = from.customLooks;
   r.resize(layout, 1, factor);
-  r.draw({ ...state, bubbles: new Map(), hoverId: null, selectedId: null, arrange: null });
+  r.draw({ ...state, bubbles: new Map(), hoverId: null, selectedId: null, arrange: null, camera: true, names: Boolean(names) });
   const stamp = paintStamp(photoDate(date));
   const at = stampPlace(layout, stamp);
   const ctx = canvas.getContext('2d');

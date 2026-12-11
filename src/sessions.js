@@ -41,18 +41,23 @@ export function sessionGone(s) {
 /**
  * Candidate registered-project roots from session rows (verified later with projectTasks). Only
  * sessions still shown in Cindy count: a project whose recent sessions are all archived is not
- * kept in the office by them.
+ * kept in the office by them. `first`: when the earliest of the rows there was opened, archived
+ * ones too (they were there before), 0 when none says (newcomers.js: is the project new?).
  */
 export function deriveProjectRoots(rows) {
   const out = new Map();
+  const first = new Map();
   for (const s of rows || []) {
-    if (!s || s.workspaceKind !== 'project' || sessionGone(s)) continue;
+    if (!s || s.workspaceKind !== 'project') continue;
     const root = projectRootOf(s.workingDir);
     if (!root) continue;
+    const c = Date.parse(s.createdAt || '') || 0;
+    if (c && (!first.has(root) || first.get(root) > c)) first.set(root, c);
+    if (sessionGone(s)) continue;
     const t = Date.parse(s.lastActivityAt || s.updatedAt || '') || 0;
     if (!out.has(root) || out.get(root) < t) out.set(root, t);
   }
-  return [...out.entries()].sort((a, b) => b[1] - a[1]).map(([path, last]) => ({ path, last }));
+  return [...out.entries()].sort((a, b) => b[1] - a[1]).map(([path, last]) => ({ path, last, first: first.get(path) || 0 }));
 }
 
 /**
@@ -119,10 +124,11 @@ export function digestToSession(d, now = Date.now()) {
 /** Keeps per-session motion state between polls and decides where digests are spent. */
 export class SessionTracker {
   constructor() {
-    this.rows = new Map(); // id → { row, kind, mc, la, moved, digest, digestAt, quiet }
+    this.rows = new Map(); // id → { row, kind, mc, la, moved, digest, digestAt, quiet, firstAt, movedAt }
     this.origins = new Map(); // task/session id → companion id | null (looked up this run)
     this.originFails = new Map(); // id → { n, at }
     this.store = new OriginStore(); // answers kept in the plugin's /kv (see origins.js)
+    this.polled = new Map(); // computer ('local' or a device id) → when its latest session list came
   }
 
   ingest(rows, ctx, now) {
@@ -138,20 +144,47 @@ export class SessionTracker {
       // A change stays pending until a digest is actually fetched for it: when more sessions
       // move at once than one round can digest, the rest are picked up in later rounds.
       const changed = Boolean(prev) && (prev.mc !== mc || prev.la !== la);
-      const e = prev || { digest: null, digestAt: 0, quiet: 0, moved: false };
+      const e = prev || { digest: null, digestAt: 0, quiet: 0, moved: false, firstAt: now, movedAt: 0 };
       e.row = r;
       e.kind = kind;
       if (changed) {
         e.moved = true;
         e.quiet = 0;
+        e.movedAt = now; // a sign of life (lastMotion)
       }
       e.mc = mc;
       e.la = la;
       e.seenAt = now;
       this.rows.set(id, e);
+      this.polled.set(r.deviceId || 'local', now);
     }
     // Rows that fell out of the window keep their last digest a little while, then go.
     for (const [id, e] of this.rows) if (!seen.has(id) && now - (e.seenAt || 0) > 10 * 60000) this.rows.delete(id);
+  }
+
+  /**
+   * When a session last showed a sign of life, as far as the session lists and digests tell (ms),
+   * or 0 when nobody knows (it was not in its computer's latest list): a new message or a new
+   * last-activity time since the list before; the last-activity time itself (a turn's start or
+   * end: it does not move while a turn runs); the host's idle_minutes in a digest, its own or
+   * `told` (ms, a project task's digest kept by the logic page). With no digest, nothing new since
+   * it was first seen: quiet since then at least, and not taken as longer, which nobody knows.
+   * For "perhaps stuck" (cues.js STUCK_AFTER_MS).
+   */
+  lastMotion(id, told = 0) {
+    const e = this.rows.get(String(id));
+    if (!e || e.seenAt !== this.polled.get(e.row.deviceId || 'local')) return 0;
+    const d = e.digest;
+    const own = d && !d.error && typeof d.idleMinutes === 'number' ? e.digestAt - d.idleMinutes * 60000 : 0;
+    const host = Math.max(told || 0, own);
+    return Math.max(e.movedAt || 0, Date.parse(e.la) || 0, host || e.firstAt || 0);
+  }
+
+  /** A buddy's latest sign of life over its conversations (its own and its chats), or 0. */
+  companionMotion(companionId) {
+    let at = 0;
+    for (const [id, e] of this.rows) if (e.row.companion && e.row.companion.id === companionId) at = Math.max(at, this.lastMotion(id));
+    return at;
   }
 
   /** Whether the latest session list reports this session (its key here) archived, hidden or deleted. */
@@ -300,6 +333,7 @@ export class SessionTracker {
         lastActivityAt: last,
         phase,
         startedAt: d.startedAt,
+        quietSince: phase === 'running' || phase === 'provisioning' ? this.lastMotion(id) || undefined : undefined,
         interactions: d.interactions,
         replyText: phase === 'finished' ? d.replyText : undefined,
         errorText: d.errorText || undefined,

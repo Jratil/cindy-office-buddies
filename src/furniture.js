@@ -6,6 +6,7 @@
 import { PixelBuffer } from './sprites.js';
 import { mixHex } from './palette.js';
 import { makeRng } from './util.js';
+import { DESK_THINGS } from './history.js';
 
 export const T = 24;
 
@@ -16,8 +17,126 @@ function li(c, t) {
   return mixHex(c, '#ffffff', t);
 }
 
+/** Paint a small picture given as rows of characters ('.' or any character not in `ink` is clear) at (x, y). */
+function drawMap(b, x, y, rows, ink) {
+  rows.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) if (ink[row[i]]) b.px(x + i, y + j, ink[row[i]]);
+  });
+}
+
+// ── What a desk has earned ──────────────────────────────────────────────────────────────────
+// (history.js; owner, 2026-12-11: 「桌子越用越有样子」) The more tasks a buddy or a project has done in
+// Cindy, the more its desk has: 10 a pothos, 50 a second screen, 200 a little trophy, 1000 a gold
+// keyboard, each on top of the ones before. render.js looks the tier up for the desk's team when it
+// draws and passes it in (f.tier; a buddies' bench f.tiers, one per place; a project's first desk or
+// bench f.lead, where its one pothos and trophy stand): a desk is painted again when it earns the
+// next thing, with nothing in the floor plan changed. The things stand in the space the personal
+// items had, inside the desk's own sprite, and none of them moves.
+
+/** The tier at which a desk gets each thing (history.js DESK_THINGS, in the order they come). */
+const EARNS = Object.fromEntries(DESK_THINGS.map((thing, i) => [thing, i + 1]));
+
+/** What a desk at `tier` (0–4) has, thing by thing. */
+function earned(tier) {
+  const t = Number(tier) || 0;
+  return { pothos: t >= EARNS.pothos, screen: t >= EARNS.dualScreen, trophy: t >= EARNS.trophy, gold: t >= EARNS.goldKeyboard };
+}
+
+/** The trophy's and the gold keyboard's gold: light, middle, deep, a little dimmer at night. */
+function goldOf(th) {
+  return th.night ? { hi: '#f4d77e', mid: '#d4a232', lo: '#946a16' } : { hi: '#fff0a3', mid: '#f0bc2e', lo: '#b9850e' };
+}
+
+// The trophy, 8 × 9: a cup with two loop handles on a stem and foot, on a dark plinth; light on its
+// left, deep gold on its right. Short enough to stand clear of a second monitor's foot behind it.
+const TROPHY_MAP = [
+  '.hhhhhh.',
+  'lmhmmmml',
+  'l.hmmm.l',
+  '.lhmmml.',
+  '..hmml..',
+  '...ml...',
+  '...ml...',
+  '..mmml..',
+  '.pppppp.',
+];
+
+/** A little gold cup (200 tasks done), 8 wide, its plinth on row `by`. */
+function trophy(b, x, by, th) {
+  const g = goldOf(th);
+  drawMap(b, x, by - TROPHY_MAP.length + 1, TROPHY_MAP, { h: g.hi, m: g.mid, l: g.lo, p: th.night ? '#3c2b1e' : '#5e4130' });
+}
+
+/**
+ * A small pothos (10 tasks done) in a pot 6 px wide from `x`, its bottom row on row `by`: heart-shaped
+ * leaves heaped over it, and vines trailing from under its rim down over the desk, [dx from x, rows]
+ * each (dx -1: its left side, 6: its right side), a small leaf every few rows on alternate sides.
+ * `pot`: a colour that stands out from the desk under it.
+ */
+function pothos(b, x, by, th, pot, vines) {
+  const leaf = th.plant;
+  const dark = th.plantDark;
+  const light = li(th.plant, 0.3);
+  for (const [dx, len] of vines) {
+    const vx = x + dx;
+    const left = dx < 3;
+    const end = by - 4 + len; // the row after the vine's last
+    b.rect(vx, by - 4, 1, len, dark);
+    // A leaf away from the pot, then one towards it, and so on; a bigger one at the tip.
+    for (let y = by - 2, k = 0; y < end - 3; y += 3, k++) b.rect((k % 2 === 0) === left ? vx - 1 : vx, y, 2, 2, k % 2 ? dark : leaf);
+    b.rect(vx - 1, end - 2, 3, 2, leaf);
+  }
+  b.rect(x, by - 4, 6, 5, pot);
+  b.rect(x - 1, by - 5, 8, 2, li(pot, 0.12)); // the rim
+  b.rect(x - 1, by - 5, 8, 1, li(pot, 0.35));
+  b.rect(x + 5, by - 3, 1, 4, sh(pot, 0.14));
+  b.rect(x + 1, by, 4, 1, sh(pot, 0.2));
+  for (const [dx, dy, c] of [[-2, -9, dark], [1, -11, leaf], [4, -9, dark], [-1, -7, leaf], [2, -8, leaf], [5, -7, leaf]]) {
+    b.rect(x + dx, by + dy, 3, 2, c);
+    b.px(x + dx + 1, by + dy + 2, c); // the heart's tip
+    b.px(x + dx, by + dy, light);
+  }
+}
+
+/** A second monitor seen from behind (50 tasks done, a buddy's desk), 9 wide from `x`: its back from row `y`, `h` rows, then its stand (3 rows). */
+function monitorBack(b, x, y, h, th) {
+  const body = th.night ? '#2f333b' : '#4a505c';
+  b.rect(x, y, 9, h, body);
+  b.rect(x, y, 9, 1, li(body, 0.28));
+  b.rect(x, y + 1, 1, h - 1, li(body, 0.14));
+  b.rect(x + 8, y + 1, 1, h - 1, sh(body, 0.22));
+  for (let vy = y + 3; vy < y + h - 3; vy += 2) b.rect(x + 3, vy, 3, 1, sh(body, 0.18)); // vents
+  b.rect(x + 3, y + h, 3, 2, th.metalDark);
+  b.rect(x + 1, y + h + 2, 7, 1, sh(th.metalDark, 0.1));
+}
+
+/** Where the screen of a project's second monitor is, from the monitor's top-left corner (sideMonitor). */
+const SIDE_SCREEN = { dx: 1, dy: 2, w: 6, h: 12 };
+
+/**
+ * A second monitor facing whoever works there (50 tasks done, a project's place), 8 wide from `x`:
+ * a narrow upright screen in its bezel from row `y`, on a stand down to row y + 20. Its screen
+ * (SIDE_SCREEN) is lit at runtime while the person it belongs to is in (render.js).
+ */
+function sideMonitor(b, x, y, th) {
+  b.rect(x, y, 8, 16, th.screenBezel);
+  b.rect(x + 1, y, 6, 1, li(th.screenBezel, 0.25));
+  b.rect(x + SIDE_SCREEN.dx, y + SIDE_SCREEN.dy, SIDE_SCREEN.w, SIDE_SCREEN.h, th.screenOff);
+  b.rect(x + 3, y + 16, 2, 3, th.metalDark);
+  b.rect(x + 1, y + 19, 6, 2, th.metalDark);
+  b.rect(x + 2, y + 19, 4, 1, li(th.metalDark, 0.22));
+}
+
+/** The runtime rect of a second monitor's screen placed at (x, y) (for the painters' anchors). */
+function sideScreenAt(x, y) {
+  return { x: x + SIDE_SCREEN.dx, y: y + SIDE_SCREEN.dy, w: SIDE_SCREEN.w, h: SIDE_SCREEN.h };
+}
+
+/** Where a desk's second monitor stands (sideMonitor's top-left corner): on the free end, right of the first one. */
+const DESK_SIDE = { x: 38, y: 2 };
+
 /** Desk facing up: monitor screen faces the viewer. Screen rect returned for runtime content. */
-function deskUp(th, variant) {
+function deskUp(th, variant, tier = 0, lead = false) {
   const b = new PixelBuffer(48, 45);
   const top = th.deskTop;
   // Top surface (rows 21–32), front panel (33–40), legs.
@@ -31,18 +150,23 @@ function deskUp(th, variant) {
   b.rect(9, 36, 4, 1, li(th.desk, 0.35));
   b.rect(3, 41, 3, 4, th.deskLeg);
   b.rect(42, 41, 3, 4, th.deskLeg);
-  workPlace(b, 0, th, variant);
+  workPlace(b, 0, th, variant, tier, lead);
   b.outline(th.outline);
-  // kb: the middle of the keyboard (where the office cat lies down on it: cues.js).
-  return { buf: b, ox: 0, oy: 24 - 45, screen: { x: 14, y: 5, w: 20, h: 12 }, led: { x: 41, y: 36 }, kb: { x: 23, y: 28 } };
+  // kb: the middle of the keyboard (where the office cat lies down on it: cues.js). screen2: the
+  // second monitor's screen (50 tasks done), lit at runtime like the first.
+  const screen2 = earned(tier).screen ? { screen2: sideScreenAt(DESK_SIDE.x, DESK_SIDE.y) } : {};
+  return { buf: b, ox: 0, oy: 24 - 45, screen: { x: 14, y: 5, w: 20, h: 12 }, ...screen2, led: { x: 41, y: 36 }, kb: { x: 23, y: 28 } };
 }
 
 /**
  * What stands on a desk where someone works, ox px from the left of a two-tile desk whose top
  * runs over rows 21–32: the monitor (its screen at ox+14, 5, 20×12, lit at runtime), keyboard,
- * mouse and a personal item picked by `variant`.
+ * mouse and a personal item picked by `variant`; and what the project has earned (`tier`): a second
+ * monitor on the right end, a gold keyboard and, on its first desk (`lead`), the project's pothos
+ * where the personal item stood and its trophy at the front of the right end.
  */
-function workPlace(b, ox, th, variant) {
+function workPlace(b, ox, th, variant, tier = 0, lead = false) {
+  const has = earned(tier);
   // Monitor: bezel with a lit top edge, screen, chin, stand.
   b.rect(ox + 12, 3, 24, 17, th.screenBezel);
   b.rect(ox + 13, 3, 22, 1, li(th.screenBezel, 0.25));
@@ -51,18 +175,24 @@ function workPlace(b, ox, th, variant) {
   b.rect(ox + 22, 20, 4, 3, th.metalDark);
   b.rect(ox + 17, 23, 14, 2, th.metalDark);
   b.rect(ox + 18, 23, 12, 1, li(th.metalDark, 0.22));
-  // Keyboard (two rows of keys) and mouse.
+  if (has.screen) sideMonitor(b, ox + DESK_SIDE.x, DESK_SIDE.y, th);
+  // Keyboard (two rows of keys) and mouse; the keyboard gold with light keys at 1000 tasks done.
+  const g = goldOf(th);
   const kb = th.night ? '#5d6070' : '#dfe2e8';
   const key = th.night ? '#7d8194' : '#c3c8d2';
-  b.rect(ox + 14, 26, 19, 5, kb);
-  b.rect(ox + 14, 26, 19, 1, li(kb, 0.25));
-  for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) b.px(ox + 15 + i * 2 + r, 27 + r * 2, key);
+  b.rect(ox + 14, 26, 19, 5, has.gold ? g.mid : kb);
+  b.rect(ox + 14, 26, 19, 1, has.gold ? g.hi : li(kb, 0.25));
+  if (has.gold) b.rect(ox + 14, 30, 19, 1, g.lo);
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) b.px(ox + 15 + i * 2 + r, 27 + r * 2, has.gold ? g.hi : key);
   b.rect(ox + 36, 27, 3, 4, kb);
   b.px(ox + 37, 27, key);
-  // A personal item, by seed.
+  // A personal item, by seed; on the project's first desk, its pothos stands there instead, a vine
+  // trailing over the front.
   const r = makeRng(variant || 1);
   const item = Math.floor(r() * 4);
-  if (item === 0) {
+  if (lead && has.pothos) {
+    pothos(b, ox + 3, 27, th, th.pot, [[-1, 17], [6, 7]]);
+  } else if (item === 0) {
     b.rect(ox + 3, 26, 6, 5, '#e9a35e');
     b.rect(ox + 3, 26, 6, 1, li('#e9a35e', 0.3));
     b.rect(ox + 2, 20, 8, 6, th.plant);
@@ -84,6 +214,8 @@ function workPlace(b, ox, th, variant) {
     b.rect(ox + 3, 24, 5, 1, li('#7f9cc8', 0.4));
     b.rect(ox + 7, 24, 1, 7, sh('#7f9cc8', 0.2));
   }
+  // And its trophy at the front of the right end, in front of the second screen, clear of the status light below.
+  if (lead && has.trophy) trophy(b, ox + 39, 32, th);
 }
 
 /**
@@ -92,7 +224,9 @@ function workPlace(b, ox, th, variant) {
  * top on graphite legs, and at every place a dark desk pad laid ready. A taken place (f.mask '1')
  * has a big monitor on a slim stand, a mechanical keyboard and mouse on the pad, and a thing or
  * two of its own (a mug, headphones, a rubber duck, a succulent, a sticky note on the monitor).
- * Its screen and status light are drawn at runtime over the place's 'sharedPlace'.
+ * Its screen and status light are drawn at runtime over the place's 'sharedPlace'. What the project
+ * has earned (f.tier): every taken place a second screen and then a gold keyboard; its first bench
+ * (f.lead) the project's one pothos at its left end and its trophy at its right end.
  */
 function sharedDesk(th, f) {
   const W = Math.max(2, f.w || 2) * T;
@@ -122,20 +256,40 @@ function sharedDesk(th, f) {
   const rng = makeRng(f.variant || 1);
   for (let p = 0; p < seats; p++) {
     const seed = Math.floor(rng() * 1e9) + 1;
-    devPlace(b, p * placeW, th, seed, mask[p] === '1');
+    devPlace(b, p * placeW, th, seed, mask[p] === '1', f.tier, f.lead ? { first: p === 0, last: p === seats - 1 } : null);
   }
   b.outline(th.outline);
   return { buf: b, ox: 0, oy: 24 - 49 };
 }
 
-/** One place on a developers' bench, `ox` px from the bench's left (48 px wide, top rows 17–36). */
-function devPlace(b, ox, th, seed, taken) {
+/** Where a place's second monitor stands (sideMonitor's top-left corner): right of the first one, level with it. */
+const DEV_SIDE = { x: 39, y: 5 };
+
+/**
+ * One place on a developers' bench, `ox` px from the bench's left (48 px wide, top rows 17–36), with
+ * what the project has earned (`tier`, see sharedDesk); `lead` on the project's first bench: whether
+ * this place is at its left end (the pothos) or its right end (the trophy).
+ */
+function devPlace(b, ox, th, seed, taken, tier = 0, lead = null) {
+  const has = earned(tier);
   // The desk pad, laid at every place.
   const pad = th.night ? '#24262b' : '#3b3e45';
   b.rect(ox + 5, 27, 38, 9, pad);
   b.rect(ox + 4, 28, 40, 7, pad);
   b.rect(ox + 5, 27, 38, 1, li(pad, 0.18));
-  if (!taken) return;
+  // The project's pothos at the back of the bench's left end, a vine trailing over the front.
+  const potted = Boolean(lead && lead.first && has.pothos);
+  if (potted) pothos(b, ox + 3, 26, th, th.pot, [[-1, 18], [6, 8]]);
+  if (taken) devKit(b, ox, th, seed, has, potted);
+  // Its trophy at the front of the right end, in front of the second screen, clear of the status light under it.
+  if (lead && lead.last && has.trophy) trophy(b, ox + 39, 35, th);
+}
+
+/**
+ * What a taken place on a developers' bench has (devPlace): its monitor, keyboard and mouse, the
+ * things earned (`has`), and a thing or two of its own, seeded by `seed`.
+ */
+function devKit(b, ox, th, seed, has, potted) {
   const r = makeRng(seed);
   // Monitor: a big screen (24×13, lit at runtime) in a thin bezel, on a slim stand.
   b.rect(ox + 10, 5, 28, 17, th.screenBezel);
@@ -146,18 +300,24 @@ function devPlace(b, ox, th, seed, taken) {
   b.rect(ox + 23, 22, 1, 4, li(th.metalDark, 0.25));
   b.rect(ox + 17, 25, 14, 2, th.metalDark);
   b.rect(ox + 18, 25, 12, 1, li(th.metalDark, 0.22));
-  // Mechanical keyboard: a dark case with three rows of light keycaps; the mouse beside it.
+  if (has.screen) sideMonitor(b, ox + DEV_SIDE.x, DEV_SIDE.y, th);
+  // Mechanical keyboard: a dark case with three rows of light keycaps; the mouse beside it. At
+  // 1000 tasks done, a gold case with light gold keycaps.
+  const g = goldOf(th);
   const kb = '#2b2e34';
   const cap = th.night ? '#7c808a' : '#cdd0d6';
-  b.rect(ox + 11, 29, 22, 5, kb);
-  for (let row = 0; row < 3; row++) for (let i = 0; i < 10; i++) b.px(ox + 12 + i * 2 + (row % 2), 30 + row, cap);
+  b.rect(ox + 11, 29, 22, 5, has.gold ? g.lo : kb);
+  if (has.gold) b.rect(ox + 11, 29, 22, 1, g.mid);
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 10; i++) b.px(ox + 12 + i * 2 + (row % 2), 30 + row, has.gold ? g.hi : cap);
   b.rect(ox + 36, 30, 3, 4, kb);
   b.px(ox + 37, 30, cap);
-  // A thing or two of its own.
+  // A thing or two of its own: those on the right make way for the second screen, those on the
+  // left for the project's pothos (the same picks either way, so nothing else moves).
   const things = ['mug', 'headphones', 'duck', 'succulent', 'mug', 'note'];
   const first = things[Math.floor(r() * things.length)];
   const second = r() < 0.45 ? things[Math.floor(r() * things.length)] : null;
   for (const t of new Set([first, second])) {
+    if (((t === 'headphones' || t === 'duck') && has.screen) || ((t === 'mug' || t === 'succulent') && potted)) continue;
     if (t === 'mug') {
       const mug = r() < 0.5 ? '#ffffff' : '#d9534f';
       b.rect(ox + 3, 22, 5, 5, mug);
@@ -228,7 +388,8 @@ function planterDivider(th, h, variant) {
  * (f.places: its span s–e and the laptop's tile c, in tiles from the desk's left; v seeds their
  * things) has a leather pad, an open laptop seen from behind (its light drawn at runtime over the
  * 'buddyPlace') and a small thing or two; on the tile between two buddies stands a brass lamp, a
- * plant or a few books, and on each end of the desk a bigger plant.
+ * plant or a few books, and on each end of the desk a bigger plant. What each buddy has earned
+ * (f.tiers, one for each of f.places in its order) stands on their own place (buddyThings).
  */
 export const BENCH_DROP = 9;
 const BENCH_H = 24 + 19 + BENCH_DROP;
@@ -247,7 +408,8 @@ function buddyBench(th, f) {
   b.rect(0, 34, W, 13, front);
   b.rect(0, 34, W, 1, th.night ? '#9c7d45' : '#c9a35a');
   b.rect(0, 35, W, 1, sh(front, 0.2));
-  const places = (f.places || []).slice().sort((p, q) => p.s - q.s);
+  const tiers = f.tiers || [];
+  const places = (f.places || []).map((p, i) => ({ ...p, tier: tiers[i] || 0 })).sort((p, q) => p.s - q.s);
   for (const p of places) {
     const x0 = p.s * T + 3;
     const x1 = p.e * T - 3;
@@ -341,9 +503,15 @@ function deskPlant(b, kind, cx, by, th, side) {
   }
 }
 
-/** One buddy's place on their desk: a leather pad, the laptop, a small thing either side. */
+/**
+ * One buddy's place on their desk: a leather pad, the laptop, a small thing either side; and what
+ * they have earned (p.tier): a pothos where the left thing stood, its vines trailing down the desk;
+ * a second monitor (its back to us, like the laptop's) where the right thing stood, the trophy in
+ * front of it; and the laptop's base in gold.
+ */
 function buddyThings(b, p, th) {
   const ox = p.c * T;
+  const has = earned(p.tier);
   const pad = th.night ? '#3b2f2a' : '#5e4636';
   b.rect(ox + 6, 21, 36, 10, pad);
   b.rect(ox + 6, 21, 36, 1, li(pad, 0.2));
@@ -351,14 +519,40 @@ function buddyThings(b, p, th) {
   b.rect(ox + 14, 8, 20, 14, lid);
   b.rect(ox + 14, 8, 20, 1, li(lid, 0.3));
   b.rect(ox + 33, 9, 1, 13, sh(lid, 0.1));
-  b.rect(ox + 12, 22, 24, 3, th.night ? '#6f7584' : '#aeb3bf');
+  laptopBase(b, ox + 12, 22, th, has.gold);
+  // No trophy among the random things (books where one was): the one a buddy earns is the only one.
   const r = makeRng(p.v || 1);
-  const kinds = ['mug', 'pens', 'plant', 'frame', 'globe', 'succulent', 'trophy', 'mug'];
+  const kinds = ['mug', 'pens', 'plant', 'frame', 'globe', 'succulent', 'books', 'mug'];
   const a = kinds[Math.floor(r() * kinds.length)];
   let c = kinds[Math.floor(r() * kinds.length)];
   if (c === a) c = kinds[(kinds.indexOf(a) + 3) % kinds.length];
-  smallThing(b, a, ox + 3, 30, th, p.v);
-  smallThing(b, c, ox + 37, 30, th, p.v + 1);
+  if (has.pothos) pothos(b, ox + 2, 24, th, whitePot(th), [[-1, 14], [6, 9]]);
+  else smallThing(b, a, ox + 3, 30, th, p.v);
+  if (has.screen) monitorBack(b, ox + 37, 7, 12, th);
+  else smallThing(b, c, ox + 37, 30, th, p.v + 1);
+  if (has.trophy) trophy(b, ox + 38, 32, th);
+}
+
+/** A white ceramic pot, for a pothos on a wooden desk. */
+function whitePot(th) {
+  return th.night ? '#bdb8ae' : '#f3f0ea';
+}
+
+/**
+ * A laptop's base under its lid, seen from behind (a buddy's desk), 24 px from `x`, rows y to y + 2.
+ * Gold at 1000 tasks done: its keyboard faces the buddy, behind the lid, so what shows is the base
+ * itself, a gold deck under the lid, lit along its top edge, its keys glinting along it.
+ */
+function laptopBase(b, x, y, th, gold) {
+  if (!gold) {
+    b.rect(x, y, 24, 3, th.night ? '#6f7584' : '#aeb3bf');
+    return;
+  }
+  const g = goldOf(th);
+  b.rect(x, y, 24, 3, g.mid);
+  b.rect(x, y, 24, 1, g.hi);
+  b.rect(x, y + 2, 24, 1, g.lo);
+  for (let i = 1; i < 24; i += 3) b.px(x + i, y + 1, g.hi);
 }
 
 /** On the tile between two buddies: a brass lamp, a plant or a few books. */
@@ -383,7 +577,6 @@ function buddyBetween(b, x0, x1, th, seed) {
 
 /** A small thing standing on a desk, its bottom row at `by`. */
 function smallThing(b, kind, x, by, th, v = 1) {
-  const brass = '#d4a94e';
   if (kind === 'books') {
     const cols = ['#c0504d', '#4f81bd', '#9bbb59', '#8064a2'];
     for (let i = 0; i < 3; i++) {
@@ -415,11 +608,6 @@ function smallThing(b, kind, x, by, th, v = 1) {
     b.rect(x + 1, by - 7, 2, 2, '#7fb069');
     b.rect(x + 2, by - 3, 2, 2, '#8a6d3b');
     b.rect(x + 1, by - 1, 4, 1, '#8a6d3b');
-  } else if (kind === 'trophy') {
-    b.rect(x, by - 9, 5, 4, brass);
-    b.rect(x + 1, by - 9, 1, 3, li(brass, 0.4));
-    b.rect(x + 2, by - 5, 1, 2, sh(brass, 0.2));
-    b.rect(x, by - 3, 5, 3, '#6b5132');
   } else if (kind === 'mug') {
     const c = v % 2 ? '#ffffff' : '#d9534f';
     b.rect(x, by - 5, 4, 5, c);
@@ -437,13 +625,23 @@ function buddyPlace() {
   return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - BENCH_H + BENCH_DROP, logo: { x: 23, y: 13 }, kb: { x: 24, y: 26 } }; // kb: in front of the laptop
 }
 
-/** A place at a shared desk: nothing of its own to paint (the bench has it), just where its screen and light go. */
-function sharedPlace() {
-  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - 49, screen: { x: 12, y: 7, w: 24, h: 13 }, led: { x: 41, y: 37 }, kb: { x: 22, y: 31 } };
+/**
+ * A place at a shared desk: nothing of its own to paint (the bench has it), just where its screen
+ * and light go, and its second monitor's screen once the project has one (`tier`, devPlace).
+ */
+function sharedPlace(tier = 0) {
+  const screen2 = earned(tier).screen ? { screen2: sideScreenAt(DEV_SIDE.x, DEV_SIDE.y) } : {};
+  return { buf: new PixelBuffer(1, 1), ox: 0, oy: 24 - 49, screen: { x: 12, y: 7, w: 24, h: 13 }, ...screen2, led: { x: 41, y: 37 }, kb: { x: 22, y: 31 } };
 }
 
-/** Companion desk facing down: a wider wooden desk with a laptop seen from behind. */
-function bigDesk(th) {
+/**
+ * Companion desk facing down: a wider wooden desk with a laptop seen from behind, a desk lamp and a
+ * cup; what the buddy has earned (`tier`) stands in their place: a pothos where the cup stood, its
+ * vines trailing over the desk's front; a second monitor (its back to us) where the lamp stood, the
+ * trophy in front of it; and the laptop's base in gold.
+ */
+function bigDesk(th, tier = 0) {
+  const has = earned(tier);
   const b = new PixelBuffer(48, 39);
   const wood = th.wood;
   b.rect(0, 12, 48, 11, th.woodLight);
@@ -462,15 +660,24 @@ function bigDesk(th) {
   b.rect(14, 2, 20, 13, lid);
   b.rect(14, 2, 20, 1, li(lid, 0.3));
   b.rect(33, 3, 1, 12, sh(lid, 0.1));
-  b.rect(12, 15, 24, 3, th.night ? '#6f7584' : '#aeb3bf');
-  // Desk lamp and a cup.
-  b.rect(40, 7, 2, 8, th.metalDark);
-  b.rect(37, 4, 8, 3, '#e0b04c');
-  b.rect(38, 4, 6, 1, li('#e0b04c', 0.35));
-  b.rect(38, 15, 6, 2, th.metalDark);
-  b.rect(4, 13, 5, 5, th.paper);
-  b.rect(4, 13, 5, 1, '#d98a4b');
-  b.rect(9, 14, 2, 2, th.paper);
+  laptopBase(b, 12, 15, th, has.gold);
+  // Desk lamp (or the second monitor) and a cup (or the pothos).
+  if (has.screen) {
+    monitorBack(b, 37, 1, 9, th);
+  } else {
+    b.rect(40, 7, 2, 8, th.metalDark);
+    b.rect(37, 4, 8, 3, '#e0b04c');
+    b.rect(38, 4, 6, 1, li('#e0b04c', 0.35));
+    b.rect(38, 15, 6, 2, th.metalDark);
+  }
+  if (has.pothos) {
+    pothos(b, 4, 17, th, whitePot(th), [[-1, 14], [6, 6]]);
+  } else {
+    b.rect(4, 13, 5, 5, th.paper);
+    b.rect(4, 13, 5, 1, '#d98a4b');
+    b.rect(9, 14, 2, 2, th.paper);
+  }
+  if (has.trophy) trophy(b, 39, 22, th);
   b.outline(th.outline);
   return { buf: b, ox: 0, oy: 24 - 39, logo: { x: 23, y: 7 }, kb: { x: 24, y: 18 } }; // kb: in front of the laptop
 }
@@ -1570,12 +1777,14 @@ export function paintCouplet(th, w, h, marks) {
 
 /**
  * Paint a furniture item. Returns { buf, ox, oy, ...anchors } or null for flat items drawn in
- * the background layer (carpets, rugs, floors, doors, wall art).
+ * the background layer (carpets, rugs, floors, doors, wall art). A desk's sprite also shows what
+ * its team has earned (f.tier, f.tiers, f.lead: see "What a desk has earned" above); its size and
+ * anchors stay the same at every tier, but for a project's second screen (screen2).
  */
 export function paintFurniture(f, th) {
   switch (f.type) {
     case 'desk':
-      return deskUp(th, f.variant);
+      return deskUp(th, f.variant, f.tier, f.lead);
     case 'sharedDesk':
       return sharedDesk(th, f);
     case 'buddyBench':
@@ -1585,9 +1794,9 @@ export function paintFurniture(f, th) {
     case 'planterDivider':
       return planterDivider(th, f.h || 1, f.variant);
     case 'sharedPlace':
-      return sharedPlace();
+      return sharedPlace(f.tier);
     case 'bigDesk':
-      return f.facing === 'down' ? bigDesk(th) : deskUp(th, f.variant);
+      return f.facing === 'down' ? bigDesk(th, f.tier) : deskUp(th, f.variant, f.tier, f.lead);
     case 'chair':
       return chairEmpty(th, f.facing, f.color);
     case 'chairBack':

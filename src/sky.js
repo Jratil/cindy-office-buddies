@@ -95,3 +95,48 @@ export function skyAt(date) {
   }
   return { ...colours, phase, sun, moon };
 }
+
+/**
+ * The same sky under rain clouds (weather.js): greyer and duller, no sun, moon or stars to be seen,
+ * the sunset's warmth all but gone. The glass towers keep their own blue.
+ */
+export function overcast(sky) {
+  const grey = sky.phase === 'night' ? '#1e232c' : sky.phase === 'day' ? '#98a1ac' : '#565b69';
+  return {
+    ...sky,
+    top: mixHex(sky.top, grey, 0.7),
+    bottom: mixHex(sky.bottom, grey, 0.55),
+    far: mixHex(sky.far, grey, 0.45),
+    cloud: mixHex(sky.cloud, grey, 0.55),
+    sheen: mixHex(sky.sheen, grey, 0.45),
+    warm: sky.warm * 0.15,
+    stars: 0,
+    sun: null,
+    moon: null,
+    overcast: true,
+  };
+}
+
+/** The mean length of a lunar month (new moon to new moon), days. */
+export const SYNODIC_DAYS = 29.530588853;
+
+/**
+ * The moon's phase at `date` (owner, 2026-12-11: 「夜里的月亮按真实月相画：农历十五前后圆，初一看不见」),
+ * from where the moon stands from the sun (Meeus, Astronomical Algorithms, ch. 47–48: the mean
+ * elongation and the two mean anomalies, and the largest terms of the phase angle; within a degree
+ * or so, an hour or two on the calendar): `lit` the fraction of its disc in sunlight (0 at the new
+ * moon, 1 at the full), `waxing` from new to full (lit on the right, as seen from the northern
+ * hemisphere), `age` days since the new moon. The same at the same moment on every computer.
+ */
+export function moonPhase(date) {
+  const T = (date.getTime() / 86400000 - 10957.5) / 36525; // Julian centuries since 2000-01-01 12:00
+  const r = Math.PI / 180;
+  const D = 297.8501921 + 445267.1114034 * T - 0.0018819 * T * T + (T * T * T) / 545868;
+  const M = 357.5291092 + 35999.0502909 * T - 0.0001536 * T * T;
+  const Mp = 134.9633964 + 477198.8675055 * T + 0.0087414 * T * T + (T * T * T) / 69699;
+  // The phase angle (sun–moon–earth): 180° at the new moon, 0° at the full.
+  const i = 180 - D - 6.289 * Math.sin(Mp * r) + 2.1 * Math.sin(M * r) - 1.274 * Math.sin((2 * D - Mp) * r) - 0.658 * Math.sin(2 * D * r) - 0.214 * Math.sin(2 * Mp * r) - 0.11 * Math.sin(D * r);
+  const elong = (((180 - i) % 360) + 360) % 360; // how far east of the sun: 0 new, 180 full
+  return { lit: (1 + Math.cos(i * r)) / 2, waxing: elong < 180, age: (elong / 360) * SYNODIC_DAYS };
+}
+

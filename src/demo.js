@@ -1,6 +1,8 @@
 // Demo data: fictional buddies, projects and conversations that cover every state, evolving on a
 // fixed schedule so screenshots and tests are reproducible. Same snapshot shape as live data.
 
+import { reportYear } from './history.js';
+
 const MIN = 60000;
 const DAY = 24 * 60 * MIN;
 
@@ -13,10 +15,22 @@ const BUDDIES = [
   { id: 'demo-buddy-zhou', name: '老周', description: '在旧笔记本上跑长任务', remote: '旧笔记本' },
 ];
 
+// New colleagues (newcomers.js), each showing up a while after the demo starts, made just then: 小柚
+// walks in with her box at 16 s (whoever is idle claps), and at 36 s the movers carry in the desk of
+// a project whose first task was opened 20 s before.
+const NEWCOMER = { id: 'demo-buddy-yuzu', name: '小柚', description: '刚来的文案助理', at: 16000 };
+const NEW_PROJECT_AT = 36000;
+
 const REPLIES = {
   'demo-buddy-xiaoman': '## 调研结论\n三款笔记应用里只有一款支持离线模式，建议先做只读缓存，细节见下方表格。',
   'demo-buddy-doudou': '周六上午 10 点的羽毛球改到 3 号场，提醒也同步更新了。',
   'demo-buddy-apricot': '首页改版的三套配色都放进设计稿了，第二套对比度最好。',
+};
+
+const NEW_PROJECT = {
+  path: '/Users/demo/Code/pixel-garden',
+  name: 'pixel-garden',
+  tasks: [{ id: 'demo-t17', title: '搭起项目骨架', base: 'running' }],
 };
 
 const PROJECTS = [
@@ -78,6 +92,7 @@ const TASK_EXTRA = {
   'demo-t10': { phase: 'reading-file' },
   'demo-t11': { companionId: 'demo-buddy-apricot', phase: 'searching-files' },
   'demo-t16': { companionId: 'demo-buddy-apricot', phase: 'saving-file', done: { replyText: '图标切图导出好了，按尺寸放进了 icons 文件夹。' } },
+  'demo-t17': { phase: 'saving-file' },
 };
 
 /**
@@ -89,6 +104,8 @@ const EN = {
   小满: 'Mandy', 数据与调研助理: 'Data and research helper',
   豆豆: 'Bean', 日程和杂事管家: 'Calendar and errands',
   老周: 'Joe', 在旧笔记本上跑长任务: 'Runs long jobs on the old laptop', 旧笔记本: 'Old laptop',
+  小柚: 'Yuzu', 刚来的文案助理: 'New copywriting helper',
+  搭起项目骨架: 'Set up the project skeleton',
   '## 调研结论\n三款笔记应用里只有一款支持离线模式，建议先做只读缓存，细节见下方表格。': '## Findings\nOnly one of the three note apps works offline; a read-only cache first would be my pick. Details in the table below.',
   '周六上午 10 点的羽毛球改到 3 号场，提醒也同步更新了。': 'Saturday 10 am badminton moved to court 3, and the reminder is updated too.',
   '首页改版的三套配色都放进设计稿了，第二套对比度最好。': 'All three colour schemes for the new home page are in the mock-up; the second has the best contrast.',
@@ -149,7 +166,68 @@ const EN = {
   桌面上的截图: 'Screenshots on the desktop',
   导出图标切图: 'Export icon slices',
   '图标切图导出好了，按尺寸放进了 icons 文件夹。': 'Icon slices exported, sorted by size into the icons folder.',
+  // The year in review (demoStats).
+  赶在上线前修好登录页: 'Fix the login page before launch',
+  重写像素小人的寻路: 'Rewrite the pixel people pathfinding',
+  '新年第一件事：清理收件箱': "New Year's first job: clear the inbox",
 };
+
+// What the demo's desks have earned and its year (history.js; owner, 2026-12-11: 「演示数据里要能看到几位
+// 伙伴和项目处在不同档位」, 「演示数据里要有一份像样的假报告」): every tier is on some desk (阿杏 and
+// design-tokens have everything, 老周 only the pothos, docs-site nothing yet). [tasks done, days in
+// the office].
+const DEMO_DESKS = {
+  // 豆豆: her 100th day today, whatever the date (newcomers.js: a cake on her desk and a birthday hat).
+  buddies: { 'demo-buddy-apricot': [1240, 287], 'demo-buddy-xiaoman': [236, 164], 'demo-buddy-doudou': [64, 100], 'demo-buddy-zhou': [12, 23] },
+  projects: { '/Users/demo/Code/design-tokens': [1052, 341], '/Users/demo/Code/office-buddies': [318, 120], '/Users/demo/Code/weather-app': [57, 46], '/Users/demo/Code/docs-site': [7, 12] },
+};
+// The report's year, month by month (tasks and conversations opened), and who and what came up most.
+const DEMO_MONTHS = [41, 38, 66, 72, 85, 79, 94, 88, 117, 126, 141, 162];
+const DEMO_BUDDIES = [['demo-buddy-apricot', '阿杏', 412], ['demo-buddy-xiaoman', '小满', 236], ['demo-buddy-doudou', '豆豆', 97]];
+const DEMO_PROJECTS = [['/Users/demo/Code/design-tokens', 'design-tokens', 388], ['/Users/demo/Code/office-buddies', 'office-buddies', 301], ['/Users/demo/Code/weather-app', 'weather-app', 49]];
+const DEMO_MODELS = [['claude-opus-4-5', 0.55], ['gpt-5-codex', 0.26], ['claude-sonnet-4-5', 0.19]];
+
+/**
+ * The demo's stats part (history.js): the desks' counts, and a report for the year the More menu
+ * offers on `now`, its numbers fixed; while that year is still going, the months after this one are
+ * empty and everything else shrinks with it.
+ */
+function demoStats(now) {
+  const d = new Date(now);
+  const year = reportYear(d);
+  const day0 = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 10).getTime();
+  const desks = (list) => Object.fromEntries(Object.entries(list).map(([k, [n, days]]) => [k, { n, since: day0 - (days - 1) * DAY }]));
+  const thisMonth = year < d.getFullYear() ? 12 : d.getMonth();
+  const months = DEMO_MONTHS.map((n, i) => (i < thisMonth ? n : i === thisMonth ? Math.round((n * d.getDate()) / 31) : 0));
+  const full = DEMO_MONTHS.reduce((a, b) => a + b, 0);
+  const total = months.reduce((a, b) => a + b, 0);
+  const scale = total / full;
+  const n = (x) => Math.max(1, Math.round(x * scale));
+  // A day of the year, or the first of January when the year has not got that far yet.
+  const on = (m, dd, h, mi) => {
+    const t = new Date(year, m, dd, h, mi).getTime();
+    return t <= now ? t : new Date(year, 0, 1, h, mi).getTime();
+  };
+  const peak = months.indexOf(Math.max(...months));
+  const peakDay = Math.min(14, peak === thisMonth ? d.getDate() : 14);
+  const pad = (v) => String(v).padStart(2, '0');
+  const report = {
+    year,
+    tasks: Math.round(total * 0.69),
+    chats: total - Math.round(total * 0.69),
+    days: Math.min(Math.round(total / 4.6), Math.ceil((Math.min(now, new Date(year + 1, 0, 1).getTime()) - new Date(year, 0, 1).getTime()) / DAY)),
+    months,
+    busiestDay: total ? { date: `${year}-${pad(peak + 1)}-${pad(peakDay)}`, n: Math.min(37, months[peak]) } : null,
+    busiestMonth: total ? { month: peak + 1, n: months[peak] } : null,
+    latest: { at: on(2, 14, 2, 47), title: '赶在上线前修好登录页', task: true },
+    longest: { at: on(4, 6, 15, 20), title: '重写像素小人的寻路', n: 4210, task: true },
+    first: { at: on(0, 2, 9, 12), title: '新年第一件事：清理收件箱', task: false },
+    buddies: DEMO_BUDDIES.map(([id, name, k]) => ({ id, name, n: n(k) })),
+    projects: DEMO_PROJECTS.map(([path, name, k]) => ({ path, name, n: n(k) })),
+    models: DEMO_MODELS.map(([id, share]) => ({ id, n: Math.max(1, Math.round(total * share)) })),
+  };
+  return { state: 'ok', at: now, buddies: desks(DEMO_DESKS.buddies), projects: desks(DEMO_DESKS.projects), reports: { [year]: report } };
+}
 
 /**
  * What the demo's requests ask, as the logic page passes it on (answers.js requestDetail): 阿杏's
@@ -203,6 +281,7 @@ const SCHEDULE = {
   'demo-t14': ['idle', 'idle'],
   'demo-t15': ['done', 'done'],
   'demo-t16': ['idle', 'idle'],
+  'demo-t17': ['running', 'running'],
 };
 
 // The office's little scenes (cues.js), each within the first half minute and again every 40 s:
@@ -220,6 +299,11 @@ const CUE_TASKS = {
   'demo-t1': (k) => (k >= 10000 && k < 24000 ? { status: 'error', age: k - 10000 } : null),
   'demo-t16': (k) => (k < 12000 ? null : k < 26000 ? { status: 'running', age: 3000 } : { status: 'done', age: k - 26000 }),
 };
+// Perhaps stuck (cues.js STUCK_AFTER_MS): 整理设计规范 has had nothing new for 25 minutes, from a second in
+// (an hourglass, sweat); at 30 s it moves again (back to normal) until the next round. Nobody else's
+// sign of life is known in the demo: never stuck.
+const QUIET = { 'demo-t11': 25 * MIN };
+const quietFor = (id, t) => (t >= 1000 && QUIET[id] ? (t % CUE_PERIOD < 30000 ? QUIET[id] : 20000) : 0);
 
 function flip(t, period, offset = 0) {
   return Math.floor((t + offset) / period) % 2;
@@ -303,10 +387,27 @@ function rawSnapshot(t, now) {
     };
   });
 
-  const projects = PROJECTS.map((p, pi) => ({
+  // The newcomer, from the moment she was made: nothing to do yet (so she goes to the lounge once
+  // her box is on her desk).
+  if (t >= NEWCOMER.at) {
+    const made = now - t + NEWCOMER.at;
+    companions.push({
+      id: NEWCOMER.id,
+      name: NEWCOMER.name,
+      description: NEWCOMER.description,
+      home: { isSelf: true, online: true, deviceName: '这台 Mac' },
+      interactions: [],
+      lastReplyAt: 0,
+      status: 'idle',
+      activity: { phase: 'idle', lastActivityAt: made },
+    });
+  }
+
+  const projects = (t >= NEW_PROJECT_AT ? [...PROJECTS, NEW_PROJECT] : PROJECTS).map((p, pi) => ({
     path: p.path,
     name: p.name,
     state: 'ok',
+    ...(p === NEW_PROJECT ? { since: now - t + NEW_PROJECT_AT - 20000 } : {}),
     tasks: p.tasks.map((task, ti) => {
       const cue = CUE_TASKS[task.id] ? CUE_TASKS[task.id](t % CUE_PERIOD) : null;
       const s = cue ? cue.status : SCHEDULE[task.id][flip(t, period, (pi * 3 + ti) * 7000)];
@@ -315,6 +416,7 @@ function rawSnapshot(t, now) {
       const extra = TASK_EXTRA[task.id] || {};
       if (extra.companionId) out.companionId = extra.companionId;
       if (s === 'running' && extra.phase) out.workingPhase = extra.phase;
+      if (s === 'running' && quietFor(task.id, t)) out.quietSince = now - quietFor(task.id, t);
       const d = extra[s];
       if (d) out.detail = { question: null, waitingKind: null, errorText: null, usageLimit: false, replyText: null, startedAt: s === 'running' ? now - 8 * MIN : null, ...d };
       else if (s === 'running') out.detail = { startedAt: now - (ti + 3) * MIN };
@@ -346,5 +448,59 @@ function rawSnapshot(t, now) {
     companions: { state: 'ok', answer: true, items: companions },
     projects: { state: 'ok', items: projects },
     sessions: { state: 'ok', items: sessions },
+    stats: withNewcomers(demoStats(now), t, now),
+  };
+}
+
+/**
+ * The stats part with the newcomers (newcomers.js) counted from the moment they came, as the logic
+ * page's counts would have them: 小柚 made 16 s into the demo, pixel-garden's first task opened 20 s
+ * before the project shows up.
+ */
+function withNewcomers(stats, t, now) {
+  if (t >= NEWCOMER.at) stats.buddies[NEWCOMER.id] = { n: 0, since: now - t + NEWCOMER.at };
+  if (t >= NEW_PROJECT_AT) stats.projects[NEW_PROJECT.path] = { n: 1, since: now - t + NEW_PROJECT_AT - 20000 };
+  return stats;
+}
+
+/**
+ * The demo once the owner has answered some of its requests in this page (`answered`: request ref →
+ * { title }), as Cindy would have it: those requests are gone from the buddies; a buddy left with
+ * none goes back to work; a task a buddy sent out whose requests (matched by their title, as the
+ * office matches them) are all answered works on. Returns { snapshot, listed }: the snapshot, and
+ * which of the answered refs the demo still lists (the page forgets the others: the next round of
+ * the demo asks again).
+ */
+export function applyDemoAnswers(snap, answered) {
+  const listed = new Set();
+  if (!snap || !answered || !answered.size) return { snapshot: snap, listed };
+  const titles = new Set([...answered.values()].map((a) => a && a.title).filter(Boolean));
+  const now = snap.observedAt || 0;
+  const companions = (snap.companions && snap.companions.items ? snap.companions.items : []).map((c) => {
+    const all = c.interactions || [];
+    const left = all.filter((i) => {
+      if (!answered.has(i.ref)) return true;
+      listed.add(i.ref);
+      return false;
+    });
+    if (left.length === all.length) return c;
+    const out = { ...c, interactions: left };
+    if (!left.length && c.status === 'awaiting') {
+      out.status = 'running';
+      out.activity = { phase: 'running', workingPhase: 'thinking', summary: (c.activity && c.activity.summary) || '', startedAt: now, lastActivityAt: now };
+    }
+    return out;
+  });
+  const sessions = (snap.sessions && snap.sessions.items ? snap.sessions.items : []).map((s) => {
+    const all = s.interactions || [];
+    const left = all.filter((i) => !(i && i.title && titles.has(i.title)));
+    if (!all.length || left.length === all.length) return s;
+    const out = { ...s, interactions: left };
+    if (!left.length && /^waiting/.test(s.phase || '')) out.phase = 'running';
+    return out;
+  });
+  return {
+    snapshot: { ...snap, companions: { ...snap.companions, items: companions }, sessions: { ...snap.sessions, items: sessions } },
+    listed,
   };
 }

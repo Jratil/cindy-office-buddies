@@ -288,7 +288,7 @@ const B64_MAX = Math.ceil(PHOTO_MAX_BYTES / 3) * 4;
 test('the photo op takes a PNG as base64 text of at most PHOTO_MAX_BYTES and a plain .png file name; nothing else', () => {
   assert.equal(PHOTO_OP, 'photo');
   const good = { op: 'photo', data: PNG_B64, fileName: '办公室合影-2026-12-18.png' };
-  assert.deepEqual(viewToolArgs({ ...good, viewId: 'v', extra: 1 }), good, 'only what the op takes');
+  assert.deepEqual(viewToolArgs({ ...good, viewId: 'v', extra: 1 }), { ...good, viewId: 'v' }, 'only what the op takes, and which view sent it');
   assert.deepEqual(photoArgs(good), good);
   const big = 'iVBORw0KGgo' + 'A'.repeat(B64_MAX - 12) + '=';
   assert.equal(big.length, B64_MAX);
@@ -435,12 +435,13 @@ test('the photo leaves out the floor added to reach the bottom of the window: th
     app.prefs.style = style;
     app.widthTiles = 60;
     app.seatMemory = new Map();
-    const plain = buildLayout(model.teams, 60, app.seatMemory, { entities: model.entities, style, me: true });
+    // As the page builds it: the owner's office, and the cat's bowl.
+    const plain = buildLayout(model.teams, 60, app.seatMemory, { entities: model.entities, style, me: true, bowl: true });
     // Not stretched: the photo is of the plan on screen.
     app.layout = plain;
     assert.equal(app._photoLayout(), plain);
     // Stretched: the same office without the extra floor (and so the same size in any window).
-    app.layout = buildLayout(model.teams, 60, app.seatMemory, { entities: model.entities, style, me: true, minHeight: plain.h + 12 });
+    app.layout = buildLayout(model.teams, 60, app.seatMemory, { entities: model.entities, style, me: true, bowl: true, minHeight: plain.h + 12 });
     assert.equal(app.layout.h, plain.h + 12);
     const shot = app._photoLayout();
     assert.equal(shot.h, plain.h, style);

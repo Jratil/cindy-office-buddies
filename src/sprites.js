@@ -387,6 +387,44 @@ function stretchArms(b, full, dy, sleeve, skin) {
   }
 }
 
+// New Year party hats (owner, 2026-12-11: 「大家戴上派对帽（31 日傍晚起戴到 1 月 1 日）」): a striped cone
+// with a pompom, in one of four colourings (by the person), as tall as the December hat (rows 2–8
+// standing) so the markers over heads sit where they do then.
+const PARTY_HATS = [
+  ['#4f7cc4', '#f2c14e', '#fbf8f2'],
+  ['#e8577a', '#fbf8f2', '#f2c14e'],
+  ['#3fae5c', '#f2c14e', '#ff6b6b'],
+  ['#8b6cc0', '#7fdcff', '#ffd447'],
+];
+export const PARTY_HAT_COUNT = PARTY_HATS.length;
+// A buddy's 100th day or anniversary (newcomers.js): the same cone in gold with red stripes, unlike
+// any of the party colourings, so the one whose day it is stands out on New Year's Eve too.
+export const BIRTHDAY_HAT = 'b';
+const BIRTHDAY_COLOURS = ['#f2b736', '#e8483f', '#ffffff'];
+
+function partyHat(b, dy, variant, grey) {
+  const [C, S, P] = grey ? ['#9a9894', '#c4c2bd', '#d6d4cf'] : variant === BIRTHDAY_HAT ? BIRTHDAY_COLOURS : PARTY_HATS[((variant % PARTY_HATS.length) + PARTY_HATS.length) % PARTY_HATS.length];
+  const hi = tint(C, 0.3);
+  // The cone from its tip (row 2 + dy) to its brim (row 6 + dy), a stripe across its middle.
+  b.rect(11, 2 + dy, 2, 1, C);
+  b.rect(10, 3 + dy, 4, 1, S);
+  b.rect(10, 4 + dy, 4, 1, C);
+  b.rect(9, 5 + dy, 6, 1, C);
+  b.rect(8, 6 + dy, 8, 1, S);
+  b.px(10, 4 + dy, hi);
+  b.px(9, 5 + dy, hi);
+  // The pompom on the tip.
+  b.rect(11, dy, 2, 2, P);
+  b.px(11, dy, '#ffffff');
+}
+
+/** The party hat alone, where a standing code-drawn person wears it (pompom on row 2, brim on row 8): for custom looks (render.js). */
+export function paintPartyHat(variant, grey) {
+  const b = new PixelBuffer(CHAR_W, CHAR_H);
+  partyHat(b, 2, variant, grey);
+  return b;
+}
+
 /**
  * The December hat alone, where a standing code-drawn person wears it (tip on row 2, brim on rows
  * 7–8 across columns 6–17): for people not painted here (custom looks, render.js), who get the very
@@ -473,14 +511,16 @@ export function greyPixels(buf, theme) {
  * Paint a character. pose: 'stand' | 'walk' | 'sitBack' | 'sitFront' | 'sitSide' | 'reach' |
  * 'stretch' | 'nap' | 'chat', and for the office's little scenes (cues.js): 'wave' (standing, a hand
  * up waving at you; frames swing it), 'sitBackStretch' / 'sitFrontStretch' (arms up at the desk when
- * work is done; frames 1–2 all the way) and 'sitBackScratch' / 'sitFrontScratch' (a hand scratching
- * the head when it failed). facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
+ * work is done; frames 1–2 all the way), 'sitBackScratch' / 'sitFrontScratch' (a hand scratching
+ * the head when it failed) and 'clap' (standing, facing you, clapping for a new colleague; odd
+ * frames hands together). facing: 'down' | 'up' | 'left' | 'right'. frame: 0..3.
  */
 export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
   if (facing === 'right') {
     return paintCharacter(look, pose, 'left', frame, opts).flipX();
   }
-  if (opts.hat && (look.style === 'cap' || look.accessory === 'visor')) {
+  const party = opts.party != null && opts.party !== false; // a New Year party hat instead of December's
+  if ((opts.hat || party) && (look.style === 'cap' || look.accessory === 'visor')) {
     look = { ...look, style: look.style === 'cap' ? 'short' : look.style, accessory: look.accessory === 'visor' ? 'none' : look.accessory };
   }
   const b = new PixelBuffer(CHAR_W, CHAR_H);
@@ -566,7 +606,8 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(8, 21 + dy, 2, 3, T);
     }
     if (opts.scarf) newYearScarf(b, dy, 'left', opts.greyScarf);
-    if (opts.hat) santaHat(b, dy + 1, 'left', opts.greyHat);
+    if (party) partyHat(b, dy + 2, opts.party, opts.greyHat);
+    else if (opts.hat) santaHat(b, dy + 1, 'left', opts.greyHat);
   } else if (facing === 'up') {
     // ── Back view ──
     if (!seatedBack) {
@@ -638,7 +679,8 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(15, 11 + dy, 2, 2, body);
       b.rect(13 + k, 9 + dy + k, 2, 2, S);
     }
-    if (opts.hat) santaHat(b, dy + 1, 'up', opts.greyHat);
+    if (party) partyHat(b, dy + 2, opts.party, opts.greyHat);
+    else if (opts.hat) santaHat(b, dy + 1, 'up', opts.greyHat);
   } else {
     // ── Front view ──
     if (pose === 'sitSofa') {
@@ -697,6 +739,24 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(6, 19 + dy, 1, 6, bodyHi);
       b.rect(5, 25 + dy, 2, 2, S);
       b.rect(17, 15 + dy, 2, 5, body);
+    } else if (pose === 'clap') {
+      // Clapping for a new colleague (newcomers.js): elbows in, forearms up in front of the chest,
+      // the hands apart on even frames and together on odd ones.
+      b.rect(5, 19 + dy, 2, 4, body);
+      b.rect(17, 19 + dy, 2, 4, body);
+      b.rect(6, 19 + dy, 1, 4, bodyHi);
+      if (f & 1) {
+        b.rect(6, 22 + dy, 4, 2, body);
+        b.rect(14, 22 + dy, 4, 2, body);
+        b.rect(10, 20 + dy, 2, 3, S);
+        b.rect(12, 20 + dy, 2, 3, S);
+        b.px(12, 20 + dy, shade(S, 0.12)); // where the palms meet
+      } else {
+        b.rect(6, 22 + dy, 3, 2, body);
+        b.rect(15, 22 + dy, 3, 2, body);
+        b.rect(8, 20 + dy, 2, 3, S);
+        b.rect(14, 20 + dy, 2, 3, S);
+      }
     } else if (pose === 'sitSofa') {
       // Hands on the knees; when chatting, one hand comes up now and then.
       const talk = opts.gesture && f >= 2;
@@ -754,7 +814,8 @@ export function paintCharacter(look, pose, facing, frame = 0, opts = {}) {
       b.rect(16, 11 + dy, 2, 3, body);
       b.rect(15 + k, 9 + dy - k, 2, 2, S);
     }
-    if (opts.hat) santaHat(b, dy + 1, 'down', opts.greyHat);
+    if (party) partyHat(b, dy + 2, opts.party, opts.greyHat);
+    else if (opts.hat) santaHat(b, dy + 1, 'down', opts.greyHat);
   }
   return b;
 }
@@ -845,6 +906,12 @@ export function paintStatusIcon(kind, theme) {
   if (kind === 'awaiting') {
     const b = badge(st.awaiting, theme.night ? theme.outline : '#7a4e00');
     glyph(b, '?', 5, 2, ink.awaiting);
+    return sticker(b, edge);
+  }
+  if (kind === 'ack') {
+    // Got it (the owner just answered them): the "?" bubble's shape in Cindy's blue, with a "!".
+    const b = badge(st.running, theme.night ? theme.outline : '#1d3f7a');
+    glyph(b, '!', 5, 2, ink.running);
     return sticker(b, edge);
   }
   if (kind === 'error') {
@@ -981,6 +1048,52 @@ export function paintPhaseIcon(phase, theme) {
   return b;
 }
 
+/**
+ * Perhaps stuck (cues.js STUCK_AFTER_MS): an hourglass in the work icons' style, turning over and
+ * over. Frames 0–2 upright, the sand running from the top bulb to the bottom; 3 on its side, being
+ * turned. Wooden caps, a light glass, tan sand (not the waiting amber).
+ */
+export function paintStuckIcon(frame, theme) {
+  const f = ((frame | 0) % 4 + 4) % 4;
+  const b = new PixelBuffer(16, 16);
+  const ink = theme.night ? '#e9e6f0' : '#4a4852';
+  const cap = theme.night ? '#b78452' : '#8f5f37';
+  const glass = theme.night ? '#cfdbe6' : '#eaf2f8';
+  const sand = '#c9a26b';
+  const R = (x, y, w, h, c) => b.rect(x, y, w, h, c);
+  // The glass: two bulbs and the neck, each row's span (x0, x1) from the top bulb down.
+  const rows = [[4, 11], [4, 11], [5, 10], [6, 9], [7, 8], [7, 8], [6, 9], [5, 10], [4, 11], [4, 11]];
+  rows.forEach(([x0, x1], i) => R(x0, 3 + i, x1 - x0 + 1, 1, glass));
+  // Sand: the top bulb empties as the bottom one fills (rows from the top: 3–6 top, 9–12 bottom).
+  const top = [4, 2, 1, 1][f];
+  const bottom = [1, 2, 4, 4][f];
+  for (let i = 0; i < top; i++) {
+    const [x0, x1] = rows[3 - i];
+    R(x0, 6 - i, x1 - x0 + 1, 1, sand);
+  }
+  for (let i = 0; i < bottom; i++) {
+    const [x0, x1] = rows[9 - i];
+    R(x0, 12 - i, x1 - x0 + 1, 1, sand);
+  }
+  if (f < 2) R(7, 7, 1, 2, sand); // the stream through the neck
+  R(2, 1, 12, 2, cap);
+  R(2, 13, 12, 2, cap);
+  R(3, 1, 10, 1, tint(cap, 0.3));
+  R(3, 3, 1, 10, ink); // the posts either side
+  R(12, 3, 1, 10, ink);
+  b.outline(theme.outline);
+  if (f < 3) return b;
+  // On its side, half way through being turned over.
+  const side = new PixelBuffer(16, 16);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const i = (y * 16 + x) * 4;
+    if (!b.data[i + 3]) continue;
+    const j = (x * 16 + (15 - y)) * 4;
+    for (let k = 0; k < 4; k++) side.data[j + k] = b.data[i + k];
+  }
+  return side;
+}
+
 // ── Leisure icons (what someone in the lounge is doing) ──────────────────────────────────────
 
 /**
@@ -988,7 +1101,9 @@ export function paintPhaseIcon(phase, theme) {
  * one or two accent colours). Each has its own silhouette, and none uses a status colour's shape:
  * no amber bubble, no red diamond, no green check.
  */
-export const LEISURE = ['coffee', 'tea', 'fire', 'books', 'arcade', 'music', 'fish', 'snack', 'chat', 'daydream', 'cat', 'foosball', 'chess', 'nap', 'guitar'];
+// What people do on a break, each with its icon (paintLeisureIcon also draws 'smile', the face now and
+// then over a cup of milk tea, which is not something anyone does on its own).
+export const LEISURE = ['coffee', 'tea', 'fire', 'books', 'arcade', 'music', 'fish', 'snack', 'chat', 'daydream', 'cat', 'foosball', 'chess', 'nap', 'guitar', 'milktea'];
 
 export function paintLeisureIcon(activity, theme) {
   const b = new PixelBuffer(16, 16);
@@ -1109,6 +1224,24 @@ export function paintLeisureIcon(activity, theme) {
       R(3, 4, 3, 3, ink); R(7, 7, 3, 3, paper); R(11, 10, 3, 3, ink);
       break;
     }
+    case 'milktea': { // afternoon tea (routines.js): a cup of milk tea with pearls, a domed lid and a straw
+      const tea = night ? '#b39a7a' : '#d9bf98';
+      R(10, 0, 1, 2, soft); R(9, 2, 1, 2, soft); // the straw
+      R(5, 3, 6, 1, paper); R(4, 4, 8, 1, paper); // the lid
+      R(3, 5, 10, 1, shade(paper, 0.12));
+      R(4, 6, 8, 3, tea); R(4, 9, 8, 2, tea); R(5, 11, 6, 3, tea); R(5, 14, 6, 1, shade(tea, 0.2));
+      R(4, 6, 1, 5, tint(tea, 0.35)); // the light on the cup
+      P(6, 12, ink); P(8, 13, ink); P(9, 11, ink); P(7, 10, ink); P(10, 12, ink); // pearls
+      break;
+    }
+    case 'smile': { // a happy face, warm (not the white one miles away), eyes shut, a big smile: a sip of milk tea
+      disc(8, 8, 6.4, night ? '#c9b79a' : '#f7e4c6');
+      P(4, 7, ink); P(5, 6, ink); P(6, 7, ink); P(9, 7, ink); P(10, 6, ink); P(11, 7, ink);
+      P(4, 10, ink); P(5, 11, ink); R(6, 12, 4, 1, ink); P(10, 11, ink); P(11, 10, ink);
+      R(6, 11, 4, 1, rose);
+      P(3, 9, rose); P(12, 9, rose);
+      break;
+    }
     case 'nap': { // Zz
       const z = night ? '#8484a6' : '#8f8fb3';
       R(2, 7, 7, 2, z); R(6, 9, 2, 1, z); R(5, 10, 2, 1, z); R(4, 11, 2, 1, z); R(3, 12, 2, 1, z); R(2, 13, 7, 2, z);
@@ -1140,6 +1273,17 @@ export function paintPaper(kind, theme) {
   b.rect(7, 2, 1, 7, paper);
   b.px(6, 1, shade(paper, 0.18)); // the turned-down corner
   b.px(7, 2, shade(paper, 0.1));
+  if (kind === 'note') {
+    // The owner's note to someone they answered (behavior.js ownerVisit): a small yellow sticky.
+    const n = new PixelBuffer(9, 9);
+    const yel = theme.night ? '#e3c95a' : '#f6dc6b';
+    n.rect(1, 1, 7, 7, yel);
+    n.rect(1, 1, 7, 1, shade(yel, 0.12)); // the sticky strip
+    n.px(7, 7, shade(yel, 0.22)); // a lifted corner
+    n.rect(2, 3, 4, 1, '#8a7a3a');
+    n.rect(2, 5, 3, 1, '#8a7a3a');
+    return n.outline(theme.outline);
+  }
   if (kind === 'result') {
     for (const [x, y] of [[2, 5], [3, 6], [4, 5], [5, 4], [6, 3]]) b.px(x, y, '#3f9a5c');
     b.px(3, 7, '#3f9a5c');
@@ -1148,6 +1292,61 @@ export function paintPaper(kind, theme) {
     b.rect(2, 5, 5, 1, '#98a2b3');
     b.rect(2, 7, 4, 1, '#98a2b3');
   }
+  return b.outline(theme.outline);
+}
+
+/**
+ * A newcomer's cardboard box (newcomers.js), carried in and left on their desk: brown, its flaps
+ * taped shut, a plant poking out of it. 13×12.
+ */
+export function paintBox(theme) {
+  const b = new PixelBuffer(13, 12);
+  const card = theme.night ? '#b98a57' : '#d2a26a';
+  const dark = shade(card, 0.2);
+  const tape = theme.night ? '#d9cfb8' : '#efe6cf';
+  // The plant's leaves over the top edge.
+  b.rect(8, 0, 2, 1, '#4f9a55');
+  b.rect(7, 1, 4, 1, '#62b067');
+  b.px(9, 2, '#3f7f45');
+  // The box: front and top, a strip of tape down the middle of the lid and the front.
+  b.rect(1, 3, 11, 2, tint(card, 0.12));
+  b.rect(1, 5, 11, 6, card);
+  b.rect(1, 5, 11, 1, dark);
+  b.rect(11, 5, 1, 6, dark);
+  b.rect(6, 3, 1, 2, tape);
+  b.rect(6, 5, 1, 3, tape);
+  b.rect(3, 8, 3, 1, dark); // a handle slot
+  return b.outline(theme.outline);
+}
+
+/**
+ * A buddy's 100th day or anniversary cake (newcomers.js): two layers with icing, a candle on top;
+ * its flame flickers by frame (frame 0 is the still one, for reduced motion). 11×13.
+ */
+export function paintCake(theme, frame = 0) {
+  const b = new PixelBuffer(11, 13);
+  const sponge = '#f6d29b';
+  const icing = '#fbf3f6';
+  const berry = '#e8483f';
+  // The flame and the candle.
+  const lean = frame & 1;
+  b.rect(5 + lean, 0, 1, 1, '#ffe27a');
+  b.rect(5, 1, 1, 2, '#ffb43d');
+  b.px(5, 2, '#ff7a2f');
+  b.rect(5, 3, 1, 3, '#7fb7f0');
+  b.px(5, 4, '#ffffff');
+  // The top layer, with icing dripping over its edge and a berry either side of the candle.
+  b.rect(2, 6, 7, 1, icing);
+  b.rect(2, 7, 7, 2, sponge);
+  b.px(3, 7, icing);
+  b.px(7, 7, icing);
+  b.px(3, 6, berry);
+  b.px(7, 6, berry);
+  // The bottom layer, wider, and the plate.
+  b.rect(1, 9, 9, 1, icing);
+  b.rect(1, 10, 9, 1, sponge);
+  b.px(4, 10, '#e9b26f');
+  b.rect(0, 11, 11, 1, theme.night ? '#c9ccd2' : '#e7e9ee');
   return b.outline(theme.outline);
 }
 
@@ -1246,14 +1445,78 @@ const CAT_FRAMES = {
     '...ffffffffff.....',
     '..................',
   ],
+  // Rolled on its back (petted, behavior.js petCat): the head on its side on the left, the white
+  // belly up, four paws in the air (frame 1: a kick), the striped back and the tail on the floor.
+  belly0: [
+    '..................',
+    '..................',
+    '..................',
+    '.......ww.....ww..',
+    '.f...f..ff...ff...',
+    '.pf.fp...ff.ff....',
+    '.fffffwwwwwwwwf...',
+    'feffefwwwwwwwwwf..',
+    'fwwnwfffffffffff..',
+    '.wwwffsfsfsfsfsff.',
+    '....fffffffffffff.',
+    '................ff',
+    '..................',
+  ],
+  belly1: [
+    '..................',
+    '..................',
+    '..............ww..',
+    '.......ww.....ff..',
+    '.f...f..ff...ff...',
+    '.pf.fp...ff.ff....',
+    '.fffffwwwwwwwwf...',
+    'feffefwwwwwwwwwf..',
+    'fwwnwfffffffffff..',
+    '.wwwffsfsfsfsfsfff',
+    '....ffffffffffff.f',
+    '..................',
+    '..................',
+  ],
+  // Eating at its bowl (behavior.js feedCat): standing, the head down in the bowl on its left
+  // (frame 1: a bite, the head a little lower), the tail up.
+  eat0: [
+    '................f.',
+    '...............f..',
+    '...............f..',
+    '..............f...',
+    '.....sfsfsfs.ff...',
+    '.f...ffsfsfsfff...',
+    '.pf.fpffffffffw...',
+    '.ffffffffffffw....',
+    'feffefff..ff.ff...',
+    'fwwnwff...ff.ff...',
+    '.www.ff...ff.ff...',
+    '.....ww...ww.ww...',
+    '..................',
+  ],
+  eat1: [
+    '................f.',
+    '...............f..',
+    '...............f..',
+    '..............f...',
+    '.....sfsfsfs.ff...',
+    '.....ffsfsfsfff...',
+    '.f...fffffffffw...',
+    '.pf.fpfffffffw....',
+    '.fffffff..ff.ff...',
+    'feffeff...ff.ff...',
+    'fwwnwff...ff.ff...',
+    '.www.ww...ww.ww...',
+    '..................',
+  ],
 };
 
 /**
- * The cat: pose 'walk' | 'sit' | 'sleep', facing 'left' | 'right', frame 0/1, opts { scarf, happy };
+ * The cat: pose 'walk' | 'sit' | 'sleep' | 'belly' | 'eat', facing 'left' | 'right', frame 0/1, opts { scarf, happy };
  * scarf: true for the December one, 'spring' for the Spring Festival one.
  */
 export function paintCat(pose, facing, frame, theme, opts = {}) {
-  const art = CAT_FRAMES[(pose === 'walk' ? 'walk' : pose === 'sleep' ? 'sleep' : 'sit') + (frame & 1)];
+  const art = CAT_FRAMES[(CAT_FRAMES[pose + '0'] ? pose : 'sit') + (frame & 1)];
   const night = theme.night;
   const C = {
     f: night ? '#d8924f' : '#e8a35a',
@@ -1274,10 +1537,67 @@ export function paintCat(pose, facing, frame, theme, opts = {}) {
     const end = spring ? '#f2c14e' : '#fbf8f2';
     if (pose === 'walk') { b.rect(1, 6, 5, 2, red); b.rect(3, 8, 2, 2, red); b.px(4, 9, end); }
     else if (pose === 'sit') { b.rect(4, 6, 6, 2, red); b.rect(8, 8, 2, 2, red); b.px(8, 9, end); }
+    else if (pose === 'eat') { b.rect(5, 5, 2, 4, red); b.rect(7, 8, 1, 2, red); b.px(7, 9, end); }
+    else if (pose === 'belly') { b.rect(5, 6, 2, 4, red); b.px(4, 9, red); b.px(4, 10, end); }
     else { b.rect(2, 9, 4, 2, red); b.px(5, 10, end); }
   }
   b.outline(theme.outline);
   return facing === 'right' ? b.flipX() : b;
+}
+
+/**
+ * The bag of milk tea the courier brings at three (routines.js), 12×13 with its outline: a kraft paper
+ * bag, two cups standing in it (domed lids, straws) and a plain label.
+ */
+export function paintTeaBag(theme) {
+  const night = theme.night;
+  const kraft = night ? '#a8865a' : '#caa16b';
+  const lid = night ? '#d8d4cb' : '#fbfaf6';
+  const tea = night ? '#b39a7a' : '#d9bf98';
+  const straw = night ? '#8e8b98' : '#9a96a3';
+  const b = new PixelBuffer(12, 13);
+  b.rect(4, 1, 1, 2, straw);
+  b.rect(8, 1, 1, 2, straw);
+  b.rect(3, 3, 3, 1, lid);
+  b.rect(7, 3, 3, 1, lid);
+  b.rect(3, 4, 6, 1, tea);
+  b.px(9, 4, tea);
+  b.rect(2, 5, 8, 1, tint(kraft, 0.2)); // the bag's top, folded over
+  b.rect(2, 6, 8, 6, kraft);
+  b.rect(2, 6, 8, 1, shade(kraft, 0.18));
+  b.rect(4, 8, 4, 2, lid); // a plain label
+  b.rect(9, 7, 1, 5, shade(kraft, 0.12));
+  return b.outline(theme.outline);
+}
+
+/**
+ * The cat's bowl in the lounge (behavior.js feedCat), 12×8 with its outline: a red pet bowl seen a
+ * little from above, empty (its dark inside showing) or heaped with brown kibble.
+ */
+export function paintCatBowl(full, theme) {
+  const night = theme.night;
+  const red = night ? '#c0585e' : '#de6a6f';
+  const light = night ? '#d8797e' : '#f29498';
+  const dark = night ? '#8f3c41' : '#b34a50';
+  const inside = night ? '#4a3032' : '#6e4245';
+  const kib = night ? '#9a6234' : '#b5743c';
+  const kibLight = night ? '#c08a52' : '#dca066';
+  const b = new PixelBuffer(12, 8);
+  b.rect(3, 2, 6, 1, red); // the back of the rim
+  b.rect(2, 3, 8, 1, inside);
+  b.px(1, 3, red);
+  b.px(10, 3, red);
+  b.rect(1, 4, 10, 1, light); // the front of the rim
+  b.rect(1, 5, 10, 1, red);
+  b.rect(2, 6, 8, 1, dark); // its foot
+  if (full) {
+    b.rect(5, 1, 2, 1, kib);
+    b.rect(3, 2, 6, 1, kib);
+    b.rect(2, 3, 8, 1, kib);
+    for (const [x, y] of [[5, 1], [4, 2], [7, 2], [3, 3], [6, 3], [9, 3]]) b.px(x, y, kibLight);
+  }
+  b.outline(theme.outline);
+  return b;
 }
 
 // ── Canvas conversion + cache (browser only) ──────────────────────────────────────────────
@@ -1291,12 +1611,19 @@ export function bufferToCanvas(buf) {
   return c;
 }
 
+export const SPRITE_CACHE_MAX = 4000;
+
 export class SpriteCache {
-  constructor() {
+  constructor(max = SPRITE_CACHE_MAX) {
     this.map = new Map();
+    this.max = max;
   }
   clear() {
     this.map.clear();
+  }
+  /** Within its size: the oldest entries go first, as many as it takes. */
+  _trim() {
+    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value);
   }
   get(key, make) {
     let c = this.map.get(key);
@@ -1304,8 +1631,21 @@ export class SpriteCache {
       const buf = make();
       c = buf ? bufferToCanvas(buf) : null;
       this.map.set(key, c);
-      if (this.map.size > 4000) this.map.delete(this.map.keys().next().value);
+      this._trim();
     }
     return c;
+  }
+  /**
+   * Any value under a key (a canvas together with what was painted on it), made once and kept within
+   * the same size limit as the canvases (a page left open for days keeps meeting new desks).
+   */
+  entry(key, make) {
+    let e = this.map.get(key);
+    if (e === undefined) {
+      e = make();
+      this.map.set(key, e);
+      this._trim();
+    }
+    return e;
   }
 }

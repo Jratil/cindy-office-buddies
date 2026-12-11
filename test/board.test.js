@@ -111,7 +111,7 @@ test('busiest: the buddy or project that handled the most today; a buddy counts 
   // A quiet day: nobody.
   const quiet = daySummary(buildModel(daySnapshot(), { now: NOW }), new Date(2027, 1, 3, 9).getTime());
   assert.ok(quiet.busiest.every((r) => r.running || r.n > 0));
-  assert.deepEqual(daySummary(null, NOW), { since: dayStart(NOW), now: NOW, done: [], errors: [], busiest: [], waiting: [] });
+  assert.deepEqual(daySummary(null, NOW), { since: dayStart(NOW), now: NOW, done: [], errors: [], busiest: [], waiting: [], stuck: [] });
 });
 
 test('the demo office has something on every line of the board', () => {
@@ -229,21 +229,22 @@ test('the page puts the day into words: the board in short, one sentence, both l
   app._updateSummary(NOW);
   assert.deepEqual(app.boardView, {
     title: '今日小结',
-    counts: [{ label: '做完', value: '3', tone: 'done' }, { label: '出错', value: '2', tone: 'error' }],
+    // Since 0.1.6+: perhaps stuck and the cat petted today too (§30).
+    counts: [{ label: '做完', value: '3', tone: 'done' }, { label: '出错', value: '2', tone: 'error' }, { label: '卡住', value: '0', tone: null }, { label: '撸猫', value: '0', tone: null }],
     lines: [{ label: '最忙', value: 'alpha' }, { label: '等最久', value: '等权限' }],
   });
   assert.equal(app._boardSay(), '今天做完 3 个，出错 2 次；最忙的是alpha（经手 5 个）；等权限等你最久（1 小时 30 分钟）。');
   app.lang = 'en';
   app.t = makeT('en');
   app._updateSummary(NOW);
-  assert.deepEqual(app.boardView.counts.map((c) => c.label), ['Done', 'Errors']);
+  assert.deepEqual(app.boardView.counts.map((c) => c.label), ['Done', 'Errors', 'Stuck?', 'Cat pets']);
   assert.deepEqual(app.boardView.lines.map((l) => l.label), ['Busiest', 'Longest wait']);
   assert.equal(app._boardSay(), 'Today 3 done, 2 errors; busiest: alpha (5 handled); waiting longest: 等权限 (1 h 30 min).');
   assert.equal(app._dayLabel(NOW), 'Feb 1');
   // Nothing done, nothing wrong, nobody waiting: dashes on the board, no tones.
   app.model = buildModel({ v: 1, observedAt: NOW, companions: { state: 'ok', items: [] }, projects: { state: 'ok', items: [] }, sessions: { state: 'ok', items: [] } }, { now: NOW });
   app._updateSummary(NOW);
-  assert.deepEqual(app.boardView.counts.map((c) => [c.value, c.tone]), [['0', null], ['0', null]]);
+  assert.deepEqual(app.boardView.counts.map((c) => [c.value, c.tone]), [['0', null], ['0', null], ['0', null], ['0', null]]);
   assert.deepEqual(app.boardView.lines.map((l) => l.value), ['—', '—']);
   assert.equal(app._boardSay(), 'Today 0 done, 0 errors.');
   // Keyboard: the board where it stands among the desks (people at desks above it come first).

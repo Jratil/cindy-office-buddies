@@ -511,7 +511,7 @@ test('the office style is saved only once the owner picks one with the switch, s
     assert.equal(p.styleChosen, false, String(odd));
     assert.equal(p.xmas, false);
   }
-  for (const junk of [null, undefined, 'x', 7]) assert.deepEqual(prefsFromStore(junk, defaults), { ...defaults, order: [], seen: [] });
+  for (const junk of [null, undefined, 'x', 7]) assert.deepEqual(prefsFromStore(junk, defaults), { ...defaults, order: [], seen: [], arranged: false });
 });
 
 test('the new style is announced once, in Cindy only: the note counts as seen once shown, and is kept with the switches', () => {

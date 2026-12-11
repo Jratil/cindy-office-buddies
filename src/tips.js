@@ -5,18 +5,30 @@
 // 展开再点击的」), where the same words say what each item does. Pure functions (the words, the
 // menu items and where a tip goes) so they can be tested.
 
+import { reportYear } from './history.js';
+
 /** The buttons left in the top bar that have a tip, with the id of their tip element (aria-describedby). */
 export const TIP_FOR = {
   libraryToggle: 'libraryTip',
   quietToggle: 'quietTip',
+  soundToggle: 'soundTip',
 };
 
-/** The switches in the "More" menu, in its order, and the group photo after arranging (an action). */
-export const MORE_ITEMS = ['arrangeToggle', 'photoShot', 'styleToggle', 'xmasToggle', 'springToggle', 'demoToggle', 'langToggle'];
+/**
+ * The switches in the "More" menu, in its order: the group photo after arranging, and the year in
+ * review (its last page is the group photo) after it, both actions; demo time after demo data.
+ */
+export const MORE_ITEMS = ['arrangeToggle', 'photoShot', 'yearReport', 'styleToggle', 'xmasToggle', 'newYearToggle', 'springToggle', 'demoToggle', 'demoTime', 'langToggle'];
+
+/** The year the "More" menu's report is of (`s.year`), else the one it offers today (history.js reportYear). */
+function yearOf(s) {
+  return s && Number.isSafeInteger(s.year) ? s.year : reportYear(new Date());
+}
 
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown switch.
- * `s` is the current state: { hideQuiet, hidden, xmas, spring, demo, open, arranging, arranged, looks }.
+ * `s` is the current state: { hideQuiet, hidden, xmas, spring, newYear, demo, demoTime, open, arranging,
+ * arranged, looks, muted, year (of the year in review) }.
  */
 export function chipTip(id, s, t) {
   switch (id) {
@@ -36,6 +48,13 @@ export function chipTip(id, s, t) {
         now: !s.hideQuiet ? t('tip_now_allShown') : s.hidden ? t('tip_now_hidden', { n: s.hidden }) : t('tip_now_hiddenNone'),
         click: s.hideQuiet ? t('tip_click_showQuiet') : t('tip_click_hideQuiet'),
       };
+    case 'soundToggle':
+      return {
+        title: t('sound'),
+        body: t('tip_sound'),
+        now: s.muted ? t('tip_now_soundOff') : t('tip_now_soundOn'),
+        click: s.muted ? t('tip_click_unmute') : t('tip_click_mute'),
+      };
     case 'styleToggle':
       return {
         title: t('openPlan'),
@@ -49,6 +68,13 @@ export function chipTip(id, s, t) {
         body: t('tip_xmas'),
         now: s.xmas ? t('tip_now_on') : t('tip_now_off'),
         click: s.xmas ? t('tip_click_off') : t('tip_click_on'),
+      };
+    case 'newYearToggle':
+      return {
+        title: t('newYear'),
+        body: t('tip_newYear'),
+        now: s.newYear ? t('tip_now_on') : t('tip_now_off'),
+        click: s.newYear ? t('tip_click_off') : t('tip_click_on'),
       };
     case 'springToggle':
       return {
@@ -64,6 +90,13 @@ export function chipTip(id, s, t) {
         now: s.demo ? t('tip_now_demo') : t('tip_now_live'),
         click: s.demo ? t('tip_click_live') : t('tip_click_demo'),
       };
+    case 'demoTime': // demo data only: the moment the office clock is set to (democlock.js)
+      return {
+        title: t('demoTime'),
+        body: t('tip_demoTime'),
+        now: t('tip_now_demoTime', { name: t('demoTime_' + (s.demoTime || 'now')) }),
+        click: t('tip_click_demoTime'),
+      };
     case 'langToggle':
       return {
         title: t('lang'),
@@ -73,6 +106,8 @@ export function chipTip(id, s, t) {
       };
     case 'photoShot': // an action: nothing is on or off
       return { title: t('photo'), body: t('tip_photo'), now: t('tip_now_photo'), click: t('tip_click_photo') };
+    case 'yearReport': // an action too: opening it keeps nothing
+      return { title: t('report_title', { year: yearOf(s) }), body: t('report_tip'), now: t('report_tipNow'), click: t('report_tipClick') };
     case 'arrangeToggle':
       return {
         title: t('arrange'),
@@ -102,17 +137,38 @@ export function menuItem(id, s, t) {
       return { id, label: s.arranging ? t('menu_arrangeDone') : t('arrange'), role: 'menuitem', checked: null, state: '', title };
     case 'photoShot':
       return { id, label: t('photo'), role: 'menuitem', checked: null, state: '', title };
+    case 'yearReport':
+      return { id, label: t('report_title', { year: yearOf(s) }), role: 'menuitem', checked: null, state: '', title };
     case 'styleToggle':
       return { id, label: t('openPlan'), ...onOff(s.open), title };
     case 'xmasToggle':
       return { id, label: t('xmas'), ...onOff(s.xmas), title };
+    case 'newYearToggle':
+      return { id, label: t('newYear'), ...onOff(s.newYear), title };
     case 'springToggle':
       return { id, label: t('spring'), ...onOff(s.spring), title };
     case 'demoToggle':
       return { id, label: t('demo'), ...onOff(s.demo), title };
+    case 'demoTime':
+      return { id, label: t('demoTime'), role: 'menuitem', checked: null, state: t('demoTimeShort_' + (s.demoTime || 'now')), title };
     default:
       return { id, label: t('lang'), role: 'menuitem', checked: null, state: t('langName'), title };
   }
+}
+
+/**
+ * The second list under More, for demo time: one item per moment (`ids`, democlock.js DEMO_TIMES), the
+ * one the clock is set to checked. Their ids are `time:<moment>`.
+ */
+export function demoTimeItems(ids, current, t) {
+  return ids.map((k) => ({
+    id: 'time:' + k,
+    label: t('demoTime_' + k),
+    role: 'menuitemradio',
+    checked: (current || 'now') === k,
+    state: (current || 'now') === k ? t('menu_current') : '',
+    title: '',
+  }));
 }
 
 /** The counters in the top bar that can be clicked, and what a click does. */

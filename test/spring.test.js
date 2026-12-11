@@ -125,8 +125,9 @@ test('the switch is saved with the others and read back, on by default; it is in
   assert.equal(off.xmas, true, 'the other switches as they were');
   assert.equal(prefsToStore({ ...off, xmas: false }).spring, false, 'kept when another switch is saved');
   for (const odd of ['false', 0, null, {}, [true]]) assert.equal(prefsFromStore({ spring: odd }, defaults).spring, true, String(odd));
-  // In the More menu right after December's, saying how it is set and what it hangs up.
-  assert.equal(MORE_ITEMS.indexOf('springToggle'), MORE_ITEMS.indexOf('xmasToggle') + 1);
+  // In the More menu after December's and the New Year's (the holidays in the order of the year),
+  // saying how it is set and what it hangs up.
+  assert.deepEqual(['xmasToggle', 'newYearToggle', 'springToggle'].map((id) => MORE_ITEMS.indexOf(id) - MORE_ITEMS.indexOf('xmasToggle')), [0, 1, 2]);
   const zh = makeT('zh-CN');
   const en = makeT('en');
   assert.deepEqual([menuItem('springToggle', { spring: true }, zh).role, menuItem('springToggle', { spring: true }, zh).checked, menuItem('springToggle', { spring: true }, zh).state], ['menuitemcheckbox', true, '开']);

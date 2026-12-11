@@ -5,18 +5,21 @@
 
 import { hashStr, makeRng, truncateText } from './util.js';
 import { lookFor, mixHex, greyHex } from './palette.js';
-import { paintCharacter, paintStatusIcon, paintPhaseIcon, paintFoldBadge, paintLeisureIcon, paintCat, paintSantaHat, paintNewYearScarf, paintPaper, greyPixels, SpriteCache, PixelBuffer, greyLook, CHAR_W, CHAR_H, CHAR_FOOT_Y } from './sprites.js';
+import { paintCharacter, paintStatusIcon, paintPhaseIcon, paintStuckIcon, paintFoldBadge, paintLeisureIcon, paintCat, paintCatBowl, paintTeaBag, paintSantaHat, paintPartyHat, PARTY_HAT_COUNT, paintNewYearScarf, paintPaper, paintBox, paintCake, BIRTHDAY_HAT, greyPixels, SpriteCache, PixelBuffer, greyLook, CHAR_W, CHAR_H, CHAR_FOOT_Y, bufferToCanvas } from './sprites.js';
 import { SLOTS, SLOT_COUNT, STAND, slotOf, frameFor, headDrop } from './custom.js';
 import { paintFurniture, paintWreath, paintHeldGuitar, paintLantern, paintFuSign, paintCouplet, paintPaperCut, FLAT_TYPES, BENCH_DROP } from './furniture.js';
-import { waitedLong, MOMENT_MS, DROP_MS } from './cues.js';
-import { TILE, CAT_HOP_MS } from './behavior.js';
+import { waitedLong, looksStuck, MOMENT_MS, DROP_MS } from './cues.js';
+import { TILE, TICK_MS, CAT_HOP_MS, MOVER_GAP, PUT_DOWN_MS } from './behavior.js';
 import { dropTarget, tierOfKey } from './arrange.js';
 import { foldStatus } from './helpers.js';
 import { BOARD_ID } from './summary.js';
+import { fireworksAt, fireworksStill, paintDigits, FW_RISE, FW_BLOOM } from './newyear.js';
 import { DESK_CELL_W, LOUNGE_WALL, OUTER_WALL, WALL_FACE } from './layout.js';
-import { skyAt, glassOf } from './sky.js';
+import { skyAt, glassOf, overcast, moonPhase } from './sky.js';
+import { lightningAt } from './weather.js';
 import { ME_LOOK } from './model.js';
 import { OWNER_LOOK } from './myoffice.js';
+import { DESK_TIERS } from './history.js';
 
 const SIT_UP_DY = -10; // seated (back view) characters sit up into the desk row; heads stay clear of the monitor stand
 const SIT_DOWN_DY = -6; // companions seated behind their desk
@@ -39,8 +42,14 @@ const BUBBLE_MAX_W = 200;
 const BOARD_TITLE_FONT = `700 8px ${FONT_FAMILY}`;
 const BOARD_FONT = `500 7px ${FONT_FAMILY}`;
 const BOARD_VALUE_FONT = `600 7px ${FONT_FAMILY}`;
+const BOARD_COUNT_FONT = `700 12px ${FONT_FAMILY}`; // New Year's Eve: the countdown, big on the board
 const CJK_SERIF = '"Kaiti SC", "STKaiti", "KaiTi", "Songti SC", "STSong", "SimSun", serif';
 const COUPLET_FONT = `700 8px ${CJK_SERIF}`;
+// The seasons outside the north windows (weather.js): petals and leaves, and the least of the moon
+// that is drawn (at the new moon, and a day either side of it, there is none to see).
+const PETAL_COLOURS = ['#f7a8c4', '#f48fb1', '#fbc4d6', '#f29ab9'];
+const LEAF_COLOURS = ['#e0823a', '#c9513a', '#e8b33f', '#a7683a', '#d8692f'];
+const MOON_SEEN = 0.02;
 const FU_FONT = `700 12px ${CJK_SERIF}`;
 const FU_FONT_SM = `700 7px ${CJK_SERIF}`;
 const FESTIVE_EDGE = '#f2c14e'; // the gold on red of the couplets and the fu sign
@@ -48,9 +57,94 @@ const FESTIVE_EDGE = '#f2c14e'; // the gold on red of the couplets and the fu si
 // not one of the people (no card, no status of their own); they wear the look set with "Set as me"
 // (ME_LOOK), else the office's plain little person (myoffice.js OWNER_LOOK).
 const OWNER = Object.freeze({ id: 'me', kind: 'me', lookKey: ME_LOOK, seed: 1, status: 'running', open: null });
+// The two movers who carry a new project's desk in (newcomers.js, behavior.js movers): not people of
+// the office, never counted, pointed at or dressed up; blue work clothes, yellow caps and collars.
+const MOVERS = [1, 2].map((seed) => Object.freeze({ id: `mover:${seed}`, kind: 'mover', seed, status: 'running', open: null }));
+const MOVER_LOOKS = ['#f1c7a5', '#c98e62'].map((skin) => Object.freeze({ skin, hair: '#2b2220', style: 'cap', clothes: '#3f6ea8', trim: '#f2c14e', pants: '#2f3e57', accessory: 'none', badge: true, gender: 'm', clip: null }));
+// What of a project is carried in (and not drawn until it is in its place): its desks and chairs.
+const CARRIED_TYPES = new Set(['desk', 'sharedDesk', 'sharedPlace', 'chair']);
 
 /** Backing-store budget (device pixels) for the office canvas. */
 export const MAX_BACKING_PX = 16e6;
+
+// ── The group photo: everyone looking at the camera, their names if asked ──────────────────────
+// Owner, 2026-12-11: 「能不能在点击拍合照的时候，让大家都看向镜头呢，不然有的小伙伴是背面有的是正面。还有能不能
+// 拍的时候加个选项展示他们的名字」. Only the photo is drawn this way (state.camera, photo.js); the
+// office on screen stays as it is.
+
+/** The seated poses with the back to the camera (at a desk facing its monitor). */
+const SEATED_BACK = new Set(['sitBack', 'sitBackStretch', 'sitBackScratch']);
+/**
+ * Turned round on a chair for the photo: the rooms' chairs sit lower than the open plan's office
+ * chairs (furniture.js chairEmpty and officeChair), so whoever turns round there comes down a little.
+ */
+const TURNED_DY = { open: 0, rooms: 4 };
+
+/**
+ * How someone poses for the group photo: facing the camera. Whoever faces it already stays as they
+ * are (at a desk facing the room, on a sofa, asleep, waving, clapping); seated with the back to it
+ * at a desk, or sideways on a stool, they turn round on their seat (seated facing out, hands on the
+ * knees: the sofa pose); anyone else (walking, reaching for something, chatting, kneeling by the
+ * cat, standing in the line) stops and stands facing it. `p`: { pose, facing, frame } as the office
+ * draws them; returns the photo's, `turned` when they turned round on a seat.
+ */
+export function cameraPose(p) {
+  if (p.facing === 'down' && p.pose !== 'walk') return { pose: p.pose, facing: 'down', frame: p.frame, turned: false };
+  if (SEATED_BACK.has(p.pose) || p.pose === 'sitSide') return { pose: 'sitSofa', facing: 'down', frame: 0, turned: true };
+  return { pose: 'stand', facing: 'down', frame: 0, turned: false };
+}
+
+const PLATE_FONT = `500 9px ${FONT_FAMILY}`;
+export const PLATE_H = 13;
+const PLATE_PAD = 5; // either side of the name
+const PLATE_GAP = 2; // kept clear around a plate (from another, a face, a marker, a label)
+/** A task's or conversation's title on its plate: cut to about this many (wide) characters. */
+export const PLATE_CHARS = 6;
+
+/**
+ * Where each name plate of the group photo goes (pure). `people`: [{ id, w (the plate's width), cx
+ * (their middle), feet (the y under their feet), top (the y over their head), left, right (their
+ * sides), chest (a y beside their chest), face: { x, y, w, h } }], most important first; `blocked`:
+ * rects nothing may cover (markers, area names, plaques, tags…); W × H: the photo. Tried for each, in
+ * order: under the feet; over the head (right over it reads as theirs better than a plate nudged
+ * under a neighbour); under the feet nudged left or right; beside the chest, right then left; then
+ * the next rows, under, over and two under, straight and nudged. A spot is free when it is inside the photo, clear by
+ * PLATE_GAP of every plate placed so far, of everyone else's face and of everything blocked; the
+ * person's own face it only must not cover (every spot is beside it by its place). Returns
+ * [{ id, x, y, w, h }] for those placed; someone with no free spot gets no plate rather than one over
+ * a face or a plate.
+ */
+export function placePlates(people, blocked, W, H) {
+  const h = PLATE_H;
+  const taken = blocked.slice();
+  const near = (r, q, gap) => r.x < q.x + q.w + gap && q.x < r.x + r.w + gap && r.y < q.y + q.h + gap && q.y < r.y + r.h + gap;
+  const out = [];
+  for (const p of people) {
+    const w = p.w;
+    const x = Math.round(p.cx - w / 2);
+    const under = Math.round(p.feet + 1);
+    const over = Math.round(p.top - h - 1);
+    const spots = [
+      { x, y: under },
+      { x, y: over },
+      { x: Math.round(p.cx - w + 8), y: under },
+      { x: Math.round(p.cx - 8), y: under },
+      { x: Math.round(p.right + 1), y: Math.round(p.chest - h / 2) },
+      { x: Math.round(p.left - w - 1), y: Math.round(p.chest - h / 2) },
+    ];
+    // Still nowhere (a helper squeezed between desks): the rows under and over them, near first.
+    for (const y of [under + h + 3, over - h - 3, under + 2 * (h + 3)]) for (const dx of [0, -w / 2, w / 2, -w + 8, w - 8]) spots.push({ x: Math.round(x + dx), y });
+    const others = people.filter((q) => q !== p).map((q) => q.face);
+    const free = (r) =>
+      r.x >= 1 && r.y >= 1 && r.x + r.w <= W - 1 && r.y + r.h <= H - 1 &&
+      !near(r, p.face, 0) && !others.some((q) => near(r, q, PLATE_GAP)) && !taken.some((q) => near(r, q, PLATE_GAP));
+    const r = spots.map((q) => ({ ...q, w, h })).find(free);
+    if (!r) continue;
+    taken.push(r);
+    out.push({ id: p.id, ...r });
+  }
+  return out;
+}
 
 /**
  * Crisp scales for a device pixel ratio: every art pixel covers a whole number of device
@@ -210,6 +304,8 @@ export function iconFor(a, now, shown = a && a.activity) {
   if (e.status === 'error') return { kind: 'error' };
   if (e.status === 'done' && e.unread) return { kind: 'done' };
   if (e.status === 'offline') return { kind: 'offline' };
+  // Nothing new for a long time (cues.js): an hourglass instead of what they were doing.
+  if (e.status === 'running' && a.mode === 'sitting' && looksStuck(e, now)) return { kind: 'stuck' };
   if (e.status === 'running' && e.phase && a.mode === 'sitting') return { kind: 'phase', phase: e.phase };
   if (a.mode === 'activity' && shown) return { kind: 'leisure', phase: shown };
   if (e.status === 'done' && now - (e.lastActivityAt || 0) < 30 * 60000) return { kind: 'done' };
@@ -217,6 +313,9 @@ export function iconFor(a, now, shown = a && a.activity) {
 }
 
 // ── Little scenes (cues.js) ─────────────────────────────────────────────────────────────────
+
+/** The courier who brings the milk tea at three (routines.js): an orange jacket, a navy cap. Nobody in the office. */
+const COURIER_LOOK = { ...lookFor(hashStr('courier'), 'task'), style: 'cap', gender: 'm', clip: null, clothes: '#e8893a', trim: '#2f3b55', accessory: 'none', badge: false };
 
 /** Where people work (furniture with an owner): the cat lies on its keyboard, files go on it. */
 const DESK_KINDS = new Set(['desk', 'sharedPlace', 'bigDesk', 'buddyPlace']);
@@ -231,6 +330,7 @@ export function cueOf(a, now) {
   const e = a && a.entity;
   if (!e || a.leaving || a.carry || a.mode === 'walking' || a.mode === 'waiting' || a.mode === 'gone') return null;
   if (a.moment && now < a.moment.until) return { kind: a.moment.kind, at: a.moment.at };
+  if (a.greetUntil && now < a.greetUntil) return { kind: 'wave', at: 0 }; // the owner is back: a wave from the line (away.js)
   const lounging = a.mode === 'activity' && ((a.target && a.target.sit) || a.activity === 'nap');
   return !lounging && waitedLong(e, now) ? { kind: 'wave', at: 0 } : null;
 }
@@ -339,6 +439,41 @@ function wearHat(b, look, slot, grey, ink) {
     if (opaque(x, y)) continue;
     const near = (f) => f(x - 1, y) || f(x + 1, y) || f(x, y - 1) || f(x, y + 1);
     if (near(hatAt) || (y < brim && near(opaque))) edge.push([x, y]);
+  }
+  for (const [x, y] of edge) b.px(x, y, ink);
+}
+
+/**
+ * The New Year party hat on a custom figure: the code-drawn people's hat (sprites.js), placed as the
+ * December hat is (wearHat): where they wear it, or lower with a lower head, never higher (a custom
+ * figure is usually taller and its hat then sits further down its head), as far down as the pose
+ * brings the head (headDrop). Unlike December's it is a narrow cone, so the hair round it stays. A
+ * picture that kept its own outline gets the office's round the hat.
+ */
+function wearPartyHat(b, look, slot, grey, ink, variant) {
+  const s = SLOTS[slot];
+  const stand = look.frames[STAND[s.facing]];
+  const head = customHead(stand || b, look.outlined);
+  if (!head) return;
+  const hat = paintPartyHat(variant, grey);
+  const hb = hat.bounds();
+  const tip = Math.max(hb.y, head.top - 4) + (stand ? headDrop(look.frames, slot) : 0);
+  const dy = clamp(tip - hb.y, 1 - hb.y, CHAR_H - 2 - (hb.y + hb.h - 1));
+  const dx = clamp(Math.round(head.cx - 11.5), 1 - hb.x, CHAR_W - 2 - (hb.x + hb.w - 1));
+  const onHat = new Uint8Array(CHAR_W * CHAR_H);
+  for (let y = hb.y; y < hb.y + hb.h; y++) for (let x = hb.x; x < hb.x + hb.w; x++) {
+    const i = (y * CHAR_W + x) * 4;
+    if (!hat.data[i + 3]) continue;
+    const p = (y + dy) * CHAR_W + x + dx;
+    b.data.set(hat.data.subarray(i, i + 4), p * 4);
+    onHat[p] = 1;
+  }
+  if (!look.outlined) return; // outlined with the rest of the figure
+  const hatAt = (x, y) => x >= 0 && y >= 0 && x < CHAR_W && y < CHAR_H && onHat[y * CHAR_W + x] === 1;
+  const edge = [];
+  for (let y = 0; y < CHAR_H; y++) for (let x = 0; x < CHAR_W; x++) {
+    if (b.alpha(x, y) > 40) continue;
+    if (hatAt(x - 1, y) || hatAt(x + 1, y) || hatAt(x, y - 1) || hatAt(x, y + 1)) edge.push([x, y]);
   }
   for (const [x, y] of edge) b.px(x, y, ink);
 }
@@ -453,7 +588,7 @@ function wearScarf(b, look, slot, grey, ink) {
  * outlined as the office's people unless the picture kept its own outline, mirrored for facing
  * right. Null without a picture for the slot. look: { frames, outlined }.
  */
-export function paintCustomLook(look, slot, { mirror = false, grey = false, hat = false, scarf = false, theme }) {
+export function paintCustomLook(look, slot, { mirror = false, grey = false, hat = false, party = null, scarf = false, theme }) {
   const fill = frameFor(look.frames, slot);
   if (!fill) return null;
   const b = new PixelBuffer(CHAR_W, CHAR_H);
@@ -463,7 +598,8 @@ export function paintCustomLook(look, slot, { mirror = false, grey = false, hat 
   // the office's outline greyed as that one is.
   const ink = !grey ? theme.outline : look.outlined ? greyHex(theme.outline, theme) : mixHex(theme.outline, '#888888', 0.4);
   if (scarf) wearScarf(b, look, slot, grey, ink);
-  if (hat) wearHat(b, look, slot, grey, ink);
+  if (party != null) wearPartyHat(b, look, slot, grey, ink, party); // New Year: instead of December's
+  else if (hat) wearHat(b, look, slot, grey, ink);
   if (!look.outlined) b.outline(ink);
   return mirror ? b.flipX() : b;
 }
@@ -546,6 +682,7 @@ export class Renderer {
   // ── Looks ──────────────────────────────────────────────────────────────────────────────
   lookOf(entity) {
     if (entity.kind === 'me') return OWNER_LOOK;
+    if (entity.kind === 'mover') return MOVER_LOOKS[(entity.seed - 1) % MOVER_LOOKS.length];
     if (entity.kind === 'companion') {
       const idx = this.companionIndex.has(entity.open && entity.open.companionId) ? this.companionIndex.get(entity.open.companionId) : (entity.seed % 6);
       return lookFor(entity.seed, 'companion', idx);
@@ -589,7 +726,7 @@ export class Renderer {
     return hasPicture(look.frames, slot) ? { look, slot, mirror: facing === 'right' } : null;
   }
 
-  charSprite(entity, pose, facing, frame, xmas, spring) {
+  charSprite(entity, pose, facing, frame, xmas, spring, newYear, birthday = false) {
     const th = this.theme;
     const grey = entity.status === 'offline';
     const coat = entity.kind === 'worker';
@@ -598,16 +735,20 @@ export class Renderer {
     // A custom look as it is, on whoever wears it: no specialist's coat over the owner's character.
     // Its sprites are shared by everyone wearing it (the look's key names it, not the person).
     const own = this.customPose(entity, pose, facing, frame);
+    // New Year's Eve and Day: a party hat instead (owner, 2026-12-11), its colours by the person (by
+    // the look for a custom one, whose sprites everyone wearing it shares).
+    // Their 100th day or anniversary (newcomers.js): a gold birthday hat, over any other.
+    const party = birthday ? BIRTHDAY_HAT : newYear ? hashStr(own ? own.look.key : `${entity.seed}`) % PARTY_HAT_COUNT : null;
     if (own) {
-      const ownKey = `u|${own.look.key}|${own.slot}|${own.mirror ? 1 : 0}|${grey ? 1 : 0}|${hat ? 1 : 0}|${scarf ? 1 : 0}|${th.name}`;
-      return this.cache.get(ownKey, () => paintCustomLook(own.look, own.slot, { mirror: own.mirror, grey, hat, scarf, theme: th }));
+      const ownKey = `u|${own.look.key}|${own.slot}|${own.mirror ? 1 : 0}|${grey ? 1 : 0}|${hat ? 1 : 0}|${scarf ? 1 : 0}${party != null ? `|p${party}` : ''}|${th.name}`;
+      return this.cache.get(ownKey, () => paintCustomLook(own.look, own.slot, { mirror: own.mirror, grey, hat, party, scarf, theme: th }));
     }
-    const key = `c|${entity.seed}|${entity.kind}|${this.companionIndex.get(entity.open && entity.open.companionId) ?? ''}|${pose}|${facing}|${frame}|${grey ? 1 : 0}|${hat ? 1 : 0}|${scarf ? 1 : 0}|${th.name}`;
+    const key = `c|${entity.seed}|${entity.kind}|${this.companionIndex.get(entity.open && entity.open.companionId) ?? ''}|${pose}|${facing}|${frame}|${grey ? 1 : 0}|${hat ? 1 : 0}|${scarf ? 1 : 0}${party != null ? `|p${party}` : ''}|${th.name}`;
     return this.cache.get(key, () => {
       let look = this.lookOf(entity);
       if (grey) look = greyLook(look, th);
       // Sofa variants: 'sitSofaTalk' (a hand comes up now and then), 'sitSofaDoze' (eyes shut).
-      const opts = { hat, coat, theme: th, blink: true, greyHat: grey, scarf, greyScarf: grey };
+      const opts = { hat, coat, theme: th, blink: true, greyHat: grey, scarf, greyScarf: grey, party };
       let p = pose;
       if (pose === 'sitSofaTalk') { p = 'sitSofa'; opts.gesture = true; }
       if (pose === 'sitSofaDoze') { p = 'sitSofa'; opts.eyes = 'closed'; }
@@ -620,19 +761,85 @@ export class Renderer {
     const th = this.theme;
     // A shared desk (open plan) is painted whole: its length and taken places are part of it.
     const shape = f.type === 'sharedDesk' ? `|${f.w}|${f.seats || 1}|${f.mask || ''}` : f.type === 'planterDivider' ? `|${f.h}` : f.type === 'buddyBench' ? `|${f.w}|${f.key || ''}` : '';
-    const key = `f|${f.type}|${f.facing || ''}|${f.variant || 0}|${f.color || ''}${shape}|${th.name}`;
-    let entry = this.cache.map.get(key + '|meta');
-    if (!entry) {
+    // So is what a desk has earned (deskEarned): it is painted again when it earns the next thing.
+    const earned = f.tiers ? `|t${f.tiers.join('')}` : f.tier ? `|t${f.tier}${f.lead ? 'L' : ''}` : '';
+    const key = `f|${f.type}|${f.facing || ''}|${f.variant || 0}|${f.color || ''}${shape}${earned}|${th.name}`;
+    // One entry, the canvas and what was painted on it, inside the cache's size limit: the painted
+    // metadata used to be kept beside it outside the limit, so a page open for days, meeting new
+    // desks (a key per desk owner), grew without end.
+    return this.cache.entry(key, () => {
       const painted = paintFurniture(f, th);
-      entry = painted ? { meta: painted, canvas: this.cache.get(key, () => painted.buf) } : { meta: null, canvas: null };
-      this.cache.map.set(key + '|meta', entry);
+      if (!painted) return { meta: null, canvas: null };
+      // The pixels themselves stay only in the canvas; the metadata keeps the size (meta.buf.w, .h).
+      const { buf, ...meta } = painted;
+      return { meta: { ...meta, buf: buf ? { w: buf.w, h: buf.h } : null }, canvas: buf ? bufferToCanvas(buf) : null };
+    });
+  }
+
+  /**
+   * Team id → { tier, kind } for the buddies and projects whose desks have earned something
+   * (history.js deskTier, carried by the model as team.desk; owner, 2026-12-11: 「桌子越用越有样子」).
+   * Read once per model: every snapshot makes a new one, so a desk shows a new thing as soon as it
+   * is earned, the floor plan unchanged.
+   */
+  deskTiers(model) {
+    if (this.tiersOf && this.tiersOf.model === model) return this.tiersOf.map;
+    const map = new Map();
+    for (const t of (model && model.teams) || []) {
+      if (t.kind !== 'companion' && t.kind !== 'project') continue;
+      const tier = Math.max(0, Math.min(DESK_TIERS.length, Math.floor(Number(t.desk && t.desk.tier) || 0)));
+      if (tier) map.set(t.id, { tier, kind: t.kind });
     }
-    return entry;
+    this.tiersOf = { model, map };
+    return map;
+  }
+
+  /**
+   * What a piece of furniture shows of what its team has earned (furniture.js paints it): { tier }
+   * on a buddy's own desk (rooms style) and on a project's places, plus `lead` on a project's desks
+   * and benches, true on its first one (leadDesks), where its pothos and trophy stand; { tiers } on
+   * a buddies' bench, one for each place on it. Null for anything else, or nothing earned: the
+   * sprite as it always was. A buddy's own conversations sit in its area at desks of their own,
+   * which stay plain: what a buddy has earned is on its own desk.
+   */
+  deskEarned(f) {
+    const tiers = this.earnedTiers;
+    if (!tiers || !tiers.size) return null;
+    const of = (id, kind) => {
+      const e = id ? tiers.get(id) : null;
+      return e && e.kind === kind ? e.tier : 0;
+    };
+    if (f.type === 'buddyBench') {
+      const list = (f.places || []).map((p) => of(p.teamId, 'companion'));
+      return list.some(Boolean) ? { tiers: list } : null;
+    }
+    if (f.type === 'bigDesk') {
+      const tier = of(f.teamId, 'companion');
+      return tier ? { tier } : null;
+    }
+    if (f.type !== 'sharedDesk' && f.type !== 'desk' && f.type !== 'sharedPlace') return null;
+    const tier = of(f.teamId, 'project');
+    if (!tier) return null;
+    return f.type === 'sharedPlace' ? { tier } : { tier, lead: this.leadDesks().has(f) };
+  }
+
+  /** The first desk or bench of each area (top, then left): a project's pothos and trophy stand on it. Once per floor plan. */
+  leadDesks() {
+    const L = this.layout;
+    if (this.leadsOf && this.leadsOf.layout === L) return this.leadsOf.set;
+    const first = new Map();
+    for (const f of L.furniture) {
+      if ((f.type !== 'sharedDesk' && f.type !== 'desk') || !f.teamId) continue;
+      const g = first.get(f.teamId);
+      if (!g || f.y < g.y || (f.y === g.y && f.x < g.x)) first.set(f.teamId, f);
+    }
+    this.leadsOf = { layout: L, set: new Set(first.values()) };
+    return this.leadsOf.set;
   }
 
   icon(kind, phase) {
     const th = this.theme;
-    return this.cache.get(`i|${kind}|${phase || ''}|${th.name}`, () => (kind === 'phase' ? paintPhaseIcon(phase, th) : kind === 'leisure' ? paintLeisureIcon(phase, th) : paintStatusIcon(kind, th)));
+    return this.cache.get(`i|${kind}|${phase || ''}|${th.name}`, () => (kind === 'phase' ? paintPhaseIcon(phase, th) : kind === 'leisure' ? paintLeisureIcon(phase, th) : kind === 'stuck' ? paintStuckIcon(phase, th) : paintStatusIcon(kind, th)));
   }
 
   // ── Background ─────────────────────────────────────────────────────────────────────────
@@ -912,14 +1119,19 @@ export class Renderer {
    * so it stays put while the window is resized (a wider one shows more of it). Cached and
    * repainted every 2 minutes; snow on the roofs and the sill in December, and in winter (December
    * to February) on the roofs and along the street below too, with snow falling past the glass
-   * (drawSnow, every frame, in the panes this records).
+   * (drawSnow, every frame, in the panes this records). The seasons (weather.js, `weather`): grey
+   * rain clouds, a wet street and puddles on a rainy summer day, fallen leaves in autumn, petals on
+   * the sill in spring (what drifts and falls past the glass: drawWeather, every frame). The moon as
+   * it really is that night (sky.js moonPhase): a crescent, half, full, nothing at the new moon.
    */
-  windowLayer(xmas, winter = false) {
+  windowLayer(xmas, winter = false, weather = null) {
     const L = this.layout;
     const th = this.theme;
     const now = new Date();
     const minute = now.getHours() * 60 + now.getMinutes();
-    const key = `${L.signature}|${th.name}|${xmas ? 1 : 0}|${winter ? 1 : 0}|${now.getMonth()}|${Math.floor(minute / 2)}`;
+    const season = weather ? weather.season : '';
+    const rain = Boolean(weather && weather.rain);
+    const key = `${L.signature}|${th.name}|${xmas ? 1 : 0}|${winter ? 1 : 0}|${season}|${rain ? 1 : 0}|${now.getMonth()}|${Math.floor(minute / 2)}`;
     if (this.viewCache && this.viewCache.key === key) return this.viewCache.canvas;
     const snowy = xmas || winter; // snow lying on the roofs outside
     const W = L.w * TILE;
@@ -927,7 +1139,8 @@ export class Renderer {
     const c = makeCanvas(W, H);
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
-    const sky = skyAt(now);
+    const sky = rain ? overcast(skyAt(now)) : skyAt(now);
+    const moon = moonPhase(now);
     // The scenery is laid out once across the whole wall from its left end (owner, 2026-12-08:
     // "改成 cbd 那种高楼大厦，需要视野近一点"): a business district up close, a back row of hazy towers
     // and glass towers in front, some taller than the window. Heights are fractions of the glass's
@@ -974,6 +1187,34 @@ export class Renderer {
     const sunLit = sky.sun && sky.warm > 0.05 ? sky.warm : 0;
     const frame = th.night ? '#77726b' : '#f6f3ec';
     const frameEdge = th.night ? '#3d3a35' : '#bdb6aa';
+    // The moon rides high in the band above the transom; it crosses the open sky between the towers
+    // that reach up there and the piers, passing behind them in a moment instead of minutes, so its
+    // shape is seen whenever it is up (where across the wall: the night so far, over those stretches).
+    const moonX = (() => {
+      const lo = spanX0 + 6;
+      const hi = spanX1 - 6;
+      const cover = near.filter((t) => bottom - t.h * gh - 8 < gy + 12).map((t) => [t.x - 6, t.x + t.w + 6]);
+      for (const bay of bays.slice(1)) cover.push([bay.px - 10, bay.px + 10]);
+      cover.sort((a, b) => a[0] - b[0]);
+      const open = [];
+      let x = lo;
+      for (const [a, b] of cover) {
+        if (a > x) open.push([x, Math.min(a, hi)]);
+        x = Math.max(x, b);
+        if (x >= hi) break;
+      }
+      if (x < hi) open.push([x, hi]);
+      const total = open.reduce((n, [a, b]) => n + Math.max(0, b - a), 0);
+      return (f) => {
+        if (total < 12) return across(f);
+        let left = f * total;
+        for (const [a, b] of open) {
+          if (left <= b - a) return a + left;
+          left -= b - a;
+        }
+        return hi;
+      };
+    })();
     const glass = []; // the panes, for the snow falling past them (drawSnow)
     for (const bay of bays) {
       const gx = bay.gx;
@@ -1054,11 +1295,38 @@ export class Renderer {
         g.globalAlpha = 1;
         disc(sx, sy, low ? 6 : 5, low ? '#ff9a4a' : '#fff1b8');
       }
-      if (sky.moon) {
-        const mx = across(sky.moon.x);
-        const my = arcY(sky.moon.alt);
-        disc(mx, my, 4, '#f3f0dc');
-        disc(mx + 2, my - 1, 3, mixHex(sky.top, sky.bottom, Math.max(0, Math.min(1, (my - gy) / gh))));
+      if (sky.moon && moon.lit >= MOON_SEEN) {
+        // Rising from the towers, it rides most of the night in the band above the transom, where
+        // only the tallest towers reach, so its shape can be seen.
+        const R = 5;
+        const mx = Math.round(moonX(sky.moon.x));
+        const my = Math.round(bottom - 13 - Math.min(1, sky.moon.alt / 0.85) * (bottom - 19 - gy));
+        const here = mixHex(sky.top, sky.bottom, Math.max(0, Math.min(1, (my - gy) / gh)));
+        // A soft halo round a moon more than half full; its dark side faintly (earthshine), so a
+        // crescent still reads as a round moon.
+        if (moon.lit > 0.6) {
+          g.globalAlpha = 0.08 + 0.12 * moon.lit;
+          disc(mx, my, R + 3, '#f3f0dc');
+        }
+        g.globalAlpha = 0.18;
+        disc(mx, my, R, mixHex(here, '#ffffff', 0.3));
+        g.globalAlpha = 1;
+        // The lit part, row by row from the terminator (half an ellipse) to the bright limb: on the
+        // right while waxing, on the left while waning.
+        const c = 2 * moon.lit - 1;
+        g.fillStyle = '#f3f0dc';
+        for (let dy = -R; dy <= R; dy++) {
+          const half = Math.sqrt(R * R - dy * dy) + 0.5;
+          const x0 = Math.round(mx + (moon.waxing ? -c * half : -half));
+          const x1 = Math.round(mx + (moon.waxing ? half : c * half));
+          if (x1 > x0) g.fillRect(x0, my + dy, x1 - x0, 1);
+        }
+        // Two darker seas on a moon nearly full.
+        if (moon.lit > 0.85) {
+          g.fillStyle = '#d8d3bb';
+          g.fillRect(mx - 2, my - 2, 2, 2);
+          g.fillRect(mx + 1, my + 1, 2, 1);
+        }
       }
       // The towers up close: glass curtain walls, a crown each, offices lighting up after dusk.
       for (const t of near) {
@@ -1180,6 +1448,40 @@ export class Renderer {
           g.fillRect(x, bottom - d, 2, d);
         }
       }
+      // A rainy day: low grey cloud along the top, the street dark and wet with puddles shining in it
+      // (the sky's light by day, the city's after dark).
+      if (rain) {
+        g.fillStyle = mixHex(sky.top, '#000000', 0.12);
+        for (let x = gx - (gx % 6); x < gx + gw; x += 6) {
+          const d = 3 + (hashStr('rainCloud:' + x) % 7);
+          g.globalAlpha = 0.55;
+          g.fillRect(x, gy, 6, d);
+        }
+        g.globalAlpha = 0.45;
+        g.fillStyle = mixHex(sky.far, '#000000', 0.4);
+        g.fillRect(gx, bottom - 3, gw, 3);
+        for (let x = gx - (gx % 24); x < gx + gw; x += 24) {
+          const pr = makeRng(hashStr('puddle:' + x));
+          if (pr() < 0.4) continue;
+          const px = x + Math.floor(pr() * 10);
+          const pw = 7 + Math.floor(pr() * 10);
+          g.globalAlpha = 0.75;
+          g.fillStyle = sky.phase === 'night' ? (pr() < 0.5 ? '#ffd98e' : '#9fb4d6') : mixHex(sky.bottom, '#ffffff', 0.35);
+          g.fillRect(px, bottom - 2, pw, 1);
+          g.globalAlpha = 0.45;
+          g.fillRect(px + 2, bottom - 1, Math.max(2, pw - 4), 1);
+        }
+        g.globalAlpha = 1;
+      }
+      // Autumn: fallen leaves along the street.
+      if (season === 'autumn') {
+        for (let x = gx; x < gx + gw; x += 3) {
+          const lr = makeRng(hashStr('fallen:' + Math.floor(x / 3)));
+          if (lr() < 0.45) continue;
+          g.fillStyle = LEAF_COLOURS[Math.floor(lr() * LEAF_COLOURS.length)];
+          g.fillRect(x, bottom - 1 - Math.floor(lr() * 2), lr() < 0.4 ? 2 : 1, 1);
+        }
+      }
       // A glint on the glass; in the dark theme the room's lights dim the view a little.
       if (th.night) {
         g.globalAlpha = 0.18;
@@ -1253,6 +1555,16 @@ export class Renderer {
       g.fillStyle = '#f4f7fb';
       g.fillRect(sx0 + 1, sillY - 1, sx1 - sx0 - 2, 1);
     }
+    // Spring: a few petals blown onto the sill; autumn: a leaf or two.
+    if (season === 'spring' || season === 'autumn') {
+      const cols = season === 'spring' ? PETAL_COLOURS : LEAF_COLOURS;
+      for (let x = sx0 + 4; x < sx1 - 4; x += 5) {
+        const pr = makeRng(hashStr(`sill-${season}:` + Math.floor(x / 5)));
+        if (pr() < (season === 'spring' ? 0.8 : 0.88)) continue;
+        g.fillStyle = cols[Math.floor(pr() * cols.length)];
+        g.fillRect(x + Math.floor(pr() * 4), sillY, 2, 1);
+      }
+    }
     // A pot here and there on the sill, each at its own place on the wall (they stay put too),
     // none in front of a pier.
     for (let k = 0; k * 40 < W; k++) {
@@ -1307,6 +1619,128 @@ export class Renderer {
       ctx.fillStyle = '#ffffff';
       const s = f.near ? 2 : 1;
       ctx.fillRect(Math.round(x), Math.round(y), s, s);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  /**
+   * The seasons past the north windows (weather.js; owner, 2026-12-11: 「春天飘花瓣，夏天部分日子下雨…
+   * 秋天落叶」), drawn every frame in the panes of the glass like the snow: in spring petals drifting
+   * down on the wind, turning over; in autumn leaves, fewer and quicker, tumbling; on a rainy summer
+   * day thin rain falling beyond the glass and drops on it, now and then one running down, and on a
+   * rainy night, about once a minute and a half, lightning: the sky in the panes lit for a moment
+   * and a thin bolt over the towers (the office itself does not flash). Laid out over the whole wall
+   * from its left end, the same for the same moment. With reduced motion nothing drifts, falls or
+   * flashes: only the drops on the glass, still (and what lies on the street and the sill, drawn
+   * with the window).
+   */
+  drawWeather(now, weather, reduced) {
+    const v = this.viewPanes;
+    if (!v || !v.panes.length || !weather) return;
+    const kind = weather.rain ? 'rain' : weather.season === 'spring' ? 'petals' : weather.season === 'autumn' ? 'leaves' : null;
+    if (!kind || (reduced && kind !== 'rain')) return;
+    const h = v.bottom - v.top;
+    if (!this.drift || this.drift.w !== v.w || this.drift.h !== h || this.drift.kind !== kind) {
+      const rng = makeRng(hashStr('view:' + kind));
+      const list = [];
+      const n = Math.round((v.w * h) / (kind === 'rain' ? 240 : kind === 'petals' ? 520 : 1000));
+      for (let i = 0; i < n; i++) {
+        const near = rng() < 0.4;
+        list.push({ x: rng() * v.w, y: rng(), near, c: Math.floor(rng() * 5), speed: kind === 'rain' ? 150 + rng() * 80 : kind === 'petals' ? (near ? 7 : 4) + rng() * 4 : (near ? 13 : 8) + rng() * 5, sway: 1.5 + rng() * 3, freq: 0.2 + rng() * 0.4, phase: rng() * Math.PI * 2, len: 3 + Math.floor(rng() * 3) });
+      }
+      // Drops on the glass: still ones, and every so often one running down.
+      const drops = [];
+      if (kind === 'rain') {
+        for (let i = 0; i < Math.round((v.w * h) / 900); i++) drops.push({ x: Math.floor(rng() * v.w), y: rng(), run: rng() < 0.3, every: 6 + rng() * 10, at: rng() * 16, big: rng() < 0.35 });
+      }
+      this.drift = { w: v.w, h, kind, list, drops };
+    }
+    const ctx = this.ctx;
+    const t = now / 1000;
+    const night = this.theme.night;
+    ctx.save();
+    ctx.beginPath();
+    for (const p of v.panes) ctx.rect(p.x, p.y, p.w, p.h);
+    ctx.clip();
+    const wrap = (x, m) => ((x % m) + m) % m;
+    if (kind === 'rain') {
+      if (!reduced) {
+        // The rain beyond the glass, slanting a little with the wind.
+        ctx.fillStyle = night ? '#8fa3bd' : '#d6e0ec';
+        for (const f of this.drift.list) {
+          const fall = f.y * h + t * f.speed;
+          const y = v.top + wrap(fall, h);
+          const x = wrap(f.x - fall * 0.18, v.w);
+          ctx.globalAlpha = f.near ? 0.45 : 0.25;
+          ctx.fillRect(Math.round(x), Math.round(y), 1, f.len - 1);
+          ctx.fillRect(Math.round(x) - 1, Math.round(y) + f.len - 1, 1, 2);
+        }
+        // Lightning on a rainy night, the panes lit for a moment, a thin bolt in the brightest of it.
+        const flash = lightningAt(now);
+        if (flash) {
+          ctx.globalAlpha = 0.28 * flash.k;
+          ctx.fillStyle = '#dfe7ff';
+          for (const p of v.panes) ctx.fillRect(p.x, p.y, p.w, p.h);
+          if (flash.k > 0.5) {
+            const br = makeRng(flash.seed);
+            let x = Math.round(flash.x * v.w);
+            let y = v.top;
+            const end = v.top + h * (0.2 + br() * 0.15); // high in the sky, over most of the towers
+            ctx.globalAlpha = flash.k;
+            ctx.fillStyle = '#f4f7ff';
+            while (y < end) {
+              const seg = 3 + Math.floor(br() * 4);
+              ctx.fillRect(x, y, 1, seg);
+              y += seg;
+              x += Math.floor(br() * 5) - 2;
+            }
+          }
+        }
+      }
+      // Drops on the glass (in front of everything outside): a dot with a light rim; now and then
+      // one runs down, a faint trail behind it. With reduced motion they stay where they are.
+      for (const d of this.drift.drops) {
+        let y = v.top + d.y * h;
+        let trail = 0;
+        if (d.run && !reduced) {
+          const k = wrap(t + d.at, d.every) / d.every;
+          y = v.top + wrap(d.y * h + k * h * 0.6, h);
+          trail = Math.min(8, Math.round(k * 40));
+        }
+        ctx.globalAlpha = night ? 0.35 : 0.5;
+        ctx.fillStyle = night ? '#9fb2cc' : '#f2f7fc';
+        if (trail) ctx.fillRect(d.x, Math.round(y) - trail, 1, trail);
+        ctx.globalAlpha = night ? 0.55 : 0.75;
+        ctx.fillRect(d.x, Math.round(y), d.big ? 2 : 1, d.big ? 2 : 1);
+      }
+    } else {
+      const cols = kind === 'petals' ? PETAL_COLOURS : LEAF_COLOURS;
+      const wind = kind === 'petals' ? 5 : 7; // drifting to the right as they fall
+      for (const f of this.drift.list) {
+        const fall = f.y * h + t * f.speed;
+        const y = v.top + wrap(fall, h);
+        const x = wrap(f.x + t * wind * (f.near ? 1.4 : 1) + Math.sin(t * f.freq * Math.PI * 2 + f.phase) * f.sway, v.w);
+        const turn = Math.sin(t * (f.freq * 3 + 0.5) * Math.PI * 2 + f.phase); // turning over as it goes
+        ctx.globalAlpha = f.near ? 0.95 : night ? 0.6 : 0.7;
+        ctx.fillStyle = cols[f.c % cols.length];
+        const X = Math.round(x);
+        const Y = Math.round(y);
+        if (!f.near) ctx.fillRect(X, Y, 1, 1);
+        else if (kind === 'petals') {
+          // A petal: two pixels and a third as it turns face on, the lighter tip catching the light.
+          ctx.fillRect(X, Y, turn > 0 ? 2 : 1, turn > 0 ? 1 : 2);
+          if (Math.abs(turn) < 0.6) {
+            ctx.fillStyle = '#fde6ee';
+            ctx.fillRect(X + 1, Y + 1, 1, 1);
+          }
+        }
+        else {
+          ctx.fillRect(X, Y, 2, Math.abs(turn) > 0.5 ? 2 : 1);
+          ctx.fillStyle = cols[(f.c + 3) % cols.length];
+          ctx.fillRect(X + (turn > 0 ? 1 : 0), Y, 1, 1);
+        }
+      }
     }
     ctx.globalAlpha = 1;
     ctx.restore();
@@ -1638,6 +2072,9 @@ export class Renderer {
     const th = this.theme;
     if (!L || !th) return;
     this.lastState = state; // what the office looked like last: the group photo draws the same (photo.js)
+    // The group photo: everyone facing the camera (cameraPose), names on plates when asked.
+    this.camera = Boolean(state.camera);
+    this.platePeople = this.camera && state.names ? [] : null;
     const { office, model, xmas } = state;
     const tick = state.reduced ? 0 : state.tick;
     const ctx = this.ctx;
@@ -1654,8 +2091,12 @@ export class Renderer {
     ctx.drawImage(this.bg, 0, 0);
     // Open plan: the north windows, their view following the clock (repainted every 2 minutes).
     if (L.windows && L.windows.length) {
-      ctx.drawImage(this.windowLayer(xmas, Boolean(state.snow)), 0, 0);
+      ctx.drawImage(this.windowLayer(xmas, Boolean(state.snow), state.weather || null), 0, 0);
+      // New Year: fireworks in the sky, far beyond the snow falling past the glass.
+      if (state.fireworks) this.drawFireworks(state.now || Date.now(), state.fireworks, state.reduced);
       if (state.snow && !state.reduced) this.drawSnow(state.now || Date.now());
+      // The other seasons: petals, leaves or rain past the glass, now and then lightning.
+      if (state.weather) this.drawWeather(state.now || Date.now(), state.weather, state.reduced);
     }
     // December: bulbs dimming belong to the walls, under everything else (a status sign or a
     // plaque in front of a garland is never painted over).
@@ -1663,6 +2104,11 @@ export class Renderer {
     // The Spring Festival: lanterns, couplets and the fu sign belong to the walls and doors too.
     this.spring = Boolean(state.spring);
     if (this.spring) this.drawSpring();
+    // New Year's Day: the banner with the new year over the front door (state.banner: the year).
+    if (state.banner) this.drawNewYearBanner(state.banner);
+    // A buddy made in the last day (newcomers.js): welcomed at the front door, above the New Year's
+    // banner or the Spring Festival gate when one is there.
+    if (state.welcome && state.welcome.length) this.drawWelcomeBanner(state.welcome, Boolean(state.banner) || this.spring);
 
     const items = [];
     const seated = new Map(); // seat key → actor
@@ -1674,22 +2120,36 @@ export class Renderer {
     this.guitarsPlayed = new Set(); // "x,y" of guitar stands whose guitar someone is playing
     for (const a of office.actors.values()) {
       a.cue = cueOf(a, state.now);
-      // Up from a desk to wave at you: the chair is empty behind them (a buddy stands behind theirs).
-      const up = a.cue && a.cue.kind === 'wave' && a.target && a.target.kind === 'desk' && a.target.facing !== 'down';
+      // Up from a desk to wave at you (or to clap for a new colleague): the chair is empty behind them
+      // (a buddy stands behind theirs).
+      const up = a.cue && (a.cue.kind === 'wave' || a.cue.kind === 'clap') && a.target && a.target.kind === 'desk' && a.target.facing !== 'down';
       if (a.mode === 'sitting' && a.target && !up) seated.set(`${a.target.x},${a.target.y}`, a);
       if (a.mode === 'activity' && a.activity === 'guitar' && a.target) this.guitarsPlayed.add(`${a.target.x - 1},${a.target.y}`);
     }
     const entities = model ? model.entities : new Map();
+    // What the desks have earned, for their sprites (deskEarned).
+    this.earnedTiers = this.deskTiers(model);
     // Quiet tasks: a desk with nobody at it (selectable by clicking the desk or its name tag).
     this.quietIds = new Set();
     for (const e of entities.values()) if (e.quiet && L.desks.has(e.id)) this.quietIds.add(e.id);
+    // A new project's desk being carried in (behavior.js movers): its desks and chairs are not there
+    // until the movers have put it in its place.
+    const movers = office.movers ? office.movers() : [];
+    const coming = new Set(movers.filter((m) => m.carrying).map((m) => m.teamId));
+    const teamOf = (f) => f.teamId || (f.owner && L.desks.has(f.owner) ? L.desks.get(f.owner).teamId : null);
     // Furniture.
     for (const f of L.furniture) {
       if (FLAT_TYPES.has(f.type)) continue;
+      if (coming.size && CARRIED_TYPES.has(f.type) && coming.has(teamOf(f))) continue;
       if (f.type === 'chair') {
-        const sitter = seated.get(`${f.x},${f.y}`) || (f.me ? OWNER : null); // the owner never leaves their chair
+        // The owner's chair is empty only while they are out (walking over to someone they answered).
+        const sitter = seated.get(`${f.x},${f.y}`) || (f.me && !office.ownerWalk ? OWNER : null);
         const color = this.chairColor(f);
-        if (sitter && f.facing === 'up') {
+        if (sitter && f.facing === 'up' && this.camera) {
+          // The group photo: turned round on the chair to face the camera, its back now behind them
+          // (an office chair looks the same from either side; the rooms' chair from the front).
+          items.push({ z: f.y * TILE + 1, draw: () => this.drawFurnitureAt({ ...f, type: f.shared ? 'officeChair' : 'chair', facing: 'down', color }, TILE / 2) });
+        } else if (sitter && f.facing === 'up') {
           // Open plan: an office chair at a shared desk (its own sprites; the rooms keep theirs).
           items.push({ z: (f.y + 1) * TILE + 0.5, draw: () => this.drawFurnitureAt({ ...f, type: f.shared ? 'officeChairBack' : 'chairBack', color }, TILE / 2) });
         } else if (sitter && f.facing === 'down') {
@@ -1715,21 +2175,52 @@ export class Renderer {
     // The owner in their own office, and its glass front (open plan) in front of their desk.
     const me = L.me;
     if (me) {
-      items.push({ z: (me.seat.y + 1) * TILE - 1, draw: () => this.drawOwner(me, state) });
+      const out = office.ownerWalk; // out of the chair, walking over to someone they answered
+      if (out) items.push({ z: out.y + FOOT, draw: () => this.drawOwnerWalk(out, state) });
+      else items.push({ z: (me.seat.y + 1) * TILE - 1, draw: () => this.drawOwner(me, state) });
       if (me.open) items.push({ z: (me.door.y + 1) * TILE, draw: () => this.meGlassFront(me) });
     }
     // The office cat (decorative; not a person, never counted).
     const cat = office.cat;
     if (cat) items.push({ z: this.catZ(cat), draw: () => this.drawCat(cat, state) });
+    // Its bowl, in front of it while it eats (its head down in the bowl).
+    this.bowlRect = null;
+    const bowl = cat && cat.bowl;
+    if (bowl) items.push({ z: (bowl.y + 1) * TILE - 6, draw: () => this.drawCatBowl(bowl) });
     // A file just put down on a desk (cues.js), on the desk, under whoever sits in front of it.
     for (const [id, d] of office.drops || []) {
+      if (d.at > state.now) continue; // still in the hand of whoever brings it
       const spot = this.deskSpots(id);
       if (spot) items.push({ z: spot.z + 0.5, draw: () => this.drawPaper(d.kind, spot.file.x, spot.file.y, Math.min(1, Math.max(0, (d.until - state.now) / 500))) });
     }
+    // Afternoon tea (behavior.js, routines.js): the bag on the table, and the courier bringing it.
+    const tea = office.tea;
+    if (tea) items.push({ z: (tea.y + 1) * TILE + 0.5, draw: () => this.drawTeaBag(tea.x * TILE + 12, tea.y * TILE + 9) });
+    const courier = office.courier;
+    if (courier) items.push({ z: courier.y + FOOT, draw: () => this.drawCourier(courier, state) });
+    // A new colleague's box on their desk (once they have put it down), and a cake on the desk of
+    // whoever has their 100th day or an anniversary (newcomers.js).
+    for (const id of state.boxes || []) {
+      const a = office.actors.get(id);
+      const spot = a && a.carry === 'box' ? null : this.deskSpots(id);
+      if (spot) items.push({ z: spot.z + 0.4, draw: () => this.drawDeskThing('box', spot, 0) });
+    }
+    for (const id of state.birthdays || []) {
+      const spot = this.deskSpots(id);
+      if (spot) items.push({ z: spot.z + 0.4, draw: () => this.drawDeskThing('cake', spot, state.reduced ? 0 : tick) });
+    }
+    // Movers carrying a new project's desk in.
+    for (const m of movers) items.push({ z: Math.max(...m.people.map((p) => p.y), 0) + FOOT + 0.5, draw: () => this.drawMovers(m, state) });
     // Characters.
     this.hits = [];
     for (const a of office.actors.values()) {
       const e = a.entity;
+      if (a.mode === 'out') {
+        // Out for lunch: not in the office (nothing of theirs to point at, tag or bubble).
+        a.screenX = a.screenY = a.headY = null;
+        a.spriteRect = a.iconRect = null;
+        continue;
+      }
       if (!e || (a.benched && !a.target)) continue; // a helper with no stool is not drawn anywhere
       const pos = this.actorPos(a);
       items.push({ z: pos.z, draw: () => this.drawActor(a, pos, state) });
@@ -1749,7 +2240,7 @@ export class Renderer {
     // Overlays (icons above heads), drawn on top in pixel space.
     const overlays = [];
     for (const a of office.actors.values()) {
-      if (!a.entity || a.mode === 'gone' || (a.benched && !a.target)) continue;
+      if (!a.entity || a.mode === 'gone' || a.mode === 'out' || (a.benched && !a.target)) continue;
       overlays.push(a);
     }
     overlays.sort((p, q) => p.y - q.y);
@@ -1762,16 +2253,19 @@ export class Renderer {
     for (const a of overlays) this.drawSmoke(a, state.now);
     for (const a of overlays) {
       a.iconRect = null;
-      this.drawIcon(a, tick, state.now, xmas);
+      this.drawIcon(a, tick, state.now, xmas || state.party || Boolean(state.birthdays && state.birthdays.has(a.id))); // a hat on: the marker sits higher
     }
     for (const a of overlays) this.drawConfetti(a, state.now);
-    if (cat) this.drawCatHearts(cat, tick);
+    for (const a of overlays) this.drawStuckSweat(a, state);
+    if (cat) this.drawCatHearts(cat, tick, state);
     this.drawFolds(state);
 
     // Text layer at CSS resolution.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawLabels(state);
     this.drawSentTags(state);
+    this.drawLunchSigns(state);
+    this.plateRects = this.platePeople ? this.drawNamePlates(state) : null;
     this.drawTagsAndBubbles(state);
     if (cat) this.drawMeow(cat, state);
     if (state.arrange && state.arrange.on) this.drawArrange(state);
@@ -1881,7 +2375,7 @@ export class Renderer {
       else if (type === 'plant' && f.entrancePlant) type = 'poinsettia';
     }
     if (type === 'guitar' && this.guitarsPlayed && this.guitarsPlayed.has(`${f.x},${f.y}`)) type = 'guitarStand';
-    const placed = this.drawFurnitureAt({ ...f, type, variant: f.variant || (f.owner ? hashStr(f.owner) : f.x * 31 + f.y) }, 0);
+    const placed = this.drawFurnitureAt({ ...f, type, variant: f.variant || (f.owner ? hashStr(f.owner) : f.x * 31 + f.y), ...this.deskEarned(f) }, 0);
     if (!placed) return;
     const { meta, x, y } = placed;
     const ctx = this.ctx;
@@ -1890,6 +2384,7 @@ export class Renderer {
     // A quiet desk: screen off, lamp off — whoever sat here went home.
     if (owner && owner.quiet) return;
     if (meta.screen && (f.type === 'desk' || f.type === 'bigDesk' || f.type === 'sharedPlace')) this.drawScreen(x + meta.screen.x, y + meta.screen.y, meta.screen.w, meta.screen.h, owner, office, tick);
+    if (meta.screen2 && owner && owner.status !== 'offline') this.drawSideScreen(x + meta.screen2.x, y + meta.screen2.y, meta.screen2.w, meta.screen2.h);
     if (meta.led && owner) {
       const c = this.statusColor(owner, tick);
       if (c) {
@@ -2028,6 +2523,24 @@ export class Renderer {
     ctx.fillRect(x + 1 + sx, y + 1 + ((tick >> 3) % (h - 3)), 2, 2);
   }
 
+  /**
+   * A project's second screen (furniture.js sideMonitor, 50 tasks done) while whoever works there is
+   * in: a page of notes, a heading and a few lines, on a dark screen. It never changes: the first
+   * screen says how the work goes, this one is the desk's (and nothing moves in reduced motion).
+   */
+  drawSideScreen(x, y, w, h) {
+    const ctx = this.ctx;
+    const th = this.theme;
+    ctx.fillStyle = th.night ? '#16202e' : '#1d2433';
+    ctx.fillRect(x, y, w, h);
+    const soft = th.night ? '#6f7a8d' : '#9aa6b8';
+    for (const [dx, dy, len, c] of [[1, 1, 4, '#7aa7e8'], [1, 3, 3, soft], [1, 5, 4, soft], [2, 7, 3, '#9ad1a8'], [1, 9, 3, soft]]) {
+      if (dy >= h - 1) break;
+      ctx.fillStyle = c;
+      ctx.fillRect(x + dx, y + dy, Math.min(len, w - dx - 1), 1);
+    }
+  }
+
   /** December: the big tree with presents in the lounge corner; lights twinkle, the star glows. */
   drawBigTree(f, tick) {
     const ctx = this.ctx;
@@ -2070,29 +2583,39 @@ export class Renderer {
     const top = y + meta.face.y;
     const ink = '#2b2d35';
     const soft = '#666a74';
-    const tone = { done: '#1b7a44', error: '#c42a3a' };
+    const tone = { done: '#1b7a44', error: '#c42a3a', stuck: '#a5621a', pets: '#c2507a' };
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
+    if (b.countdown) return this.drawCountdownBoard(b.countdown, fx, fw, top);
     ctx.font = BOARD_TITLE_FONT;
     const title = fitText(ctx, String(b.title || ''), fw - (meta.note ? meta.note.w + 6 : 0));
     ctx.fillStyle = '#2f5fb8';
     ctx.fillText(title, fx, top + 7);
     ctx.fillRect(fx, top + 12, Math.min(fw, Math.ceil(ctx.measureText(title).width)), 1);
-    // Done and errors, each in half of the board.
-    (b.counts || []).slice(0, 2).forEach((c, i) => {
-      const cx = fx + (i * fw) / 2;
+    // The counts, two to a row, each in half of the board: done and errors; then perhaps stuck and
+    // the cat petted today, the rows a little closer so the two lines below still fit.
+    const counts = (b.counts || []).slice(0, 4);
+    const step = counts.length > 2 ? 8.5 : 9.5;
+    const first = counts.length > 2 ? 19.5 : 21;
+    counts.forEach((c, i) => {
+      const cx = fx + ((i % 2) * fw) / 2;
+      const cy = top + first + Math.floor(i / 2) * step;
+      // The label takes what its number leaves of the half ("可能卡住" fits beside a digit or two).
+      ctx.font = BOARD_VALUE_FONT;
+      const vw = Math.ceil(ctx.measureText(String(c.value ?? '')).width);
       ctx.font = BOARD_FONT;
       ctx.fillStyle = soft;
-      const label = fitText(ctx, String(c.label || ''), fw / 2 - 14);
-      ctx.fillText(label, cx, top + 21);
+      const label = fitText(ctx, String(c.label || ''), fw / 2 - Math.max(9, vw) - 5);
+      ctx.fillText(label, cx, cy);
       const lw = ctx.measureText(label).width + 3;
       ctx.font = BOARD_VALUE_FONT;
       ctx.fillStyle = tone[c.tone] || soft;
-      ctx.fillText(fitText(ctx, String(c.value ?? ''), fw / 2 - lw - 2), cx + lw, top + 21);
+      ctx.fillText(fitText(ctx, String(c.value ?? ''), fw / 2 - lw - 2), cx + lw, cy);
     });
     // Busiest, waited longest: the label, then the name cut to what is left of the line.
+    const linesAt = first + Math.ceil(counts.length / 2) * step;
     (b.lines || []).slice(0, 2).forEach((l, i) => {
-      const ly = top + 30.5 + i * 9.5;
+      const ly = top + linesAt + i * step;
       ctx.font = BOARD_FONT;
       ctx.fillStyle = soft;
       const label = fitText(ctx, String(l.label || ''), fw / 2);
@@ -2102,6 +2625,161 @@ export class Renderer {
       ctx.fillStyle = ink;
       ctx.fillText(fitText(ctx, String(l.value ?? ''), fw - lw), fx + lw, ly);
     });
+  }
+
+  /**
+   * New Year's Eve (owner, 2026-12-11: 「12 月 31 日：白板变成倒计时（离新年还有几小时几分），点白板照样能看今日
+   * 小结明细」): the same board, written over as a countdown: what it counts to (「离 2027 年还有」), how long
+   * is left in big red figures, today's done and errors small at the foot, a few confetti dots. The
+   * words come ready from the page (app.js: { title, big, foot }); clicking it still opens the day.
+   */
+  drawCountdownBoard(c, fx, fw, top) {
+    const ctx = this.ctx;
+    ctx.font = BOARD_TITLE_FONT;
+    ctx.fillStyle = '#2f5fb8';
+    const title = fitText(ctx, String(c.title || ''), fw - 12);
+    ctx.fillText(title, fx, top + 7);
+    ctx.fillRect(fx, top + 12, Math.min(fw, Math.ceil(ctx.measureText(title).width)), 1);
+    ctx.textAlign = 'center';
+    // With a second line at the foot (perhaps stuck and the cat petted today, §30), all a little higher.
+    const two = Boolean(c.foot2);
+    ctx.font = BOARD_COUNT_FONT;
+    ctx.fillStyle = '#c42a3a';
+    ctx.fillText(fitText(ctx, String(c.big || ''), fw), fx + fw / 2, top + (two ? 23 : 25));
+    ctx.font = BOARD_FONT;
+    ctx.fillStyle = '#666a74';
+    ctx.fillText(fitText(ctx, String(c.foot || ''), fw), fx + fw / 2, top + (two ? 36 : 40));
+    if (two) ctx.fillText(fitText(ctx, String(c.foot2), fw), fx + fw / 2, top + 45);
+    ctx.textAlign = 'left';
+    for (const [dx, dy, col] of [[-1, 18, '#ff5a5f'], [fw - 2, 17, '#ffd447'], [2, 34, '#5ad1ff'], [fw - 5, 33, '#7dff8a'], [fw / 2 - 30, 16, '#ff7ad9'], [fw / 2 + (two ? 31 : 28), two ? 30 : 34, '#b48cff']]) {
+      ctx.fillStyle = col;
+      ctx.fillRect(Math.round(fx + dx), Math.round(top + dy), 2, 2);
+    }
+  }
+
+  /**
+   * New Year (owner, 2026-12-11: 「零点窗外放一大波烟花」, 「1 月 1 日……晚上窗外时不时放几朵烟花」): fireworks in
+   * the sky outside the north windows, drawn every frame in the panes of the glass (windowLayer's
+   * viewPanes, as the snow is, which falls in front of them): a rocket climbing from the street with a
+   * short trail, then a ring of sparks in one or two colours that opens fast, droops and fades, with a
+   * flash at its heart as it bursts. newyear.js says when, where and how many. Reduced motion: a few
+   * bursts standing still at full bloom, nothing climbing, falling or flashing.
+   */
+  drawFireworks(now, level, reduced) {
+    const v = this.viewPanes;
+    if (!v || !v.panes.length) return;
+    const list = reduced ? fireworksStill(v.w, level) : fireworksAt(now / 1000, v.w, level);
+    if (!list.length) return;
+    const ctx = this.ctx;
+    const h = v.bottom - v.top;
+    ctx.save();
+    ctx.beginPath();
+    for (const p of v.panes) ctx.rect(p.x, p.y, p.w, p.h);
+    ctx.clip();
+    for (const b of list) {
+      const bx = Math.round(b.x);
+      const by = Math.round(v.top + b.y * h);
+      if (b.age < FW_RISE) {
+        const u = b.age / FW_RISE;
+        const y = Math.round(v.bottom - (v.bottom - by) * (1 - (1 - u) * (1 - u)));
+        ctx.globalAlpha = 0.45;
+        ctx.fillStyle = b.colour;
+        ctx.fillRect(bx, y + 1, 1, 3);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#fff8e0';
+        ctx.fillRect(bx, y, 1, 1);
+        continue;
+      }
+      const u = (b.age - FW_RISE) / FW_BLOOM; // 0 as it bursts → 1 gone
+      const r = b.size * (1 - Math.pow(1 - Math.min(1, u * 1.8), 3));
+      const drop = 7 * u * u;
+      const s = u < 0.65 ? 2 : 1;
+      const fade = u < 0.6 ? 1 : Math.max(0, 1 - (u - 0.6) / 0.4);
+      // A soft glow lighting the sky round it as it opens (a still burst keeps a faint one).
+      const glow = reduced ? 0.08 : u < 0.3 ? 0.16 * (1 - u / 0.3) : 0;
+      if (glow > 0) {
+        ctx.globalAlpha = glow;
+        pxCircle(ctx, bx, by, Math.round(r * 1.15) + 2, b.colour);
+      }
+      ctx.globalAlpha = fade;
+      for (let i = 0; i < b.sparks; i++) {
+        const a = b.spin + (i / b.sparks) * Math.PI * 2;
+        ctx.fillStyle = b.colour;
+        ctx.fillRect(Math.round(bx + Math.cos(a) * r), Math.round(by + Math.sin(a) * r * 0.85 + drop), s, s);
+        // An inner ring in the second colour, turned half a step, and the trails back to the heart.
+        if (u < 0.7) {
+          ctx.fillStyle = b.colour2;
+          const a2 = a + Math.PI / b.sparks;
+          ctx.fillRect(Math.round(bx + Math.cos(a2) * r * 0.55), Math.round(by + Math.sin(a2) * r * 0.47 + drop * 0.8), 1, 1);
+        }
+        if (u < 0.45) {
+          ctx.fillStyle = b.colour;
+          ctx.fillRect(Math.round(bx + Math.cos(a) * r * 0.78), Math.round(by + Math.sin(a) * r * 0.66 + drop * 0.9), 1, 1);
+        }
+      }
+      if (u < 0.12 && !reduced) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(bx - 1, by - 1, 3, 3);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  /**
+   * New Year's Day (owner, 2026-12-11: 「1 月 1 日：门口挂一天新年份的横幅（比如「2027」）」): over the front
+   * door, where the Spring Festival's gate stands in its days (never the same day: they begin on
+   * 7 January at the earliest, newyear.test.js), two slim poles and a red banner between them with the
+   * new year in gold digits and a star either side, a string of little flags above it.
+   */
+  drawNewYearBanner(year) {
+    const d = this.layout.door;
+    if (!d) return;
+    const th = this.theme;
+    const ctx = this.ctx;
+    const gx0 = (d.x - 1) * TILE;
+    const gx1 = (d.x + d.w + 1) * TILE;
+    const top = (d.y - 1) * TILE - 6;
+    const base = d.y * TILE + 17; // the foot of the wall strip
+    const red = th.night ? '#c9232c' : '#d4252f';
+    for (const px of [gx0 + 2, gx1 - 5]) {
+      ctx.fillStyle = th.outline;
+      ctx.fillRect(px - 1, top - 6, 5, base - top + 6);
+      ctx.fillStyle = th.night ? '#b8953f' : '#d9b04a';
+      ctx.fillRect(px, top - 5, 3, base - top + 4);
+      ctx.fillStyle = FESTIVE_EDGE;
+      ctx.fillRect(px, top - 7, 3, 2);
+    }
+    // Little flags on a string from pole to pole.
+    const flags = ['#ff5a5f', '#ffd447', '#5ad1ff', '#7dff8a', '#ff7ad9'];
+    ctx.fillStyle = th.night ? 'rgba(255,255,255,0.4)' : 'rgba(60,50,40,0.5)';
+    ctx.fillRect(gx0 + 5, top - 4, gx1 - gx0 - 10, 1);
+    for (let x = gx0 + 9, i = 0; x < gx1 - 10; x += 8, i++) {
+      ctx.fillStyle = flags[i % flags.length];
+      ctx.fillRect(x, top - 3, 5, 1);
+      ctx.fillRect(x + 1, top - 2, 3, 1);
+      ctx.fillRect(x + 2, top - 1, 1, 1);
+    }
+    // The banner, its gold hems, the year and two stars.
+    const bx = gx0 + 6;
+    const bw = gx1 - gx0 - 12;
+    const bh = 22;
+    ctx.fillStyle = th.outline;
+    ctx.fillRect(bx - 1, top, bw + 2, bh + 2);
+    ctx.fillStyle = red;
+    ctx.fillRect(bx, top + 1, bw, bh);
+    ctx.fillStyle = FESTIVE_EDGE;
+    ctx.fillRect(bx, top + 1, bw, 1);
+    ctx.fillRect(bx, top + bh, bw, 1);
+    const digits = this.cache.get(`nyYear|${year}`, () => paintDigits(String(year)));
+    if (digits) ctx.drawImage(digits, Math.round(bx + (bw - digits.width * 2) / 2), top + 3, digits.width * 2, digits.height * 2);
+    for (const sx of [bx + 5, bx + bw - 10]) {
+      ctx.fillStyle = FESTIVE_EDGE;
+      ctx.fillRect(sx + 2, top + 8, 1, 5);
+      ctx.fillRect(sx, top + 10, 5, 1);
+      ctx.fillRect(sx + 1, top + 9, 3, 3);
+    }
   }
 
   /**
@@ -2353,7 +3031,7 @@ export class Renderer {
   /** Where an actor is drawn: feet position in world px plus its depth key. */
   actorPos(a) {
     const L = this.layout;
-    if (a.cue && a.cue.kind === 'wave' && a.mode === 'sitting' && a.target) return this.standPos(a);
+    if (a.cue && (a.cue.kind === 'wave' || a.cue.kind === 'clap') && a.mode === 'sitting' && a.target) return this.standPos(a);
     let x = a.x;
     let y = a.y;
     let z = a.y + FOOT;
@@ -2363,7 +3041,7 @@ export class Renderer {
         if (d) {
           x = d.desk.x * TILE + TILE;
           if (d.facing === 'up') {
-            y = d.seat.y * TILE + TILE / 2 + SIT_UP_DY;
+            y = d.seat.y * TILE + TILE / 2 + SIT_UP_DY + (this.camera ? TURNED_DY[L.style === 'rooms' ? 'rooms' : 'open'] : 0);
             z = (d.seat.y + 1) * TILE;
           } else {
             y = d.seat.y * TILE + TILE / 2 + SIT_DOWN_DY;
@@ -2382,11 +3060,17 @@ export class Renderer {
       y -= 4;
       z = a.y + 13;
     }
+    // Making way for the owner walking past (behavior.js yieldFor): a little aside, same depth.
+    const off = this.office && typeof this.office.yieldFor === 'function' ? this.office.yieldFor(a) : null;
+    if (off) {
+      x += off.x;
+      y += off.y;
+    }
     return { x: Math.round(x), y: Math.round(y), z };
   }
 
   /**
-   * Where someone who got up from their seat to wave at you stands, facing you: in front of their
+   * Where someone who got up from their seat to wave at you (or to clap) stands, facing you: in front of their
    * chair, behind their own desk (a buddy), or by their stool. Feet and depth as actorPos.
    */
   standPos(a) {
@@ -2418,6 +3102,13 @@ export class Renderer {
       const beat = Math.floor(tick / 3);
       if (own) return { pose: 'stand', facing: 'down', frame: 0, stand: Boolean(sitting), dy: beat & 1 ? -2 : 0, marks: 'wave', beat };
       return { pose: 'wave', facing: 'down', frame: beat & 3, stand: Boolean(sitting) };
+    }
+    if (cue.kind === 'clap') {
+      // Up on their feet, facing the room, clapping for a new colleague (newcomers.js); a custom
+      // look bobs with each clap, little lines either side of it.
+      const beat = tick >> 1;
+      if (own) return { pose: 'stand', facing: 'down', frame: 0, stand: Boolean(sitting), dy: beat & 1 ? -1 : 0, marks: 'clap', beat };
+      return { pose: 'clap', facing: 'down', frame: beat & 1, stand: Boolean(sitting) };
     }
     const p = clamp((now - cue.at) / MOMENT_MS, 0, 1);
     if (cue.kind === 'cheer') {
@@ -2472,6 +3163,7 @@ export class Renderer {
           return { pose: 'kneel', facing: side, frame: slow }; // kneeling by the cat bed, a hand on the cat
         case 'guitar':
         case 'daydream':
+        case 'milktea': // a cup in hand, facing the room
           return { pose: 'stand', facing: 'down', frame: 0 };
         case 'fish':
         case 'fire':
@@ -2492,9 +3184,11 @@ export class Renderer {
     const e = a.entity;
     const base = this.poseOf(a, tick);
     const scene = a.cue ? this.cuePose(a, a.cue, base, tick, state.now) : null; // waving, a stretch, a scratch (cues.js)
-    const { pose, facing, frame } = scene || base;
-    const sprite = this.charSprite(e, pose, facing, frame, xmas, state.spring);
-    const top = this.headRow(e, pose, facing, frame, xmas);
+    // The group photo: facing the camera (cameraPose), the rest of the scene (a hop, marks) kept.
+    const { pose, facing, frame } = this.camera ? cameraPose(scene || base) : scene || base;
+    const birthday = Boolean(state.birthdays && state.birthdays.has(e.id)); // newcomers.js
+    const sprite = this.charSprite(e, pose, facing, frame, xmas, state.spring, state.party, birthday);
+    const top = this.headRow(e, pose, facing, frame, xmas || state.party || birthday); // any hat: the marker over it
     const sx = pos.x - CHAR_W / 2 + ((scene && scene.dx) || 0);
     const sy = pos.y + FOOT - CHAR_FOOT_Y + ((scene && scene.dy) || 0);
     const selected = state.selectedId === a.id;
@@ -2533,6 +3227,20 @@ export class Renderer {
     a.screenX = pos.x;
     a.screenY = sy + 5;
     a.headY = sy + top;
+    // A buddy at their own desk in the open plan has their name on its front plate already.
+    const named = this.layout.style === 'open' && e.kind === 'companion' && a.mode === 'sitting' && a.target && a.target.kind === 'desk';
+    if (this.platePeople && !named) this.platePeople.push(this.platePerson(a.id, e, pos.x, sy, top, pose));
+  }
+
+  /**
+   * Someone as the name plates see them (placePlates), from where their sprite is drawn (world px):
+   * their face (the head's rows from `top`, clear of the hair's edge), their sides, their chest and
+   * under their feet (a seated pose's shoes are lower).
+   */
+  platePerson(id, entity, cx, sy, top, pose) {
+    const t = Math.max(0, top);
+    const feet = sy + CHAR_FOOT_Y + (pose === 'sitSofa' || pose === 'sitSofaTalk' || pose === 'sitSofaDoze' ? 2 : 1);
+    return { id, entity, cx, top: sy + t, feet, left: cx - 8, right: cx + 8, chest: sy + 24, face: { x: cx - 8, y: sy + t, w: 16, h: 15 } };
   }
 
   /**
@@ -2580,11 +3288,24 @@ export class Renderer {
   drawIcon(a, tick, now, xmas) {
     const ctx = this.ctx;
     const x = a.screenX;
+    if (x != null && a.ack && now < a.ack.until) {
+      // Just answered, the owner beside them (behavior.js ownerVisit): a brief "!" — got it.
+      const icon = this.icon('ack');
+      if (!icon) return;
+      const ix = Math.round(x - icon.width / 2);
+      const iy = Math.round(this.headTop(a) - icon.height - 1 + (tick % 4 < 2 ? 0 : -1));
+      ctx.drawImage(icon, ix, iy);
+      a.iconRect = { x: ix, y: iy, w: icon.width, h: icon.height };
+      return;
+    }
     const which = x == null ? null : iconFor(a, now, this.shown(a));
     if (!which) return;
     const atDeskUp = a.mode === 'sitting' && a.target && a.target.kind === 'desk' && a.target.facing === 'up';
     const top = this.headTop(a) - (xmas && !atDeskUp ? 3 : 0);
-    const icon = this.icon(which.kind, which.phase);
+    // The hourglass turns over and over: the sand runs down, it goes on its side, and again.
+    // Milk tea (routines.js): the cup, and now and then a smile (with reduced motion, one or the other).
+    const sip = which.phase === 'milktea' && ((tick >> 4) + (a.seed & 7)) % 4 === 3;
+    const icon = which.kind === 'stuck' ? this.icon('stuck', [0, 1, 2, 2, 3][(tick >> 2) % 5]) : this.icon(which.kind, sip ? 'smile' : which.phase);
     if (!icon) return;
     if (which.kind === 'offline') {
       const ox = Math.round(x - icon.width / 2);
@@ -2608,6 +3329,34 @@ export class Renderer {
     }
   }
 
+  /**
+   * Perhaps stuck (cues.js): beads of sweat by the head, one on each side by turns, each sliding
+   * down and gone (still, one bead, with reduced motion). Anyone in this scene, whatever they wear.
+   */
+  drawStuckSweat(a, state) {
+    if (a.screenX == null || a.mode === 'walking' || a.mode === 'waiting' || !looksStuck(a.entity, state.now)) return;
+    const ctx = this.ctx;
+    const tick = state.reduced ? 4 : state.tick;
+    const top = a.headY ?? a.screenY;
+    for (const [side, offset] of [[1, 0], [-1, 6]]) {
+      const k = (tick + offset) % 12; // 1.5 s a bead: it forms, slides 4 px, fades
+      if (k > 9 || (state.reduced && side < 0)) continue;
+      const sx = Math.round(a.screenX + side * 8 - (side < 0 ? 1 : 0));
+      const sy = Math.round(top + 3 + Math.min(4, k >> 1));
+      ctx.globalAlpha = k > 7 ? 0.5 : 1;
+      ctx.fillStyle = this.theme.outline;
+      ctx.fillRect(sx, sy - 1, 1, 1);
+      ctx.fillRect(sx - 1, sy, 3, 3);
+      ctx.fillRect(sx - 2, sy + 1, 5, 2);
+      ctx.fillStyle = '#7cc0ee';
+      ctx.fillRect(sx, sy, 1, 1);
+      ctx.fillRect(sx - 1, sy + 1, 3, 2);
+      ctx.fillStyle = '#d8eefc';
+      ctx.fillRect(sx - 1, sy + 1, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   // ── Little scenes: things on desks, in hands and in the air (cues.js) ─────────────────────
 
   /**
@@ -2628,6 +3377,99 @@ export class Renderer {
     return { kb: { x: x0 + meta.kb.x, y: y0 + meta.kb.y }, file: { x: x0 + meta.kb.x + (up ? 16 : 15), y: y0 + meta.kb.y - (up ? 5 : 3) }, smoke, z: (f.y + f.h) * TILE };
   }
 
+  // ── The office's day (behavior.js routines, routines.js) ──────────────────────────────────
+
+  /** The bag of milk tea, its bottom middle at (x, y), world px. */
+  drawTeaBag(x, y) {
+    const bag = this.cache.get(`teabag|${this.theme.name}`, () => paintTeaBag(this.theme));
+    if (bag) this.ctx.drawImage(bag, Math.round(x - bag.width / 2), Math.round(y - bag.height));
+  }
+
+  /**
+   * The courier who brings the milk tea: an orange jacket and a navy cap (December's hat, the Spring
+   * Festival's scarf, like everyone), walking, or putting the bag on the table; the bag in hand until then.
+   */
+  drawCourier(c, state) {
+    const tick = state.reduced ? 0 : state.tick;
+    // The group photo: stops where they are and faces the camera, bag in hand.
+    const walking = !this.camera && (c.phase === 'in' || c.phase === 'out') && c.path && c.path.length;
+    const side = c.facing === 'left' || c.facing === 'right';
+    const pose = this.camera ? 'stand' : walking ? 'walk' : c.phase === 'drop' ? (side ? 'chat' : c.facing === 'up' ? 'reach' : 'stand') : 'stand';
+    const facing = this.camera ? 'down' : c.facing || 'down';
+    const frame = walking ? tick % 4 : 0;
+    const hat = Boolean(state.xmas);
+    const scarf = Boolean(state.spring);
+    const th = this.theme;
+    const key = `courier|${pose}|${facing}|${frame}|${hat ? 1 : 0}|${scarf ? 1 : 0}|${th.name}`;
+    const sprite = this.cache.get(key, () => paintCharacter(COURIER_LOOK, pose, facing, frame, { hat, scarf, theme: th, blink: true }).outline(th.outline));
+    if (!sprite) return;
+    // Standing still (putting the bag down, waiting for its way): it makes way for the owner walking
+    // past, as everyone does (behavior.js yieldAt).
+    const off = !walking && this.office && typeof this.office.yieldAt === 'function' ? this.office.yieldAt(c.x, c.y) : null;
+    const cx = c.x + (off ? off.x : 0);
+    const cy = c.y + (off ? off.y : 0);
+    const sx = Math.round(cx - CHAR_W / 2);
+    const sy = Math.round(cy + FOOT - CHAR_FOOT_Y);
+    pxEllipse(this.ctx, cx, cy + FOOT, 7, 2, th.shadow);
+    this.ctx.drawImage(sprite, sx, sy);
+    if (c.carry) {
+      // In hand; put down over a second onto the table, in a little arc.
+      let x = cx + (facing === 'left' ? -8 : facing === 'right' ? 8 : facing === 'up' ? 9 : -1);
+      let y = sy + 29;
+      if (c.phase === 'drop' && c.table) {
+        const k = clamp((state.now - c.at) / 1000, 0, 1);
+        const tx = c.table.x * TILE + 12;
+        const ty = c.table.y * TILE + 9;
+        x += (tx - x) * k;
+        y += (ty - y) * k - Math.sin(Math.PI * k) * 6;
+      }
+      this.drawTeaBag(x, y);
+    }
+  }
+
+  /**
+   * Out for lunch: a little sign, 「午饭中」, from when they set off until they are back in (text layer,
+   * CSS px). It stands on their empty chair at the edge of the desk, where they would sit: the desk
+   * itself is full of what it has earned (a second screen, a pothos, a trophy, a gold keyboard; §32),
+   * which it must not cover. Over a place at a shared desk it keeps to that place.
+   */
+  drawLunchSigns(state) {
+    const office = state.office;
+    const L = this.layout;
+    if (!office || !L) return;
+    const out = [...office.actors.values()].filter((a) => a.lunch && L.desks.has(a.id));
+    if (!out.length) return;
+    const ctx = this.ctx;
+    const s = this.scale;
+    const th = this.theme;
+    const text = state.t('lunch_sign');
+    ctx.font = this.smallType ? TAG_FONT_SM : TAG_FONT;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    const h = this.smallType ? 15 : 16;
+    const w = Math.ceil(ctx.measureText(text).width) + 12;
+    this.lunchRects = new Map();
+    for (const a of out) {
+      // Where they sit (as actorPos puts them): below a desk they face up to, above one they face out from.
+      const d = L.desks.get(a.id);
+      const cx = Math.round((d.desk.x * TILE + TILE) * s);
+      const foot = Math.round((d.seat.y * TILE + (d.facing === 'down' ? 13 : 15)) * s);
+      const x = Math.max(2, Math.min(L.w * TILE * s - w - 2, cx - Math.round(w / 2)));
+      const y = foot - h - 3;
+      // A card on two little feet, square-cornered like the office's own things.
+      ctx.fillStyle = th.outline;
+      ctx.fillRect(x + 4, y + h, 2, 3);
+      ctx.fillRect(x + w - 6, y + h, 2, 3);
+      ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+      ctx.fillStyle = th.night ? '#f1e9dc' : '#fffaf0';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = '#2b2d35';
+      ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+      this.lunchRects.set(a.id, { x, y, w, h });
+    }
+    ctx.textAlign = 'left';
+  }
+
   /** A sheet of paper ('file' or 'result') centred on (x, y), world px. */
   drawPaper(kind, x, y, alpha = 1) {
     const p = this.cache.get(`paper|${kind}|${this.theme.name}`, () => paintPaper(kind, this.theme));
@@ -2644,6 +3486,13 @@ export class Renderer {
    * while they put it down, it goes over to its place on the desk in a little arc.
    */
   drawCarried(a, pos, sy, facing, now) {
+    if (a.carry === 'box') {
+      // A new colleague's box, held in front with both hands (beside them, seen from behind).
+      const box = this.cache.get(`box|${this.theme.name}`, () => paintBox(this.theme));
+      const bx = pos.x + (facing === 'left' ? -9 : facing === 'right' ? 9 : facing === 'up' ? 8 : 0);
+      if (box) this.ctx.drawImage(box, Math.round(bx - box.width / 2), sy + 18);
+      return;
+    }
     const er = a.errand;
     let x = pos.x + (facing === 'left' ? -8 : facing === 'right' ? 8 : facing === 'up' ? 9 : -1);
     let y = sy + 23;
@@ -2656,6 +3505,113 @@ export class Renderer {
       }
     }
     this.drawPaper(a.carry, x, y);
+  }
+
+  /**
+   * A new colleague's box, or a cake for a 100th day or an anniversary (newcomers.js), on someone's
+   * desk: the box where a file goes (beside the keyboard); the cake in front of the laptop, its plate
+   * on the front of the desk, clear of what the desk has earned either side (history.js: a pothos
+   * on the left, a second screen and a trophy on the right). The candle flickers by `tick` (0: still).
+   */
+  drawDeskThing(kind, spot, tick) {
+    const th = this.theme;
+    if (kind === 'box') {
+      const box = this.cache.get(`box|${th.name}`, () => paintBox(th));
+      if (box) this.ctx.drawImage(box, Math.round(spot.file.x - box.width / 2), Math.round(spot.file.y - box.height + 5));
+      return;
+    }
+    const f = (tick >> 1) & 1;
+    const cake = this.cache.get(`cake|${f}|${th.name}`, () => paintCake(th, f));
+    if (cake) this.ctx.drawImage(cake, Math.round(spot.kb.x - cake.width / 2), Math.round(spot.kb.y - 6));
+  }
+
+  /**
+   * Two movers carrying a new project's desk in (behavior.js movers): the desk between them at their
+   * hands' height; putting it down, it goes over to its place in a little arc; then they walk out
+   * empty-handed. The one further back is drawn first, then the desk, then the one in front.
+   */
+  drawMovers(m, state) {
+    const ctx = this.ctx;
+    const tick = state.reduced ? 0 : state.tick;
+    const people = m.people.slice().sort((p, q) => p.y - q.y);
+    const draw = (p) => {
+      pxEllipse(ctx, p.x, p.y + FOOT, 7, 2, this.theme.shadow);
+      // The group photo: both stop with the desk between them and face the camera.
+      const walking = p.walking && !this.camera;
+      const sprite = this.charSprite(MOVERS[p.who], walking ? 'walk' : 'stand', this.camera ? 'down' : p.facing, walking ? tick % 4 : 0, false, false, false);
+      if (sprite) ctx.drawImage(sprite, p.x - CHAR_W / 2, p.y + FOOT - CHAR_FOOT_Y);
+    };
+    if (people.length) draw(people[0]);
+    if (m.carrying && people.length) {
+      const d = m.desk;
+      const L = this.layout;
+      const own = L.furniture.find((f) => f.owner && f.type !== 'chair' && L.desks.get(f.owner) === d);
+      // The desk as it will stand: a place at a shared desk (open plan) is carried as a plain desk of
+      // that kind; in the rooms a desk of its own.
+      const f = own && own.type === 'sharedPlace' ? { type: 'sharedDesk', w: 2, h: 1, seats: 1, mask: '0', variant: 1, facing: 'up' } : { type: 'desk', w: 2, h: 1, facing: 'up', owner: null };
+      const { meta, canvas } = this.furnitureSprite(f);
+      if (canvas) {
+        const mx = people.reduce((t, p) => t + p.x, 0) / people.length;
+        const my = people.reduce((t, p) => t + p.y, 0) / people.length;
+        let cx = mx;
+        let bottom = my + FOOT - 12; // the desk's bottom edge at their hands
+        if (m.phase === 'down') {
+          const k = clamp((state.now - m.at) / PUT_DOWN_MS, 0, 1);
+          const tx = d.desk.x * TILE + TILE;
+          const ty = (d.desk.y + 1) * TILE;
+          cx += (tx - cx) * k;
+          bottom += (ty - bottom) * k - Math.sin(Math.PI * k) * 4;
+        }
+        ctx.drawImage(canvas, Math.round(cx - TILE + meta.ox), Math.round(bottom - TILE + meta.oy));
+      }
+    }
+    if (people.length > 1) draw(people[1]);
+  }
+
+  /**
+   * The welcome for a buddy made in the last day (newcomers.js; state.welcome: its words, as the page
+   * says them), a cloth banner over the front door on two cords, with bunting along its top; above
+   * the New Year's banner or the Spring Festival gate when one of them is there (`lift`). A name too
+   * long for it is cut short.
+   */
+  drawWelcomeBanner(text, lift) {
+    const d = this.layout.door;
+    if (!d || !text) return;
+    const th = this.theme;
+    const ctx = this.ctx;
+    const bx = (d.x - 1) * TILE + 6;
+    const bw = (d.w + 2) * TILE - 12;
+    const bh = 13;
+    const top = (d.y - 1) * TILE - (lift ? 31 : 2);
+    const cloth = th.night ? '#efe2c6' : '#fff6e3';
+    const hem = '#ef7aa1';
+    // The cords up to the wall, then the banner, its hems and the bunting.
+    ctx.fillStyle = th.night ? 'rgba(255,255,255,0.45)' : 'rgba(60,50,40,0.55)';
+    ctx.fillRect(bx + 3, top - 6, 1, 6);
+    ctx.fillRect(bx + bw - 4, top - 6, 1, 6);
+    ctx.fillStyle = th.outline;
+    ctx.fillRect(bx - 1, top - 1, bw + 2, bh + 2);
+    ctx.fillStyle = cloth;
+    ctx.fillRect(bx, top, bw, bh);
+    ctx.fillStyle = hem;
+    ctx.fillRect(bx, top, bw, 1);
+    ctx.fillRect(bx, top + bh - 1, bw, 1);
+    const flags = ['#ffd447', '#5ad1ff', '#7dff8a', '#ff7ad9'];
+    for (let x = bx + 4, i = 0; x < bx + bw - 6; x += 7, i++) {
+      ctx.fillStyle = flags[i % flags.length];
+      ctx.fillRect(x, top + 1, 3, 1);
+      ctx.fillRect(x + 1, top + 2, 1, 1);
+    }
+    // The words, in the page's font at the office's scale (crisp), as large as fit.
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#5a3524';
+    let words = String(text);
+    let size = 8;
+    ctx.font = `700 ${size}px ${FONT_FAMILY}`;
+    while (ctx.measureText(words).width > bw - 8 && size > 6) ctx.font = `700 ${--size}px ${FONT_FAMILY}`;
+    while (ctx.measureText(words).width > bw - 8 && words.length > 2) words = words.slice(0, -2) + '…';
+    ctx.fillText(words, bx + bw / 2, top + bh / 2 + 0.5);
   }
 
   /**
@@ -2672,6 +3628,16 @@ export class Renderer {
       ctx.fillStyle = th.outline;
       for (const [dx, dy, w, h] of [[9, -2, 1, 2], [11, 0, 1, 1], [12, -1, 1, 1], [12, 3, 2, 1]]) {
         ctx.fillRect(right ? x + dx : x - dx - w + 1, top + dy, w, h);
+      }
+      return;
+    }
+    if (scene.marks === 'clap') {
+      // Two short strokes either side of the figure at chest height, on every other beat.
+      if (!(scene.beat & 1)) return;
+      ctx.fillStyle = th.outline;
+      for (const [dx, dy, w, h] of [[9, 12, 2, 1], [10, 10, 1, 1], [10, 14, 1, 1]]) {
+        ctx.fillRect(x + dx, top + dy, w, h);
+        ctx.fillRect(x - dx - w + 1, top + dy, w, h);
       }
       return;
     }
@@ -2719,7 +3685,9 @@ export class Renderer {
     const m = a.moment;
     if (!m || m.kind !== 'cheer' || now >= m.until || a.screenX == null) return;
     const ctx = this.ctx;
-    const t = (now - m.at) / 1000;
+    // Never before it began: a frame's clock can be a few ms behind the snapshot that set it off
+    // (the demo's comes in the same frame), and a negative time picked no piece and broke the frame.
+    const t = Math.max(0, (now - m.at) / 1000);
     const end = MOMENT_MS / 1000;
     const x0 = a.screenX;
     const y0 = (a.headY ?? a.screenY) - 1;
@@ -2761,36 +3729,84 @@ export class Renderer {
     const tick = state.reduced ? 0 : state.tick;
     const desk = this.catOnDesk(c);
     if (desk) return this.drawCatOnDesk(c, desk, state, tick);
+    // Petted by the owner (behavior.js petCat): on its back, the paws kicking after a click, lying
+    // still and breathing while a press is held; with reduced motion sitting up, pleased.
+    const pet = c.pet && state.now < c.pet.until ? c.pet : null;
     let pose = 'sit';
     let frame = 0;
-    if (c.mode === 'walk' && c.path) {
+    let bob = 0;
+    if (pet && pet.kind !== 'still') {
+      pose = 'belly';
+      if (pet.kind === 'roll') frame = (tick >> 1) & 1;
+      else bob = (tick >> 2) & 1; // purring: its breath
+    } else if (pet) {
+      pose = 'sit';
+    } else if (this.camera && c.mode !== 'sleep') {
+      // The group photo: it sits up and looks at the camera too (asleep, it sleeps on).
+      pose = 'sit';
+    } else if (c.mode === 'walk' && c.path) {
       pose = 'walk';
       frame = (tick >> 1) & 1;
+    } else if (c.mode === 'eat') {
+      pose = 'eat';
+      frame = (tick >> 2) & 1; // a bite now and then
     } else if (c.mode === 'sleep') {
       pose = 'sleep';
       frame = (tick >> 3) & 1; // breathing
     } else {
       frame = (tick >> 3) % 3 === 0 ? 1 : 0; // tail swish
     }
-    const happy = c.mode === 'petted' || c.mode === 'rub' || state.now < c.meowUntil;
-    const facing = state.now < c.meowUntil && c.mode !== 'sleep' ? 'left' : c.facing;
+    const happy = Boolean(pet) || c.mode === 'petted' || c.mode === 'rub' || state.now < c.meowUntil;
+    const facing = c.mode === 'eat' || (state.now < c.meowUntil && c.mode !== 'sleep' && !pet) ? 'left' : c.facing;
     const scarf = this.xmas || (this.spring ? 'spring' : false); // December's scarf, or the Spring Festival's
     const key = `cat|${pose}|${facing}|${frame}|${scarf}|${happy ? 1 : 0}|${this.theme.name}`;
     const sprite = this.cache.get(key, () => paintCat(pose, facing, frame, this.theme, { scarf, happy }));
     if (!sprite) return;
     let x = Math.round(c.x - 9);
     let y = Math.round(c.y - 7);
+    const lying = pose === 'sleep' || pose === 'belly';
     if (c.where === 'bed' && c.mode !== 'walk') {
       x = c.home.x * TILE + 3;
-      y = c.home.y * TILE + (pose === 'sleep' ? 6 : 3);
+      y = c.home.y * TILE + (lying ? 6 : 3);
     } else if (c.where === 'sofa' && c.mode !== 'walk') {
       y = Math.floor(c.y / TILE) * TILE - 2;
     } else {
+      if (c.where === 'bowl' && c.bowl && c.mode !== 'walk') {
+        // At its bowl (drawn at the middle of its tile): eating, its head in it; else beside it.
+        // Nobody walks across the bowl's tile, so it never has to make way there.
+        x = c.bowl.x * TILE + (pose === 'eat' ? 8 : 14);
+        y = c.bowl.y * TILE + 6;
+      } else {
+        // On the floor: it makes way for the owner walking past, as people do (behavior.js yieldAt).
+        const off = c.mode !== 'walk' && this.office && typeof this.office.yieldAt === 'function' ? this.office.yieldAt(c.x, c.y) : null;
+        if (off) {
+          x += off.x;
+          y += off.y;
+        }
+      }
       ctx.fillStyle = this.theme.shadow;
       ctx.fillRect(x + 3, y + 11, 12, 2);
     }
-    ctx.drawImage(sprite, x, y);
+    ctx.drawImage(sprite, x, y - bob);
     this.catRect = { x: x + 1, y: y + 2, w: 16, h: 11 };
+  }
+
+  /** The cat's bowl (behavior.js feedCat): empty, or heaped with food until the cat has eaten. */
+  drawCatBowl(b) {
+    const sprite = this.cache.get(`catbowl|${b.full ? 1 : 0}|${this.theme.name}`, () => paintCatBowl(b.full, this.theme));
+    if (!sprite) return;
+    const x = b.x * TILE + 6;
+    const y = b.y * TILE + 11;
+    this.ctx.fillStyle = this.theme.shadow;
+    this.ctx.fillRect(x + 2, y + 7, 8, 1);
+    this.ctx.drawImage(sprite, x, y);
+    this.bowlRect = { x: x - 1, y: y - 2, w: 14, h: 12 };
+  }
+
+  /** Is the cat's bowl under this point (world px)? */
+  bowlAt(wx, wy) {
+    const r = this.bowlRect;
+    return Boolean(r && wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h);
   }
 
   /**
@@ -2825,18 +3841,49 @@ export class Renderer {
     this.catRect = { x: x + 1, y: y + 2, w: 16, h: 11 };
   }
 
-  /** Little hearts over the cat while it is being petted or rubbing against someone. */
-  drawCatHearts(c, tick) {
-    if (!(c.mode === 'petted' || c.mode === 'rub') || !this.catRect) return;
-    const ctx = this.ctx;
+  /**
+   * Little hearts over the cat: one, pink, while someone taking a break pets it or it rubs against
+   * them; small red ones rising off its belly when the owner pets it (a few after a click, one now
+   * and then while a press is held, with purring marks at its sides). None with reduced motion.
+   */
+  drawCatHearts(c, tick, state) {
+    if (!this.catRect || (state && state.reduced)) return;
     const r = this.catRect;
+    const pet = state && c.pet && state.now < c.pet.until ? c.pet : null;
+    if (pet && pet.kind === 'roll') {
+      // Three, one after another, each rising 9 px from just above it and fading at the top.
+      const step = Math.floor((state.now - pet.t0) / TICK_MS);
+      [[5, 0], [11, 4], [0, 8]].forEach(([dx, start]) => {
+        const k = step - start;
+        if (k >= 0 && k < 10) this.heart(r.x + dx, r.y - 6 - k, '#e0344a', k > 7 ? 0.5 : 1);
+      });
+      return;
+    }
+    if (pet && pet.kind === 'purr') {
+      const k = tick % 12;
+      this.heart(r.x + 6, r.y - 6 - (k >> 1), '#e0344a', k > 8 ? 0.5 : 1);
+      // Purring: two short strokes either side of it, trembling.
+      const ctx = this.ctx;
+      const j = tick & 1;
+      const marks = [[r.x - 5, r.y + 1 + j], [r.x - 6, r.y + 4 - j], [r.x + r.w + 2, r.y + 1 - j + 1], [r.x + r.w + 3, r.y + 4 + j - 1]];
+      ctx.fillStyle = this.theme.outline;
+      for (const [x, y] of marks) ctx.fillRect(x - 1, y - 1, 5, 3);
+      ctx.fillStyle = this.theme.night ? '#f3e7d3' : '#fbf4e8';
+      for (const [x, y] of marks) ctx.fillRect(x, y, 3, 1);
+      return;
+    }
+    if (!(c.mode === 'petted' || c.mode === 'rub')) return;
     const k = tick % 16;
-    const hx = r.x + (c.facing === 'right' ? 11 : 3);
-    const hy = r.y - 3 - (k >> 2);
-    ctx.globalAlpha = k > 11 ? 0.5 : 1;
+    this.heart(r.x + (c.facing === 'right' ? 11 : 3), r.y - 3 - (k >> 2), '#d98ca0', k > 11 ? 0.5 : 1);
+  }
+
+  /** A 5×5 pixel heart with its outline, top-left at (hx, hy). */
+  heart(hx, hy, color, alpha = 1) {
+    const ctx = this.ctx;
+    ctx.globalAlpha = alpha;
     ctx.fillStyle = this.theme.outline;
     ctx.fillRect(hx - 1, hy - 1, 7, 6);
-    ctx.fillStyle = '#d98ca0';
+    ctx.fillStyle = color;
     ctx.fillRect(hx, hy, 2, 2);
     ctx.fillRect(hx + 3, hy, 2, 2);
     ctx.fillRect(hx, hy + 1, 5, 2);
@@ -2850,12 +3897,15 @@ export class Renderer {
     return Boolean(this.layout && this.layout.style === 'open');
   }
 
-  /** "Meow" for a moment after a click (text layer). */
+  /** "Meow" for a moment after a click; "purr" while petted at length, or pleased with reduced motion (text layer). */
   drawMeow(c, state) {
-    if (!(state.now < c.meowUntil) || !this.catRect) return;
+    if (!this.catRect) return;
+    const pet = c.pet && state.now < c.pet.until ? c.pet : null;
+    const purr = pet && (pet.kind === 'purr' || pet.kind === 'still');
+    if (!purr && !(state.now < c.meowUntil)) return;
     const ctx = this.ctx;
     const s = this.scale;
-    const text = state.t('cat_meow');
+    const text = state.t(purr ? 'cat_purr' : 'cat_meow');
     ctx.font = this.smallType ? BUBBLE_FONT_SM : BUBBLE_FONT;
     const w = Math.ceil(ctx.measureText(text).width) + 14;
     const h = this.smallType ? 20 : 22;
@@ -2869,10 +3919,10 @@ export class Renderer {
     ctx.textAlign = 'left';
   }
 
-  /** Is the cat under this point (world px)? */
-  catAt(wx, wy) {
+  /** Is the cat under this point (world px), give or take `m`? */
+  catAt(wx, wy, m = 2) {
     const r = this.catRect;
-    return Boolean(r && wx >= r.x - 2 && wx <= r.x + r.w + 2 && wy >= r.y - 2 && wy <= r.y + r.h + 2);
+    return Boolean(r && wx >= r.x - m && wx <= r.x + r.w + m && wy >= r.y - m && wy <= r.y + r.h + m);
   }
 
   // ── Text layer (CSS px) ────────────────────────────────────────────────────────────────
@@ -2941,13 +3991,43 @@ export class Renderer {
   // ── The owner's office (layout.js placeMe) ──────────────────────────────────────────────────
 
   /** The owner at their desk, typing like a buddy at work (no typing with reduced motion). */
+  /**
+   * The owner out of their chair (behavior.js ownerVisit): walking with the note in hand, patting the
+   * one answered on the shoulder (a raised hand toward them; facing up, a reach), or waiting beside
+   * them. Not a person of the office: no card, no hit box.
+   */
+  drawOwnerWalk(w, state) {
+    const ctx = this.ctx;
+    const tick = state.reduced ? 0 : state.tick;
+    const slow = Math.floor(tick / 3) % 4;
+    let p = { pose: 'stand', facing: w.facing || 'down', frame: 0, dy: 0 };
+    if (this.camera) p = { pose: 'stand', facing: 'down', frame: 0, dy: 0 }; // the group photo: stops and faces the camera
+    else if (w.mode === 'walking') p = { pose: 'walk', facing: w.facing, frame: tick % 4, dy: 0 };
+    else if (w.phase === 'pat') {
+      if (w.facing === 'up') p = { pose: 'reach', facing: 'up', frame: slow, dy: 0 };
+      else if (w.facing === 'down') p = { pose: 'stand', facing: 'down', frame: 0, dy: (tick >> 1) & 1 ? -1 : 0 };
+      else p = { pose: 'chat', facing: w.facing, frame: slow, dy: 0 };
+    }
+    // The same hat and scarf as at their desk (New Year's party hat, December's, the Spring Festival's scarf).
+    const sprite = this.charSprite(OWNER, p.pose, p.facing, p.frame, state.xmas, state.spring, state.party);
+    const x = Math.round(w.x);
+    const y = Math.round(w.y);
+    pxEllipse(ctx, x, y + FOOT, 7, 2, this.theme.shadow);
+    const sy = y + FOOT - CHAR_FOOT_Y + p.dy;
+    if (sprite) ctx.drawImage(sprite, x - CHAR_W / 2, sy);
+    if (w.carry) this.drawPaper(w.carry, x + (p.facing === 'left' ? -8 : p.facing === 'right' ? 8 : p.facing === 'up' ? 9 : -1), sy + 23);
+    if (this.platePeople) this.platePeople.push(this.platePerson('me', OWNER, x, sy, this.headRow(OWNER, p.pose, p.facing, p.frame, state.xmas || state.party), p.pose));
+  }
+
   drawOwner(me, state) {
     const tick = state.reduced ? 0 : state.tick;
-    const sprite = this.charSprite(OWNER, 'sitFront', 'down', tick % 4, state.xmas);
+    const sprite = this.charSprite(OWNER, 'sitFront', 'down', tick % 4, state.xmas, state.spring, state.party);
     if (!sprite) return;
     const x = me.desk.x * TILE + TILE; // the middle of the two-tile desk, as for a buddy
     const y = me.seat.y * TILE + TILE / 2 + SIT_DOWN_DY;
     this.ctx.drawImage(sprite, x - CHAR_W / 2, y + FOOT - CHAR_FOOT_Y);
+    // Behind the desk: their plate goes over the desk's front, not over their legs (hidden anyway).
+    if (this.platePeople) this.platePeople.push({ ...this.platePerson('me', OWNER, x, y + FOOT - CHAR_FOOT_Y, this.headRow(OWNER, 'sitFront', 'down', 0, state.xmas || state.party), 'sitFront'), feet: (me.desk.y + 1) * TILE - 6 });
   }
 
   /** Colours of the owner's glass office (open plan): aluminium frames and a light tint of glass. */
@@ -3264,6 +4344,54 @@ export class Renderer {
     ctx.stroke();
   }
 
+  /**
+   * The group photo with names (photo.js, the photo window's switch): a small plate by each person
+   * — a buddy's name, a task's or conversation's title cut short (PLATE_CHARS), the owner's 「我」 /
+   * "Me" — placed by placePlates clear of each other, of every face, of the markers over heads and
+   * of the names, plaques and tags the office shows. Text layer (CSS px). Returns the plates' rects.
+   */
+  drawNamePlates(state) {
+    const ctx = this.ctx;
+    const s = this.scale;
+    const th = this.theme;
+    const t = state.t;
+    ctx.font = PLATE_FONT;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    const rank = (e) => (e.kind === 'me' ? 0 : e.kind === 'companion' ? 1 : e.kind === 'worker' ? 3 : 2);
+    const people = this.platePeople
+      .map((p) => {
+        const e = p.entity;
+        const raw = e.kind === 'me' ? t('photo_me') : e.kind === 'companion' ? e.name : e.title || e.subagentType || t(e.kind === 'worker' ? 'kind_worker' : 'untitled');
+        const text = fitText(ctx, String(raw || ''), (e.kind === 'companion' || e.kind === 'me' ? 8 : PLATE_CHARS) * 10);
+        if (!text) return null;
+        const w = Math.ceil(ctx.measureText(text).width) + 2 * PLATE_PAD;
+        const at = (v) => Math.round(v * s);
+        return {
+          id: p.id, text, rank: rank(e), w, cx: p.cx * s, feet: at(p.feet), top: at(p.top), left: at(p.left), right: at(p.right), chest: at(p.chest),
+          face: { x: at(p.face.x), y: at(p.face.y), w: at(p.face.w), h: at(p.face.h) },
+        };
+      })
+      .filter(Boolean)
+      .sort((p, q) => p.rank - q.rank || p.top - q.top || p.cx - q.cx);
+    // What the office shows that a plate must not cover: the area names and plaques, the "X派" tags,
+    // the "+N" badges and every marker over a head.
+    const blocked = (this.labelRects || []).slice();
+    for (const p of this.plaques || []) blocked.push({ x: p.x * s - 2, y: p.y * s - 2, w: p.w * s + 4, h: p.h * s + 4 });
+    for (const r of (this.sentRects || new Map()).values()) blocked.push(r);
+    for (const pid of (this.foldRects || new Map()).keys()) blocked.push(this.foldBox(pid));
+    for (const a of state.office.actors.values()) if (a.iconRect) blocked.push({ x: a.iconRect.x * s, y: a.iconRect.y * s, w: a.iconRect.w * s, h: a.iconRect.h * s });
+    const plates = placePlates(people, blocked, this.layout.w * TILE * s, this.layout.h * TILE * s);
+    const textOf = new Map(people.map((p) => [p.id, p.text]));
+    for (const r of plates) {
+      this.chip(r.x, r.y, r.w, r.h, 6);
+      ctx.fillStyle = th.label;
+      ctx.fillText(textOf.get(r.id), r.x + PLATE_PAD, r.y + r.h / 2 + 0.5);
+    }
+    this.plates = plates.map((r) => ({ ...r, text: textOf.get(r.id) })); // for tests
+    return plates;
+  }
+
   /** Who needs attention, as persistent name tags; then speech bubbles, avoiding everything. */
   drawTagsAndBubbles(state) {
     const { office, bubbles, now } = state;
@@ -3290,6 +4418,8 @@ export class Renderer {
     // Nothing over the owner at their desk in their own office.
     const meBox = this.meBox();
     if (meBox) taken.push(meBox);
+    // The group photo's name plates (drawNamePlates) take their places first.
+    for (const r of this.plateRects || []) taken.push(r);
     const free = (r) => !taken.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
     const clampX = (x, w) => Math.max(4, Math.min(this.layout.w * TILE * s - w - 4, x));
     // People (sprites) are soft obstacles: bubbles try not to cover anyone.
@@ -3304,6 +4434,7 @@ export class Renderer {
       // The person under the pointer (or selected) always gets one, even while walking.
       .filter((a) => {
         if (!a.entity || a.screenX == null) return false;
+        if (this.plateRects) return false; // the photo with names: everyone has a plate instead
         if (state.hoverId === a.id || state.selectedId === a.id) return true;
         if (a.mode === 'walking' || a.mode === 'waiting') return false;
         const e = a.entity;

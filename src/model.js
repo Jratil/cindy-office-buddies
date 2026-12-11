@@ -6,6 +6,11 @@
 import { hashStr, firstLine, truncateText, baseName } from './util.js';
 import { blockKey } from './arrange.js';
 import { requestList } from './answers.js';
+import { timeOf } from './newcomers.js';
+import { statsPart, deskFacts } from './history.js';
+
+/** A buddy's name is cut to this many characters (titles are cut to 120). */
+export const NAME_MAX = 60;
 
 export const STATUSES = ['awaiting', 'error', 'running', 'done', 'idle', 'offline'];
 
@@ -35,6 +40,14 @@ const SESSION_PHASE_TO_STATUS = {
 export function companionOfWorkspace(path) {
   const m = typeof path === 'string' && path.match(/[\\/]bots[\\/]([^\\/]+)[\\/]workspace[\\/]?$/);
   return m ? m[1] : null;
+}
+
+/**
+ * When someone at work last showed a sign of life (ms, from the logic page: sessions.js lastMotion),
+ * or 0 when not known: anything but a plain positive number is not known.
+ */
+function signOfLife(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
 }
 
 /** Companion status → visual status + unread flag. */
@@ -115,7 +128,9 @@ function byUrgency(a, b) {
 }
 
 /**
- * Build the model. Returns { teams, entities (Map), counts, hiddenTeams, staleTeams, problems }.
+ * Build the model. Returns { teams, entities (Map), counts, hiddenTeams, staleTeams, problems, stats }
+ * (stats: the snapshot's counts over Cindy's history, history.js statsPart, or null; a buddy's or
+ * project's team carries what its desk has earned as `desk`, history.js deskFacts).
  * Quiet project tasks are entities with `quiet: true`: they get a desk but no person.
  * Team kinds: 'companion' | 'project' | 'standalone' | 'remote'.
  */
@@ -144,13 +159,15 @@ export function buildModel(snapshot, options = {}) {
     const { status, unread } = normalizeCompanionStatus(c);
     const act = c.activity || {};
     const teamId = `companion:${c.id}`;
-    addTeam({ id: teamId, kind: 'companion', title: c.name || '?', companionId: c.id, seed: hashStr(c.id) });
+    // Names are cut like titles: the canvas measures them several times a frame.
+    const name = truncateText(c.name || '?', NAME_MAX);
+    addTeam({ id: teamId, kind: 'companion', title: name, companionId: c.id, seed: hashStr(c.id) });
     const e = {
       id: `companion:${c.id}`,
       kind: 'companion',
       teamId,
-      name: c.name || '?',
-      title: c.name || '?',
+      name,
+      title: name,
       description: c.description || '',
       status,
       unread,
@@ -160,6 +177,7 @@ export function buildModel(snapshot, options = {}) {
       errorText: status === 'error' && typeof act.summary === 'string' ? act.summary : '',
       startedAt: act.startedAt || 0,
       lastActivityAt: act.lastActivityAt || c.lastReplyAt || 0,
+      quietSince: status === 'running' ? signOfLife(c.quietSince) : 0, // perhaps stuck (cues.js)
       interactions: Array.isArray(c.interactions) ? c.interactions.slice(0, 8) : [],
       // The same requests as Cindy lists them (with what each asks, when read), for answering them
       // from the side panel (answers.js); `interactions` above may be an IM chat's instead.
@@ -171,6 +189,9 @@ export function buildModel(snapshot, options = {}) {
       open: { kind: 'companion', companionId: c.id },
       seed: hashStr(c.id),
       parentId: null,
+      // When they came (newcomers.js), as their desk counts it (history.js deskFacts, below): the
+      // time in their id, else their first conversation; null while that is not known.
+      since: null,
     };
     entities.set(e.id, e);
     teamById.get(teamId).members.push(e.id);
@@ -209,6 +230,7 @@ export function buildModel(snapshot, options = {}) {
         summary: '',
         startedAt: d.startedAt || 0,
         lastActivityAt: t.lastActivityAt || 0,
+        quietSince: status === 'running' ? signOfLife(t.quietSince) : 0,
         archived: Boolean(t.archived),
         agentKind: t.agentKind || '',
         interactions: status === 'awaiting' && (d.question || d.waitingKind) ? [{ ref: null, kind: d.waitingKind || 'question', title: d.question || null }] : [],
@@ -264,7 +286,8 @@ export function buildModel(snapshot, options = {}) {
   // Alphabetical, so the floor plan stays put; projects where nobody is around come last.
   projectTeams.sort((a, b) => (a.p.name || baseName(a.p.path)).localeCompare(b.p.name || baseName(b.p.path)));
   for (const { p, visible, quiet } of projectTeams) {
-    const team = addTeam({ id: `project:${p.path}`, kind: 'project', title: p.name || baseName(p.path), path: p.path, seed: hashStr(p.path), quietOnly: !visible.length });
+    // since: when its first task was opened, when the logic page knows (newcomers.js: a new project's desk is carried in).
+    const team = addTeam({ id: `project:${p.path}`, kind: 'project', title: p.name || baseName(p.path), path: p.path, seed: hashStr(p.path), quietOnly: !visible.length, since: timeOf(p.since) });
     const all = visible.concat(quiet); // people first, then the most recently used empty desks
     const kept = all.slice(0, opts.maxDesksPerTeam);
     team.overflow = all.length - kept.length;
@@ -295,6 +318,7 @@ export function buildModel(snapshot, options = {}) {
       summary: s.summary || '',
       startedAt: s.startedAt || 0,
       lastActivityAt: s.lastActivityAt || 0,
+      quietSince: status === 'running' ? signOfLife(s.quietSince) : 0,
       archived: Boolean(s.archived),
       agentKind: s.agentKind || '',
       interactions: Array.isArray(s.interactions) ? s.interactions : [],
@@ -321,7 +345,7 @@ export function buildModel(snapshot, options = {}) {
     if (buddy) {
       // A buddy chatting in an IM group is still that buddy: list the chat on them instead of
       // drawing a second person in their room.
-      buddy.sideChats.push({ id: e.id, title: e.title, status, lastActivityAt: e.lastActivityAt, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit });
+      buddy.sideChats.push({ id: e.id, title: e.title, status, lastActivityAt: e.lastActivityAt, quietSince: e.quietSince, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit });
       continue;
     }
     if (s.companionId && teamById.has(`companion:${s.companionId}`)) {
@@ -364,6 +388,7 @@ export function buildModel(snapshot, options = {}) {
     } else if (top.status === 'running' && c.status === 'idle') {
       c.status = 'running';
       c.via = top.title;
+      c.quietSince = top.quietSince || 0; // busy in that chat: its sign of life
     }
   }
 
@@ -395,12 +420,26 @@ export function buildModel(snapshot, options = {}) {
     entities.set(w.id, w);
   }
 
-  // Order: companion rooms first, then project teams, conversations, other computers, and last
-  // the projects where nobody is around (only empty desks), so the first screen shows the work.
+  // Order: companion rooms first, then project teams (the ones where nobody is around, only empty
+  // desks, after the others), conversations, other computers. Only the first order the office
+  // lays out, or the one after "back to automatic order": from then on it is kept as it is and
+  // newcomers join at the end (arrange.js keepOrder), so a project going quiet no longer drops
+  // below the conversations (owner, 2026-12-11: 「其他项目固定后……顺序不能变了」).
   const order = { companion: 0, project: 1, standalone: 2, remote: 3 };
-  const rank = (t) => (t.quietOnly ? 4 : order[t.kind]);
+  const rank = (t) => (t.kind === 'project' && t.quietOnly ? 1.5 : order[t.kind]);
   teams.sort((a, b) => rank(a) - rank(b));
   const shown = teams.filter((t) => t.kind === 'companion' || t.members.length);
+
+  // What each buddy's and project's desk has earned (history.js): the counts come with the snapshot.
+  const stats = statsPart(snap.stats);
+  for (const t of teams) {
+    if (t.kind === 'companion') t.desk = deskFacts(stats, 'buddy', t.companionId);
+    else if (t.kind === 'project') t.desk = deskFacts(stats, 'project', t.path);
+    // When a buddy came, and when a project's first task was opened (newcomers.js), the same as the
+    // desk's "here N days" counts from; a project new since the last count has the logic page's.
+    if (t.kind === 'companion' && entities.has(t.id)) entities.get(t.id).since = t.desk ? t.desk.since : null;
+    else if (t.kind === 'project' && t.desk && t.desk.since) t.since = t.desk.since;
+  }
 
   // Whose custom look each person wears (owner, 2026-12-10: "换的是整个项目或区域，以后来的新任务也用这一身；
   // 凳子上的专家跟着他帮的项目走").
@@ -432,7 +471,7 @@ export function buildModel(snapshot, options = {}) {
   }
   // Whether the side panel may answer a buddy's requests (the logic page says this Cindy takes them).
   const canAnswer = comp.answer === true;
-  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now, canAnswer };
+  return { teams: shown, entities, counts, hiddenTeams, staleTeams, problems, now, canAnswer, stats };
 }
 
 const normTitle = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();

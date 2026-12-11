@@ -3,20 +3,25 @@
 // click → one-sentence bubble, side panel with "open in Cindy", theme and preferences, and the 8 fps
 // loop. Rendering itself lives in render.js.
 
-import { truncateText, formatDuration, formatAgo, isDecember, xmasOn, isSpringFestival, springOn, isWinter } from './util.js';
+import { truncateText, formatDuration, formatAgo, isDecember, xmasOn, isSpringFestival, springOn, isWinter, SPRING_FESTIVAL } from './util.js';
+import { DEMO_TIMES, demoTimeAt, setDemoClock, realNow } from './democlock.js';
 import { makeT, resolveLang, hasString } from './i18n.js';
 import { buildModel, attentionList, STATUSES, ME_LOOK } from './model.js';
 import { describeEntity, friendlyRequestTitle } from './oneliner.js';
 import { buildLayout, layoutSignature, officeStyle } from './layout.js';
 import { THEMES, themeWithTokens } from './palette.js';
 import { Office, TICK_MS, TILE, sameSeats } from './behavior.js';
-import { demoSnapshot } from './demo.js';
+import { demoSnapshot, applyDemoAnswers } from './demo.js';
 import { Renderer, pickScale, blockName } from './render.js';
 import { placeCard } from './placement.js';
-import { validateOrder, rememberOrder, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './arrange.js';
-import { TIP_FOR, MORE_ITEMS, chipTip, menuItem, statTip, placeTip } from './tips.js';
+import { validateOrder, rememberOrder, keepOrder, blockKey, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './arrange.js';
+import { TIP_FOR, MORE_ITEMS, chipTip, menuItem, demoTimeItems, statTip, placeTip } from './tips.js';
 import { planHelpers } from './helpers.js';
 import { daySummary, BOARD_ID } from './summary.js';
+import { looksStuck, quietMs, petsToday, addPets } from './cues.js';
+import { newYearOn, isNewYearDays, isNewYearsEve, isNewYearsDay, newYearOf, msToNewYear, partyTime, countdownSecond, yearFlash, fireworksLevel, paintDigits, fireworksNoteKey } from './newyear.js';
+import { welcomeNames, hasBox, anniversaryOf, dayLine } from './newcomers.js';
+import { weatherAt, rainyDay, nextLightning } from './weather.js';
 import { convertPicture, frameFor, templateFromFrames, STAND, MAX_SIDE } from './custom.js';
 import { PRESETS, PRESET_REF, TEMPLATE_PRESET } from './lookpresets.js';
 import { updateKv, readKv, pageLocks } from './kvstore.js';
@@ -25,8 +30,13 @@ import { MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, LOOK_NAME_MAX, pictureProblem, pick
 import { AppBridge, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, photoViaTool, savePhotoFile, PHOTO_MAX_BYTES } from './apphost.js';
 import { ANSWER_TIMEOUT_MS } from './apphost.js';
 import { requestsFor, oneClick, answerErrorKey } from './answers.js';
+import { soundOf, SoundGate, SoundPlayer, HIDDEN_CLAIM_DELAY_MS } from './sounds.js';
+import { AWAY_MS, AWAY_DEMO_MS, AWAY_CARD_MS, present, Presence, awaySummary, awayCard } from './away.js';
 import { ownerQueue } from './myoffice.js';
+import { daysIn, cleanReport } from './history.js';
 import { renderPhoto, photoPng, photoFactor, photoDate, photoFileName } from './photo.js';
+import { reportYear } from './history.js';
+import { reportPages, renderReportPage, renderReportSheet, reportScale, reportSheetFactors, reportFileName, yearOver, REPORT_PAGE_W, REPORT_PAGE_H } from './report.js';
 import { toBase64 } from './png.js';
 
 export const CHANNEL_NAME = 'office-buddies-v1';
@@ -55,7 +65,17 @@ const HEARTBEAT_MS = 5000;
 const FILL_SETTLE_MS = 800;
 /** A floor plan's signature without the window height it was stretched to (layout.js). */
 const unstretched = (sig) => String(sig || '').replace(/\|h\d+$/, '');
-const PREF_KEYS = ['xmas', 'spring', 'demo', 'hideQuiet'];
+const PREF_KEYS = ['xmas', 'spring', 'newYear', 'demo', 'hideQuiet'];
+PREF_KEYS.push('muted'); // the top bar's speaker: sounds off (sounds.js); kept in /kv like the switches
+// Whether the owner arranged the blocks by hand (the order itself is kept either way: arrange.js keepOrder).
+PREF_KEYS.push('arranged');
+// The group photo's 「显示名字」 switch (owner, 2026-12-11): name plates on the photo, as last picked.
+PREF_KEYS.push('photoNames');
+// Petting the cat (owner, 2026-12-11): a press on it held this long keeps petting it (it purrs);
+// the day's count goes into /kv (`pets`, cues.js addPets) a moment after the last pet, several in
+// one write. Pets of the demo office (demo data, the preview) are counted in page memory only.
+const PET_HOLD_AFTER_MS = 400;
+const PETS_SAVE_MS = 1500;
 // One-time notes, kept by id once shown; only these ids are stored.
 const NEWS_IDS = ['openPlan'];
 
@@ -74,7 +94,7 @@ export function newsToShow(prefs, mode) {
 
 /**
  * The owner's saved preferences read back over `defaults`, every value checked (anything odd keeps
- * the default): the four switches, the order of rooms and areas (arrange.js), the language once
+ * the default): the five switches, the order of rooms and areas (arrange.js), the language once
  * picked, and the office style (officeStyle(): the open plan unless 'rooms' was picked) with
  * `styleChosen`, whether the owner ever picked one with the switch, and the one-time notes
  * already shown (`seen`).
@@ -85,6 +105,8 @@ export function prefsFromStore(stored, defaults) {
   for (const k of PREF_KEYS) if (typeof s[k] === 'boolean') prefs[k] = s[k];
   // Only well-formed block keys (short hashes, no paths), at most 100 of them.
   prefs.order = validateOrder(s.order);
+  // Saved before the order was kept by itself, an order was always the owner's own arrangement.
+  if (typeof s.arranged !== 'boolean') prefs.arranged = prefs.order.length > 0;
   prefs.lang = s.lang === 'zh-CN' || s.lang === 'en' ? s.lang : null;
   prefs.style = officeStyle(s.style);
   prefs.styleChosen = s.style === 'open' || s.style === 'rooms';
@@ -113,6 +135,12 @@ function $(id) {
   return document.getElementById(id);
 }
 
+/** Whether someone is out for lunch (or on their way out; routines.js): from when they set off until they are back in. */
+function atLunch(office, id) {
+  const a = office && office.actors && office.actors.get(id);
+  return Boolean(a && a.lunch);
+}
+
 /** Icons of the top-bar buttons and of the switches in the More menu (stroked, 16 × 16). */
 const CHIP_ICONS = {
   // A portrait in a frame: the looks people wear.
@@ -120,13 +148,18 @@ const CHIP_ICONS = {
   more: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/></svg>',
   // A camera: the group photo.
   photoShot: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 5.5c0-.69.56-1.25 1.25-1.25h1.75l1.1-1.5h3.3l1.1 1.5h1.75c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25h-9c-.69 0-1.25-.56-1.25-1.25z"/><circle cx="8" cy="8.5" r="2.25"/></svg>',
+  // A folded newspaper: the year in review.
+  yearReport: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 3.25h8.5v9c0 .55.45 1 1 1H3.75c-.55 0-1-.45-1-1z"/><path d="M11.25 6.25h2v6c0 .55-.45 1-1 1"/><path d="M4.75 5.5h4.5M4.75 8h4.5M4.75 10.5h2.75"/></svg>',
   // Four arrows, the usual "move" sign.
   arrangeToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75v12.5M1.75 8h12.5M6.1 3.65 8 1.75l1.9 1.9M6.1 12.35 8 14.25l1.9-1.9M3.65 6.1 1.75 8l1.9 1.9M12.35 6.1 14.25 8l-1.9 1.9"/></svg>',
   styleToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M4.25 6.25h2.5M9.25 6.25h2.5M4.25 10.25h2.5M9.25 10.25h2.5"/></svg>',
   xmasToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.6 8 4.2l1.8-1.6M6.2 13.4 8 11.8l1.8 1.6"/></svg>',
   // A round lantern with its caps and tassel.
+  // A firework bursting.
+  newYearToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v2.5M8 11.5V14M2 8h2.5M11.5 8H14M3.75 3.75l1.75 1.75M10.5 10.5l1.75 1.75M3.75 12.25 5.5 10.5M10.5 5.5l1.75-1.75"/><circle cx="8" cy="8" r="1.25"/></svg>',
   springToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v1.5M6 2.5h4M6 12.5h4M8 12.5V15M4.25 7.5c0-2.76 1.68-5 3.75-5s3.75 2.24 3.75 5-1.68 5-3.75 5-3.75-2.24-3.75-5zM8 2.5c-1.2 1.2-1.7 3-1.7 5s.5 3.8 1.7 5c1.2-1.2 1.7-3 1.7-5s-.5-3.8-1.7-5z"/></svg>',
   demoToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="3.25" width="11.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.75V14M6.75 5.75 9.75 7.5 6.75 9.25z"/></svg>',
+  demoTime: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.5"/></svg>',
   langToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>',
 };
 
@@ -316,15 +349,25 @@ export class App {
     }
     this.lang = 'zh-CN';
     this.t = makeT(this.lang);
-    // Four switches, the owner's order of blocks (arrange.js), the interface language the owner
+    // Five switches, the owner's order of blocks (arrange.js), the interface language the owner
     // picked (null: follow Cindy) and the office style (the open plan until the owner picks one);
     // nothing else is saved (prefsToStore).
-    this.prefs = { xmas: true, spring: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
+    this.prefs = { xmas: true, spring: true, newYear: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
+    this.prefs.muted = false; // sounds on until the owner mutes them (owner: 「需要加个静音开关」)
+    this.prefs.arranged = false; // the blocks arranged by hand (the order is kept either way)
+    this.prefs.photoNames = false; // the group photo without name plates until the owner asks for them
+    // Demo data's own order of blocks: kept in this page only, so made-up projects never go into storage.
+    this.demoOrder = { order: [], arranged: false };
     // Arrange mode: picked block, the drag in progress and where it would land.
     this.arrange = { on: false, sel: null, drag: null, drop: null };
     this.tipId = null; // the top-bar switch whose tip is showing
     this.tipTimer = 0;
     this.seatMemory = new Map();
+    this.pets = null; // the cat petted today, as stored ({ day, n }; cues.js), with this page's pets added
+    this.demoPets = null; // the same for the demo office: page memory only, never stored (a demo time is not a real day)
+    this.petsPending = 0; // pets not written to /kv yet
+    this.petPress = null; // a press held on the cat: { id, t0 }
+    this.petClickSkip = false; // the press that is ending petted the cat already: its click does not again
     this.model = null;
     this.layout = null;
     this.office = null;
@@ -359,6 +402,19 @@ export class App {
     // 'done' | 'cancelled' | 'error', decision, code, picks }), and the requests the panel shows.
     this.asks = new Map();
     this.askItems = [];
+    // Sounds (sounds.js): the page's player, and its own gate when there is no logic page to ask
+    // (the standalone preview).
+    this.sounds = new SoundPlayer(typeof window !== 'undefined' ? window : globalThis);
+    this.soundGate = new SoundGate();
+    // While you were away (away.js): when the owner last looked, everyone's status then, what the
+    // page saw finish or fail since (kept a day at most), and the card's state.
+    this.presence = new Presence(Date.now());
+    this.lastInputAt = Date.now();
+    this.seenStatuses = new Map();
+    this.awayEvents = [];
+    this.awayRows = [];
+    this.awayNext = {};
+    this.demoAnswered = new Map(); // demo requests answered in this page (demo.js applyDemoAnswers)
   }
 
   async start() {
@@ -438,7 +494,7 @@ export class App {
   _setLang(lang) {
     if (lang !== 'zh-CN' && lang !== 'en') return;
     this.prefs.lang = lang;
-    this._savePrefs();
+    this._savePrefs('lang');
     this._switchLang(lang);
   }
 
@@ -454,7 +510,7 @@ export class App {
     this._renderBrand();
     this._renderStatic();
     const now = Date.now();
-    if (this.prefs.demo && !this.fixedSnapshot) this._ingest(demoSnapshot(now - this.demoStart, now, this._l()));
+    if (this.prefs.demo && !this.fixedSnapshot) this._ingest(this._demoNow(now));
     else if (this.snapshot) this._ingest(this.snapshot);
     this._renderChrome();
     this._paint();
@@ -492,22 +548,40 @@ export class App {
     }
     this.prefs = prefsFromStore(stored, this.prefs);
     if (this.mode === 'standalone') this.prefs.demo = true;
+    // The cat petted today, in the same /kv object (the preview has only the demo office's count).
+    this.pets = this.kvFetch ? stored.pets || null : null;
     // Saved custom looks: in this same /kv object in Cindy (read again when it could not be read
     // here), in this page's own storage without it.
     this.looksLoaded = this._loadLooks(this._looksWhere() === 'kv' && this.prefsRead ? stored : null);
   }
 
-  async _savePrefs() {
-    const data = prefsToStore(this.prefs);
+  /**
+   * Save the switches named (`keys`: fields of prefsToStore; all of them when none are named). Only
+   * those fields are written, merged with what is stored inside the lock the plugin's pages share:
+   * the full page and the title-bar view each keep their own copy of the switches, so writing them
+   * all would put this page's old value back over one just changed in the other (muted there, sound
+   * back on here), or the defaults over everything when this page could not read them.
+   */
+  async _savePrefs(...keys) {
+    const all = prefsToStore(this.prefs);
+    const data = keys.length ? Object.fromEntries(keys.map((k) => [k, all[k]])) : all;
     if (this.kvFetch) {
-      // The same /kv object also keeps the logic page's "who sent this task" results: change only
-      // these fields, under the lock the plugin's pages share.
+      // The same /kv object also keeps the logic page's "who sent this task" results and the looks.
       try {
         await updateKv(data, { fetchFn: this.kvFetch, locks: this.kvLocks });
       } catch (_) { /* best effort */ }
     } else {
       try {
-        localStorage.setItem('office-buddies-prefs', JSON.stringify(data));
+        let cur = {};
+        try {
+          cur = JSON.parse(localStorage.getItem('office-buddies-prefs') || '{}') || {};
+        } catch (_) { cur = {}; }
+        const next = { ...(cur && typeof cur === 'object' && !Array.isArray(cur) ? cur : {}) };
+        for (const [k, v] of Object.entries(data)) {
+          if (v === undefined) delete next[k];
+          else next[k] = v;
+        }
+        localStorage.setItem('office-buddies-prefs', JSON.stringify(next));
       } catch (_) { /* ignore */ }
     }
   }
@@ -592,9 +666,11 @@ export class App {
   }
 
   _bindUi() {
+    this._bindAway();
     this._bindLook();
     this._bindGallery();
     this._bindPhoto();
+    this._bindReport();
     this._bindMenu();
     const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
     if (mq && mq.addEventListener) mq.addEventListener('change', () => this._applyTheme());
@@ -654,13 +730,18 @@ export class App {
     }, true);
     const setHideQuiet = (on) => {
       this.prefs.hideQuiet = on;
-      this._savePrefs();
+      this._savePrefs('hideQuiet');
       if (this.snapshot) this._ingest(this.snapshot);
       this._renderChrome();
     };
     $('quietToggle').addEventListener('click', () => setHideQuiet(!this.prefs.hideQuiet));
     $('quietShow').addEventListener('click', () => setHideQuiet(false));
     $('libraryToggle').addEventListener('click', () => this._openGallery());
+    $('soundToggle').addEventListener('click', () => this._toggleSound());
+    // Browsers may keep sounds quiet until the page is clicked: every click or key wakes the player.
+    const unlock = () => this.sounds.unlock();
+    document.addEventListener('pointerdown', unlock, true);
+    document.addEventListener('keydown', unlock, true);
     $('stats').addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-stat]');
       if (!btn || !this.model) return;
@@ -675,7 +756,9 @@ export class App {
   _toggleDemo() {
     if (this.mode === 'standalone') return;
     this.prefs.demo = !this.prefs.demo;
-    this._savePrefs();
+    this._savePrefs('demo');
+    if (!this.prefs.demo) this._clockBack(); // real data only on the real clock
+    else this.demoOrder = { order: [], arranged: false };
     // Another set of people, not people arriving: start a fresh office so everyone is already
     // at their desk or in the lounge (as on first open), instead of all walking in at the door.
     this._freshOffice();
@@ -684,12 +767,54 @@ export class App {
     this._renderChrome();
   }
 
+  /**
+   * Demo data only: the office clock set to one of the demo times (democlock.js), or back to the real
+   * time for 'now'. The demo starts again from that moment, so its made-up times (how long someone has
+   * waited, when a task began) count from it, and everything hung on the date or the hour (decorations,
+   * the sky, the board) follows at once.
+   */
+  _setDemoTime(id) {
+    if (!this.prefs.demo) return;
+    const target = demoTimeAt(id, realNow(), { spring: SPRING_FESTIVAL, rainyDay, nextLightning });
+    this.demoTime = target == null ? 'now' : id;
+    setDemoClock(target);
+    this._clockJumped();
+    this._freshOffice();
+    this._useDemo();
+    this._renderChrome();
+    this.renderer.invalidate();
+    this._paint();
+  }
+
+  /** The real clock again (demo data turned off). */
+  _clockBack() {
+    const moved = this.demoTime && this.demoTime !== 'now';
+    this.demoTime = 'now';
+    setDemoClock(null);
+    if (moved) this._clockJumped();
+  }
+
+  /**
+   * After the clock jumps (demo time): what remembers "when" by it starts again on the new clock, so
+   * a jump reads neither as the owner having been away for days (away.js: the card and the waving)
+   * nor as a sound played hours ahead (sounds.js SoundGate), and a card from before the jump goes.
+   */
+  _clockJumped() {
+    const now = Date.now();
+    this.presence = new Presence(now);
+    this.lastInputAt = now;
+    this.awayEvents = [];
+    this.seenStatuses = new Map();
+    this._hideAway(false);
+    this.soundGate = new SoundGate();
+  }
+
   /** The open plan or a room for each buddy; from now on the owner's choice is kept. */
   _toggleStyle() {
     this._closeStyleNews();
     this.prefs.style = this.prefs.style === 'open' ? 'rooms' : 'open';
     this.prefs.styleChosen = true;
-    this._savePrefs();
+    this._savePrefs('style');
     // Another floor plan: a fresh office (everyone already at a desk or in the lounge, as on
     // first open), like switching to demo data, instead of the whole cast walking across.
     this._freshOffice();
@@ -699,7 +824,7 @@ export class App {
 
   _toggleXmas() {
     this.prefs.xmas = !this.prefs.xmas;
-    this._savePrefs();
+    this._savePrefs('xmas');
     this._renderChrome();
     this.renderer.invalidate();
   }
@@ -707,7 +832,15 @@ export class App {
   /** The Spring Festival decorations on or off; kept with the other switches, like December's. */
   _toggleSpring() {
     this.prefs.spring = !this.prefs.spring;
-    this._savePrefs();
+    this._savePrefs('spring');
+    this._renderChrome();
+    this._paint();
+  }
+
+  /** The New Year decorations (newyear.js) on or off; kept with the other switches too. */
+  _toggleNewYear() {
+    this.prefs.newYear = !this.prefs.newYear;
+    this._savePrefs('newYear');
     this._renderChrome();
     this._paint();
   }
@@ -727,7 +860,19 @@ export class App {
 
   _useDemo() {
     this.demoStart = Date.now();
+    this.demoAnswered = new Map();
     this._ingest(demoSnapshot(0, Date.now(), this._l()));
+  }
+
+  /**
+   * The demo now, with what was answered in this page applied (demo.js applyDemoAnswers): the one
+   * answered goes back to work; a request the demo no longer lists is forgotten, so its next round
+   * asks again.
+   */
+  _demoNow(now) {
+    const { snapshot, listed } = applyDemoAnswers(demoSnapshot(now - this.demoStart, now, this._l()), this.demoAnswered);
+    for (const ref of [...this.demoAnswered.keys()]) if (!listed.has(ref)) this.demoAnswered.delete(ref);
+    return snapshot;
   }
 
   _useLive() {
@@ -755,6 +900,11 @@ export class App {
     return springOn(this.prefs.spring, new Date());
   }
 
+  /** New Year's Eve and Day, with the switch on (newyear.js). */
+  _newYearOn(d = new Date()) {
+    return newYearOn(this.prefs.newYear, d);
+  }
+
   /** New data: rebuild the model, re-layout when the team set changed, fire bubbles. */
   _ingest(snapshot) {
     this.snapshot = snapshot;
@@ -767,14 +917,15 @@ export class App {
     // Rebuild the floor plan only when the teams, the window or the owner's order changed. The
     // building reaches at least the bottom of the window: shorter, it is stretched with open floor.
     const v = this.viewport;
-    const teamsSig = layoutSignature(model.teams, 0, this.prefs.order) + '|' + this.prefs.style;
+    this._keepOrder(model.teams);
+    const teamsSig = layoutSignature(model.teams, 0, this._order()) + '|' + this.prefs.style;
     const viewKey = `${v.cw}x${this.fillCh}@${v.dpr}`;
     let relaid = false;
     if (!this.layout || teamsSig !== this.teamsSig || viewKey !== this.viewKey) {
       this.teamsSig = teamsSig;
       this.viewKey = viewKey;
       const pick = this._chooseScale();
-      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this.prefs.order, style: this.prefs.style, me: true, minHeight: this._heightTiles(pick.scale) });
+      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this._order(), style: this.prefs.style, me: true, bowl: true, minHeight: this._heightTiles(pick.scale) });
       if (!this.layout || next.signature !== this.layout.signature || pick.scale !== this.scale) {
         // Only stretched to another window height: the same office, everyone carries on.
         const stretched = Boolean(this.layout) && pick.scale === this.scale && next.w === this.layout.w && next.baseH === this.layout.baseH && unstretched(next.signature) === unstretched(this.layout.signature);
@@ -784,6 +935,7 @@ export class App {
         if (!this.office) {
           this.office = new Office(this.layout, { now, seed: 7 });
           this.office.reduced = this.reducedMotion;
+          this.office.routines = true; // lunch at noon, afternoon tea at three (routines.js)
         }
         else if (stretched) this.office.extendFloor(this.layout);
         else this.office.setLayout(this.layout);
@@ -808,7 +960,7 @@ export class App {
     const present = new Map([...model.entities].filter(([id, e]) => !e.quiet && !folded.has(id)));
     // Whoever is waiting for the owner lines up at the owner's own office (myoffice.js).
     this.office.setQueue(ownerQueue(model, present));
-    this.office.sync(present, now);
+    this.office.sync(present, now, model.teams);
     this._noteChanges(model, now);
     this._renderChrome();
     this._renderPanel();
@@ -816,12 +968,14 @@ export class App {
     this._renderMirror(model, now);
     $('empty').hidden = model.entities.size > 0 || !snapshot || (snapshot.companions && snapshot.companions.state === 'loading');
     $('empty').textContent = this.t('noData');
+    if (this.reportOpen) this._reportRefresh();
     // A new floor plan resizes the canvas, which blanks it: draw it now, not at the next tick.
     if (relaid || this.blanked) this._paint(now);
   }
 
   _noteChanges(model, now) {
     const waits = []; // started waiting for the owner with this snapshot (one bubble for them all, below)
+    const changed = { wait: 0, done: 0, error: 0 }; // for the one sound of this update (sounds.js)
     for (const e of model.entities.values()) {
       const prev = this.lastStatus.get(e.id);
       const key = e.status + '|' + (e.reply ? e.reply.createdAt : '') + '|' + (e.interactions[0] ? e.interactions[0].ref : '');
@@ -829,10 +983,19 @@ export class App {
         if (e.status === 'done') this._bubble(e, describeEntity(e, { lang: this._l(), now }), 'done', 9000);
         else if (e.status === 'awaiting') waits.push(e);
         else if (e.status === 'error') this._bubble(e, describeEntity(e, { lang: this._l(), now }), 'error', 7000);
+        if (e.kind !== 'worker' && !e.quiet) {
+          if (e.status === 'awaiting') changed.wait++;
+          else if (e.status === 'error') changed.error++;
+          else if (e.status === 'done') changed.done++;
+          this._noteAwayEvent(e, now);
+        }
       }
       this.lastStatus.set(e.id, key);
     }
     this._waitBubble(waits, model, now);
+    // Not what the first snapshots bring in (as the little scenes): only what changes once it is open.
+    const kind = soundOf(changed);
+    if (kind && this.office && !this.office.settling()) this._playSound(kind);
     for (const id of [...this.lastStatus.keys()]) if (!model.entities.has(id)) this.lastStatus.delete(id);
     for (const id of [...this.bubbles.keys()]) if (!model.entities.has(id)) this.bubbles.delete(id);
     // A buddy with an unread reply keeps saying its first line until the owner reads it.
@@ -975,9 +1138,10 @@ export class App {
     if (!this.visible || !this.office) return;
     const now = Date.now();
     this.tick++;
-    if (this.prefs.demo && !this.fixedSnapshot && this.tick % 8 === 0) this._ingest(demoSnapshot(now - this.demoStart, now, this._l()));
+    if (this.prefs.demo && !this.fixedSnapshot && this.tick % 8 === 0) this._ingest(this._demoNow(now));
     else if (this.fixedSnapshot && this.tick % 8 === 0) this._ingest({ ...this.fixedSnapshot, observedAt: now });
     if (this.tick % 16 === 0) this._applyTheme(); // fallback: re-check every 2 s
+    this._petHold(now);
     this.office.tick(now);
     for (const [id, b] of this.bubbles) if (b.until < now) this.bubbles.delete(id);
     if (this.tick % 80 === 40) this._rotateDoneBubble(now);
@@ -986,6 +1150,7 @@ export class App {
       this._updateSummary(now);
       if (this.selectedId === BOARD_ID) this._renderPanel();
     }
+    this._updateCountdown(now);
     this._paint(now);
     if (this.hoverId) this._positionHover();
     if (this.tick % 4 === 0) this._updateOffscreen();
@@ -1007,7 +1172,9 @@ export class App {
       xmas: this._xmasOn(),
       spring: this._springOn(),
       snow: isWinter(new Date()),
-      board: this.boardView,
+      weather: weatherAt(new Date()), // the season and rain outside the north windows (weather.js)
+      ...this._newYearState(now),
+      ...this._newcomerState(now),
       t: this.t,
       lang: this._l(),
       arrange: this.arrange,
@@ -1133,7 +1300,7 @@ export class App {
       setText('arrangeKeys', t('arrangeKeys'));
       setText('arrangeReset', t('arrangeReset'));
       setText('arrangeDone', t('arrangeDone'));
-      $('arrangeReset').disabled = !this.prefs.order.length;
+      $('arrangeReset').disabled = !this._order().length;
     }
     // "Hide quiet projects": off by default; when on, say how many projects it hides.
     const q = $('quietToggle');
@@ -1150,6 +1317,12 @@ export class App {
       if ($('quietNoteText').textContent !== txt) $('quietNoteText').textContent = txt;
       if ($('quietShow').textContent !== t('showQuiet')) $('quietShow').textContent = t('showQuiet');
     }
+    // Sounds: a speaker with waves, or struck out with an x while muted (icon-only in the sidebar).
+    const snd = $('soundToggle');
+    const speaker = `<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 6.1h2.6l3.4-2.85v9.5l-3.4-2.85h-2.6z"/>${this.prefs.muted ? '<path d="M10.75 6.25l3.5 3.5M14.25 6.25l-3.5 3.5"/>' : '<path d="M10.6 5.9c.65.6 1 1.3 1 2.1s-.35 1.5-1 2.1M12.4 4.2c1.2 1.05 1.85 2.35 1.85 3.8s-.65 2.75-1.85 3.8"/>'}</svg>`;
+    setHtml(snd, `${speaker}<span class="chip-label">${this._esc(t('sound'))}</span>`);
+    snd.setAttribute('aria-pressed', String(!this.prefs.muted));
+    snd.setAttribute('aria-label', t('sound'));
     const more = $('moreToggle');
     setHtml(more, `${CHIP_ICONS.more}<span class="chip-label">${this._esc(t('more'))}</span>`);
     more.setAttribute('aria-label', t('more'));
@@ -1183,11 +1356,15 @@ export class App {
       hidden: hidden ?? (this.prefs.hideQuiet && this.model ? this.model.hiddenTeams : 0),
       xmas: this.prefs.xmas,
       spring: this.prefs.spring,
+      newYear: this.prefs.newYear,
       demo: this.prefs.demo,
+      demoTime: this.demoTime || 'now',
       open: this.prefs.style === 'open',
       arranging: this.arrange.on,
-      arranged: this.prefs.order.length > 0,
+      muted: this.prefs.muted,
+      arranged: Boolean(this._orderState().arranged),
       looks: PRESETS.length + Object.keys(this.lookLibrary || {}).length,
+      year: reportYear(new Date()), // the year in review offered today (January: last year's)
     };
   }
 
@@ -1293,7 +1470,7 @@ export class App {
     this._hideTip();
     if (!this.prefs.seen.includes('openPlan')) {
       this.prefs.seen = [...this.prefs.seen, 'openPlan'];
-      this._savePrefs();
+      this._savePrefs('seen');
     }
     this.newsOpen = true;
     this._renderStyleNews();
@@ -1363,18 +1540,23 @@ export class App {
     window.addEventListener('blur', () => this._closeMenu(false));
   }
 
-  /** Open the menu with focus on its first (or last) item. */
-  _openMenu(where) {
+  /**
+   * Open the menu with focus on its first (or last) item; `list` 'time' is demo time's list of moments
+   * in the same place, with focus on the one the clock is set to.
+   */
+  _openMenu(where, list = 'main') {
     if (this.menuOpen) return;
     this._hideTip();
     this._closeStyleNews();
     this.menuOpen = true;
+    this.menuList = list;
     $('moreToggle').setAttribute('aria-expanded', 'true');
     this._renderMenu();
     $('moreMenu').hidden = false;
     this._placeMenu();
     const items = this._menuItems();
-    const first = where === 'last' ? items[items.length - 1] : items[0];
+    const set = items.find((b) => b.getAttribute('role') === 'menuitemradio' && b.getAttribute('aria-checked') === 'true');
+    const first = where === 'last' ? items[items.length - 1] : (set || items[0]);
     if (first) first.focus();
   }
 
@@ -1393,7 +1575,9 @@ export class App {
   _menuHas(id) {
     if (id === 'xmasToggle') return isDecember(new Date());
     if (id === 'springToggle') return isSpringFestival(new Date());
+    if (id === 'newYearToggle') return isNewYearDays(new Date());
     if (id === 'demoToggle') return this.mode !== 'standalone';
+    if (id === 'demoTime') return Boolean(this.prefs.demo);
     return true;
   }
 
@@ -1401,7 +1585,9 @@ export class App {
   _renderMenu() {
     const menu = $('moreMenu');
     const st = this._tipState();
-    const items = MORE_ITEMS.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean);
+    const items = this.menuList === 'time' && this.prefs.demo
+      ? demoTimeItems(DEMO_TIMES, this.demoTime, this.t)
+      : MORE_ITEMS.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean);
     const sig = JSON.stringify(items);
     if (menu.__sig === sig) return;
     const had = document.activeElement && menu.contains(document.activeElement) ? document.activeElement.dataset.item : null;
@@ -1412,12 +1598,12 @@ export class App {
       b.type = 'button';
       b.className = 'menu-item' + (it.id === 'langToggle' ? ' is-lang' : '');
       b.setAttribute('role', it.role);
-      if (it.role === 'menuitemcheckbox') b.setAttribute('aria-checked', String(it.checked));
+      if (it.role === 'menuitemcheckbox' || it.role === 'menuitemradio') b.setAttribute('aria-checked', String(it.checked));
       b.tabIndex = -1;
       b.dataset.item = it.id;
       b.title = it.title;
       // An on/off switch says so with aria-checked; the language is part of the item's name.
-      const state = it.state ? `<span class="menu-state"${it.role === 'menuitemcheckbox' ? ' aria-hidden="true"' : ''}>${this._esc(it.state)}</span>` : '';
+      const state = it.state ? `<span class="menu-state"${it.role === 'menuitemcheckbox' || it.role === 'menuitemradio' ? ' aria-hidden="true"' : ''}>${this._esc(it.state)}</span>` : '';
       b.innerHTML = `${CHIP_ICONS[it.id] || ''}<span class="menu-label">${this._esc(it.label)}</span>${state}`;
       menu.append(b);
     }
@@ -1438,6 +1624,8 @@ export class App {
     const x = Math.max(8, Math.min(vw - 8 - menu.offsetWidth, a.right - menu.offsetWidth));
     menu.style.left = Math.round(x) + 'px';
     menu.style.top = Math.round(a.bottom + 6) + 'px';
+    // A long list (demo time's moments) scrolls instead of running off the bottom of the window.
+    menu.style.maxHeight = Math.max(120, Math.round((window.innerHeight || 600) - a.bottom - 14)) + 'px';
   }
 
   _menuKey(ev) {
@@ -1454,14 +1642,25 @@ export class App {
     items[to].focus();
   }
 
-  /** An item picked: the menu closes (focus back on More) and its switch switches. */
+  /**
+   * An item picked: the menu closes (focus back on More) and its switch switches. Demo time opens its
+   * list of moments in the same place; a moment sets the clock.
+   */
   _menuPick(id) {
+    if (id === 'demoTime') {
+      this._closeMenu(false);
+      this._openMenu('first', 'time');
+      return;
+    }
     this._closeMenu(true);
-    if (id === 'arrangeToggle') this._setArrange(!this.arrange.on);
+    if (id.startsWith('time:')) this._setDemoTime(id.slice(5));
+    else if (id === 'arrangeToggle') this._setArrange(!this.arrange.on);
     else if (id === 'photoShot') this._openPhoto();
+    else if (id === 'yearReport') this._openReport();
     else if (id === 'styleToggle') this._toggleStyle();
     else if (id === 'xmasToggle') this._toggleXmas();
     else if (id === 'springToggle') this._toggleSpring();
+    else if (id === 'newYearToggle') this._toggleNewYear();
     else if (id === 'demoToggle') this._toggleDemo();
     else if (id === 'langToggle') this._setLang(this.lang === 'en' ? 'zh-CN' : 'en');
   }
@@ -1560,11 +1759,12 @@ export class App {
       .map((e) => {
         const n = this.helpers && this.helpers.byParent.get(e.id) ? this.helpers.byParent.get(e.id).length : 0;
         const desc = describeEntity(e, { lang: this._l(), now });
-        return `<li>${this._esc((e.kind === 'companion' ? e.name : e.title || t('untitled')) + ' — ' + this._withHelpers(desc, n, e))}</li>`;
+        const day = dayLine(e, now, t);
+        return `<li>${this._esc((e.kind === 'companion' ? e.name : e.title || t('untitled')) + ' — ' + this._withHelpers(desc, n, e) + (day ? ' ' + day : ''))}</li>`;
       })
       .join('');
     // The whiteboard first: the day so far (clicking it, or reaching it with Tab, shows the details).
-    const board = this.summary ? `<li>${this._esc(t('board_sr') + ' — ' + this._boardSay())}</li>` : '';
+    const board = this.summary ? `<li>${this._esc(t('board_sr') + ' — ' + [this._countdownSay(), this._boardSay()].filter(Boolean).join(' '))}</li>` : '';
     setHtml(el, board + rows);
   }
 
@@ -1609,16 +1809,40 @@ export class App {
     if (this.arrange.on) return; // arrange mode: no cards; the pointer handlers set the cursor
     const hit = this.renderer.hitTest(p.x, p.y, this.office);
     this._setHover(hit ? hit.id : null);
-    // The cat answers a click with a meow (no card: it is not someone at work).
-    const cat = !hit && this.office && this.office.cat && this.renderer.catAt(p.x / this.scale, p.y / this.scale);
-    this.canvas.style.cursor = hit || cat ? 'pointer' : 'default';
+    // The cat can be petted, and an empty bowl filled (no card: neither is someone at work).
+    const cat = !hit && this.office && this.office.cat;
+    const wx = p.x / this.scale;
+    const wy = p.y / this.scale;
+    const pointer = hit || (cat && (this.renderer.catAt(wx, wy) || (cat.bowl && !cat.bowl.full && this.renderer.bowlAt(wx, wy))));
+    this.canvas.style.cursor = pointer ? 'pointer' : 'default';
   }
 
-  /** Over an area name cut short: its full name in a tip (not while dragging). */
+  /**
+   * Over an area name: its full name in a tip when it is cut short, and for a buddy or a project how
+   * long it has been here and how many tasks it has done (history.js; not while dragging).
+   */
   _labelHover(p) {
     const r = this.arrange.drag ? null : this.renderer.labelAt(p.x, p.y);
-    if (r && r.cut) this._showLabelTip(r);
+    const zone = r && this.layout ? this.layout.zones.find((z) => z.key === r.key) : null;
+    const desk = zone ? this._deskLine(zone.team) : '';
+    if (r && (r.cut || desk)) this._showLabelTip(desk ? { ...r, full: `${r.full} · ${desk}` } : r);
     else if (this.labelTipKey) this._hideLabelTip();
+  }
+
+  /**
+   * "来了 23 天，做过 87 个任务": how long a buddy or project has been here and how many tasks it has
+   * done (the team's desk facts, model.js); either half alone when the other is not known, '' when
+   * neither is.
+   */
+  _deskLine(team) {
+    const d = team && team.desk;
+    if (!d) return '';
+    const t = this.t;
+    const days = d.since ? daysIn(d.since, Date.now()) : 0;
+    const parts = [];
+    if (days) parts.push(t(days === 1 ? 'desk_days_one' : 'desk_days', { days }));
+    if (d.n !== null && d.n !== undefined) parts.push(t(d.n === 1 ? 'desk_tasks_one' : 'desk_tasks', { n: d.n }));
+    return parts.join(t('desk_join'));
   }
 
   _setHover(id) {
@@ -1723,6 +1947,12 @@ export class App {
       return box ? { box, anchor: this.renderer.foldAnchor(fold) } : null;
     }
     const a = this.office && this.office.actors.get(id);
+    if (a && a.mode === 'out') {
+      // Out for lunch: their desk, with the sign on it.
+      const box = this.renderer.quietBox(id);
+      const anchor = this.renderer.quietAnchor(id);
+      return box && anchor ? { box, anchor } : null;
+    }
     if (a) {
       const box = this.renderer.personRect(a);
       return box ? { box, anchor: this.renderer.screenPos(a) } : null;
@@ -1756,6 +1986,7 @@ export class App {
     const breakAct = this._breakActivity(e);
     const doing = e.status === 'running' && e.phase ? t(`phase_${e.phase}`) : breakAct ? t('on_break', { what: t('activity_' + breakAct) }) : '';
     const line = describeEntity(e, { lang: this._l(), now, activityLabel: breakAct ? t('activity_' + breakAct) : '' });
+    const day = dayLine(e, now, t); // their 100th day, an anniversary, or new today (newcomers.js)
     const meta = [];
     if (e.delegatedBy) meta.push(t('via', { name: e.delegatedBy }));
     if (e.inBuddyWorkspace && team) meta.push(t('in_workspace', { name: team.title }));
@@ -1763,15 +1994,22 @@ export class App {
     else if (team && e.kind !== 'companion') meta.push(this._teamTitle(team));
     if ((e.status === 'awaiting' || e.status === 'error') && e.lastActivityAt && now - e.lastActivityAt > 60000) meta.push(t('hc_waited', { d: formatDuration(now - e.lastActivityAt, this._l()) }));
     else if (e.status === 'running' && e.startedAt) meta.push(`${t('field_since')} ${formatDuration(now - e.startedAt, this._l())}`);
+    else if (e.lastActivityAt) meta.push(formatAgo(e.lastActivityAt, now, this._l()));
     // The cat lying on their keyboard (cues.js) says why: nobody has waited longer.
     const visit = this.office && this.office.cat && this.office.cat.visit;
     if (visit && visit.id === e.id && visit.phase === 'on') meta.push(t('cat_longest'));
-    else if (e.lastActivityAt) meta.push(formatAgo(e.lastActivityAt, now, this._l()));
+    // At work, but nothing new for a long time (cues.js): perhaps stuck.
+    if (looksStuck(e, now)) meta.push(t('hc_quiet', { d: formatDuration(quietMs(e, now), this._l()) }));
+    if (atLunch(this.office, e.id)) meta.push(t('lunch_out'));
+    // A buddy: how long here and how many tasks done (a project's is on its name and in the panel).
+    const desk = e.kind === 'companion' ? this._deskLine(team) : '';
     return (
       `<div class="hc-head"><span class="hc-name">${esc(name)}</span><span class="hc-kind">${esc(t('kind_' + e.kind))}</span></div>` +
       `<div class="hc-pill"><span class="pill ${pill}">${esc(t(statusKey))}${doing ? ' · ' + esc(doing) : ''}</span></div>` +
       `<div class="hc-line">${esc(line)}</div>` +
-      (meta.length ? `<div class="hc-meta">${esc(meta.join(' · '))}</div>` : '')
+      (day ? `<div class="hc-line">${esc(day)}</div>` : '') +
+      (meta.length ? `<div class="hc-meta">${esc(meta.join(' · '))}</div>` : '') +
+      (desk ? `<div class="hc-meta hc-desk">${esc(desk)}</div>` : '')
     );
   }
 
@@ -1822,11 +2060,24 @@ export class App {
     if (this.arrange.on) return; // picking and dragging blocks is handled by the pointer events
     const p = this._eventPos(ev);
     const hit = this.renderer.hitTest(p.x, p.y, this.office);
-    if (!hit && this.office && this.office.cat && this.renderer.catAt(p.x / this.scale, p.y / this.scale)) {
-      // Decorative: a meow, nothing selected and nothing announced.
-      this.office.catMeow(Date.now());
-      this._paintSoon();
-      return;
+    const skip = this.petClickSkip;
+    this.petClickSkip = false;
+    if (!hit && this.office && this.office.cat) {
+      // Decorative: nothing selected and nothing announced. The cat is petted (on the press, so a
+      // click that ends one pets it only once), or meows while a long wait has it; an empty bowl
+      // is filled.
+      const now = Date.now();
+      const wx = p.x / this.scale;
+      const wy = p.y / this.scale;
+      if (this.renderer.catAt(wx, wy)) {
+        if (!skip && !this._petCat(now)) this.office.catMeow(now);
+        this._paintSoon();
+        return;
+      }
+      if (this.renderer.bowlAt(wx, wy)) {
+        if (this.office.feedCat(now)) this._paintSoon();
+        return;
+      }
     }
     if (!hit) {
       this._select(null);
@@ -1848,6 +2099,87 @@ export class App {
     const label = act ? this.t('activity_' + act) : '';
     if (!e.quiet) this._bubble(e, describeEntity(e, { lang: this._l(), now: Date.now(), activityLabel: label }), 'say', 6000);
     this._select(hit.id);
+  }
+
+  // ── Petting the cat ─────────────────────────────────────────────────────────────────────
+  // Owner, 2026-12-11: 「猫没在催人的时候点它，它会翻肚皮、冒小红心；按住不放就是一直撸，它眯着眼打呼噜……白板上多
+  // 一行「今天撸猫 N 次」，明细里也有。过了午夜清零，重开办公室不丢」. behavior.js petCat moves it, render.js draws it.
+
+  /**
+   * A press on the cat: petted at once (it rolls over), one more pet today; held, _frame goes on
+   * petting it until the press ends or leaves the cat. Not while a long wait has it, nor through
+   * someone standing in front of it (the click picks them, _onClick).
+   */
+  _petDown(ev) {
+    if (ev.button !== 0 || !this.office || !this.office.cat || !this.office.catPettable()) return;
+    const p = this._eventPos(ev);
+    if (this.renderer.hitTest(p.x, p.y, this.office) || !this.renderer.catAt(p.x / this.scale, p.y / this.scale)) return;
+    const now = Date.now();
+    if (!this._petCat(now)) return;
+    this.petClickSkip = true;
+    this.petPress = { id: ev.pointerId, t0: now };
+    try {
+      this.canvas.setPointerCapture(ev.pointerId);
+    } catch (_) { /* not capturable: the petting stops when the pointer leaves the canvas */ }
+  }
+
+  /** A press held on the cat: from PET_HOLD_AFTER_MS on, petted for as long as it lasts (it purrs). */
+  _petHold(now) {
+    const press = this.petPress;
+    if (press && now - press.t0 >= PET_HOLD_AFTER_MS && !this.office.petCat(now, true)) this.petPress = null;
+  }
+
+  /** Pet the cat once (a click, or the start of a press): false while a long wait has it. */
+  _petCat(now = Date.now()) {
+    if (!this.office || !this.office.petCat(now)) return false;
+    this._notePet(now);
+    this._paintSoon();
+    return true;
+  }
+
+  /** One more pet today: on the board at once, saved a moment later (several pets in one write). */
+  _notePet(now = Date.now()) {
+    if (this._petsDemo()) {
+      // The demo office (demo data, the preview): counted in page memory only. Its clock may be set
+      // to another day (a demo time), which must not leave pets on that day in what is stored.
+      this.demoPets = addPets(this.demoPets, 1, now);
+    } else {
+      this.pets = addPets(this.pets, 1, now);
+      this.petsPending += 1;
+      clearTimeout(this.petsTimer);
+      this.petsTimer = setTimeout(() => this._savePets(), PETS_SAVE_MS);
+    }
+    this._updateSummary(now);
+    if (this.selectedId === BOARD_ID) this._renderPanel();
+  }
+
+  /** Whether the office shows demo data (always in the preview): its pets are not the real ones. */
+  _petsDemo() {
+    return this.mode === 'standalone' || Boolean(this.prefs && this.prefs.demo);
+  }
+
+  /**
+   * Add this page's pets to the stored count: read and written under the lock the plugin's pages
+   * share, so pets from another open office add up instead of overwriting each other. What could
+   * not be written waits for the next pet.
+   */
+  async _savePets() {
+    const add = this.petsPending;
+    if (!add) return;
+    this.petsPending = 0;
+    // The real clock: these are live pets, and a demo time picked within the save delay must not
+    // file them under the demo's day (democlock.js).
+    const now = realNow();
+    if (!this.kvFetch) return;
+    try {
+      const next = await updateKv((cur) => ({ pets: addPets(cur.pets, add, now) }), { fetchFn: this.kvFetch, locks: this.kvLocks });
+      if (next && next.pets) {
+        this.pets = addPets(next.pets, this.petsPending, realNow()); // with any pets since
+        this._updateSummary();
+      }
+    } catch (_) {
+      this.petsPending += add;
+    }
   }
 
   /** Tab order: desk by desk (top to bottom, left to right), stable while people walk. */
@@ -1956,7 +2288,9 @@ export class App {
   }
 
   _onPointerDown(ev) {
-    if (!this.arrange.on || ev.button !== 0 || !this.layout) return;
+    this.petClickSkip = false;
+    if (!this.arrange.on) return this._petDown(ev);
+    if (ev.button !== 0 || !this.layout) return;
     const p = this._eventPos(ev);
     const key = this.renderer.blockAt(p.x, p.y);
     this.arrange.sel = key;
@@ -1975,6 +2309,12 @@ export class App {
   }
 
   _onPointerMove(ev) {
+    const press = this.petPress;
+    if (press && press.id === ev.pointerId) {
+      // Stroking it is fine; off the cat, the petting stops.
+      const p = this._eventPos(ev);
+      if (!this.renderer.catAt(p.x / this.scale, p.y / this.scale, 10)) this.petPress = null;
+    }
     if (!this.arrange.on || !this.layout) return;
     const p = this._eventPos(ev);
     const d = this.arrange.drag;
@@ -2014,13 +2354,14 @@ export class App {
     if (!this.trialRows || this.trialRows.sig !== this.layout.signature) this.trialRows = { sig: this.layout.signature, map: new Map() };
     const cache = this.trialRows.map;
     if (!cache.has(sig)) {
-      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style, me: true, minHeight: this._heightTiles(this.scale) });
+      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style, me: true, bowl: true, minHeight: this._heightTiles(this.scale) });
       cache.set(sig, rowOutcome(L.zones, key, target));
     }
     return cache.get(sig);
   }
 
   _onPointerUp(ev) {
+    if (this.petPress && this.petPress.id === ev.pointerId) this.petPress = null;
     const d = this.arrange.drag;
     if (!this.arrange.on || !d || d.id !== ev.pointerId) return;
     this.arrange.drag = null;
@@ -2035,6 +2376,7 @@ export class App {
   }
 
   _onPointerCancel(ev) {
+    if (this.petPress && this.petPress.id === ev.pointerId) this.petPress = null;
     const d = this.arrange.drag;
     if (!d || d.id !== ev.pointerId) return;
     this.arrange.drag = null;
@@ -2073,10 +2415,55 @@ export class App {
     this.edgeDir = 0;
   }
 
+  /**
+   * The order of the blocks (arrange.js): with live data the saved one in the preferences, with demo
+   * data one kept in this page only. Both say whether the owner arranged it by hand.
+   */
+  _orderState() {
+    return this.prefs.demo ? this.demoOrder : this.prefs;
+  }
+
+  _order() {
+    return this._orderState().order || [];
+  }
+
+  /** A new order (and whether it is the owner's own), saved with live data. */
+  _setOrder(list, arranged) {
+    const st = this._orderState();
+    st.order = list;
+    if (arranged !== undefined) st.arranged = arranged;
+    if (!this.prefs.demo) this._savePrefs('order', 'arranged');
+  }
+
+  /**
+   * Blocks keep their places once on the floor: one never seen before joins at the end of its tier,
+   * nothing already placed moves (arrange.js keepOrder; owner, 2026-12-11: 「加进来的对话应该排到右边
+   * 或者下面开始排，而不是挤占其他项目。其他项目固定后或者手动调整布局后顺序不能变了」). Saved only
+   * when something new came, and then only the order, merged with what is stored inside the shared
+   * lock: another open office page may have kept or arranged it meanwhile (this page takes that on),
+   * and the switches are not this page's to write when the owner did not touch them. Demo data's
+   * order stays in the page; nothing is written when what is saved could not be read.
+   */
+  _keepOrder(teams) {
+    const present = (teams || []).map((t) => blockKey(t)).filter(Boolean);
+    const st = this._orderState();
+    const cur = st.order || [];
+    const next = keepOrder(cur, present);
+    if (next === cur) return null;
+    st.order = next;
+    if (this.prefs.demo || !this.kvFetch || !this.prefsRead) return null;
+    return updateKv((stored) => {
+      const was = validateOrder(stored.order);
+      const merged = keepOrder(was, present);
+      // Taken on only when nothing changed it meanwhile (a drag in this page wins).
+      if (!this.prefs.demo && this.prefs.order === next) this.prefs.order = merged;
+      return merged === was ? null : { order: merged };
+    }, { fetchFn: this.kvFetch, locks: this.kvLocks }).catch(() => { /* kept in the page; saved with the next change */ });
+  }
+
   /** Save a new order of the blocks on the floor (blocks away for now keep their place). */
   _applyOrder(next, key) {
-    this.prefs.order = rememberOrder(next, this.prefs.order);
-    this._savePrefs();
+    this._setOrder(rememberOrder(next, this._order()), true);
     if (this.snapshot) this._ingest(this.snapshot);
     if (key && this.layout.order.includes(key)) {
       this.arrange.sel = key;
@@ -2086,10 +2473,10 @@ export class App {
     this._renderChrome();
   }
 
+  /** Back to the automatic order: laid out afresh (busy projects first), then kept from there. */
   _resetOrder() {
-    if (!this.prefs.order.length) return;
-    this.prefs.order = [];
-    this._savePrefs();
+    if (!this._order().length) return;
+    this._setOrder([], false);
     if (this.snapshot) this._ingest(this.snapshot);
     this._say(this.t('arrangeResetDone'));
     this._renderChrome();
@@ -2202,11 +2589,15 @@ export class App {
     const stHtml = `<span class="pill ${pillClass(e)}">${this._esc(t(statusKey) + doing)}</span>`;
     setHtml($('spStatus'), stHtml);
     const label = breakAct ? t('activity_' + breakAct) : '';
-    setText('spSay', describeEntity(e, { lang: this._l(), now, activityLabel: label }));
+    const day = dayLine(e, now, t); // their 100th day, an anniversary, or new today (newcomers.js)
+    setText('spSay', describeEntity(e, { lang: this._l(), now, activityLabel: label }) + (day ? ' ' + day : ''));
+    $('spNote').hidden = true; // the board's line only
     const rows = [];
     if (e.status === 'running' && e.summary) rows.push([t('field_doing'), this._esc(e.summary)]);
     if (e.status === 'running' && e.phase && e.phaseInferred) rows.push([t('field_doing'), this._esc(t('phase_' + e.phase) + ' ' + t('inferred'))]);
     if (e.status === 'running' && e.startedAt) rows.push([t('field_since'), this._esc(formatDuration(now - e.startedAt, this._l()))]);
+    if (looksStuck(e, now)) rows.push([t('field_stuck'), this._esc(t('quiet_for', { d: formatDuration(quietMs(e, now), this._l()) }))]);
+    if (atLunch(this.office, e.id)) rows.push([t('field_where'), this._esc(t('lunch_out'))]);
     if ((e.status === 'awaiting' || e.status === 'error') && e.lastActivityAt) rows.push([t('field_waiting'), this._esc(formatDuration(now - e.lastActivityAt, this._l()))]);
     if (e.status === 'error' && (e.errorText || e.usageLimit)) rows.push([t('field_error'), `<span class="sp-error-text">${this._esc(e.usageLimit ? t('usage_limit') : truncateText(e.errorText, 160))}</span>`]);
     if (e.lastActivityAt) rows.push([t('field_last'), this._esc(formatAgo(e.lastActivityAt, now, this._l()))]);
@@ -2236,6 +2627,9 @@ export class App {
       rows.push([t('field_chats'), '<ul>' + chats.map((c) => `<li>${this._esc(truncateText(c.title || t('untitled'), 24))} · ${this._esc(t('status_' + c.status))}</li>`).join('') + (more > 0 ? `<li>${this._esc(t('more_n', { n: more }))}</li>` : '') + '</ul>']);
     }
     if (e.device && (!e.device.isSelf || e.status === 'offline')) rows.push([t('field_device'), this._esc(e.device.name + (e.device.online ? '' : ` · ${t('status_offline')}`))]);
+    // A buddy's time here and tasks done; on a project task, its project's (history.js).
+    const desk = team && (e.kind === 'companion' || team.kind === 'project') ? this._deskLine(team) : '';
+    if (desk) rows.push([t(e.kind === 'companion' ? 'field_tenure' : 'field_projectTenure'), this._esc(desk)]);
     if (e.agentKind) rows.push([t('field_engine'), this._esc(e.agentKind === 'cc' ? 'Claude Code' : e.agentKind === 'codex' ? 'Codex' : e.agentKind)]);
     const html = rows.map(([k, v]) => `<dt>${this._esc(k)}</dt><dd>${v}</dd>`).join('');
     setHtml($('spFields'), html);
@@ -2275,6 +2669,140 @@ export class App {
     if (y < 24 || y > sc.clientHeight - h - 24) this._scrollTo(p);
   }
 
+  // ── While you were away (owner, 2026-12-11; away.js) ──────────────────────────────────────
+  // 「离开办公室超过 15 分钟再回来……角上弹一张小卡片……点哪一行就跳到对应的人……什么都没发生就不弹。
+  // 卡片会自己收起，也能手动关。回来时，门口排队的人朝你挥挥手」. With demo data, 20 s away is enough.
+
+  _bindAway() {
+    const input = () => {
+      // The first touch after a pause checks at once (a return); moves in between only keep the time.
+      const now = Date.now();
+      const was = this.lastInputAt;
+      this.lastInputAt = now;
+      if (now - was > 1000) this._checkPresence(now);
+    };
+    for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, input, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => this._checkPresence());
+    window.addEventListener('focus', () => this._checkPresence());
+    setInterval(() => this._checkPresence(), 1000);
+    $('awayClose').addEventListener('click', () => this._hideAway(true));
+    $('awayRows').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-away]');
+      if (b) this._awayJump(b.getAttribute('data-away'));
+    });
+    $('away').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        ev.stopPropagation();
+        this._hideAway(true);
+      }
+    });
+  }
+
+  /** What the page saw finish or fail (counted on the card if it happened while the owner was away). */
+  _noteAwayEvent(e, now) {
+    if (e.status !== 'done' && e.status !== 'error') return;
+    this.awayEvents.push({ id: e.id, name: (e.kind === 'companion' ? e.name : e.title) || '', kind: e.status, at: now });
+    const old = now - 24 * 3600 * 1000;
+    while (this.awayEvents.length > 400 || (this.awayEvents.length && this.awayEvents[0].at < old)) this.awayEvents.shift();
+  }
+
+  _awayThreshold() {
+    return this.prefs.demo || this.mode === 'standalone' ? AWAY_DEMO_MS : AWAY_MS;
+  }
+
+  /** Is the owner looking (away.js present)? Back after long enough: the line waves, and the card. */
+  _checkPresence(now = Date.now()) {
+    if (!this.model) return;
+    const here = present({ visible: document.visibilityState !== 'hidden', focused: document.hasFocus(), lastInputAt: this.lastInputAt, now });
+    const before = this.seenStatuses;
+    const back = this.presence.check(here, now, this._awayThreshold());
+    if (!here) return;
+    if (back) this._cameBack(back, before, now);
+    this.seenStatuses = new Map([...this.model.entities.values()].map((e) => [e.id, e.status]));
+  }
+
+  _cameBack(back, before, now) {
+    if (this.office) this.office.greet(now);
+    // A fresh snapshot is on its way (the page said hello as it came back; the demo moves on with
+    // the next frame): the card is made from it.
+    clearTimeout(this.awayTimer);
+    this.awayTimer = setTimeout(() => this._showAway(back, before), 1200);
+  }
+
+  _showAway(back, before) {
+    if (!this.model) return;
+    const sum = awaySummary({ since: back.since, until: Date.now(), before, events: this.awayEvents, model: this.model });
+    if (!sum.any) return;
+    const card = awayCard(sum, this.t, this._l());
+    this.awayRows = card.rows;
+    this.awayNext = {};
+    $('awayTitle').textContent = card.title;
+    $('awayClose').setAttribute('aria-label', this.t('away_close'));
+    $('away').setAttribute('aria-label', this.t('away_label'));
+    const ico = { done: 'done', errors: 'error', waiting: 'wait' };
+    setHtml($('awayRows'), card.rows.map((r) => `<button type="button" class="away-row" data-away="${r.key}"><span class="sico sico-${ico[r.key]}" aria-hidden="true"></span><span>${this._esc(r.text)}</span></button>`).join(''));
+    $('away').hidden = false;
+    this._say(this.t('said_away', { rows: card.rows.map((r) => r.text).join(this._l() === 'en' ? '; ' : '；') }));
+    clearTimeout(this.awayFold);
+    const fold = () => {
+      const box = $('away');
+      // Not while the pointer or the keyboard is on it: look again a little later.
+      if (box.matches(':hover') || box.contains(document.activeElement)) this.awayFold = setTimeout(fold, 3000);
+      else this._hideAway(false);
+    };
+    this.awayFold = setTimeout(fold, AWAY_CARD_MS);
+  }
+
+  _hideAway(byHand) {
+    const box = $('away');
+    clearTimeout(this.awayFold);
+    if (box.hidden) return;
+    const hadFocus = box.contains(document.activeElement);
+    box.hidden = true;
+    if (byHand || hadFocus) this.canvas.focus();
+  }
+
+  /** A row of the card: to the first of them, and on each click to the next. */
+  _awayJump(key) {
+    const row = this.awayRows.find((r) => r.key === key);
+    const ids = row && this.model ? row.ids.filter((id) => this.model.entities.has(id)) : [];
+    if (!ids.length) return;
+    const i = (this.awayNext[key] || 0) % ids.length;
+    this.awayNext[key] = i + 1;
+    this._select(ids[i], true);
+  }
+
+  // ── Sounds (owner, 2026-12-11: 「提示音（需要加个静音开关）」; sounds.js) ─────────────────────
+  // A ding when someone starts waiting for you, a ding-dong when work is done, a dong on an error:
+  // one sound for an update, whatever else changed with it. The page asks the logic page first,
+  // which reads the mute switch and lets one page play (the full page and the title-bar view may both
+  // be open); a page out of sight asks a little later, so one in sight plays when there is one.
+
+  /** The speaker in the top bar: mute, or sounds back on (kept with the switches in /kv). */
+  _toggleSound() {
+    this.prefs.muted = !this.prefs.muted;
+    this._savePrefs('muted');
+    this._renderChrome();
+    this._say(this.t(this.prefs.muted ? 'said_muted' : 'said_unmuted'));
+    // Back on: a soft ding to say so (the click lets the browser play it).
+    if (!this.prefs.muted) this.sounds.play('wait');
+  }
+
+  _playSound(kind) {
+    if (this.prefs.muted) return;
+    if (!this.bridge) {
+      if (this.soundGate.allow(kind, Date.now())) this.sounds.play(kind);
+      return;
+    }
+    const ask = async () => {
+      if (this.prefs.muted) return;
+      const r = await this.bridge.request('sound', { name: kind }, 5000);
+      if (r && r.ok && r.play && !this.prefs.muted) this.sounds.play(kind);
+    };
+    if (this.visible) ask();
+    else setTimeout(ask, HIDDEN_CLAIM_DELAY_MS);
+  }
+
   // ── Answering a buddy from the side panel (owner, 2026-12-10) ─────────────────────────────
   // 「在办公室里直接答复伙伴……点他以后，侧栏里直接列出他的问题和选项，点一下就能答复。等你确认的工具
   // 可以直接拒绝；点允许会弹出 Cindy 自己的确认框」. A buddy's card, or that of a task a buddy sent out,
@@ -2312,6 +2840,9 @@ export class App {
     const box = $('spAsks');
     const list = $('spAskList');
     this.askItems = asks.items;
+    // Whose card it is, and whether the requests are only known to be their buddy's: who the owner
+    // walks over to after answering (_visitFor).
+    this.askCard = { id: this.selectedId, loose: Boolean(asks.loose) };
     if (!asks.items.length) {
       box.hidden = true;
       setHtml(list, '');
@@ -2434,6 +2965,7 @@ export class App {
   async _sendAnswer(r, answer) {
     const st = this._askState(r.ref);
     if (st.state === 'busy' || st.state === 'done') return;
+    const card = this.askCard; // the card it was answered on (a new snapshot may redraw it meanwhile)
     st.state = 'busy';
     st.decision = answer.kind === 'permission' ? answer.decision : null;
     st.code = null;
@@ -2450,6 +2982,9 @@ export class App {
     if (res && res.ok && res.answered !== false) {
       st.state = 'done';
       st.demo = Boolean(res.demo);
+      // In the demo the answer is only kept here: the one answered goes back to work as with Cindy.
+      if (st.demo) this.demoAnswered.set(r.ref, { title: r.title || '' });
+      this._visitFor(r, card);
     } else if (res && res.ok) {
       st.state = 'cancelled';
     } else {
@@ -2459,6 +2994,18 @@ export class App {
     // The request may have left the office meanwhile (answered): then there is no card to update.
     if (this.asks.get(r.ref) === st) this._renderPanel();
     this._say(this._askStatusText(st));
+  }
+
+  /**
+   * The owner walks over to the one answered (owner, 2026-12-11: 「你自己走过去」; behavior.js
+   * ownerVisit): the task the request came from when the card says so, the task whose card it is,
+   * else the buddy. Only after an answer went through (in the demo too); a failed one is not walked.
+   */
+  _visitFor(r, card) {
+    if (!this.office || !r) return;
+    const buddy = `companion:${r.companionId}`;
+    const id = r.from && r.from.id ? r.from.id : card && card.id && !card.loose ? card.id : buddy;
+    this.office.ownerVisit(this.office.actors.has(id) ? id : buddy, Date.now());
   }
 
   /** Open the conversation or task a request is in, in Cindy. */
@@ -2477,6 +3024,109 @@ export class App {
     }
   }
 
+  // ── New Year's Eve and Day (跨年) ──────────────────────────────────────────────────────────
+  // Owner, 2026-12-11: 「跨年夜倒计时和烟花」 (newyear.js says when): on the 31st the whiteboard counts down
+  // and the last ten seconds are read out big in the middle of the office; party hats from 6 pm on the
+  // 31st to the end of the 1st; fireworks outside at midnight and on the evening of the 1st; on the 1st
+  // the new year on a banner over the front door. All only while the 跨年装饰 switch is on.
+
+  /** What the renderer is told about the New Year now: the board (counting down on the 31st), hats, fireworks, the banner. */
+  /**
+   * New colleagues and anniversaries (newcomers.js) as the office shows them now: the words on the
+   * welcome banner at the door (a buddy made in the last day), whose desks have a newcomer's box on
+   * them, and whose day it is (a cake on the desk, a birthday hat). Worked out once a minute, and
+   * again with each snapshot.
+   */
+  _newcomerState(now) {
+    const m = this.model;
+    const key = Math.floor(now / 60000);
+    const lang = this._l();
+    const c = this.newcomers;
+    if (c && c.model === m && c.key === key && c.lang === lang) return c.state;
+    const state = { welcome: '', boxes: new Set(), birthdays: new Set() };
+    if (m) {
+      const names = welcomeNames(m.entities.values(), now).map((n) => truncateText(n || '?', 8));
+      if (names.length) state.welcome = this.t(names.length > 1 ? 'welcome_two' : 'welcome_one', { name: names[0], name2: names[1] });
+      for (const e of m.entities.values()) {
+        if (hasBox(e, now)) state.boxes.add(e.id);
+        if (e.kind === 'companion' && anniversaryOf(e.since, now)) state.birthdays.add(e.id);
+      }
+    }
+    this.newcomers = { model: m, key, lang, state };
+    return state;
+  }
+
+  _newYearState(now) {
+    const d = new Date(now);
+    if (!this._newYearOn(d)) return { board: this.boardView, party: false, fireworks: 0, banner: 0 };
+    return { board: this._countdownBoard(d), party: partyTime(d), fireworks: fireworksLevel(d), banner: isNewYearsDay(d) ? newYearOf(d) : 0 };
+  }
+
+  /**
+   * How long is left to the new year, in words: before the 31st days and hours ("6 天 5 小时"; owner,
+   * 2026-12-11: 「还剩一天以上时写天和小时」), on the 31st hours and minutes ("5 小时 12 分"), in its last hour
+   * minutes, in its last minute seconds ("45 秒"); '' when not counting down.
+   */
+  _countdownText(d) {
+    const ms = this._newYearOn(d) ? msToNewYear(d) : null;
+    if (ms == null) return '';
+    const t = this.t;
+    if (!isNewYearsEve(d)) {
+      const days = Math.floor(ms / 86400000);
+      const h = Math.floor((ms % 86400000) / 3600000);
+      const one = days === 1 ? '_one' : '';
+      return h ? t('ny_left_dh' + one, { d: days, h }) : t('ny_left_d' + one, { d: days });
+    }
+    if (ms >= 3600000) return t('ny_left_hm', { h: Math.floor(ms / 3600000), m: Math.floor((ms % 3600000) / 60000) });
+    if (ms >= 60000) return t('ny_left_m', { m: Math.floor(ms / 60000) });
+    return t('ny_left_s', { s: Math.max(1, Math.ceil(ms / 1000)) });
+  }
+
+  /** From 25 to 31 December the board counts down (render.js drawCountdownBoard), today's done and errors at its foot. */
+  _countdownBoard(d) {
+    const b = this.boardView;
+    const left = this._countdownText(d);
+    if (!b || !left) return b;
+    const key = `${left}|${b.counts.map((c) => c.value).join(',')}|${this.lang}`;
+    if (!this.countdownView || this.countdownView.key !== key || this.countdownView.from !== b) {
+      const t = this.t;
+      const countdown = { title: t('ny_board_title', { year: newYearOf(d) }), big: left, foot: t('ny_board_foot', { done: b.counts[0].value, errors: b.counts[1].value }) };
+      // Perhaps stuck and the cat petted today (§30) stay on the board that day too, a line of their own.
+      if (b.counts[2] && b.counts[3]) countdown.foot2 = t('ny_board_foot2', { stuck: b.counts[2].value, pets: b.counts[3].value });
+      this.countdownView = { key, from: b, view: { ...b, countdown } };
+    }
+    return this.countdownView.view;
+  }
+
+  /** The countdown in one sentence for the hover card and screen readers ("离 2027 年还有 5 小时 12 分。"); '' otherwise. */
+  _countdownSay(d = new Date()) {
+    const left = this._countdownText(d);
+    return left ? this.t('ny_say', { year: newYearOf(d), left }) : '';
+  }
+
+  /**
+   * The last ten seconds of the year in big digits in the middle of what the office shows (an overlay
+   * the pointer goes through, gone again at midnight), then the new year for its first four seconds;
+   * redrawn only when the number changes.
+   */
+  _updateCountdown(now) {
+    const el = $('nyCount');
+    if (!el) return;
+    const d = new Date(now);
+    const on = this._newYearOn(d);
+    const n = on ? countdownSecond(d) || yearFlash(d) : 0;
+    if (n === this.countdownShown) return;
+    this.countdownShown = n;
+    el.hidden = !n;
+    el.classList.toggle('is-year', n > 999);
+    if (!n) return;
+    const buf = paintDigits(String(n), { scale: 3, shadow: '#7a4a12' });
+    const c = $('nyCountDigits');
+    c.width = buf.w;
+    c.height = buf.h;
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf.data), buf.w, buf.h), 0, 0);
+  }
+
   // ── The day's summary whiteboard (今日小结) ────────────────────────────────────────────────────
   // Owner, 2026-12-10: 「今日小结白板：在休息区立一块白板，写着今天做完几个、出错几次、谁最忙、谁等你最久，点白板能
   // 看明细。数字都来自办公室本来就读得到的任务状态。」 summary.js works it out from the model; the board in the
@@ -2486,7 +3136,13 @@ export class App {
   /** Today's summary again: on every snapshot, and every 10 s (midnight, and waits going on). */
   _updateSummary(now = Date.now()) {
     this.summary = this.model ? daySummary(this.model, now) : null;
+    if (this.summary) this.summary.pets = this._petsToday(now); // the cat petted today (not in the model)
     this.boardView = this._boardView();
+  }
+
+  /** How many times the cat was petted today (the stored count with what is not saved yet). */
+  _petsToday(now = Date.now()) {
+    return petsToday(this._petsDemo() ? this.demoPets : this.pets, now);
   }
 
   _nameOf(e) {
@@ -2505,6 +3161,8 @@ export class App {
       counts: [
         { label: t('board_done'), value: String(s.done.length), tone: s.done.length ? 'done' : null },
         { label: t('board_errors'), value: String(s.errors.length), tone: s.errors.length ? 'error' : null },
+        { label: t('board_stuck'), value: String(s.stuck.length), tone: s.stuck.length ? 'stuck' : null },
+        { label: t('board_pets'), value: String(s.pets || 0), tone: s.pets ? 'pets' : null },
       ],
       lines: [
         { label: t('board_busiest'), value: busy ? busy.name : t('board_nobody') },
@@ -2522,6 +3180,8 @@ export class App {
     const parts = [t(s.errors.length === 1 ? 'board_say_one' : 'board_say', { done: s.done.length, errors: s.errors.length })];
     if (s.busiest[0]) parts.push(t('board_say_busy', { name: s.busiest[0].name, n: s.busiest[0].n }));
     if (s.waiting[0]) parts.push(t('board_say_wait', { name: this._nameOf(s.waiting[0].e), d: formatDuration(s.waiting[0].ms, this._l()) }));
+    if (s.stuck.length) parts.push(t('board_say_stuck', { n: s.stuck.length }));
+    if (s.pets) parts.push(t('board_say_pets', { n: s.pets }));
     return parts.join(zh ? '；' : '; ') + (zh ? '。' : '.');
   }
 
@@ -2537,7 +3197,7 @@ export class App {
     const esc = (v) => this._esc(v);
     return (
       `<div class="hc-head"><span class="hc-name">${esc(t('board_title'))}</span><span class="hc-kind">${esc(t('board_kind'))}</span></div>` +
-      `<div class="hc-line">${esc(this._boardSay())}</div>` +
+      `<div class="hc-line">${esc([this._countdownSay(), this._boardSay()].filter(Boolean).join(' '))}</div>` +
       `<div class="hc-meta">${esc(t('board_hint'))}</div>`
     );
   }
@@ -2563,6 +3223,10 @@ export class App {
     setText('spSub', t('board_sub', { date: this._dayLabel(s.now) }));
     setHtml($('spStatus'), `<span class="pill${s.done.length ? ' done' : ''}">${esc(t('board_done'))} ${s.done.length}</span> <span class="pill${s.errors.length ? ' error' : ''}">${esc(t('board_errors'))} ${s.errors.length}</span>`);
     setText('spSay', this._boardSay());
+    // While the board counts down, a small line says when the fireworks show is (newyear.js).
+    const noteKey = fireworksNoteKey(new Date(), this.prefs.newYear, this.prefs.style);
+    setText('spNote', noteKey ? t(noteKey) : '');
+    $('spNote').hidden = !noteKey;
     const teamName = (e) => {
       const team = e.kind === 'companion' ? null : this.model.teams.find((x) => x.id === e.teamId);
       return team ? this._teamTitle(team) : '';
@@ -2583,7 +3247,9 @@ export class App {
       return this.model.entities.has(r.teamId) ? pick(this.model.entities.get(r.teamId), what) : `${esc(truncateText(r.name, 28))} · ${what}`;
     }, 'board_none_busy', false)]); // the first three: a ranking, not a list to go through
     rows.push([t('board_f_waiting'), list(s.waiting, 5, (w) => pick(w.e, esc(t('board_waited', { d: formatDuration(w.ms, l) }))), 'board_none_waiting')]);
-    rows.push([t('board_f_how'), `<span class="sp-how">${esc(t('board_how'))}</span>`]);
+    rows.push([t('board_f_stuck', { n: s.stuck.length }), list(s.stuck, 5, (w) => pick(w.e, esc(t('board_quiet', { d: formatDuration(w.ms, l) }))), 'board_none_stuck')]);
+    rows.push([t('board_f_pets'), esc(t('board_pets_n', { n: s.pets || 0 }))]);
+    rows.push([t('board_f_how'), `<span class="sp-how">${esc(t('board_how') + (l === 'zh' ? '' : ' ') + t('board_how_more'))}</span>`]);
     setHtml($('spFields'), rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join(''));
     $('spOpen').hidden = true;
     $('spLook').hidden = true;
@@ -2592,7 +3258,7 @@ export class App {
     this.renderer.drawBoardPortrait($('spPortrait'));
     // Said again when a number or a name changes, not as the waits go on.
     const live = $('srLive');
-    const key = ['board', s.done.length, s.errors.length, s.busiest[0] ? s.busiest[0].name : '', s.waiting[0] ? s.waiting[0].e.id : ''].join('|');
+    const key = ['board', s.done.length, s.errors.length, s.busiest[0] ? s.busiest[0].name : '', s.waiting[0] ? s.waiting[0].e.id : '', s.stuck.length, s.pets || 0].join('|');
     if (live && live.__key !== key) {
       live.__key = key;
       live.textContent = `${t('board_title')}${l === 'zh' ? '：' : ': '}${this._boardSay()}`;
@@ -4048,10 +4714,11 @@ export class App {
     $('photoDone').addEventListener('click', () => this._closePhoto());
     $('photoAgain').addEventListener('click', () => this._takePhoto());
     $('photoSave').addEventListener('click', () => this._savePhoto());
+    $('photoNamesToggle').addEventListener('change', (ev) => this._setPhotoNames(ev.target.checked));
     // The kept picture did not load from the media library: the one taken stays on show.
     $('photoImg').addEventListener('error', () => {
       const P = this.photoUi;
-      if (!P || !P.saved || P.mediaBroken) return;
+      if (!P || !P.kept || P.mediaBroken) return;
       P.mediaBroken = true;
       this._renderPhoto();
     });
@@ -4073,7 +4740,7 @@ export class App {
   }
 
   _openPhoto() {
-    if (this.photoOpen || this.galleryOpen || this.lookOpen || !this.layout || !this.office) return;
+    if (this.photoOpen || this.reportOpen || this.galleryOpen || this.lookOpen || !this.layout || !this.office) return;
     this._hideTip();
     this._hideLabelTip();
     this._closeStyleNews();
@@ -4107,73 +4774,126 @@ export class App {
   /**
    * Take the photo of the office as it was last drawn, show it, and (in Cindy) have it kept in the
    * media library. Twice as many pixels as the office's art when that fits what Cindy takes at once
-   * (PHOTO_MAX_BYTES), else at the art's own size.
+   * (PHOTO_MAX_BYTES), else at the art's own size. It is taken twice in the same instant, without and
+   * with name plates (owner, 2026-12-11: 「拍的时候加个选项展示他们的名字」): the switch only shows the
+   * other one, and the one kept is always the one on show (_keepPhoto).
    */
   async _takePhoto() {
     if (!this.photoOpen || !this.layout || !this.office) return;
     const seq = (this.photoSeq = (this.photoSeq || 0) + 1);
-    const P = (this.photoUi = { busy: 'taking', error: '', note: '', saved: null, saving: false });
+    const P = (this.photoUi = { busy: 'taking', error: '', note: '', shots: null, view: this.prefs.photoNames ? 'names' : 'plain', kept: null, keeping: false, swapped: false, saving: false });
     this._renderPhoto();
     await afterPaint();
     if (seq !== this.photoSeq) return;
     const date = new Date();
-    let shot = null;
+    let shots = null;
     try {
-      shot = await this._photoBytes(date);
+      shots = await this._photoBytes(date);
     } catch (_) {
-      shot = null;
+      shots = null;
     }
     if (seq !== this.photoSeq) return;
-    const t = this.t;
-    if (!shot || shot.tooBig) {
-      P.busy = null;
-      P.error = shot && shot.tooBig ? t('photo_tooBig', { mb: (PHOTO_MAX_BYTES / 1e6).toFixed(1) }) : t('photo_failed');
-      if (shot) Object.assign(P, { w: shot.w, h: shot.h, date, src: 'data:image/png;base64,' + shot.b64 });
+    P.busy = null;
+    if (!shots) {
+      P.error = this.t('photo_failed');
       this._renderPhoto();
       return;
     }
-    Object.assign(P, { w: shot.w, h: shot.h, date, b64: shot.b64, fileName: photoFileName(date, this._l()), src: 'data:image/png;base64,' + shot.b64 });
-    P.busy = this.mode === 'standalone' ? null : 'saving';
+    Object.assign(P, { shots, date, fileName: photoFileName(date, this._l()) });
     this._renderPhoto();
-    if (this.mode === 'standalone') return;
+    this._keepPhoto();
+  }
+
+  /** The photo on show: { bytes, b64, w, h, factor, tooBig? } without or with names (the switch). */
+  _photoShown() {
+    const P = this.photoUi;
+    return P && P.shots ? P.shots[P.view] : null;
+  }
+
+  /**
+   * Have the photo on show kept in Cindy's media library (not in the preview), in place of the one of
+   * this shot kept before (the switch flipped): the logic page keeps the new one, then lets the old
+   * one go (`replaces`), so a shot leaves one photo there however often the switch is flipped. One
+   * at a time; flipped again meanwhile, the one then on show follows.
+   */
+  async _keepPhoto() {
+    const P = this.photoUi;
+    const shot = this._photoShown();
+    if (!shot || this.mode === 'standalone' || P.keeping || (P.kept && P.kept.view === P.view)) return;
+    const t = this.t;
+    if (shot.tooBig) {
+      P.error = t('photo_tooBig', { mb: (PHOTO_MAX_BYTES / 1e6).toFixed(1) });
+      this._renderPhoto();
+      return;
+    }
+    const seq = this.photoSeq;
+    const view = P.view;
+    const replaces = P.kept ? P.kept.hash : undefined;
+    P.keeping = true;
+    P.busy = 'saving';
+    P.error = '';
+    this._renderPhoto();
     let r;
     if (this.mode === 'app') {
       try {
-        const d = await photoViaTool(this.host, shot.b64, P.fileName);
+        const d = await photoViaTool(this.host, shot.b64, P.fileName, replaces, this.bridge && this.bridge.viewId);
         r = { ok: true, hash: d.hash, link: d.link };
       } catch (e) {
         r = { ok: false, error: (e && e.code) || 'TOOL_FAILED' };
       }
     } else {
-      r = this.bridge ? await this.bridge.request('photo', { data: shot.b64, fileName: P.fileName }, 60000) : { ok: false, error: 'NO_BRIDGE' };
+      r = this.bridge ? await this.bridge.request('photo', { data: shot.b64, fileName: P.fileName, ...(replaces ? { replaces } : {}) }, 60000) : { ok: false, error: 'NO_BRIDGE' };
     }
-    if (seq !== this.photoSeq) return;
+    P.keeping = false;
+    if (seq !== this.photoSeq || this.photoUi !== P) return;
     P.busy = null;
-    if (r && r.ok && typeof r.hash === 'string' && /^[0-9a-f]{64}$/.test(r.hash)) P.saved = { hash: r.hash, link: r.link || null };
-    else P.error = t('photo_saveFailed', { why: (r && (r.message || r.error)) || '?' });
+    if (r && r.ok && typeof r.hash === 'string' && /^[0-9a-f]{64}$/.test(r.hash)) {
+      P.kept = { view, hash: r.hash, link: r.link || null };
+      P.mediaBroken = false;
+    } else P.error = t('photo_saveFailed', { why: (r && (r.message || r.error)) || '?' });
     this._renderPhoto();
+    if (P.view !== view && !P.error) this._keepPhoto(); // flipped while it was being kept
+  }
+
+  /** The 「显示名字」 switch: remembered for the next photo; the photo on show (and kept) follows at once. */
+  _setPhotoNames(on) {
+    this.prefs.photoNames = Boolean(on);
+    this._savePrefs('photoNames');
+    const P = this.photoUi;
+    if (!P) return;
+    P.view = on ? 'names' : 'plain';
+    if (P.shots) P.swapped = true;
+    P.note = '';
+    this._renderPhoto();
+    this._keepPhoto();
   }
 
   /**
-   * The photo's PNG: { bytes, b64, w, h, factor }, at photoFactor's scale, or at 1 when that is over
-   * what Cindy takes at once; { tooBig: true, … } when even that is (the preview takes any size).
+   * The photo's PNGs, without and with name plates, drawn in the same instant: { plain, names }, each
+   * { bytes, b64, w, h, factor }, at photoFactor's scale, or at 1 when either is over what Cindy takes
+   * at once; marked tooBig when even that is (the preview takes any size).
    */
   async _photoBytes(date) {
     const state = this.renderer.lastState;
     if (!state) return null;
     const layout = this._photoLayout();
     const factors = [...new Set([photoFactor(layout), 1])];
-    let shot = null;
+    let shots = null;
     for (const factor of factors) {
-      const canvas = document.createElement('canvas');
-      const size = renderPhoto(canvas, { layout, from: this.renderer, state, date, factor });
-      const bytes = await photoPng(canvas);
-      shot = { bytes, w: size.w, h: size.h, factor: size.factor };
-      if (this.mode === 'standalone' || bytes.length <= PHOTO_MAX_BYTES) break;
+      // Both drawn before either is encoded: the office moves on while a PNG is being made.
+      const drawn = ['plain', 'names'].map((view) => {
+        const canvas = document.createElement('canvas');
+        return { view, canvas, size: renderPhoto(canvas, { layout, from: this.renderer, state, date, factor, names: view === 'names' }) };
+      });
+      shots = {};
+      for (const d of drawn) shots[d.view] = { bytes: await photoPng(d.canvas), w: d.size.w, h: d.size.h, factor: d.size.factor };
+      if (this.mode === 'standalone' || Object.values(shots).every((x) => x.bytes.length <= PHOTO_MAX_BYTES)) break;
     }
-    shot.b64 = toBase64(shot.bytes);
-    if (this.mode !== 'standalone' && shot.bytes.length > PHOTO_MAX_BYTES) shot.tooBig = true;
-    return shot;
+    for (const shot of Object.values(shots)) {
+      shot.b64 = toBase64(shot.bytes);
+      if (this.mode !== 'standalone' && shot.bytes.length > PHOTO_MAX_BYTES) shot.tooBig = true;
+    }
+    return shots;
   }
 
   /**
@@ -4185,7 +4905,7 @@ export class App {
   _photoLayout() {
     const L = this.layout;
     if (!L || !(L.h > L.baseH) || !this.model) return L;
-    const plain = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order: this.prefs.order, style: this.prefs.style, me: true });
+    const plain = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order: this._order(), style: this.prefs.style, me: true, bowl: true });
     return plain.h === L.baseH && sameSeats(L, plain) ? plain : L;
   }
 
@@ -4198,18 +4918,24 @@ export class App {
       const el = $(id);
       if (el.textContent !== s) el.textContent = s;
     };
+    const shot = this._photoShown();
+    // Kept, and the photo on show is the one kept.
+    const kept = P.kept && P.kept.view === P.view ? P.kept : null;
     text('photoTitle', t('photo_title'));
     $('photoClose').setAttribute('aria-label', t('a11y_close'));
-    text('photoMeta', P.date ? t('photo_meta', { date: photoDate(P.date), w: P.w, h: P.h }) : '');
+    text('photoMeta', P.date && shot ? t('photo_meta', { date: photoDate(P.date), w: shot.w, h: shot.h }) : '');
     text('photoNames', t('photo_names'));
+    const toggle = $('photoNamesToggle');
+    toggle.checked = P.view === 'names';
+    text('photoNamesLabel', t('photo_namesToggle'));
     // Full page, once kept: the picture from the media library, opening Cindy's viewer when clicked
     // (and Cindy's own right-click menu on it).
-    const viewer = this.mode === 'plugin' && P.saved ? `/preview/${P.saved.hash}.png` : '';
+    const viewer = this.mode === 'plugin' && kept ? `/preview/${kept.hash}.png` : '';
     const img = $('photoImg');
-    const src = this.mode === 'plugin' && P.saved && !P.mediaBroken ? `/media/${P.saved.hash}.png` : P.src || '';
+    const src = this.mode === 'plugin' && kept && !P.mediaBroken ? `/media/${kept.hash}.png` : shot ? 'data:image/png;base64,' + shot.b64 : '';
     if (src && img.getAttribute('src') !== src) img.setAttribute('src', src);
     img.hidden = !src;
-    img.alt = P.date ? t('photo_alt', { date: photoDate(P.date) }) : '';
+    img.alt = P.date ? t(P.view === 'names' ? 'photo_altNames' : 'photo_alt', { date: photoDate(P.date) }) : '';
     const frame = $('photoFrame');
     if (viewer) frame.setAttribute('href', viewer);
     else frame.removeAttribute('href');
@@ -4219,30 +4945,34 @@ export class App {
     else open.removeAttribute('href');
     text('photoOpen', t('photo_open'));
     const save = $('photoSave');
-    save.hidden = !(this.mode === 'app' && P.b64);
+    save.hidden = !(this.mode === 'app' && shot && !shot.tooBig);
     save.disabled = Boolean(P.busy || P.saving);
     text('photoSave', t('photo_save'));
     const again = $('photoAgain');
-    again.disabled = Boolean(P.busy || P.saving);
+    again.disabled = Boolean(P.busy === 'taking' || P.saving);
     text('photoAgain', t('photo_again'));
     text('photoDone', t('photo_done'));
     const state = $('photoState');
-    const said = P.busy === 'taking' ? t('photo_taking') : P.busy === 'saving' ? t('photo_saving') : P.error ? P.error : this.mode === 'standalone' ? t('photo_preview') : P.saved ? t(this.mode === 'app' ? 'photo_saved_app' : 'photo_saved_page') : '';
+    let said = P.busy === 'taking' ? t('photo_taking') : P.busy === 'saving' ? t('photo_saving') : P.error ? P.error : this.mode === 'standalone' ? t('photo_preview') : kept ? t(this.mode === 'app' ? 'photo_saved_app' : 'photo_saved_page') : '';
+    // Flipped the switch: only the photo on show is in the media library.
+    if (kept && P.swapped && !P.busy && !P.error) said += ' ' + t('photo_keptOne');
     text('photoState', [said, P.note].filter(Boolean).join(' '));
     state.classList.toggle('is-error', Boolean(P.error) && !P.busy);
   }
 
-  /** Title-bar view: save the photo as a file where the owner says (Cindy's save dialog). */
+  /** Title-bar view: save the photo on show as a file where the owner says (Cindy's save dialog). */
   async _savePhoto() {
     const P = this.photoUi;
-    if (!P || P.busy || P.saving || this.mode !== 'app' || !P.b64) return;
+    const shot = this._photoShown();
+    if (!P || !shot || P.busy || P.saving || this.mode !== 'app') return;
     const t = this.t;
+    const kept = P.kept && P.kept.view === P.view ? P.kept : null;
     P.saving = true;
     P.note = '';
     this._renderPhoto();
     let saved = null;
     try {
-      saved = await savePhotoFile(this.host, { link: P.saved && P.saved.link, data: P.b64, fileName: P.fileName });
+      saved = await savePhotoFile(this.host, { link: kept && kept.link, data: shot.b64, fileName: P.fileName });
     } catch (_) {
       saved = null;
     }
@@ -4250,6 +4980,463 @@ export class App {
     P.saving = false;
     P.note = saved === true ? t('photo_savedFile') : saved === false ? '' : t('photo_saveFileFailed');
     this._renderPhoto();
+  }
+
+  // ── The year in review (More → 「2026 年度报告」; report.js) ──────────────────────────────────
+  // Owner, 2026-12-11: 「几页像素风的小报，可以前后翻……最后一页是整间办公室的合影……整份报告能像合影一样存成
+  // 图片」. A window over the page like the group photo's: one page at a time (Previous / Next, ← →,
+  // Page Up / Down, Home / End), the office's group photo as the last page, taken as the window opens
+  // the way the group photo is. Opening it keeps nothing anywhere: only Save as image puts every page
+  // on one sheet and has it kept as the group photo is (full page: by the logic page, then Cindy's
+  // viewer; title-bar view: through office_view, then Cindy's save dialog; the preview only shows it).
+  // The numbers are read once, as it opens (model.stats), so what is saved is what was read; while
+  // this year's are still being counted the cover says so, and the pages come when they do.
+
+  _bindReport() {
+    $('reportClose').addEventListener('click', () => this._closeReport());
+    $('reportDone').addEventListener('click', () => this._closeReport());
+    $('reportPrev').addEventListener('click', () => this._reportFlip(-1));
+    $('reportNext').addEventListener('click', () => this._reportFlip(1));
+    $('reportSave').addEventListener('click', () => this._saveReport());
+    $('reportSaveFile').addEventListener('click', () => this._saveReportFile());
+    // The kept picture did not load from the media library: the one made stays on show.
+    $('reportImg').addEventListener('error', () => {
+      const R = this.reportUi;
+      if (!R || !R.saved || R.mediaBroken) return;
+      R.mediaBroken = true;
+      this._renderReport();
+    });
+    // A page turn done: the page under the new one goes.
+    $('reportPage').addEventListener('animationend', () => {
+      $('reportUnder').hidden = true;
+      $('reportPage').classList.remove('is-next', 'is-prev');
+    });
+    // Esc closes; Tab goes round inside; the arrows (and Page Up / Down, Home, End) turn the pages.
+    document.addEventListener('keydown', (ev) => {
+      if (!this.reportOpen) return;
+      if (ev.key === 'Escape') {
+        if (ev.isComposing) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._closeReport();
+      } else if (ev.key === 'Tab') this._lookTrap(ev, $('reportDialog'));
+      else if (!ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
+        const R = this.reportUi;
+        const to = R ? { ArrowLeft: R.at - 1, ArrowRight: R.at + 1, PageUp: R.at - 1, PageDown: R.at + 1, Home: 0, End: R.pages.length - 1 }[ev.key] : undefined;
+        if (to === undefined) return;
+        ev.preventDefault();
+        this._reportGo(to);
+      }
+    }, true);
+    document.addEventListener('focusin', (ev) => {
+      if (!this.reportOpen || $('reportLayer').contains(ev.target)) return;
+      const first = this._lookFocusables($('reportDialog'))[0];
+      if (first) first.focus();
+    });
+    // The page fits the stage at a whole number of device pixels per art pixel: fitted again when the
+    // stage changes size (the window, the sidebar) or the screen does.
+    const refit = () => {
+      if (this.reportOpen) this._renderReportPage();
+    };
+    if (window.ResizeObserver) new ResizeObserver(refit).observe($('reportStage'));
+    window.addEventListener('resize', refit);
+  }
+
+  _openReport() {
+    if (this.reportOpen || this.photoOpen || this.galleryOpen || this.lookOpen) return;
+    this._hideTip();
+    this._hideLabelTip();
+    this._closeStyleNews();
+    this._closeMenu(false);
+    this._setHover(null);
+    const date = new Date();
+    this.reportReturn = document.activeElement;
+    this.reportOpen = true;
+    this.reportSeq = (this.reportSeq || 0) + 1;
+    // The photo can be taken once the office has been drawn (as the group photo's window takes it).
+    const canPhoto = Boolean(this.renderer && this.renderer.lastState && this.layout);
+    const R = (this.reportUi = { year: reportYear(date), date, report: null, state: null, pages: [], at: 0, figure: null, photo: null, photoPending: canPhoto, busy: null, saving: false, error: '', note: '', saved: null });
+    this._reportRead();
+    $('reportLayer').hidden = false;
+    $('app').inert = true;
+    this._renderReport();
+    this._renderReportPage();
+    (R.pages.length > 1 ? $('reportNext') : $('reportClose')).focus();
+    if (canPhoto) this._takeReportPhoto();
+    this._checkReport();
+  }
+
+  /**
+   * Have the sessions this report names by their title looked at again in the session list as it is
+   * now (security check before 0.1.7: a conversation deleted or hidden since the last read must not
+   * end up in a saved report): as the report opens, when its numbers come in, and again right
+   * before it is saved. Save as image waits until it is done (R.checking). The pages follow what
+   * comes back. Resolves to true when checked, false when it could not be (the report is then not
+   * saved). With demo data or in the preview there is nothing to check.
+   */
+  async _checkReport() {
+    const R = this.reportUi;
+    if (!R) return false;
+    if (this.mode === 'standalone' || this.prefs.demo || !this.bridge || !R.report) return true;
+    R.checking = true;
+    this._renderReport();
+    const r = await this.bridge.request('report-check', { year: R.year }, 30000);
+    if (this.reportUi !== R) return false;
+    R.checking = false;
+    if (!r || r.ok !== true) {
+      R.error = this.t('report_checkFailed');
+      this._renderReport();
+      return false;
+    }
+    if (R.error === this.t('report_checkFailed')) R.error = '';
+    const report = r.report ? cleanReport(r.report) : null;
+    if (JSON.stringify(report) !== JSON.stringify(R.report)) {
+      // A titled conversation went, or got a new title: the pages as the list is now.
+      R.report = report;
+      const at = R.at;
+      R.pages = reportPages(R.report, { year: R.year, state: R.state, photo: Boolean(R.photo || R.photoPending) });
+      R.at = Math.min(at, R.pages.length - 1);
+      R.changed = true;
+      this._renderReportPage();
+    }
+    this._renderReport();
+    return true;
+  }
+
+  /** This year's numbers as the model has them now, and the pages they make (the cover alone while there are none). */
+  _reportRead() {
+    const R = this.reportUi;
+    const stats = this.model ? this.model.stats : null;
+    R.report = (stats && stats.reports.get(R.year)) || null;
+    // No snapshot yet: still loading, like numbers still being counted.
+    R.state = stats ? stats.state : this.model ? null : 'loading';
+    const top = R.report && R.report.buddies[0];
+    R.figure = top ? this._reportFigure(top.id) : null;
+    R.pages = reportPages(R.report, { year: R.year, state: R.state, photo: Boolean(R.photo || R.photoPending) });
+    R.at = Math.min(R.at, R.pages.length - 1);
+  }
+
+  /** The numbers came in (or could not be counted) while the window was open on a cover saying they were not there yet. */
+  _reportRefresh() {
+    const R = this.reportUi;
+    if (!R || R.report || R.busy || R.b64) return;
+    const stats = this.model ? this.model.stats : null;
+    if (!(stats && stats.reports.get(R.year)) && (stats ? stats.state : this.model ? null : 'loading') === R.state) return;
+    this._reportRead();
+    this._renderReport();
+    this._renderReportPage();
+    this._checkReport();
+  }
+
+  /**
+   * The buddy found most often, as the office draws them (their own look too, and the Santa hat or the
+   * red scarf when the office has them on), standing, for the buddy page; null when they are not in
+   * the office.
+   */
+  _reportFigure(id) {
+    const e = this.model ? this.model.entities.get(`companion:${id}`) : null;
+    if (!e || !this.renderer || !this.renderer.theme) return null;
+    try {
+      return this.renderer.charSprite({ ...e, status: 'idle' }, 'stand', 'down', 0, this._xmasOn(), this._springOn());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** The last page's group photo, taken just after the window shows: the office as last drawn. */
+  async _takeReportPhoto() {
+    const seq = this.reportSeq;
+    await afterPaint();
+    const R = this.reportUi;
+    if (seq !== this.reportSeq || !R) return;
+    let photo = null;
+    try {
+      photo = this._reportPhoto(R.date);
+    } catch (_) {
+      photo = null;
+    }
+    if (seq !== this.reportSeq) return;
+    R.photo = photo;
+    R.photoPending = false;
+    if (!photo) {
+      // No photo after all: no last page (and the cover no longer lists it).
+      R.pages = R.pages.filter((p) => p.kind !== 'photo');
+      R.at = Math.min(R.at, R.pages.length - 1);
+    }
+    this._renderReport();
+    this._renderReportPage();
+  }
+
+  /**
+   * The group photo exactly as the group photo's window takes it (_photoBytes): the office at its own
+   * height (_photoLayout), at photoFactor's scale. { canvas, w, h, date }, null before the office is drawn.
+   */
+  _reportPhoto(date) {
+    const state = this.renderer && this.renderer.lastState;
+    if (!state || !this.layout) return null;
+    const layout = this._photoLayout();
+    const canvas = document.createElement('canvas');
+    const size = renderPhoto(canvas, { layout, from: this.renderer, state, date, factor: photoFactor(layout) });
+    return { canvas, w: size.w, h: size.h, date };
+  }
+
+  _closeReport() {
+    if (!this.reportOpen) return;
+    this.reportOpen = false;
+    this.reportUi = null;
+    this.reportSeq = (this.reportSeq || 0) + 1; // a photo or a picture still being made is no longer shown
+    $('reportLayer').hidden = true;
+    $('app').inert = false;
+    $('reportImg').removeAttribute('src');
+    $('reportFrame').removeAttribute('href');
+    $('reportFrame').hidden = true;
+    $('reportOpen').removeAttribute('href');
+    for (const id of ['reportPage', 'reportUnder']) {
+      // The pages' pixels go with the window.
+      const c = $(id);
+      c.classList.remove('is-next', 'is-prev');
+      c.width = 0;
+      c.height = 0;
+    }
+    $('reportUnder').hidden = true;
+    $('reportText').textContent = '';
+    $('reportLive').textContent = '';
+    const back = [$('moreToggle'), this.reportReturn, this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
+    this.reportReturn = null;
+    if (back) back.focus({ preventScroll: true });
+  }
+
+  _reportFlip(d) {
+    const R = this.reportUi;
+    if (R) this._reportGo(R.at + d);
+  }
+
+  /** Turn to page `to` (kept within the pages): the page drawn, and said for screen readers. */
+  _reportGo(to) {
+    const R = this.reportUi;
+    if (!R) return;
+    const at = Math.max(0, Math.min(R.pages.length - 1, to));
+    if (at === R.at) return;
+    const dir = at > R.at ? 1 : -1;
+    R.at = at;
+    this._renderReport();
+    const words = this._renderReportPage(dir);
+    if (words) $('reportLive').textContent = `${this.t('report_pageOf', { i: at + 1, n: R.pages.length })}${this._l() === 'en' ? '. ' : '。'}${words.alt}`;
+  }
+
+  /** What a page is drawn with (report.js), `k` device pixels per art pixel. */
+  _reportCtx(k) {
+    const R = this.reportUi;
+    return { t: this.t, lang: this._l(), year: R.year, date: R.date, pages: R.pages, count: R.pages.length, photo: R.photo, figure: R.figure, k };
+  }
+
+  /**
+   * The page shown, at the largest whole number of device pixels per art pixel the stage takes
+   * (report.js reportScale), its words beside it for screen readers. `dir` (1 forward, -1 back): a
+   * page turn, the new page wiped in over the one before (not with reduced motion). Returns the
+   * page's words.
+   */
+  _renderReportPage(dir = 0) {
+    const R = this.reportUi;
+    const page = R && R.pages[R.at];
+    if (!page) return null;
+    const stage = $('reportStage');
+    const canvas = $('reportPage');
+    const under = $('reportUnder');
+    const dpr = window.devicePixelRatio || 1;
+    const pad = 16; // the stage's padding, both sides together
+    const k = reportScale(stage.clientWidth - pad, stage.clientHeight - pad, dpr);
+    const turn = Boolean(dir) && !this.reducedMotion && canvas.width > 0 && canvas.height > 0;
+    if (turn) {
+      under.width = canvas.width;
+      under.height = canvas.height;
+      under.style.width = canvas.style.width;
+      under.style.height = canvas.style.height;
+      under.getContext('2d').drawImage(canvas, 0, 0);
+      under.hidden = false;
+    }
+    const words = renderReportPage(canvas, page, { ...this._reportCtx(k), index: R.at + 1 });
+    canvas.style.width = `${(REPORT_PAGE_W * k) / dpr}px`;
+    canvas.style.height = `${(REPORT_PAGE_H * k) / dpr}px`;
+    const label = $('reportText');
+    if (label.textContent !== words.alt) label.textContent = words.alt;
+    canvas.classList.remove('is-next', 'is-prev');
+    if (turn) {
+      void canvas.offsetWidth; // so the animation starts again on a quick second turn
+      canvas.classList.add(dir > 0 ? 'is-next' : 'is-prev');
+    } else under.hidden = true;
+    return words;
+  }
+
+  /** The window around the page: its title, Previous / Next and where we are, the warning, what saving did, the buttons. */
+  _renderReport() {
+    const R = this.reportUi;
+    if (!R) return;
+    const t = this.t;
+    const text = (id, s) => {
+      const el = $(id);
+      if (el.textContent !== s) el.textContent = s;
+    };
+    const n = R.pages.length;
+    text('reportTitle', t('report_title', { year: R.year }));
+    const meta = yearOver(R.year, R.date) ? 'report_meta' : 'report_meta_sofar';
+    text('reportMeta', t(n === 1 ? `${meta}_one` : meta, { n }));
+    $('reportClose').setAttribute('aria-label', t('a11y_close'));
+    text('reportPrevText', t('report_prev'));
+    text('reportNextText', t('report_next'));
+    // At either end the button stays where it is (focus too), only saying it does nothing there.
+    $('reportPrev').setAttribute('aria-disabled', String(R.at <= 0));
+    $('reportNext').setAttribute('aria-disabled', String(R.at >= n - 1));
+    text('reportCount', `${R.at + 1} / ${n}`);
+    text('reportNames', t('report_names'));
+    // The picture once made; in the full page, once kept, from the media library, opening Cindy's viewer.
+    const viewer = this.mode === 'plugin' && R.saved ? `/preview/${R.saved.hash}.png` : '';
+    const src = this.mode === 'plugin' && R.saved && !R.mediaBroken ? `/media/${R.saved.hash}.png` : R.src || '';
+    const img = $('reportImg');
+    if (src && img.getAttribute('src') !== src) img.setAttribute('src', src);
+    else if (!src) img.removeAttribute('src');
+    img.alt = src ? t('report_imgAlt', { year: R.year }) : '';
+    const frame = $('reportFrame');
+    frame.hidden = !src;
+    if (viewer) frame.setAttribute('href', viewer);
+    else frame.removeAttribute('href');
+    const open = $('reportOpen');
+    open.hidden = !viewer;
+    if (viewer) open.setAttribute('href', viewer);
+    else open.removeAttribute('href');
+    text('reportOpen', t('photo_open'));
+    const busy = Boolean(R.busy || R.saving);
+    // Asked for once: kept (or, in the preview, shown), the button goes; failed, it stays to try again.
+    const save = $('reportSave');
+    save.hidden = Boolean(R.saved) || (this.mode === 'standalone' && Boolean(R.src));
+    save.disabled = busy || R.photoPending || Boolean(R.checking);
+    text('reportSave', t('report_save'));
+    const file = $('reportSaveFile');
+    file.hidden = !(this.mode === 'app' && R.b64);
+    file.disabled = busy;
+    text('reportSaveFile', t('photo_save'));
+    text('reportDone', t('photo_done'));
+    const said = R.busy === 'checking' || (R.checking && !R.busy) ? t('report_checking') : R.busy === 'making' ? t('report_making') : R.busy === 'saving' ? t('report_saving') : R.error ? R.error : this.mode === 'standalone' && R.src ? t('report_preview') : R.saved ? t(this.mode === 'app' ? 'report_saved_app' : 'report_saved_page') : '';
+    const line = [said, R.note].filter(Boolean).join(' ');
+    text('reportState', line);
+    $('reportState').classList.toggle('is-error', Boolean(R.error) && !R.busy);
+    $('reportSaved').classList.toggle('is-empty', !line && !src);
+  }
+
+  /**
+   * Save as image: every page on one sheet, kept the way the group photo is (only now: opening the
+   * window kept nothing). The full page hands it to the logic page; the title-bar view to office_view;
+   * the preview only shows it.
+   */
+  async _saveReport() {
+    const R = this.reportUi;
+    if (!R || R.busy || R.saving || R.saved || R.photoPending || R.checking) return;
+    const seq = this.reportSeq;
+    // Looked at again right before it is kept: a conversation deleted or hidden meanwhile stays out.
+    // When that changed the pages, they are shown first: the owner saves what they have seen.
+    Object.assign(R, { busy: 'checking', error: '', note: '', changed: false });
+    this._renderReport();
+    const checked = await this._checkReport();
+    if (seq !== this.reportSeq) return;
+    if (!checked || R.changed) {
+      R.busy = null;
+      if (checked) R.note = this.t('report_changed');
+      this._renderReport();
+      this._reportRefocus();
+      return;
+    }
+    Object.assign(R, { busy: 'making', error: '', note: '' });
+    this._renderReport();
+    await afterPaint();
+    if (seq !== this.reportSeq) return;
+    let shot = null;
+    try {
+      shot = await this._reportBytes();
+    } catch (_) {
+      shot = null;
+    }
+    if (seq !== this.reportSeq) return;
+    const t = this.t;
+    if (!shot || shot.tooBig) {
+      R.busy = null;
+      R.error = shot && shot.tooBig ? t('report_tooBig', { mb: (PHOTO_MAX_BYTES / 1e6).toFixed(1) }) : t('report_failed');
+      this._renderReport();
+      this._reportRefocus();
+      return;
+    }
+    Object.assign(R, { b64: shot.b64, w: shot.w, h: shot.h, fileName: reportFileName(R.year, this._l()), src: 'data:image/png;base64,' + shot.b64 });
+    R.busy = this.mode === 'standalone' ? null : 'saving';
+    this._renderReport();
+    if (this.mode === 'standalone') {
+      this._reportRefocus();
+      return;
+    }
+    let r;
+    if (this.mode === 'app') {
+      try {
+        const d = await photoViaTool(this.host, shot.b64, R.fileName);
+        r = { ok: true, hash: d.hash, link: d.link };
+      } catch (e) {
+        r = { ok: false, error: (e && e.code) || 'TOOL_FAILED' };
+      }
+    } else {
+      r = this.bridge ? await this.bridge.request('photo', { data: shot.b64, fileName: R.fileName }, 60000) : { ok: false, error: 'NO_BRIDGE' };
+    }
+    if (seq !== this.reportSeq) return;
+    R.busy = null;
+    if (r && r.ok && typeof r.hash === 'string' && /^[0-9a-f]{64}$/.test(r.hash)) R.saved = { hash: r.hash, link: r.link || null };
+    else R.error = t('report_saveFailed', { why: (r && (r.message || r.error)) || '?' });
+    this._renderReport();
+    this._reportRefocus();
+  }
+
+  /**
+   * The sheet as PNG: { bytes, b64, w, h, factor }, at REPORT_SHEET_FACTOR sheet pixels per art pixel,
+   * or smaller when that is over what Cindy takes at once; { tooBig: true, … } when even one is (the
+   * preview takes any size).
+   */
+  async _reportBytes() {
+    const R = this.reportUi;
+    let shot = null;
+    for (const factor of reportSheetFactors()) {
+      const canvas = document.createElement('canvas');
+      const size = renderReportSheet(canvas, R.pages, { ...this._reportCtx(factor), factor });
+      const bytes = await photoPng(canvas);
+      shot = { bytes, w: size.w, h: size.h, factor };
+      if (this.mode === 'standalone' || bytes.length <= PHOTO_MAX_BYTES || this.reportUi !== R) break;
+    }
+    shot.b64 = toBase64(shot.bytes);
+    if (this.mode !== 'standalone' && shot.bytes.length > PHOTO_MAX_BYTES) shot.tooBig = true;
+    return shot;
+  }
+
+  /** Focus left on a button that went away or went off (saving hides or disables some): the next one there. */
+  _reportRefocus() {
+    const a = document.activeElement;
+    if (a && a !== document.body && $('reportDialog').contains(a) && !a.disabled && !a.closest('[hidden]')) return;
+    const next = ['reportOpen', 'reportSaveFile', 'reportSave', 'reportDone'].map((id) => $(id)).find((el) => el && !el.hidden && !el.disabled);
+    if (next) next.focus();
+  }
+
+  /** Title-bar view: save the picture as a file where the owner says (Cindy's save dialog), as the group photo is. */
+  async _saveReportFile() {
+    const R = this.reportUi;
+    if (!R || R.busy || R.saving || this.mode !== 'app' || !R.b64) return;
+    const t = this.t;
+    R.saving = true;
+    R.note = '';
+    this._renderReport();
+    let saved = null;
+    try {
+      saved = await savePhotoFile(this.host, { link: R.saved && R.saved.link, data: R.b64, fileName: R.fileName });
+    } catch (_) {
+      saved = null;
+    }
+    if (this.reportUi !== R) return;
+    R.saving = false;
+    R.note = saved === true ? t('photo_savedFile') : saved === false ? '' : t('photo_saveFileFailed');
+    this._renderReport();
+    this._reportRefocus();
   }
 
   _esc(s) {
