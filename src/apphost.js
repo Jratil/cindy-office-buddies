@@ -16,10 +16,19 @@ export const HELLO_VISIBLE_MS = 2500;
 export const HELLO_HIDDEN_MS = 60000;
 /** The longest /kv object the tool writes, as JSON text (the host's own limit on /kv is 64 KB). */
 export const KV_BODY_MAX = 60000;
+/** How long the page waits for an answer to a buddy's request (Cindy's confirmation box may be open). */
+export const ANSWER_TIMEOUT_MS = 10 * 60000;
+/**
+ * The biggest group photo (PNG bytes) the tool takes, as viewtool.js says: Cindy takes at most 4 MiB
+ * in one message from this view, base64 included. A bigger photo is taken again at a smaller scale.
+ */
+export const PHOTO_MAX_BYTES = 2900000;
 
 // How long a call may take before it counts as failed (the SDK would wait a minute): hello under
 // the visible TTL; a lock waits up to 10 s on the logic page; a retry refreshes everything first.
 const CALL_TIMEOUT_MS = { hello: 15000, bye: 5000, open: 15000, retry: 30000, 'kv-get': 20000, 'kv-put': 20000, lock: 20000, unlock: 10000 };
+// An answer that allows a tool waits on Cindy's own confirmation box, for as long as the owner takes.
+CALL_TIMEOUT_MS.answer = ANSWER_TIMEOUT_MS;
 
 const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 
@@ -76,6 +85,57 @@ export async function callViewTool(app, args, timeoutMs = 0) {
     throw callError(e && e.message ? e.message : e);
   }
   return viewToolData(result);
+}
+
+/**
+ * The group photo through office_view (op photo): the logic page keeps it in Cindy's media library.
+ * `data`: the PNG as base64 text; `fileName`: what to save it as. Resolves to { hash, fileName, link }
+ * (link: the picture as the result's resource_link, which Cindy grants to this view for
+ * app.downloadFile and gives an address of this view's own in _meta['cindy/file']; null when the
+ * result has none); rejects with an Error that has a code when the call or the tool fails.
+ */
+export async function photoViaTool(app, data, fileName) {
+  if (!app || typeof app.callServerTool !== 'function') throw callError('TOOL_FAILED: not connected');
+  let result;
+  try {
+    result = await app.callServerTool({ name: VIEW_TOOL, arguments: { op: 'photo', data, fileName } }, { timeout: 60000 });
+  } catch (e) {
+    if (e && typeof e.code === 'string' && /^[A-Z][A-Z_]{2,}$/.test(e.code)) throw Object.assign(new Error(String(e.message || e.code)), { code: e.code });
+    throw callError(e && e.message ? e.message : e);
+  }
+  const d = viewToolData(result);
+  // A host may wrap the plugin's result once more (viewToolData): its items are then one level down.
+  const items = [result.content, isObj(result.structuredContent) && result.structuredContent.content].filter(Array.isArray).flat();
+  const link = items.find((c) => isObj(c) && c.type === 'resource_link' && typeof c.uri === 'string' && c.uri) || null;
+  return { hash: typeof d.hash === 'string' ? d.hash : '', fileName: typeof d.fileName === 'string' && d.fileName ? d.fileName : fileName, link };
+}
+
+/**
+ * Save the group photo as a file where the owner says (MCP Apps app.downloadFile: Cindy opens its
+ * save dialog, offering fileName): the link the photo op handed back when there is one (Cindy reads
+ * the picture it granted), else the picture itself (`data`, base64) as an embedded resource. Resolves
+ * to true when saved, false when the owner cancelled; rejects (code UNSUPPORTED) without
+ * downloadFile, or when the host fails.
+ */
+export async function savePhotoFile(app, { link, data, fileName }) {
+  if (!app || typeof app.downloadFile !== 'function') throw callError('UNSUPPORTED: no downloadFile');
+  const save = async (item) => {
+    const r = await app.downloadFile({ contents: [item] });
+    return !(r && r.isError);
+  };
+  if (link) {
+    try {
+      return await save({ ...link, name: fileName });
+    } catch (e) {
+      if (typeof data !== 'string' || !data) throw callError(e && e.message ? e.message : e);
+      // Not granted after all (an older host): the picture itself.
+    }
+  }
+  try {
+    return await save({ type: 'resource', resource: { uri: 'file:///' + fileName, mimeType: 'image/png', blob: data } });
+  } catch (e) {
+    throw callError(e && e.message ? e.message : e);
+  }
 }
 
 /** What the tool says of /kv, answered the way fetch answers: ok for a 2xx status. */
@@ -250,11 +310,14 @@ export class AppBridge {
    * What the plugin pages ask the logic page over the channel: 'open' (payload.target) and 'retry'.
    * Resolves to the logic page's answer ({ ok: true } or { ok: false, error }); a failed call is
    * { ok: false, error: its code }. After a retry the refreshed snapshot is fetched at once.
+   * 'answer' (payload.target: a buddy's request and the owner's answer) likewise, the snapshot
+   * without the answered request fetched right after.
    */
   async request(type, payload = {}, timeoutMs = 15000) {
     let args;
     if (type === 'open') args = { op: 'open', viewId: this.viewId, target: payload && payload.target };
     else if (type === 'retry') args = { op: 'retry', viewId: this.viewId };
+    else if (type === 'answer') args = { op: 'answer', viewId: this.viewId, target: payload && payload.target };
     else return { ok: false, error: 'UNSUPPORTED' };
     try {
       return await callViewTool(this.app, args, timeoutMs);
@@ -262,6 +325,7 @@ export class AppBridge {
       return { ok: false, error: (e && e.code) || 'TOOL_FAILED' };
     } finally {
       if (type === 'retry') this._hello();
+      if (type === 'answer') this._hello();
     }
   }
 

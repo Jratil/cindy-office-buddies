@@ -163,18 +163,29 @@ const COMPANION_LOOKS = [
   { clothes: '#2f8fa3', trim: '#d8f4f7', hair: '#a5683b', style: 'cap', accessory: 'none' },
 ];
 
+/** How many signature looks the buddies have. */
+export const COMPANION_LOOK_COUNT = COMPANION_LOOKS.length;
+
+function withGender(look) {
+  const gender = genderOf(look.style);
+  return { ...look, gender, clip: gender === 'f' ? HAIR_CLIP : null };
+}
+
+/**
+ * Buddy signature look number i in skin tone s (an index into SKINS): what lookFor gives a buddy.
+ * Also the looks that come with the plugin for anyone to wear (lookpresets.js).
+ */
+export function companionLook(i, s) {
+  const base = COMPANION_LOOKS[((i % COMPANION_LOOKS.length) + COMPANION_LOOKS.length) % COMPANION_LOOKS.length];
+  return withGender({ skin: SKINS[((s % SKINS.length) + SKINS.length) % SKINS.length], pants: '#2f3442', badge: true, ...base });
+}
+
 /** Deterministic appearance from an id seed. Companions get a signature look by index. */
 export function lookFor(seed, kind, companionIndex = -1) {
   const r = makeRng(seed);
-  const skin = SKINS[Math.floor(r() * SKINS.length)];
-  const withGender = (look) => {
-    const gender = genderOf(look.style);
-    return { ...look, gender, clip: gender === 'f' ? HAIR_CLIP : null };
-  };
-  if (kind === 'companion' && companionIndex >= 0) {
-    const base = COMPANION_LOOKS[companionIndex % COMPANION_LOOKS.length];
-    return withGender({ skin, pants: '#2f3442', badge: true, ...base });
-  }
+  const skinIndex = Math.floor(r() * SKINS.length);
+  const skin = SKINS[skinIndex];
+  if (kind === 'companion' && companionIndex >= 0) return companionLook(companionIndex, skinIndex);
   return withGender({
     skin,
     hair: HAIRS[Math.floor(r() * HAIRS.length)],

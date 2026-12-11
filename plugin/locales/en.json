@@ -1,6 +1,6 @@
 {
   "name": "Cindy Office Buddies",
-  "description": "Your Cindy buddies and agent sessions as little staff in a pixel office: who is working, waiting for you, stuck or done. Reads your Cindy data only; click anyone to open the conversation. Cindy can dress a buddy or project as your own character. Open source: github.com/Jratil/cindy-office-buddies",
+  "description": "Your Cindy buddies and agent sessions as little staff in a pixel office: who is working, waiting for you, stuck or done. Click anyone to open the conversation or answer a buddy's question (only when you click). Dress them as your own characters. Open source: github.com/Jratil/cindy-office-buddies",
   "whenToUse": "When the owner wants to see at a glance what their buddies and project tasks are doing, who is waiting for them, who failed or who just finished, as a pixel office view; or wants a buddy or a project in the office to look like their own cartoon character.",
   "mainView": {
     "title": "Office Buddies"

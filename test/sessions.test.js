@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { projectRootOf, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool, sessionsQuery } from '../src/sessions.js';
+import { projectRootOf, deriveProjectRoots, sessionGone, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool, sessionsQuery } from '../src/sessions.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const iso = (ms) => new Date(ms).toISOString();
@@ -16,6 +16,29 @@ test('project roots strip worktree suffixes and dedupe', () => {
     { workspaceKind: 'project', workingDir: '/b/other', lastActivityAt: iso(NOW - 5000) },
   ]);
   assert.deepEqual(roots.map((r) => r.path), ['/a/proj', '/b/other']);
+});
+
+test('archived, hidden and deleted sessions keep no project in the office, and the tracker knows them as gone', () => {
+  assert.equal(sessionGone({ status: 'active' }), false);
+  for (const s of [{ status: 'archived' }, { status: 'deleted' }, { status: 'active', hiddenAt: 'x' }]) assert.equal(sessionGone(s), true);
+  // The owner's case: a project whose only recent session was archived (the old path of this plugin).
+  const roots = deriveProjectRoots([
+    { workspaceKind: 'project', workingDir: '/old/office', status: 'archived', lastActivityAt: iso(NOW) },
+    { workspaceKind: 'project', workingDir: '/a/proj', status: 'active', lastActivityAt: iso(NOW - 1000) },
+    { workspaceKind: 'project', workingDir: '/a/proj/.cindy-worktrees/x', status: 'archived', lastActivityAt: iso(NOW) },
+  ]);
+  assert.deepEqual(roots.map((r) => r.path), ['/a/proj']);
+  const t = new SessionTracker();
+  t.ingest([
+    { id: 'live', status: 'active', workspaceKind: 'dialogue', lastActivityAt: iso(NOW) },
+    { id: 'arch', status: 'archived', workspaceKind: 'project', workingDir: '/a/proj', lastActivityAt: iso(NOW) },
+    { id: 'd2::far', deviceId: 'd2', status: 'archived', workspaceKind: 'dialogue', lastActivityAt: iso(NOW) },
+  ], { projectPaths: new Set(['/a/proj']) }, NOW);
+  assert.equal(t.isGone('arch'), true);
+  assert.equal(t.isGone('live'), false);
+  assert.equal(t.isGone('nobody'), false);
+  assert.equal(t.isGone('d2::far'), true);
+  assert.deepEqual([...t.goneIds()].sort(), ['arch', 'd2::far']);
 });
 
 test('sessionRows handles local and grouped shapes', () => {

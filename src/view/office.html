@@ -18,7 +18,7 @@
     <div class="tools" id="tools">
       <button type="button" class="chip" id="libraryToggle" data-tip="libraryTip" aria-haspopup="dialog" aria-describedby="libraryTip"></button>
       <button type="button" class="chip" id="quietToggle" data-tip="quietTip" aria-pressed="false" aria-describedby="quietTip"></button>
-      <!-- The switches used less often (arrange, office style, holiday decor, demo data, language) are in this menu. -->
+      <!-- The switches used less often (arrange, office style, holiday decor, Spring Festival decor, demo data, language) are in this menu. -->
       <button type="button" class="chip" id="moreToggle" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu"></button>
     </div>
   </header>
@@ -57,6 +57,11 @@
       </div>
       <div class="sp-status" id="spStatus"></div>
       <p class="sp-say" id="spSay"></p>
+      <!-- What a buddy (or a task a buddy sent out) waits on, answered right here (made by the page). -->
+      <section class="sp-asks" id="spAsks" aria-labelledby="spAsksTitle" hidden>
+        <h3 class="sp-asks-title" id="spAsksTitle"></h3>
+        <div id="spAskList"></div>
+      </section>
       <dl class="sp-fields" id="spFields"></dl>
       <div class="sp-actions">
         <button type="button" class="primary" id="spOpen"></button>
@@ -189,6 +194,7 @@
       <button type="button" class="secondary look-restore" id="lookRestore" hidden></button>
       <span class="look-foot-buttons">
         <button type="button" class="secondary" id="lookCancel"></button>
+        <button type="button" class="secondary" id="lookKeep" hidden></button>
         <button type="button" class="primary" id="lookSave"></button>
       </span>
     </div>
@@ -209,6 +215,32 @@
       <p class="look-advice gallery-hint"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="galleryHint"></span></p>
       <ul class="gallery-list" id="galleryList"></ul>
       <p class="look-lib-note" id="galleryNote" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+</div>
+<!-- The group photo (More): the whole office, dated in a corner, kept in Cindy's media library and offered to save as a file. -->
+<div class="look-layer" id="photoLayer" hidden>
+  <div class="look photo" id="photoDialog" role="dialog" aria-modal="true" aria-labelledby="photoTitle" aria-describedby="photoNames">
+    <div class="look-head">
+      <span class="look-num gallery-ico" aria-hidden="true"><svg class="look-num-ico" viewBox="0 0 16 16"><path d="M2.25 5.5c0-.69.56-1.25 1.25-1.25h1.75l1.1-1.5h3.3l1.1 1.5h1.75c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25h-9c-.69 0-1.25-.56-1.25-1.25z"/><circle cx="8" cy="8.5" r="2.25"/></svg></span>
+      <div class="look-titles">
+        <h2 class="look-title" id="photoTitle"></h2>
+        <p class="look-who" id="photoMeta"></p>
+      </div>
+      <button type="button" class="icon-btn" id="photoClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="look-body photo-body" id="photoBody">
+      <a class="photo-frame" id="photoFrame"><img id="photoImg" alt="" hidden></a>
+      <p class="look-advice photo-names"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="photoNames"></span></p>
+      <p class="photo-state" id="photoState" role="status" aria-live="polite"></p>
+    </div>
+    <div class="look-foot">
+      <span class="look-foot-buttons">
+        <button type="button" class="secondary" id="photoAgain"></button>
+        <a class="secondary photo-open" id="photoOpen" hidden></a>
+        <button type="button" class="primary" id="photoSave" hidden></button>
+        <button type="button" class="secondary" id="photoDone"></button>
+      </span>
     </div>
   </div>
 </div>

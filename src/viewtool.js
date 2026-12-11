@@ -11,7 +11,11 @@
 //   open / retry     open a conversation in Cindy; try again after a refusal;
 //   kv-get / kv-put  /kv, through the logic page's own fetch;
 //   lock / unlock    the pages' /kv lock, held here on the view's behalf, so a write from the
-//                    sidebar and one from another page never overwrite each other.
+//                    sidebar and one from another page never overwrite each other;
+//   answer           the owner's answer to a buddy's request, clicked in the view (answers.js);
+//                    the call lasts until Cindy took it, a confirmation box of Cindy's included;
+//   photo            the group photo (More → 拍合影): kept in Cindy's media library, and handed back
+//                    as a link the view can save as a file (app.downloadFile).
 // The logic page runs it (logic.js) with what each op needs passed in; everything here is plain.
 
 import { KV_LOCK } from './kvstore.js';
@@ -19,9 +23,21 @@ import { KV_LOCK } from './kvstore.js';
 export const VIEW_TOOL = 'office_view';
 
 const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock'];
+OPS.push('answer'); // a buddy's request answered from the view (answers.js)
 const BODY_MAX = 60000; // the whole stored object as JSON text (the host itself takes at most 64 KB)
 const LOCK_WAIT_MS = 10000; // a tool call is not kept waiting longer: the view can try again
 const LOCK_HOLD_MS = 15000; // a view closed before it unlocked holds the other pages up no longer
+
+// The group photo (photo.js) comes as its PNG in base64 text. Cindy takes at most 4 MiB in one
+// message from a view (MCP_APPS_MAX_BYTES), so the picture is at most PHOTO_MAX_BYTES (apphost.js
+// keeps the same number: the page takes the photo smaller when it would not fit).
+export const PHOTO_OP = 'photo';
+export const PHOTO_MAX_BYTES = 2900000;
+const PHOTO_B64_MAX = Math.ceil(PHOTO_MAX_BYTES / 3) * 4;
+const PNG_B64 = 'iVBORw0KGgo'; // what the base64 of a PNG starts with (its signature)
+const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+// A file name, no folders: what the owner's save dialog offers.
+const PHOTO_NAME_RE = /^[^\\/:*?"<>|\u0000-\u001f\u007f]{1,76}\.png$/u;
 
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
@@ -34,8 +50,9 @@ const coded = (code) => Object.assign(new Error(code), { code });
 export function viewToolArgs(args) {
   if (!isObj(args)) return { error: 'arguments must be an object' };
   const op = args.op;
-  if (!OPS.includes(op)) return { error: `unknown op ${typeof op === 'string' ? op.slice(0, 40) : typeof op}` };
+  if (!OPS.includes(op) && op !== PHOTO_OP) return { error: `unknown op ${typeof op === 'string' ? op.slice(0, 40) : typeof op}` };
   if (op === 'kv-get') return { op };
+  if (op === PHOTO_OP) return photoArgs(args);
   if (op === 'kv-put') {
     const body = args.body;
     if (typeof body !== 'string' || body.length > BODY_MAX) return { error: `body must be JSON text of at most ${BODY_MAX} characters` };
@@ -59,12 +76,38 @@ export function viewToolArgs(args) {
   }
   // The target is checked by the logic page's open(), as one from a page on the channel.
   if (op === 'open') return { op, viewId: args.viewId, target: args.target };
+  // { companionId, interactionRef, answer }: checked by the logic page's answer(), as from the channel.
+  if (op === 'answer') return { op, viewId: args.viewId, target: args.target };
   return { op, viewId: args.viewId };
+}
+
+/**
+ * The group photo's arguments, checked (from the title-bar view's office_view, or a page on the
+ * channel): { op: 'photo', data (the PNG as base64 text, at most PHOTO_MAX_BYTES of picture),
+ * fileName (what to save it as: a name ending in .png, no folders) }, or { error }.
+ */
+export function photoArgs(args) {
+  const data = isObj(args) ? args.data : null;
+  if (typeof data !== 'string' || data.length > PHOTO_B64_MAX || data.length % 4 || !B64_RE.test(data)) return { error: `data must be base64 text of at most ${PHOTO_B64_MAX} characters` };
+  if (!data.startsWith(PNG_B64)) return { error: 'data must be a PNG picture' };
+  const fileName = args.fileName;
+  if (typeof fileName !== 'string' || !PHOTO_NAME_RE.test(fileName)) return { error: 'fileName must be a file name ending in .png (at most 80 characters, no folders)' };
+  return { op: PHOTO_OP, data, fileName };
 }
 
 /** A tool result: the data as JSON text (what any MCP client reads) and as structuredContent. */
 const answer = (data) => ({ ok: true, result: { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data } });
 const fail = (errorCode, message) => ({ ok: false, errorCode, message });
+
+/**
+ * The photo's answer: { hash, fileName } as for any op, and the picture itself as a resource_link
+ * (its cindy-media address, named fileName), which Cindy grants to the view that called, so the view
+ * can offer it in a save dialog (app.downloadFile) and show it from its own origin.
+ */
+function photoAnswer(d) {
+  const data = { hash: d.hash, fileName: d.fileName };
+  return { ok: true, result: { content: [{ type: 'text', text: JSON.stringify(data) }, { type: 'resource_link', uri: d.url, name: d.fileName, mimeType: 'image/png' }], structuredContent: data } };
+}
 
 /** fetch on /kv; a fetch that throws, or gives no response, is KV_FAILED. */
 async function kvFetch(fetchFn, init) {
@@ -92,6 +135,7 @@ async function runOp(a, deps) {
     return {};
   }
   if (a.op === 'open') return deps.open(a.target);
+  if (a.op === 'answer') return deps.answer(a.target);
   if (a.op === 'retry') {
     await deps.retry();
     return { ok: true };
@@ -109,6 +153,7 @@ async function runOp(a, deps) {
     return { status: statusOf(r), value };
   }
   if (a.op === 'kv-put') return { status: statusOf(await kvFetch(deps.fetch, { method: 'PUT', body: a.body })) };
+  if (a.op === PHOTO_OP) return deps.photo(a.data, a.fileName);
   if (a.op === 'lock') return { token: await deps.locks.take(a.name) };
   if (a.op === 'unlock') {
     deps.locks.release(a.token);
@@ -123,18 +168,23 @@ async function runOp(a, deps) {
  *     when there is no room for another (it is not added); bye(viewId);
  *   revs() → { rev, looksRev }; snapshot() → the snapshot, as the logic page broadcasts it;
  *   open(target) → what a page on the channel gets back ({ ok: true } or { ok: false, error });
+ *   answer(target) → the same for an answer ({ ok: true, answered } or { ok: false, error });
  *   retry() → settles once the refresh is done;
- *   fetch: the logic page's fetch (for /kv); locks: a ViewLocks.
+ *   fetch: the logic page's fetch (for /kv); locks: a ViewLocks;
+ *   photo(data, fileName) → { hash, url, fileName } once Cindy keeps the photo (throws, code
+ *     DEPOSIT_FAILED, when it does not).
  * Returns { ok: true, result } (an MCP tool result) or { ok: false, errorCode, message }; never throws.
  */
 export async function runViewTool(args, deps) {
   const a = viewToolArgs(args);
   if (a.error) return fail('INVALID_ARGS', a.error);
   try {
-    return answer(await runOp(a, deps));
+    const data = await runOp(a, deps);
+    return a.op === PHOTO_OP ? photoAnswer(data) : answer(data);
   } catch (e) {
     const code = e && e.code;
     if (code === 'LOCK_TIMEOUT') return fail(code, `${KV_LOCK} stayed taken for ${LOCK_WAIT_MS / 1000} s; try again.`);
+    if (code === 'DEPOSIT_FAILED') return fail(code, 'Cindy did not keep the photo in its media library; try again.');
     if (code === 'KV_FAILED') return fail(code, '/kv could not be reached.');
     if (code === 'NO_ROOM') return fail('TOOL_FAILED', 'Too many offices are open at once; try again in a moment.');
     return fail('TOOL_FAILED', 'Something went wrong in Office Buddies; please try again.');

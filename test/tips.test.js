@@ -7,7 +7,7 @@ const base = { hideQuiet: false, hidden: 0, xmas: true, demo: false, arranging: 
 
 test('every top-bar switch, in the bar or in the More menu, has a tip with its name, what it does, how it is set now and what a click does', () => {
   assert.deepEqual(Object.keys(TIP_FOR), ['libraryToggle', 'quietToggle'], 'the bar keeps the look library and the eye');
-  assert.deepEqual(MORE_ITEMS, ['arrangeToggle', 'styleToggle', 'xmasToggle', 'demoToggle', 'langToggle'], 'the rest is under More');
+  assert.deepEqual(MORE_ITEMS, ['arrangeToggle', 'photoShot', 'styleToggle', 'xmasToggle', 'springToggle', 'demoToggle', 'langToggle'], 'the rest is under More, the group photo after arranging');
   for (const lang of LANGS) {
     const t = makeT(lang);
     for (const id of [...Object.keys(TIP_FOR), ...MORE_ITEMS]) {
@@ -147,6 +147,11 @@ test('the More menu: each switch says how it is set (on or off, the language); a
   assert.equal(menuItem('arrangeToggle', { ...base, arranging: true }, zh).label, '完成整理');
   assert.equal(menuItem('arrangeToggle', { ...base, arranging: true }, en).label, 'Finish arranging');
   assert.equal(menuItem('arrangeToggle', base, en).state, '');
+  // The group photo is an action: nothing on or off.
+  assert.deepEqual(on('photoShot', {}, zh), ['menuitem', null, '']);
+  assert.equal(menuItem('photoShot', base, zh).label, '拍合影');
+  assert.equal(menuItem('photoShot', base, en).label, 'Group photo');
+  assert.match(menuItem('photoShot', base, zh).title, /角上印日期[\s\S]*媒体库[\s\S]*拍一张/);
   // The look library button counts the looks (the built-in one too).
   assert.match(chipTip('libraryToggle', { looks: 4 }, zh).now, /4 个形象/);
   assert.equal(chipTip('libraryToggle', { looks: 1 }, en).now, 'Now: 1 look');
