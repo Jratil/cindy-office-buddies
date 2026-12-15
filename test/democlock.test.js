@@ -1,7 +1,8 @@
 // Demo time: the page's clock moved to a chosen moment while demo data is on, and put back after.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_TIMES, demoClockOn, demoTimeAt, nextFullMoon, realNow, setDemoClock } from '../src/democlock.js';
+import { DEMO_TIMES, demoAge, demoClockOn, demoTimeAt, nextFullMoon, realNow, setDemoClock } from '../src/democlock.js';
+import { demoSnapshot } from '../src/demo.js';
 import { SPRING_FESTIVAL } from '../src/util.js';
 
 test('the moved clock reads the chosen moment, runs on from it, and goes back to the real one', () => {
@@ -37,7 +38,8 @@ test('the demo times stand for the right local moments', () => {
   assert.equal(demoTimeAt('nonsense', now), null);
   assert.deepEqual(ymdh(at('lunch')), [2026, 12, 11, 11, 59, 30]);
   assert.deepEqual(ymdh(at('lunchBack')), [2026, 12, 11, 12, 59, 30]);
-  assert.deepEqual(ymdh(at('tea')), [2026, 12, 11, 14, 59, 30]);
+  assert.deepEqual(ymdh(at('tea')), [2026, 12, 11, 14, 59, 50]);
+  assert.deepEqual(ymdh(at('xmasTea')), [2026, 12, 24, 14, 59, 50]);
   assert.deepEqual(ymdh(at('night')), [2026, 12, 11, 21, 0, 0]);
   assert.deepEqual(ymdh(at('xmas')), [2026, 12, 24, 20, 0, 0]);
   assert.deepEqual(ymdh(at('nyeDays')), [2026, 12, 27, 15, 0, 0], 'days before New Year: the board counts down in days');
@@ -89,4 +91,17 @@ test('the mean full moon lands on the published full moons within a day', () => 
     const got = nextFullMoon(after);
     assert.ok(Math.abs(got - full) < 86400000, `${new Date(got).toISOString()} vs ${new Date(full).toISOString()}`);
   }
+});
+
+test('the tea times start the demo a minute in: its newcomer and new project are there already, no new floor plan while the tea is on its way', () => {
+  for (const id of DEMO_TIMES) assert.equal(demoAge(id), id === 'tea' || id === 'xmasTea' ? 60000 : 0, id);
+  const now = new Date(2026, 11, 24, 14, 59, 50).getTime();
+  const who = (t) => {
+    const s = demoSnapshot(t, now + t);
+    return [s.companions.items.map((c) => c.id), s.projects.items.map((p) => p.path)];
+  };
+  const start = who(demoAge('xmasTea'));
+  assert.notDeepEqual(start, who(0), 'a newcomer and a new project since the demo began');
+  // From then until the tea has been brought and the last of it fetched.
+  for (let t = 0; t <= 4 * 60000; t += 1000) assert.deepEqual(who(demoAge('xmasTea') + t), start, `${t} ms on`);
 });

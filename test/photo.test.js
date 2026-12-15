@@ -308,7 +308,7 @@ test('the largest photo fits in one message from the title-bar view (Cindy takes
   assert.ok(props.op.enum.includes('photo'));
   assert.deepEqual(props.data, { type: 'string', maxLength: B64_MAX });
   assert.deepEqual(props.fileName, { type: 'string', maxLength: 80 });
-  assert.deepEqual(manifest.cindy, { media: ['deposit'] }, 'no new permission: the media library it already had');
+  assert.deepEqual(manifest.cindy.media, ['deposit'], 'the media library it already had, nothing more for the photo');
 });
 
 /** A logic page whose host keeps a photo when asked (deposit: what deposit_media answers). */

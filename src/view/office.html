@@ -16,11 +16,9 @@
     </div>
     <nav class="stats" id="stats" aria-label="summary"></nav>
     <div class="tools" id="tools">
-      <button type="button" class="chip" id="libraryToggle" data-tip="libraryTip" aria-haspopup="dialog" aria-describedby="libraryTip"></button>
-      <button type="button" class="chip" id="quietToggle" data-tip="quietTip" aria-pressed="false" aria-describedby="quietTip"></button>
-      <!-- Sounds on or muted (sounds.js): pressed while sounds are on. -->
-      <button type="button" class="chip" id="soundToggle" data-tip="soundTip" aria-pressed="true" aria-describedby="soundTip"></button>
-      <!-- The switches used less often (arrange, office style, holiday decor, Spring Festival decor, demo data, language) are in this menu. -->
+      <!-- Searching buddies, conversations, summaries and messages (searchui.js): also `/`, and Cmd or Ctrl + K. -->
+      <button type="button" class="chip" id="searchToggle" data-tip="searchTip" aria-haspopup="dialog" aria-describedby="searchTip" aria-keyshortcuts="/ Meta+K Control+K"></button>
+      <!-- Everything else is in this menu (tips.js MORE_GROUPS), from the look library to the language. -->
       <button type="button" class="chip" id="moreToggle" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu"></button>
     </div>
   </header>
@@ -83,11 +81,9 @@
       <p class="sp-error" id="spError" hidden></p>
     </aside>
   </div>
-  <!-- Tips for the top-bar buttons (drawn by the page; also read through aria-describedby). -->
-  <div class="tip" id="libraryTip" role="tooltip" hidden></div>
-  <div class="tip" id="quietTip" role="tooltip" hidden></div>
-  <div class="tip" id="soundTip" role="tooltip" hidden></div>
-  <!-- More: the switches used less often, each saying how it is set (items made by the page). -->
+  <!-- The search button's tip (drawn by the page; also read through aria-describedby). -->
+  <div class="tip" id="searchTip" role="tooltip" hidden></div>
+  <!-- More: every other switch, each saying how it is set (items made by the page). -->
   <div class="menu" id="moreMenu" role="menu" aria-labelledby="moreToggle" hidden></div>
   <div class="tip tip-name" id="labelTip" role="tooltip" hidden></div>
   <div class="tip coach" id="styleNews" role="dialog" aria-labelledby="styleNewsTitle" aria-describedby="styleNewsBody" hidden>
@@ -214,7 +210,49 @@
     </div>
   </div>
 </div>
-<!-- The look library (top bar): every look, who wears it, rename and delete. Putting one on is done from someone's card. -->
+<!-- The search (top bar, `/`): what is typed in the box, what it finds under it in groups (made by the page), and at the
+     foot what else can be searched. Focus stays in the box, which points at the selected row; the office behind is inert. -->
+<div class="look-layer search-layer" id="searchLayer" hidden>
+  <div class="look search" id="searchDialog" role="dialog" aria-modal="true" aria-labelledby="searchTitle">
+    <h2 class="sr-only" id="searchTitle"></h2>
+    <div class="search-top">
+      <div class="search-field">
+        <svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.25 10.25l3.25 3.25"/></svg>
+        <input type="text" class="search-input" id="searchInput" role="combobox" aria-haspopup="tree" aria-autocomplete="list" aria-expanded="false" aria-controls="searchList" maxlength="200" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <button type="button" id="searchClear" hidden><svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M4 12l8-8"/></svg></button>
+        <button type="button" class="search-setting" id="searchSummaries" aria-controls="searchSettings" aria-expanded="false"></button>
+      </div>
+      <button type="button" class="icon-btn" id="searchClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="search-nav">
+      <div class="search-tabs" id="searchTabs">
+        <button type="button" id="searchByProject" aria-pressed="true"><svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10V2h4l1 2h5v7H5zM1 5v8h10"/></svg><span id="searchProjectLabel"></span></button>
+        <button type="button" id="searchByTime" aria-pressed="false"><svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7a6 6 0 1 1 1 5M2 3v4h4M8 5v3l2 1"/></svg><span id="searchTimeLabel"></span></button>
+      </div>
+      <button type="button" id="searchRange" aria-controls="searchDates" aria-expanded="false"><svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M5 2v3M11 2v3M2 7h12M5 10h1m3 0h1"/></svg><span id="searchRangeLabel"></span></button>
+      <button type="button" id="searchFold"><svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l4 4 4-4M4 14l4-4 4 4"/></svg></button>
+    </div>
+    <button type="button" id="searchScope" hidden></button>
+    <div class="search-settings" id="searchDates" hidden></div>
+    <div class="search-settings" id="searchSettings" hidden>
+      <div class="sum-main" id="sumMain">
+        <div id="searchProgress" hidden></div>
+        <div id="searchModes" role="group" aria-describedby="searchPrivacy"></div>
+        <div class="sum-rows" id="searchRows" hidden></div>
+        <p id="searchPrivacy"></p>
+      </div>
+      <div class="sum-page" id="searchPage" role="group" aria-labelledby="sumPageTitle" hidden></div>
+    </div>
+    <div class="search-body" id="searchBody">
+      <div class="search-blank" id="searchBlank" hidden></div>
+      <div class="search-list" id="searchList" role="tree" hidden></div>
+      <div class="search-lines" id="searchLines" hidden></div>
+    </div>
+    <div class="search-footer"><span id="searchStats"></span><div class="search-foot" id="searchFoot" hidden></div></div>
+    <p class="sr-only" id="searchLive" role="status" aria-live="polite"></p>
+  </div>
+</div>
+<!-- The look library (More): every look, who wears it, rename and delete. Putting one on is done from someone's card. -->
 <div class="look-layer" id="galleryLayer" hidden>
   <div class="look gallery" id="galleryDialog" role="dialog" aria-modal="true" aria-labelledby="galleryTitle" aria-describedby="galleryHint">
     <div class="look-head">

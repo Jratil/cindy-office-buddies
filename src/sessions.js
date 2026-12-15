@@ -4,11 +4,32 @@
 // Also: project roots derived from session working dirs, delegation attribution from the first
 // user message, and specialists (sub-agents) inferred from a parent's tool_use rows.
 
+import { MODEL_DEFAULTS, STANDALONE_KEEP, STANDALONE_KEEP_DEFAULT } from './model.js';
 import { OriginStore } from './origins.js';
 
 const WORKTREE_SUFFIX = /[\\/]\.(?:cindy-)?worktrees[\\/][^\\/]+[\\/]?$/;
 const SESSION_WINDOW_MS = 48 * 3600 * 1000;
-const DONE_VISIBLE_MS = 60 * 60 * 1000;
+/**
+ * A conversation that is not at work (finished, or idle) stays on the floor this long after its
+ * last activity, like a project task's person (model.js recentIdleMs), then goes without leaving an
+ * empty desk. Counted from the session list's last activity, never from when the office first read
+ * its state.
+ */
+export const SESSION_KEEP_MS = MODEL_DEFAULTS.recentIdleMs;
+/**
+ * The kinds that sit in the conversation area (model.js, unless a buddy started them): they stay as
+ * long as the owner's setting says (model.js STANDALONE_KEEP, 12 hours unless set), the others
+ * SESSION_KEEP_MS.
+ */
+export const STANDALONE_KINDS = Object.freeze(['dialogue', 'scheduled', 'unregistered']);
+/**
+ * Conversations of that area from the week's session list (logic.js discoverProjects) that the change
+ * poll does not reach (older than its two days, or past its 60 rows): at most this many, the latest
+ * first, so a long setting (7 days) shows the week without reading a digest for every old one.
+ */
+const WIDE_MAX = 60;
+/** Such a row stays this long without being listed again (the week's list comes every 5 minutes). */
+const WIDE_STALE_MS = 15 * 60000;
 const SPECIALIST_QUIET_MS = 90 * 1000;
 const SPECIALIST_FG_QUIET_MS = 10 * 60 * 1000;
 const SPECIALIST_MAX_AGE_MS = 45 * 60 * 1000;
@@ -19,9 +40,15 @@ const DIGEST_KINDS = new Set(['dialogue', 'scheduled', 'companionSide', 'unregis
 const ORIGIN_RETRY_MS = 5 * 60 * 1000;
 const ORIGIN_MAX_TRIES = 3;
 
-/** list_sessions arguments for the change poll (newest activity first). */
+/**
+ * list_sessions arguments for the change poll (newest activity first), this computer's and the
+ * others'. Deleted rows are asked for too: they come back marked
+ * (status 'deleted') and leave the office at once, as archived and hidden ones do (sessionGone),
+ * where a row simply missing from the list would stay on the floor up to 10 minutes
+ * (SessionTracker.ingest), long enough to be in a group photo or a saved year in review.
+ */
 export function sessionsQuery(now, device = 'local', limit = 60) {
-  return { device, time_field: 'activity', order: 'desc', from: new Date(now - SESSION_WINDOW_MS).toISOString(), limit, include_deleted: false };
+  return { device, time_field: 'activity', order: 'desc', from: new Date(now - SESSION_WINDOW_MS).toISOString(), limit, include_deleted: true };
 }
 
 /** Project root for a working dir: strip Cindy/git worktree suffixes. */
@@ -106,7 +133,11 @@ export function classifySession(s, ctx) {
   return 'dialogue';
 }
 
-/** Digest → session fields (status pieces only; content stays short and in memory). */
+/**
+ * Digest → session fields (status pieces only; content stays short and in memory). A finished
+ * round stays 'finished' however long ago it ended: how long it is drawn is counted from the session
+ * list's last activity (visibleItems), not from when this digest was read.
+ */
 export function digestToSession(d, now = Date.now()) {
   if (!d || typeof d !== 'object') return {};
   const out = { phase: typeof d.phase === 'string' ? d.phase : 'idle' };
@@ -117,7 +148,6 @@ export function digestToSession(d, now = Date.now()) {
   if (typeof d.last_assistant_line === 'string' && d.last_assistant_line) out.replyText = d.last_assistant_line.slice(0, 600);
   if (d.error) out.errorText = (typeof d.error === 'string' ? d.error : d.error.message || d.error.code || JSON.stringify(d.error)).slice(0, 200);
   if (d.phase === 'usage-limit') out.usageLimit = true;
-  if (d.phase === 'finished' && typeof d.idle_minutes === 'number' && d.idle_minutes > 30) out.phase = 'idle';
   return out;
 }
 
@@ -129,6 +159,22 @@ export class SessionTracker {
     this.originFails = new Map(); // id → { n, at }
     this.store = new OriginStore(); // answers kept in the plugin's /kv (see origins.js)
     this.polled = new Map(); // computer ('local' or a device id) → when its latest session list came
+    // The conversation area's keep, as the owner set it (the logic page reads it from /kv).
+    this.standaloneKeepMs = STANDALONE_KEEP[STANDALONE_KEEP_DEFAULT];
+  }
+
+  /**
+   * A row of the conversation area that only the week's list has (not this computer's latest change
+   * poll): ingestWide.
+   */
+  wideOnly(e) {
+    return Boolean(e && e.wideAt && e.seenAt !== this.polled.get(e.row.deviceId || 'local'));
+  }
+
+  /** How long a session not at work stays after its last activity: its area's keep. */
+  keepFor(e) {
+    const local = !e.row.deviceId || e.row.deviceId === 'local';
+    return local && STANDALONE_KINDS.includes(e.kind) ? Math.max(SESSION_KEEP_MS, this.standaloneKeepMs) : SESSION_KEEP_MS;
   }
 
   ingest(rows, ctx, now) {
@@ -158,8 +204,67 @@ export class SessionTracker {
       this.rows.set(id, e);
       this.polled.set(r.deviceId || 'local', now);
     }
-    // Rows that fell out of the window keep their last digest a little while, then go.
-    for (const [id, e] of this.rows) if (!seen.has(id) && now - (e.seenAt || 0) > 10 * 60000) this.rows.delete(id);
+    // Rows that fell out of the window keep their last digest a little while, then go (unless the
+    // week's list still has them: ingestWide).
+    for (const [id, e] of this.rows) if (!seen.has(id) && now - (e.seenAt || 0) > 10 * 60000 && !(e.wideAt && now - e.wideAt <= WIDE_STALE_MS)) this.rows.delete(id);
+  }
+
+  /**
+   * The conversation area's sessions from the week's session list (logic.js discoverProjects, every
+   * 5 minutes) that the change poll does not reach: this computer's, of STANDALONE_KINDS, active
+   * within the owner's setting (standaloneKeepMs), at most WIDE_MAX of them, the latest first. Rows
+   * in the change poll's latest list are left to it. Those of an earlier week's list that this one no
+   * longer has (archived, deleted, past the setting) go. `ctx` as for classifySession.
+   */
+  ingestWide(rows, ctx, now) {
+    const latest = this.polled.get('local');
+    const round = (this.wideRound = (this.wideRound || 0) + 1); // which week's list a row was last in
+    const picked = [];
+    for (const r of rows || []) {
+      if (!r || !r.id || (r.deviceId && r.deviceId !== 'local')) continue;
+      const at = Date.parse(r.lastActivityAt || r.updatedAt || '') || 0;
+      if (!(now - at <= this.standaloneKeepMs)) continue;
+      const kind = classifySession(r, ctx);
+      if (STANDALONE_KINDS.includes(kind)) picked.push({ r, kind, at });
+    }
+    picked.sort((a, b) => b.at - a.at);
+    let n = 0;
+    for (const { r, kind } of picked) {
+      const id = String(r.id);
+      const prev = this.rows.get(id);
+      if (prev && prev.seenAt === latest) {
+        prev.wideAt = now; // the change poll has it, newer
+        prev.wideRound = round;
+        continue;
+      }
+      if (n >= WIDE_MAX) continue;
+      n++;
+      const mc = typeof r.messageCount === 'number' ? r.messageCount : -1;
+      const la = r.lastActivityAt || r.updatedAt || '';
+      const e = prev || { digest: null, digestAt: 0, quiet: 0, moved: false, firstAt: now, movedAt: 0 };
+      if (prev && (prev.mc !== mc || prev.la !== la)) {
+        e.moved = true;
+        e.quiet = 0;
+        e.movedAt = now;
+      }
+      e.row = { ...r, deviceId: 'local' };
+      e.kind = kind;
+      e.mc = mc;
+      e.la = la;
+      e.wideAt = now;
+      e.wideRound = round;
+      this.rows.set(id, e);
+    }
+    for (const [id, e] of this.rows) if (e.wideAt && e.wideRound !== round && e.seenAt !== latest) this.rows.delete(id);
+  }
+
+  /** The setting got shorter: rows only the week's list had that are now past it go at once. */
+  pruneWide(now) {
+    for (const [id, e] of this.rows) {
+      if (!this.wideOnly(e)) continue;
+      const at = Date.parse(e.row.lastActivityAt || e.row.updatedAt || '') || 0;
+      if (!(now - at <= this.standaloneKeepMs)) this.rows.delete(id);
+    }
   }
 
   /**
@@ -206,6 +311,9 @@ export class SessionTracker {
    *  1 never digested yet (newest activity first) — a session may have been waiting for hours
    *  2 running, digest older than 20 s (a long tool call writes no rows)
    *  3 waiting / failed, digest older than 2 min; failed digests, retried after a minute
+   *  4 never digested, from the week's list only (ingestWide): after everyone else, the latest
+   *    first, with what is left of the round's budget (opening the office with a long setting does
+   *    not read a pile of them at once)
    * `filter(id, entry)` narrows the set (local vs. another computer).
    */
   digestCandidates(budget, now, filter = null) {
@@ -216,7 +324,7 @@ export class SessionTracker {
       const age = now - (e.digestAt || 0);
       let prio = -1;
       if (e.moved) prio = 0;
-      else if (!d) prio = 1;
+      else if (!d) prio = this.wideOnly(e) ? 4 : 1;
       else if (d.error) prio = age >= 60000 ? 3 : -1;
       else if (RUNNING_PHASES.has(d.phase)) prio = age >= 20000 ? 2 : -1;
       else if (WAITING_PHASES.has(d.phase)) prio = age >= 120000 ? 3 : -1;
@@ -224,7 +332,7 @@ export class SessionTracker {
       // A buddy's IM chats matter a little less than standalone work.
       want.push({ id, prio, side: e.kind === 'companionSide' ? 1 : 0, at: e.digestAt || 0, la: Date.parse(e.la) || 0 });
     }
-    want.sort((a, b) => a.prio - b.prio || a.side - b.side || (a.prio === 1 ? b.la - a.la : a.at - b.at));
+    want.sort((a, b) => a.prio - b.prio || a.side - b.side || (a.prio === 1 || a.prio === 4 ? b.la - a.la : a.at - b.at));
     return want.slice(0, budget).map((w) => ({ id: w.id, digestId: w.id }));
   }
 
@@ -305,7 +413,12 @@ export class SessionTracker {
     return out;
   }
 
-  /** Items for the snapshot: only sessions worth a spot on the floor. */
+  /**
+   * Items for the snapshot: only sessions worth a spot on the floor. At work, waiting for the owner
+   * or failed: always. Finished or idle: until their area's keep (keepFor: the conversation area's
+   * setting, else SESSION_KEEP_MS) after the last activity the session list reports, whenever the
+   * office opened. model.js isVisibleSession holds them to the same, knowing where they sit.
+   */
   visibleItems(now, deviceOnline = null) {
     const items = [];
     for (const [id, e] of this.rows) {
@@ -316,7 +429,10 @@ export class SessionTracker {
       const r = e.row;
       const last = Date.parse(r.lastActivityAt || '') || 0;
       const active = ['running', 'provisioning', 'waiting-permission', 'waiting-answer', 'errored', 'usage-limit'].includes(phase);
-      if (!active && !(phase === 'finished' && now - last < DONE_VISIBLE_MS)) continue;
+      if (!active && !(now - last <= this.keepFor(e))) continue; // no last activity (0): long gone
+      // From the week's list only: not before it is known who started it (a buddy's goes to its room,
+      // where 6 hours apply), so it does not show in the conversation area and then vanish.
+      if (this.wideOnly(e) && !this.originKnown(id)) continue;
       const remote = r.deviceId && r.deviceId !== 'local';
       items.push({
         id,

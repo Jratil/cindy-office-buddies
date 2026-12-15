@@ -105,6 +105,36 @@ test('planner re-request replaces the pending one; setGrid drops pending searche
   assert.ok(!planner.pending('y'));
 });
 
+test('tiles to keep off (avoid): gone round where there is a way round, walked over where there is none', () => {
+  const g = gridFrom([
+    '.......',
+    '.......',
+    '.......',
+  ]);
+  const at = (x, y) => y * 7 + x;
+  const avoid = new Set([at(3, 0), at(3, 1)]);
+  const round = findPath(g, 0, 1, 6, 1, avoid);
+  assertContiguous(round, 0, 1);
+  assert.ok(!round.some((p) => avoid.has(at(p.x, p.y))), 'round it');
+  assert.equal(round.length, 8, 'and no further than it takes');
+  assert.equal(findPath(g, 0, 1, 6, 1).length, 6, 'straight through without');
+  const wall = new Set([at(3, 0), at(3, 1), at(3, 2)]);
+  assert.equal(findPath(g, 0, 1, 6, 1, wall).length, 6, 'no way round: through, never no way at all');
+  // A goal on such a tile is still reached.
+  assert.deepEqual(findPath(g, 2, 1, 3, 1, avoid), [{ x: 3, y: 1 }]);
+  // The planner's searches keep off them while they are set; a new grid forgets them (its tiles are others).
+  const planner = new PathPlanner(g, 1000);
+  const got = [];
+  planner.avoid = avoid;
+  planner.request('a', { x: 0, y: 1 }, { x: 6, y: 1 }, (p) => got.push(p.length));
+  planner.tick();
+  planner.setGrid(g);
+  assert.equal(planner.avoid, null);
+  planner.request('a', { x: 0, y: 1 }, { x: 6, y: 1 }, (p) => got.push(p.length));
+  planner.tick();
+  assert.deepEqual(got, [8, 6]);
+});
+
 test('nearestFree finds the closest open tile', () => {
   const g = gridFrom([
     '###',

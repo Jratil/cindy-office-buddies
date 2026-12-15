@@ -107,6 +107,23 @@ test("the title-bar view takes Cindy's colours from the host variables, with lig
   assert.match(css, /--co-line: var\(--border-default,/);
 });
 
+test('a headless browser started by a script is muted: the office has sounds, and they would take over the owner\'s headphones', () => {
+  const dir = path.join(plugin, '../scripts');
+  const starts = fs.readdirSync(dir).filter((f) => /\.m?js$/.test(f)).map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]).filter(([, code]) => code.includes('--headless'));
+  assert.ok(starts.length, 'there is one (scripts/shot.mjs)');
+  for (const [f, code] of starts) assert.ok(code.includes("'--mute-audio'"), f);
+});
+
+test('ghost.json: what Cindy lets the plugin do, and no more', () => {
+  const g = json('ghost.json');
+  assert.deepEqual(g.agent, { companions: true, observe: true, tasks: true, targets: true, hostTools: ['history'] });
+  // A picture into the media library; its quick model, for the summaries of conversations (off unless the owner turns them on).
+  assert.deepEqual(g.cindy, { media: ['deposit'], text: ['oneshot'] });
+  // The plugin's own data folder, for those summaries (summaries.json) and nothing else.
+  assert.equal(g.fs, true);
+  for (const k of ['network', 'browser', 'shell', 'setup', 'oauth', 'secrets']) assert.equal(g[k], undefined, k);
+});
+
 test('ghost.json: a button in the window title bar opens the office page in the right sidebar, through a tool only that page sees', () => {
   const g = json('ghost.json');
   const ui = g.mcpApps.ui;
@@ -117,9 +134,13 @@ test('ghost.json: a button in the window title bar opens the office page in the 
   assert.ok(tool, 'office_view is declared');
   assert.equal(tool.approval, undefined);
   assert.deepEqual(tool.parameters.required, ['op']);
-  assert.deepEqual(tool.parameters.properties.op.enum, ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock', 'answer', 'photo', 'sound', 'report-check']);
+  assert.deepEqual(tool.parameters.properties.op.enum, ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock', 'answer', 'photo', 'sound', 'report-check', 'search', 'link']);
   assert.deepEqual(tool.parameters.properties.year, { type: 'integer', minimum: 2000, maximum: 2100 }, 'the year a report check asks about');
   assert.equal(tool.parameters.properties.body.maxLength, 60000);
+  // A search's words, where it looks, and where it carries on (its own checks: viewtool.js searchArgs).
+  assert.deepEqual(tool.parameters.properties.q, { type: 'string', maxLength: 400 });
+  assert.deepEqual(tool.parameters.properties.scope, { type: 'string', enum: ['names', 'messages'] });
+  assert.deepEqual(tool.parameters.properties.cursor, { type: 'string', maxLength: 4000 });
   const host = g.mcpApps.host;
   assert.deepEqual(host.views, [{ id: 'office', title: 'Office Buddies', resourceUri: 'ui://office-buddies/office', scope: 'global' }]);
   // A global view: the button works on every page, a new conversation included (a task view would not).

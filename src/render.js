@@ -6,6 +6,7 @@
 import { hashStr, makeRng, truncateText } from './util.js';
 import { lookFor, mixHex, greyHex } from './palette.js';
 import { paintCharacter, paintStatusIcon, paintPhaseIcon, paintStuckIcon, paintFoldBadge, paintLeisureIcon, paintCat, paintCatBowl, paintTeaBag, paintSantaHat, paintPartyHat, PARTY_HAT_COUNT, paintNewYearScarf, paintPaper, paintBox, paintCake, BIRTHDAY_HAT, greyPixels, SpriteCache, PixelBuffer, greyLook, CHAR_W, CHAR_H, CHAR_FOOT_Y, bufferToCanvas } from './sprites.js';
+import { paintReindeer, paintSleigh, paintSantaSack, reindeerHitch, sleighHitch, sleighHand, sleighHead, harnessColour, REINDEER_W, REINDEER_H, REINDEER_CENTER_X, REINDEER_FOOT_Y, SLEIGH_W, SLEIGH_H, SLEIGH_CENTER_X, SLEIGH_FOOT_Y, SANTA_SACK_H, SANTA_SACK_NECK_Y } from './santa.js';
 import { SLOTS, SLOT_COUNT, STAND, slotOf, frameFor, headDrop } from './custom.js';
 import { paintFurniture, paintWreath, paintHeldGuitar, paintLantern, paintFuSign, paintCouplet, paintPaperCut, FLAT_TYPES, BENCH_DROP } from './furniture.js';
 import { waitedLong, looksStuck, MOMENT_MS, DROP_MS } from './cues.js';
@@ -230,6 +231,13 @@ export function pxRing(g, cx, cy, rx, ry, fill) {
       if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) g.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1);
     }
   }
+}
+
+/** A pixel line from one point to another, both ends included, whole pixels (world px). */
+export function pxLine(g, x0, y0, x1, y1, fill) {
+  const n = Math.max(Math.abs(Math.round(x1) - Math.round(x0)), Math.abs(Math.round(y1) - Math.round(y0)));
+  g.fillStyle = fill;
+  for (let i = 0; i <= n; i++) g.fillRect(Math.round(x0 + ((x1 - x0) * i) / (n || 1)), Math.round(y0 + ((y1 - y0) * i) / (n || 1)), 1, 1);
 }
 
 export function pxEllipse(g, cx, cy, rx, ry, fill) {
@@ -2065,6 +2073,7 @@ export class Renderer {
     const th = this.theme;
     if (!L || !th) return;
     this.lastState = state; // what the office looked like last: the group photo draws the same (photo.js)
+    this.bearer = null; // whoever brings the afternoon tea, once drawn: where they are and what they say
     // The group photo: everyone facing the camera (cameraPose), names on plates when asked.
     this.camera = Boolean(state.camera);
     this.platePeople = this.camera && state.names ? [] : null;
@@ -2188,9 +2197,12 @@ export class Renderer {
     }
     // Afternoon tea (behavior.js, routines.js): the bag on the table, and the courier bringing it.
     const tea = office.tea;
-    if (tea) items.push({ z: (tea.y + 1) * TILE + 0.5, draw: () => this.drawTeaBag(tea.x * TILE + 12, tea.y * TILE + 9) });
+    if (tea) items.push({ z: (tea.y + 1) * TILE + 0.5, draw: () => this.drawTeaBag(tea.x * TILE + 12, tea.y * TILE + 9, Boolean(state.santa)) });
     const courier = office.courier;
-    if (courier) items.push({ z: courier.y + FOOT, draw: () => this.drawCourier(courier, state) });
+    if (courier && courier.sled && state.santa) {
+      items.push({ z: courier.y + FOOT, draw: () => this.drawReindeer(courier, state) });
+      items.push({ z: courier.sled.y + FOOT + 0.1, draw: () => this.drawSleigh(courier, state) });
+    } else if (courier) items.push({ z: courier.y + FOOT, draw: () => this.drawCourier(courier, state) });
     // A new colleague's box on their desk (once they have put it down), and a cake on the desk of
     // whoever has their 100th day or an anniversary (newcomers.js).
     for (const id of state.boxes || []) {
@@ -3370,24 +3382,29 @@ export class Renderer {
 
   // ── The office's day (behavior.js routines, routines.js) ──────────────────────────────────
 
-  /** The bag of milk tea, its bottom middle at (x, y), world px. */
-  drawTeaBag(x, y) {
-    const bag = this.cache.get(`teabag|${this.theme.name}`, () => paintTeaBag(this.theme));
+  /**
+   * The bag of milk tea, its bottom middle at (x, y), world px; `sack`: Santa's red sack with the cups in
+   * it instead (routines.js santaTea).
+   */
+  drawTeaBag(x, y, sack = false) {
+    const bag = sack ? this.cache.get(`santasack|${this.theme.name}`, () => paintSantaSack(this.theme)) : this.cache.get(`teabag|${this.theme.name}`, () => paintTeaBag(this.theme));
     if (bag) this.ctx.drawImage(bag, Math.round(x - bag.width / 2), Math.round(y - bag.height));
   }
 
   /**
    * The courier who brings the milk tea: an orange jacket and a navy cap (December's hat, the Spring
-   * Festival's scarf, like everyone), walking, or putting the bag on the table; the bag in hand until then.
+   * Festival's scarf, like everyone), walking, putting the bag on the table, or waving to the room to
+   * say it is there (teaCall); the bag in hand until then.
    */
   drawCourier(c, state) {
     const tick = state.reduced ? 0 : state.tick;
     // The group photo: stops where they are and faces the camera, bag in hand.
     const walking = !this.camera && (c.phase === 'in' || c.phase === 'out') && c.path && c.path.length;
     const side = c.facing === 'left' || c.facing === 'right';
-    const pose = this.camera ? 'stand' : walking ? 'walk' : c.phase === 'drop' ? (side ? 'chat' : c.facing === 'up' ? 'reach' : 'stand') : 'stand';
+    const calling = !this.camera && c.phase === 'call';
+    const pose = this.camera ? 'stand' : walking ? 'walk' : calling ? 'wave' : c.phase === 'drop' ? (side ? 'chat' : c.facing === 'up' ? 'reach' : 'stand') : 'stand';
     const facing = this.camera ? 'down' : c.facing || 'down';
-    const frame = walking ? tick % 4 : 0;
+    const frame = walking ? tick % 4 : calling ? Math.floor(tick / 3) & 3 : 0;
     const hat = Boolean(state.xmas);
     const scarf = Boolean(state.spring);
     const th = this.theme;
@@ -3403,6 +3420,7 @@ export class Renderer {
     const sy = Math.round(cy + FOOT - CHAR_FOOT_Y);
     pxEllipse(this.ctx, cx, cy + FOOT, 7, 2, th.shadow);
     this.ctx.drawImage(sprite, sx, sy);
+    this.bears(c, state, { x: cx, y: sy + 5 }, [{ x: sx + 4, y: sy + 3, w: CHAR_W - 8, h: CHAR_H - 5 }]);
     if (c.carry) {
       // In hand; put down over a second onto the table, in a little arc.
       let x = cx + (facing === 'left' ? -8 : facing === 'right' ? 8 : facing === 'up' ? 9 : -1);
@@ -3416,6 +3434,81 @@ export class Renderer {
       }
       this.drawTeaBag(x, y);
     }
+  }
+
+  // In the week before Christmas (routines.js santaTea) Santa brings it, in a sleigh behind his reindeer,
+  // the milk tea in his sack. Two sprites (santa.js), each where behavior.js has it and facing the way it
+  // goes, so they round a corner one after the other; the harness joins them.
+
+  /** The reindeer's trot, 0 (standing) by the table and in the group photo. */
+  sleighStep(c, state) {
+    return this.camera || state.reduced || (c.phase !== 'in' && c.phase !== 'out') ? 0 : state.tick % 4;
+  }
+
+  drawReindeer(c, state) {
+    const th = this.theme;
+    const frame = this.sleighStep(c, state);
+    const sprite = this.cache.get(`reindeer|${c.facing}|${frame}|${th.name}`, () => paintReindeer(c.facing, frame, th));
+    const side = c.facing === 'left' ? 1 : c.facing === 'right' ? -1 : 0;
+    pxEllipse(this.ctx, c.x + 3 * side, c.y + FOOT, side ? 15 : 9, side ? 2 : 3, th.shadow);
+    if (c.sled.y + 0.1 < c.y) this.drawHarness(c, frame); // the sleigh behind it (further up): the harness goes under it
+    if (sprite) this.ctx.drawImage(sprite, Math.round(c.x - REINDEER_CENTER_X), Math.round(c.y + FOOT - REINDEER_FOOT_Y));
+  }
+
+  drawHarness(c, frame) {
+    const { sled } = c;
+    const from = { x: Math.round(c.x - REINDEER_CENTER_X), y: Math.round(c.y + FOOT - REINDEER_FOOT_Y) };
+    const to = { x: Math.round(sled.x - SLEIGH_CENTER_X), y: Math.round(sled.y + FOOT - SLEIGH_FOOT_Y) };
+    const ends = sleighHitch(sled.facing);
+    reindeerHitch(c.facing, frame).forEach((p, i) => pxLine(this.ctx, from.x + p.x, from.y + p.y, to.x + ends[i].x, to.y + ends[i].y, harnessColour(this.theme)));
+  }
+
+  /**
+   * Santa in his sleigh: the reins in his hands on the way; by the table he turns to the room, hands the
+   * sack over onto it in an arc, and waves with a word that the tea is there (teaCall). In the group
+   * photo he turns to the camera wherever he is.
+   */
+  drawSleigh(c, state) {
+    const th = this.theme;
+    const { sled } = c;
+    const ride = this.sleighStep(c, state);
+    const pose = this.camera || c.phase === 'call' ? 'wave' : c.phase === 'drop' ? 'hold' : 'ride';
+    const frame = pose === 'ride' ? ride : pose === 'wave' && !this.camera && !state.reduced ? (state.tick >> 2) & 1 : 0;
+    const handing = c.carry && c.phase === 'drop' && !this.camera;
+    const sack = c.carry && !handing;
+    const sprite = this.cache.get(`sleigh|${sled.facing}|${pose}|${frame}|${sack ? 1 : 0}|${th.name}`, () => paintSleigh(sled.facing, th, { pose, frame, sack }));
+    const sx = Math.round(sled.x - SLEIGH_CENTER_X);
+    const sy = Math.round(sled.y + FOOT - SLEIGH_FOOT_Y);
+    const side = sled.facing === 'left' ? 1 : sled.facing === 'right' ? -1 : 0;
+    pxEllipse(this.ctx, sled.x + 2 * side, sled.y + FOOT, side ? 19 : 15, side ? 2 : 3, th.shadow);
+    if (c.sled.y + 0.1 >= c.y) this.drawHarness(c, ride);
+    if (sprite) this.ctx.drawImage(sprite, sx, sy);
+    const head = sleighHead(sled.facing);
+    this.bears(c, state, { x: sx + head.x, y: sy + head.y }, [
+      { x: sx, y: sy + head.y, w: SLEIGH_W, h: SLEIGH_H - head.y },
+      { x: Math.round(c.x - REINDEER_CENTER_X), y: Math.round(c.y + FOOT - REINDEER_FOOT_Y), w: REINDEER_W, h: REINDEER_H },
+    ]);
+    if (!handing) return;
+    const hand = sleighHand(sled.facing);
+    const x = sx + hand.x;
+    const y = sy + hand.y + SANTA_SACK_H - SANTA_SACK_NECK_Y;
+    // Held out a moment, then over to the side and up onto the table (not up past his face).
+    const k = clamp((state.now - c.at - 250) / 750, 0, 1);
+    const tx = c.table.x * TILE + 12;
+    const ty = c.table.y * TILE + 9;
+    this.drawTeaBag(x + (tx - x) * (1 - (1 - k) * (1 - k)), y + (ty - y) * k * k, true);
+  }
+
+  /**
+   * Whoever brings the tea, for the text drawn over everything (drawTagsAndBubbles): where they are,
+   * which tags and bubbles keep clear of (by the table, of the table too), and, once it is down, over
+   * which point their word that it is there goes. `head`, `boxes`: world px.
+   */
+  bears(c, state, head, boxes) {
+    const standing = c.phase === 'drop' || c.phase === 'call';
+    if (standing && c.table) boxes.push({ x: c.table.x * TILE + 3, y: c.table.y * TILE - 8, w: TILE - 6, h: TILE + 6 }); // the table with the tea on it
+    const santa = Boolean(c.sled && state.santa);
+    this.bearer = { head, boxes, standing, santa, at: c.at, says: c.phase === 'call' && !this.camera ? state.t(santa ? 'tea_here_santa' : 'tea_here') : null };
   }
 
   /**
@@ -4186,6 +4279,10 @@ export class Renderer {
     const th = this.theme;
     const t = state.t;
     this.labelRects = [];
+    // Santa's sleigh going by under an area's name (the few seconds it passes): the name steps back, faint,
+    // rather than cover him.
+    const sleigh = this.bearer && this.bearer.santa ? this.bearer.boxes.slice(0, 2) : [];
+    const passing = (x, y, w, h) => sleigh.some((b) => x < (b.x + b.w - 5) * s && (b.x + 5) * s < x + w && y < (b.y + b.h - 5) * s && (b.y + 5) * s < y + h);
     ctx.textBaseline = 'middle';
     // Zone labels: Cindy-style chips (elevated surface, hairline border, colour only in the dot).
     ctx.font = this.smallType ? LABEL_FONT_SM : LABEL_FONT;
@@ -4236,6 +4333,8 @@ export class Renderer {
         const bench = L.furniture.find((f) => f.type === 'buddyBench' && f.y === plate.desk.y && plate.desk.x >= f.x && plate.desk.x < f.x + f.w);
         if (bench) x = Math.max(Math.round((bench.x * TILE + 3) * s), Math.min(x, Math.round(((bench.x + bench.w) * TILE - 3) * s) - w));
       }
+      const faint = passing(x, y, w, h);
+      if (faint) ctx.globalAlpha = 0.25;
       this.chip(x, y, w, h, plate ? 6 : 8);
       if (dot) {
         ctx.fillStyle = dot;
@@ -4249,6 +4348,7 @@ export class Renderer {
         ctx.fillStyle = th.textSoft;
         ctx.fillText(extra, x + 8 + dotW + ctx.measureText(text).width, y + h / 2 + 0.5);
       }
+      if (faint) ctx.globalAlpha = 1;
       this.labelRects.push({ x, y, w, h, full: full + extra, cut: text !== full, key: z.key });
     }
   }
@@ -4410,11 +4510,16 @@ export class Renderer {
     if (meBox) taken.push(meBox);
     // The group photo's name plates (drawNamePlates) take their places first.
     for (const r of this.plateRects || []) taken.push(r);
-    const free = (r) => !taken.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
+    const apart = (r, list) => !list.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
+    const free = (r) => apart(r, taken);
     const clampX = (x, w) => Math.max(4, Math.min(this.layout.w * TILE * s - w - 4, x));
     // People (sprites) are soft obstacles: bubbles try not to cover anyone.
     const people = (this.hits || []).map((h) => ({ x: h.x * s, y: h.y * s, w: h.w * s, h: h.h * s, id: h.id }));
     const clearOfPeople = (r, self) => !people.some((q) => q.id !== self && r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h);
+    // Whoever brings the afternoon tea: a person on the way, and by the table nothing goes over them.
+    const bearer = this.bearer;
+    const bearerBoxes = (bearer ? bearer.boxes : []).map((b) => ({ x: b.x * s, y: b.y * s, w: b.w * s, h: b.h * s, id: 'bearer' }));
+    (bearer && bearer.standing ? taken : people).push(...bearerBoxes);
     // Icons above heads count as occupied space.
     for (const a of office.actors.values()) if (a.iconRect && (a.entity.status === 'awaiting' || a.entity.status === 'error' || a.entity.status === 'done')) taken.push({ x: a.iconRect.x * s, y: a.iconRect.y * s, w: a.iconRect.w * s, h: a.iconRect.h * s });
     // 1. Name tags.
@@ -4567,6 +4672,26 @@ export class Renderer {
     ctx.font = this.smallType ? BUBBLE_FONT_SM : BUBBLE_FONT;
     const lineH = this.smallType ? 15 : 17;
     const padY = this.smallType ? 5 : 6;
+    if (bearer && bearer.says) {
+      // 「下午茶到啦」, the few seconds they stay by the table: always shown, right over their head, out to one
+      // side of it where the table with the tea on it or a tag is in the way (with something everywhere,
+      // only clear of the table), and then just there until they go.
+      const lines = this.wrap(bearer.says, (this.layout.narrow ? 172 : BUBBLE_MAX_W) - 24, 2);
+      const w = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 24;
+      const h = lines.length * lineH + 2 * padY;
+      const ax = bearer.head.x * s;
+      const top = bearer.head.y * s;
+      const spots = [ax - w / 2, ax - 13, ax - w + 13].map((x) => ({ x: clampX(Math.round(x), w), y: Math.max(2, Math.round(top - h - 7)), w, h }));
+      const clear = spots.map((r) => apart(r, bearerBoxes));
+      let i = this.saidAt && this.saidAt.at === bearer.at ? this.saidAt.i : -1;
+      if (!clear[i]) i = spots.findIndex(free);
+      if (i < 0) i = Math.max(0, clear.indexOf(true));
+      this.saidAt = { at: bearer.at, i };
+      taken.push(spots[i]);
+      this.bubbleFrame(spots[i], ax, top, null);
+      ctx.fillStyle = th.bubbleText;
+      lines.forEach((l, n) => ctx.fillText(l, spots[i].x + 12, spots[i].y + padY + lineH / 2 + 0.5 + n * lineH));
+    }
     for (const { a, b } of list) {
       // The narrow sidebar gets one-line bubbles: two lines there cover half the width and outshout
       // the "?" and "!" signs (the whole reply is in the hover card and the side panel).

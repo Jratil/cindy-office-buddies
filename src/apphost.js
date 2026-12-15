@@ -19,6 +19,11 @@ export const KV_BODY_MAX = 60000;
 /** How long the page waits for an answer to a buddy's request (Cindy's confirmation box may be open). */
 export const ANSWER_TIMEOUT_MS = 10 * 60000;
 /**
+ * How long the page waits for what a search finds in the messages: Cindy looks through the whole history,
+ * here and on every other computer that is on (the logic page answers within 20 s: logic.js SEARCH_MS).
+ */
+export const SEARCH_TIMEOUT_MS = 25000;
+/**
  * The biggest group photo (PNG bytes) the tool takes, as viewtool.js says: Cindy takes at most 4 MiB
  * in one message from this view, base64 included. A bigger photo is taken again at a smaller scale.
  */
@@ -31,6 +36,10 @@ const CALL_TIMEOUT_MS = { hello: 15000, bye: 5000, open: 15000, retry: 30000, 'k
 CALL_TIMEOUT_MS.answer = ANSWER_TIMEOUT_MS;
 CALL_TIMEOUT_MS.sound = 5000; // a sound late is a sound wrong: give up soon
 CALL_TIMEOUT_MS['report-check'] = 30000; // a few small reads of the session list, in the office's line
+/** What a search or a link can fail with, as the logic page says it; whatever else goes wrong is FAILED. */
+const SEARCH_ERRORS = ['PERMISSION_DENIED', 'UNSUPPORTED', 'HOST_NOT_READY', 'TIMEOUT', 'INVALID_ARGS'];
+/** The links the office opens (AppBridge.openLink): to a conversation in Cindy, and to Cindy's page of plugins (the model that writes the summaries is picked there). */
+const LINK_RE = /^cindy:\/\/(?:session\/[^/?#\s]+(?:\?[^#\s]+)?|settings-link\/ghosts\?device=[A-Za-z0-9_-]{1,128})$/;
 
 const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 
@@ -148,12 +157,27 @@ function kvResponse(status, value) {
   return { ok: s >= 200 && s < 300, status: s, json: async () => value, text: async () => JSON.stringify(value) };
 }
 
+// What ties toolKvFetch to toolLocks: app.js makes each on its own from the same App, so they meet
+// here, by App. token: the lock's while a request's fn runs (null otherwise), lent to the writes;
+// tail: the last request, settled either way, which the next one waits for.
+const kvLeases = new WeakMap();
+
+/** This App's lease (no App: a throwaway one, as every call then fails as not connected). */
+function kvLease(app) {
+  if (!app || (typeof app !== 'object' && typeof app !== 'function')) return { token: null, tail: Promise.resolve() };
+  let lease = kvLeases.get(app);
+  if (!lease) kvLeases.set(app, (lease = { token: null, tail: Promise.resolve() }));
+  return lease;
+}
+
 /**
  * fetch('/kv') for this page, so kvstore.js and customstore.js read and write /kv here as in the
  * plugin's pages: GET reads the stored object (json(): the object, or null when there is none), PUT
  * writes the whole object (init.body, JSON text, passed on as it is). It resolves like fetch
  * ({ ok, status, json(), text() }, ok for a 2xx status) and rejects, as fetch does when the network
- * fails, when the call fails; a body longer than the tool takes is refused here (413) unsent.
+ * fails, when the call fails; a body longer than the tool takes is refused here (413) unsent. A PUT
+ * carries the token of the lock this page holds (toolLocks): the logic page writes nothing without
+ * one that still holds the lock (the call rejects, code LOCK_LOST), so a write outside it never lands.
  */
 export function toolKvFetch(app) {
   return async (url, init = {}) => {
@@ -166,7 +190,8 @@ export function toolKvFetch(app) {
     if (method === 'PUT') {
       if (typeof init.body !== 'string') throw callError('INVALID_ARGS: the body is JSON text');
       if (init.body.length > KV_BODY_MAX) return kvResponse(413, null);
-      const data = await callViewTool(app, { op: 'kv-put', body: init.body });
+      const { token } = kvLease(app);
+      const data = await callViewTool(app, token ? { op: 'kv-put', body: init.body, token } : { op: 'kv-put', body: init.body });
       return kvResponse(data.status, null);
     }
     throw callError('INVALID_ARGS: ' + method);
@@ -178,20 +203,44 @@ export function toolKvFetch(app) {
  * takes the lock the plugin's pages share and holds it for this page while fn runs, and lets it go
  * after, whether fn succeeded or not (or by itself 15 s after granting it, should this page go away
  * first). When the lock cannot be had (LOCK_TIMEOUT after 10 s, or the call fails) fn does not run
- * and the promise rejects: nothing is ever written outside the lock.
+ * and the promise rejects: nothing is ever written outside the lock. While fn runs, toolKvFetch's
+ * writes carry the lock's token, and the logic page takes them only while it still holds the lock
+ * for that token. Requests run one at a time, in order, as Web Locks grant them: the token lent is
+ * always the lock of the fn running, never one taken since by another request of this page.
  */
 export function toolLocks(app) {
-  return {
-    async request(name, fn) {
-      const { token } = await callViewTool(app, { op: 'lock', name });
-      if (typeof token !== 'string' || !token) throw callError('TOOL_FAILED: no lock token');
+  const lease = kvLease(app);
+  /** fn once, under a lock taken for it. */
+  const once = async (name, fn) => {
+    const { token } = await callViewTool(app, { op: 'lock', name });
+    if (typeof token !== 'string' || !token) throw callError('TOOL_FAILED: no lock token');
+    lease.token = token;
+    try {
+      return await fn();
+    } finally {
+      lease.token = null;
       try {
-        return await fn();
-      } finally {
-        try {
-          await callViewTool(app, { op: 'unlock', token });
-        } catch (_) { /* the logic page lets it go by itself */ }
-      }
+        await callViewTool(app, { op: 'unlock', token });
+      } catch (_) { /* the logic page lets it go by itself */ }
+    }
+  };
+  const run = async (name, fn) => {
+    try {
+      return await once(name, fn);
+    } catch (e) {
+      if (!e || e.code !== 'LOCK_LOST') throw e;
+      // The write was refused, nothing written: this page was paused past the 15 s the logic page
+      // holds the lock for it (throttled timers, the machine asleep), and another page may have
+      // saved since. fn once more, the whole read, merge and write, under a fresh lock: the change
+      // is merged into what is stored now. Refused again, it fails as any write that fails.
+      return once(name, fn);
+    }
+  };
+  return {
+    request(name, fn) {
+      const done = lease.tail.then(() => run(name, fn));
+      lease.tail = done.then(() => {}, () => {});
+      return done;
     },
   };
 }
@@ -315,23 +364,44 @@ export class AppBridge {
    * Resolves to the logic page's answer ({ ok: true } or { ok: false, error }); a failed call is
    * { ok: false, error: its code }. After a retry the refreshed snapshot is fetched at once.
    * 'answer' (payload.target: a buddy's request and the owner's answer) likewise, the snapshot
-   * without the answered request fetched right after.
+   * without the answered request fetched right after. 'search' (payload: q, scope 'names' or 'messages',
+   * and cursor for the next page of messages) brings what it found, 'link' (payload.target) the link of a
+   * message it found (openLink). Without timeoutMs a search in the messages waits SEARCH_TIMEOUT_MS.
    */
-  async request(type, payload = {}, timeoutMs = 15000) {
+  async request(type, payload = {}, timeoutMs = type === 'search' && payload && payload.scope === 'messages' ? SEARCH_TIMEOUT_MS : 15000) {
     let args;
     if (type === 'open') args = { op: 'open', viewId: this.viewId, target: payload && payload.target };
     else if (type === 'retry') args = { op: 'retry', viewId: this.viewId };
     else if (type === 'answer') args = { op: 'answer', viewId: this.viewId, target: payload && payload.target };
     else if (type === 'sound') args = { op: 'sound', viewId: this.viewId, name: payload && payload.name };
     else if (type === 'report-check') args = { op: 'report-check', viewId: this.viewId, year: payload && payload.year };
+    else if (type === 'search') args = { op: 'search', viewId: this.viewId, q: payload && payload.q, scope: payload && payload.scope, ...(payload?.days !== undefined ? { days: payload.days } : {}), ...(payload?.timeline ? { timeline: true } : {}), ...(payload?.stageSession ? { stageSession: payload.stageSession } : {}), ...(payload?.chats ? { chats: payload.chats } : {}), ...(payload?.chat ? { chat: payload.chat } : {}), ...(payload && payload.cursor ? { cursor: payload.cursor } : {}) };
+    else if (type === 'link') args = { op: 'link', viewId: this.viewId, target: payload && payload.target };
     else return { ok: false, error: 'UNSUPPORTED' };
     try {
       return await callViewTool(this.app, args, timeoutMs);
     } catch (e) {
-      return { ok: false, error: (e && e.code) || 'TOOL_FAILED' };
+      const code = (e && e.code) || 'TOOL_FAILED';
+      return { ok: false, error: (type === 'search' || type === 'link') && !SEARCH_ERRORS.includes(code) ? 'FAILED' : code };
     } finally {
       if (type === 'retry') this._hello();
       if (type === 'answer') this._hello();
+    }
+  }
+
+  /**
+   * Open a link to a conversation, at one of its messages, in Cindy's main window (app.openLink: only
+   * this view can, the plugin's own pages have nothing like it). Resolves to true when Cindy took it, false
+   * when it did not, cannot, or the link is not one to a conversation; never throws.
+   */
+  async openLink(url) {
+    if (typeof url !== 'string' || url.length > 8192 || !LINK_RE.test(url)) return false;
+    if (!this.app || typeof this.app.openLink !== 'function') return false;
+    try {
+      const r = await this.app.openLink({ url });
+      return !(r && r.isError);
+    } catch (_) {
+      return false;
     }
   }
 

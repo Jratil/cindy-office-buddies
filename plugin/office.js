@@ -185,7 +185,7 @@ return { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDurat
 })();
 
 // ---- democlock.js ----
-const { DEMO_TIMES, demoClockOn, realNow, setDemoClock, nextFullMoon, demoTimeAt } = (function () {
+const { DEMO_TIMES, demoClockOn, realNow, setDemoClock, nextFullMoon, demoAge, demoTimeAt } = (function () {
 // Demo time: while demo data is on, the page's clock can be moved to a chosen
 // moment — New Year's Eve just before midnight, noon, an autumn afternoon, a full-moon night — so the scenes
 // that hang on the date or the hour can be seen in Cindy without waiting for them. It works like
@@ -210,7 +210,7 @@ class DemoDate extends RealDate {
 }
 
 /** The moments the demo can jump to, in the order the menu lists them. */
-const DEMO_TIMES = ['now', 'lunch', 'lunchBack', 'tea', 'night', 'xmas', 'nyeDays', 'nyeEvening', 'nye', 'newYear', 'springFestival', 'spring', 'summer', 'storm', 'autumn', 'fullMoon'];
+const DEMO_TIMES = ['now', 'lunch', 'lunchBack', 'tea', 'night', 'xmasTea', 'xmas', 'nyeDays', 'nyeEvening', 'nye', 'newYear', 'springFestival', 'spring', 'summer', 'storm', 'autumn', 'fullMoon'];
 
 /** Whether the page runs on a moved clock now. */
 function demoClockOn(g = globalThis) {
@@ -280,6 +280,15 @@ function rainySummerDay(now, rainyDay) {
  * first rainy afternoon (mid-July without them), the storm that day's night eight seconds before its
  * first flash, and the full moon the next one that is not hidden behind a rainy day's clouds.
  */
+/**
+ * How old the demo is (ms) when it starts at a demo time. A minute for afternoon tea: its newcomer (at 16 s)
+ * and new project (at 36 s: another floor plan, everyone moved along) are in already, instead of coming
+ * while the tea is on its way to the table.
+ */
+function demoAge(id) {
+  return id === 'tea' || id === 'xmasTea' ? 60000 : 0;
+}
+
 function demoTimeAt(id, now, opts = {}) {
   const springTable = opts && opts.spring;
   const d = new RealDate(now);
@@ -296,9 +305,12 @@ function demoTimeAt(id, now, opts = {}) {
     case 'lunchBack':
       return today(12, 59, 30); // out for lunch, back from one o'clock (routines.js)
     case 'tea':
-      return today(14, 59, 30);
+      return today(14, 59, 50); // (the demo a minute old by then: demoAge)
     case 'night':
       return today(21);
+    case 'xmasTea':
+      // Christmas Eve just before three, as 'tea': Santa rides in with the tea (routines.js santaTea).
+      return new RealDate(y, 11, 24, 14, 59, 50).getTime();
     case 'xmas':
       return new RealDate(y, 11, 24, 20, 0, 0).getTime();
     case 'nyeDays':
@@ -344,11 +356,11 @@ function demoTimeAt(id, now, opts = {}) {
   }
 }
 
-return { DEMO_TIMES, demoClockOn, realNow, setDemoClock, nextFullMoon, demoTimeAt };
+return { DEMO_TIMES, demoClockOn, realNow, setDemoClock, nextFullMoon, demoAge, demoTimeAt };
 })();
 
 // ---- path.js ----
-const { TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, createSearch, findPath, PathPlanner } = (function () {
+const { TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, AVOID_COST, createSearch, findPath, PathPlanner } = (function () {
 // Tile grid + incremental A* pathfinding.
 // Searches can be paused after a node budget and resumed on a later frame, so path planning is
 // spread across frames instead of spiking one frame. 4-neighbour moves, Manhattan heuristic.
@@ -446,13 +458,16 @@ class NodeHeap {
 }
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** What a step onto a tile to keep off (`avoid`) costs: a way round up to this many tiles longer is taken instead. */
+const AVOID_COST = 40;
 
 /**
  * Create a resumable A* search from (sx, sy) to (tx, ty).
  * Call step(budget) repeatedly; it returns 'running', 'found' or 'failed'. When found, `path`
  * holds the tiles from the first step after the start to the goal (empty if start === goal).
+ * `avoid`: tile indices (y * w + x) to go round where there is a way round (never a reason to fail).
  */
-function createSearch(grid, sx, sy, tx, ty) {
+function createSearch(grid, sx, sy, tx, ty, avoid = null) {
   const w = grid.w;
   const n = grid.w * grid.h;
   const search = {
@@ -514,7 +529,7 @@ function createSearch(grid, sx, sy, tx, ty) {
         // Small turn penalty keeps routes in tidy straight corridors.
         const prev = came[cur];
         const turning = prev >= 0 && (prev % w === cx) !== (dx === 0);
-        const ng = g[cur] + 1 + (turning ? 0.05 : 0);
+        const ng = g[cur] + 1 + (turning ? 0.05 : 0) + (avoid && avoid.has(ni) ? AVOID_COST : 0);
         if (ng < g[ni]) {
           g[ni] = ng;
           came[ni] = cur;
@@ -529,8 +544,8 @@ function createSearch(grid, sx, sy, tx, ty) {
 }
 
 /** Convenience: run a search to completion. Returns the path array or null. */
-function findPath(grid, sx, sy, tx, ty) {
-  const s = createSearch(grid, sx, sy, tx, ty);
+function findPath(grid, sx, sy, tx, ty, avoid = null) {
+  const s = createSearch(grid, sx, sy, tx, ty, avoid);
   s.step(Infinity);
   return s.state === 'found' ? s.path : null;
 }
@@ -545,10 +560,12 @@ class PathPlanner {
     this.budget = budgetPerTick;
     this.queue = [];
     this.current = null;
+    this.avoid = null; // tiles to go round for now (createSearch), of this grid
   }
   /** New floor plan: pending searches are dropped without a callback; callers re-plan. */
   setGrid(grid) {
     this.grid = grid;
+    this.avoid = null;
     this.queue = [];
     this.current = null;
   }
@@ -571,7 +588,7 @@ class PathPlanner {
         this.current = this.queue.shift() || null;
         if (!this.current) break;
         const { from, to } = this.current;
-        this.current.search = createSearch(this.grid, from.x, from.y, to.x, to.y);
+        this.current.search = createSearch(this.grid, from.x, from.y, to.x, to.y, this.avoid);
       }
       const req = this.current;
       const before = req.search.expanded;
@@ -585,7 +602,7 @@ class PathPlanner {
   }
 }
 
-return { TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, createSearch, findPath, PathPlanner };
+return { TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, AVOID_COST, createSearch, findPath, PathPlanner };
 })();
 
 // ---- i18n.js ----
@@ -689,6 +706,119 @@ const STRINGS = {
     menu_on: '开',
     menu_off: '关',
     menu_current: '当前',
+    menu_looks: '{n} 个', // the look library: how many looks
+    menu_looks_one: '{n} 个',
+    menu_hidden: '已隐藏 {n} 个', // quiet projects, while they are hidden
+    menu_hidden_one: '已隐藏 {n} 个',
+    // How long the conversation area keeps finished or idle conversations (model.js
+    // STANDALONE_KEEP): the item under More, its list, and its "?".
+    keep: '独立对话保留',
+    keep_title: '做完或空闲的独立对话保留多久',
+    tip_keep: '只对独立对话生效，不影响伙伴和项目。',
+    tip_now_keep: '现在：{name}',
+    tip_click_keep: '点开选一个时长',
+    keep_1h: '1 小时',
+    keep_12h: '12 小时（默认）',
+    keep_24h: '24 小时',
+    keep_7d: '7 天',
+    keepShort_1h: '1 小时',
+    keepShort_12h: '12 小时',
+    keepShort_24h: '24 小时',
+    keepShort_7d: '7 天',
+    // Summaries of the conversations, for the search to find them by (searchui.js): the note beside
+    // the choices, the choices, how far they are, and the field in the side panel.
+    summaries: '会话总结',
+    summaries_note: '所选日子里的会话会发给模型总结，消耗模型额度。写好的只存在这台电脑上，保留 30 天；关掉也不删，再打开只补缺的。',
+    summaries_off: '不总结（默认）',
+    summaries_3d: '最近 3 天',
+    summaries_7d: '最近 7 天',
+    summaries_30d: '最近 30 天',
+    summariesShort_off: '不总结',
+    summariesShort_3d: '3 天',
+    summariesShort_7d: '7 天',
+    summariesShort_30d: '30 天',
+    // How far they are, above the choices: how many conversations, then one line of what is going on.
+    summaries_done: '已总结 {n} 个会话',
+    summaries_done_one: '已总结 {n} 个会话',
+    summaries_left: '还剩 {n} 个',
+    summaries_busy: '正在总结',
+    summaries_busyDay: '正在总结{day}的会话',
+    summaries_busyTitle: '正在总结「{title}」',
+    summaries_busyBoth: '正在总结{day}的「{title}」',
+    summaries_capHour: '每小时最多总结 {n} 次，{when} 继续',
+    summaries_capDay: '每天最多总结 {n} 次，{when} 继续',
+    summaries_until: '剩下的{when} 继续',
+    summaries_later: '剩下的稍后继续',
+    summaries_all: '都总结好了，有新内容会自动总结',
+    summaries_none: '这几天还没有可以总结的会话',
+    summaries_noModel: 'Cindy 还没有能用的快捷模型，写不了总结。到 Cindy 的设置里选一个就行。',
+    summaries_unsupported: '这个版本的 Cindy 还不能写总结',
+    summaries_error: '刚才没写成，过一会儿会再试',
+    summaries_errorUntil: '刚才没写成，{when} 再试',
+    // The same in a few words, at the foot of the search.
+    summaries_footDay: '总结到{day}',
+    summaries_footLeft: '总结还剩 {n} 个会话',
+    summaries_footUntil: '总结{when} 继续',
+    summaries_footLater: '总结稍后继续',
+    summaries_footAll: '都总结好了',
+    summaries_footNone: '还没有总结',
+    // The row of days, for screen readers: 「12 月 12 日到今天：已总结；12 月 11 日：正在总结」.
+    summaries_days: '{from}到{to}',
+    summaries_dayIs: '{days}：{state}',
+    summaries_day_done: '已总结',
+    summaries_day_now: '正在总结',
+    summaries_day_todo: '还没总结',
+    summaries_today: '{time}',
+    summaries_tomorrow: '明天 {time}',
+    summaries_another: '{date} {time}',
+    summaries_join: '；',
+    // What can be set about them (searchui.js, sumsettings.js): three rows under the choices, a page
+    // behind each.
+    sumset_rules: '总结规则',
+    sumset_except: '排除',
+    sumset_model: '模型',
+    sumset_default: '默认',
+    sumset_own: '自定义',
+    sumset_unsaved: '还没保存',
+    sumset_none: '无',
+    sumset_n: '{n} 个',
+    sumset_follow: '跟随 Cindy',
+    sumset_back: '返回',
+    sumset_kept: '已有总结',
+    kept_n: '{n} 段',
+    kept_about: '一共 {n} 段，只存在这台电脑上，保留 30 天。关掉总结、换天数、排除项目都不会删掉它们，再打开时只补缺的。',
+    kept_about_one: '一共 {n} 段，只存在这台电脑上，保留 30 天。关掉总结、换天数、排除项目都不会删掉它们，再打开时只补缺的。',
+    kept_delete: '全部删除…',
+    kept_sure: '删掉就找不回来了，总结也会停下。以后再打开会从头写，要再用一遍模型。',
+    kept_yes: '全部删除',
+    kept_yesStop: '停止并全部删除',
+    rules_about: '规则会和会话一起发给模型，决定哪些算一件事、怎么写。默认规则是英文，你用中文写也行，总结还是跟着会话的语言。',
+    rules_empty: '留空就用默认规则',
+    rules_isDefault: '现在是默认规则',
+    rules_isOwn: '和默认规则不同',
+    rules_reset: '恢复默认',
+    rules_again: '已有的总结也按新规则重写',
+    rules_againAbout: '不勾，新规则只管以后写的。勾上会先删掉旧的，再从最近的日子往前重写，要再用一遍模型。',
+    rules_cancel: '取消',
+    rules_save: '保存',
+    except_about: '关掉的不会发给模型，总结也不显示。已有的会留着，再打开就能看到。',
+    except_projects: '项目',
+    except_all: '全部独立对话',
+    except_more: '再看一些',
+    except_others: '其他 {n} 个',
+    except_othersAbout: '最近 30 天没有会话',
+    except_empty: '最近 30 天没有会话',
+    except_failed: '没读到会话列表',
+    model_now: '正在用',
+    model_follow: '系统辅助模型',
+    model_about: '默认是「跟随系统辅助模型」。想给总结单独选一个：',
+    model_step1: '打开 Cindy 的「插件」，点「Cindy 伙伴办公室」',
+    model_step2: '在「模型与任务」里选「模型」',
+    model_after: '换好以后，从下一次总结开始用新的。',
+    model_open: '打开插件页',
+    model_failed: '没能打开，请照上面的步骤去找。',
+    field_summary: '总结',
+    summary_made: '{ago}写的',
     // Demo time (democlock.js): demo data only, the office clock set to a moment.
     demoTime: '演示时间',
     tip_demoTime: '只在演示数据里有：把办公室的时钟拨到某个时刻，看跨年、午饭、下午茶、四季这些到了日子或钟点才有的场景。时间从那一刻接着走；关掉演示数据就回到现在。',
@@ -697,8 +827,9 @@ const STRINGS = {
     demoTime_now: '现在（真实时间）',
     demoTime_lunch: '午饭前（11:59:30）',
     demoTime_lunchBack: '午饭回来前（12:59:30）',
-    demoTime_tea: '下午茶前（14:59:30）',
+    demoTime_tea: '下午茶前（14:59:50）',
     demoTime_night: '今晚 9 点',
+    demoTime_xmasTea: '平安夜下午茶前（12 月 24 日 14:59:50）',
     demoTime_xmas: '平安夜晚上',
     demoTime_nyeDays: '跨年前几天（12 月 27 日下午）',
     demoTime_nyeEvening: '跨年夜晚上 8 点',
@@ -715,6 +846,7 @@ const STRINGS = {
     demoTimeShort_lunchBack: '午饭回来',
     demoTimeShort_tea: '下午茶',
     demoTimeShort_night: '夜里',
+    demoTimeShort_xmasTea: '圣诞下午茶',
     demoTimeShort_xmas: '平安夜',
     demoTimeShort_nyeDays: '跨年前几天',
     demoTimeShort_nyeEvening: '跨年夜',
@@ -901,6 +1033,8 @@ const STRINGS = {
     board_none_stuck: '现在没有人卡住',
     board_how_more: '可能卡住：正在干活、20 分钟没有任何新动静的（等你的、出错的不算）。撸猫：今天点或按住猫的次数，午夜清零。',
     cat_purr: '呼噜呼噜',
+    tea_here: '下午茶到啦，快来拿！', // over whoever has just put the tea on the table (render.js drawTagsAndBubbles)
+    tea_here_santa: '圣诞快乐，下午茶到啦！',
     lunch_sign: '午饭中',
     lunch_out: '出去吃午饭了，1 点左右回来',
     field_where: '去向',
@@ -1178,6 +1312,11 @@ const STRINGS = {
     ask_title: '等你答复',
     ask_loose: '{name} 那边（含派出去的任务）在等你答复：',
     ask_from: '来自任务「{title}」',
+    ask_from_maybe: '可能来自任务「{title}」',
+    ask_from_either: '可能来自任务「{a}」或「{b}」',
+    ask_from_one_of: '可能来自 {n} 个任务之一',
+    ask_also_asking: '任务「{title}」也在问一样的，分不清是哪个任务的，请去 Cindy 里答复。',
+    ask_also_buddy: '{name} 那边也在问一样的，分不清哪个是这个任务的，请去 Cindy 里答复。',
     ask_multi: '可多选',
     ask_send: '发送答复',
     ask_allow: '允许…',
@@ -1222,8 +1361,97 @@ const STRINGS = {
     tip_now_soundOff: '现在：已静音',
     tip_click_mute: '点一下：静音',
     tip_click_unmute: '点一下：恢复声音',
-    said_muted: '提示音已静音',
+    said_muted: '提示音已静音', // also what the sign on 「更多」 means, while they are
     said_unmuted: '提示音已打开',
+    // The search (searchui.js).
+    search: '搜索',
+    tip_search: '搜伙伴的名字、会话的标题，还有会话里说过的话。',
+    tip_now_search: '快捷键：/ 或 {key}',
+    tip_click_search: '点一下：打开搜索',
+    search_box: '搜伙伴、会话或做过的事',
+    search_list: '搜索结果',
+    search_hint: '搜伙伴的名字、会话的标题，还有会话里说过的话。',
+    search_hintSum: '搜伙伴的名字、会话的标题和总结，还有会话里说过的话。',
+    search_keyMove: '选一条',
+    search_keyOpen: '展开 / 收起 / 打开',
+    search_keyClose: '关闭',
+    search_closeBy: '关闭（{key}）',
+    search_closeHeld: '关闭（{key}，或按住 Esc）',
+    search_keySlash: '打开搜索',
+    search_g_buddies: '伙伴',
+    search_viewStages: '查看全部阶段（{n}）',
+    search_removeScope: '取消会话筛选',
+    search_by_project: '按项目',
+    search_by_time: '时间线',
+    search_clear: '清空搜索',
+    search_today: '今天',
+    search_yesterday: '昨天',
+    search_days: '近 {n} 天',
+    search_all: '全部时间',
+    search_collapse: '收起全部项目',
+    search_unfold: '展开全部项目',
+    search_countStage: '{n} 段',
+    search_countStages: '{n} 段',
+    search_totals: '{groups} 组 · {n} 个会话',
+    search_loading: '正在读取会话…',
+    search_moreIndex: '还有更多结果',
+    search_moreBusyIndex: '正在读取更多结果…',
+    search_load: '加载更多',
+    search_enable: '开启 AI 总结后可按时间回看',
+    search_noStages: '这个时间段还没有阶段总结',
+    search_noRecent: '这个时间段没有会话',
+    search_timeHint: '按任务或大致印象找阶段',
+    search_compact: '搜做过的事',
+    search_stageTotal: '{n} 个工作阶段',
+    search_ai: 'AI 总结',
+    // Where a conversation's messages get older than its summaries, between the rows; at the end of the timeline.
+    search_edgeSoon: '{what}还没总结，正在往前补',
+    search_edgeUntil: '{what}还没总结，{when} 继续',
+    search_edgeLater: '{what}还没总结',
+    search_edgeOlder: '更早的',
+    search_edgeThese: '这些',
+    search_edgeOld: '更早的不在最近 {n} 天内，没有总结',
+    search_edgeTime: '目前总结到{day}，更早的还没总结',
+    search_openChat: '打开会话',
+    search_archived: '已归档',
+    search_says: '{name}：',
+    search_you: '你',
+    search_reply: '回复',
+    search_more: '再找一些会话',
+    search_moreBusy: '正在找更多会话…',
+    search_moreFailed: '没能找到更多会话',
+    search_older_ok: '再看更早的消息',
+    search_older_loading: '正在找这个会话里的消息…',
+    search_older_more: '正在找更早的消息…',
+    search_older_failed: '这个会话里没找全，再试一次',
+    search_busy: '正在搜消息…',
+    search_short: '再打一个字，也会搜消息',
+    search_noMessages: '消息里没找到',
+    search_none: '没找到「{q}」',
+    search_noneNames: '名字和标题里没找到「{q}」',
+    search_titles: '还在读会话列表，读完会自动补上',
+    search_titlesSlow: '会话列表还没读完，标题可能没搜全',
+    search_again: '再搜一次',
+    search_offline: '{names} 没连上，没搜到它们的消息',
+    search_offline_one: '{names} 没连上，没搜到它的消息',
+    search_denied: '没有查看历史的权限，搜不了消息。可以在插件详情页允许后再试。',
+    search_unsupported: '这个版本的 Cindy 还不能搜消息',
+    search_failed: '没搜成',
+    search_slow: '等太久了，没搜完',
+    search_retry: '重试',
+    search_found: '找到 {list}',
+    search_n_buddies: '{n} 个伙伴',
+    search_n_buddies_one: '{n} 个伙伴',
+    search_n_sessions: '{n} 个会话',
+    search_n_sessions_one: '{n} 个会话',
+    search_n_summaries: '{n} 条总结',
+    search_n_summaries_one: '{n} 条总结',
+    search_opening: '正在打开…',
+    search_opened: '已打开',
+    search_openedChat: '打开了会话，没能跳到这条消息',
+    search_gone: '这个会话现在打不开，可能已经删掉了。',
+    search_tookLong: '等太久了',
+    search_pageNote: '这里打开会话。从 Cindy 窗口右上角打开办公室，点消息或阶段总结可跳到对应位置。',
     away_label: '你不在时发生了什么',
     away_title: '你离开的 {time}里：',
     away_seconds: '{n} 秒',
@@ -1363,6 +1591,115 @@ const STRINGS = {
     menu_on: 'On',
     menu_off: 'Off',
     menu_current: 'Current',
+    menu_looks: '{n} looks',
+    menu_looks_one: '{n} look',
+    menu_hidden: '{n} hidden',
+    menu_hidden_one: '{n} hidden',
+    keep: 'Conversations stay',
+    keep_title: 'How long done or idle chats stay',
+    tip_keep: 'Only for the Conversations area, not for buddies or projects.',
+    tip_now_keep: 'Now: {name}',
+    tip_click_keep: 'Click to pick how long',
+    keep_1h: '1 hour',
+    keep_12h: '12 hours (default)',
+    keep_24h: '24 hours',
+    keep_7d: '7 days',
+    keepShort_1h: '1 hour',
+    keepShort_12h: '12 hours',
+    keepShort_24h: '24 hours',
+    keepShort_7d: '7 days',
+    // Summaries of the conversations, for the search to find them by (searchui.js).
+    summaries: 'Summaries',
+    summaries_note: 'What was said in these days is sent to a model to be summarised and takes some of your quota. Summaries stay on this computer for 30 days, also after “Off”; turned on again, only what is missing is written.',
+    summaries_off: 'No summaries (default)',
+    summaries_3d: 'The last 3 days',
+    summaries_7d: 'The last 7 days',
+    summaries_30d: 'The last 30 days',
+    summariesShort_off: 'Off',
+    summariesShort_3d: '3 days',
+    summariesShort_7d: '7 days',
+    summariesShort_30d: '30 days',
+    // How far they are, above the choices: how many conversations, then one line of what is going on.
+    summaries_done: '{n} chats summarised',
+    summaries_done_one: '{n} chat summarised',
+    summaries_left: '{n} to go',
+    summaries_busy: 'Summarising',
+    summaries_busyDay: 'Summarising {day}',
+    summaries_busyTitle: 'Summarising “{title}”',
+    summaries_busyBoth: 'Summarising {day}: “{title}”',
+    summaries_capHour: 'At most {n} an hour; resumes {when}',
+    summaries_capDay: 'At most {n} a day; resumes {when}',
+    summaries_until: 'The rest resumes {when}',
+    summaries_later: 'The rest follows later',
+    summaries_all: 'All summarised; new messages follow by themselves',
+    summaries_none: 'Nothing to summarise in these days yet',
+    summaries_noModel: "Cindy has no quick model to write summaries with. Choose one in Cindy's settings.",
+    summaries_unsupported: "This version of Cindy can't write summaries yet",
+    summaries_error: 'The last one failed; it will try again in a while',
+    summaries_errorUntil: 'The last one failed; it will try again {when}',
+    // The same in a few words, at the foot of the search.
+    summaries_footDay: 'Summarised back to {day}',
+    summaries_footLeft: 'Summaries: {n} to go',
+    summaries_footUntil: 'Summaries resume {when}',
+    summaries_footLater: 'More summaries later',
+    summaries_footAll: 'All summarised',
+    summaries_footNone: 'No summaries yet',
+    // The row of days, for screen readers.
+    summaries_days: '{from} to {to}',
+    summaries_dayIs: '{days}: {state}',
+    summaries_day_done: 'summarised',
+    summaries_day_now: 'being summarised',
+    summaries_day_todo: 'not yet',
+    summaries_today: 'at {time}',
+    summaries_tomorrow: 'tomorrow at {time}',
+    summaries_another: '{date} at {time}',
+    summaries_join: '; ',
+    // What can be set about them: three rows under the choices, a page behind each.
+    sumset_rules: 'Rules',
+    sumset_except: 'Left out',
+    sumset_model: 'Model',
+    sumset_default: 'Default',
+    sumset_own: 'Your own',
+    sumset_unsaved: 'Not saved yet',
+    sumset_none: 'None',
+    sumset_n: '{n}',
+    sumset_follow: "Cindy's",
+    sumset_back: 'Back',
+    sumset_kept: 'Written so far',
+    kept_n: '{n}',
+    kept_about: '{n} summaries, only on this computer, each kept for 30 days. Turning them off, picking other days or leaving a project out deletes none; turned on again, only what is missing is written.',
+    kept_about_one: '{n} summary, only on this computer, kept for 30 days. Turning them off, picking other days or leaving a project out does not delete it; turned on again, only what is missing is written.',
+    kept_delete: 'Delete all…',
+    kept_sure: 'They cannot be had back, and no more are written. Turned on again, they start over and use the model again.',
+    kept_yes: 'Delete all',
+    kept_yesStop: 'Stop and delete all',
+    rules_about: 'The model gets these rules with each conversation: what makes one entry, and how it is written. Any language will do; summaries keep to the language of the conversation.',
+    rules_empty: 'Leave empty for the default rules',
+    rules_isDefault: 'These are the default rules',
+    rules_isOwn: 'Not the default rules',
+    rules_reset: 'Restore default',
+    rules_again: 'Rewrite existing summaries too',
+    rules_againAbout: 'Unticked, the rules are for new ones only. Ticked, the old ones are deleted first, then written again from the latest days back, which uses the model again.',
+    rules_cancel: 'Cancel',
+    rules_save: 'Save',
+    except_about: 'What you switch off is not sent to the model, and its summaries are not shown. They are kept, and back once you switch it on.',
+    except_projects: 'Projects',
+    except_all: 'All of them',
+    except_more: 'Show more',
+    except_others: '{n} more',
+    except_othersAbout: 'No chats in the last 30 days',
+    except_empty: 'No chats in the last 30 days',
+    except_failed: "Couldn't read the list of chats",
+    model_now: 'In use',
+    model_follow: 'System auxiliary model',
+    model_about: 'The default is “Follow system auxiliary model”. To pick another one for the summaries:',
+    model_step1: 'Open “Plugins” in Cindy, then “Cindy Office Buddies”',
+    model_step2: 'Under “Model & sessions”, pick a “Model”',
+    model_after: 'The next summary on uses the new one.',
+    model_open: 'Open the plugin page',
+    model_failed: "Couldn't open it; please follow the steps above.",
+    field_summary: 'Summary',
+    summary_made: 'written {ago}',
     demoTime: 'Demo time',
     tip_demoTime: 'Demo data only: set the office clock to a moment to see the scenes that come with a day or an hour, such as New Year\'s Eve, lunch, afternoon tea or the seasons. Time runs on from that moment; turning demo data off brings back the real time.',
     tip_now_demoTime: 'Now: {name}',
@@ -1370,8 +1707,9 @@ const STRINGS = {
     demoTime_now: 'Now (the real time)',
     demoTime_lunch: 'Just before lunch (11:59:30)',
     demoTime_lunchBack: 'Just before they are back from lunch (12:59:30)',
-    demoTime_tea: 'Just before tea (14:59:30)',
+    demoTime_tea: 'Just before tea (14:59:50)',
     demoTime_night: 'Tonight at 9 pm',
+    demoTime_xmasTea: 'Christmas Eve, just before tea (24 December, 14:59:50)',
     demoTime_xmas: 'Christmas Eve, evening',
     demoTime_nyeDays: 'Days before New Year (27 December, afternoon)',
     demoTime_nyeEvening: 'New Year\'s Eve, 8 pm',
@@ -1388,6 +1726,7 @@ const STRINGS = {
     demoTimeShort_lunchBack: 'Back from lunch',
     demoTimeShort_tea: 'Tea',
     demoTimeShort_night: 'Night',
+    demoTimeShort_xmasTea: 'Xmas tea',
     demoTimeShort_xmas: 'Xmas Eve',
     demoTimeShort_nyeDays: 'NY countdown',
     demoTimeShort_nyeEvening: 'NYE',
@@ -1571,6 +1910,8 @@ const STRINGS = {
     board_none_stuck: 'Nobody looks stuck',
     board_how_more: 'Perhaps stuck: at work with nothing new at all for 20 minutes (not those waiting for you or failed). Cat pets: clicks and holds on the cat today, from midnight.',
     cat_purr: 'Purr…',
+    tea_here: 'Tea\'s here! Grab a cup!',
+    tea_here_santa: 'Ho ho ho! Tea\'s here!',
     lunch_sign: 'At lunch',
     lunch_out: 'Out for lunch, back around 1 pm',
     field_where: 'Where',
@@ -1845,6 +2186,11 @@ const STRINGS = {
     ask_title: 'Waiting for your answer',
     ask_loose: 'Waiting on you from {name} or the tasks they sent out:',
     ask_from: 'From the task “{title}”',
+    ask_from_maybe: 'Maybe from the task “{title}”',
+    ask_from_either: 'Maybe from the task “{a}” or “{b}”',
+    ask_from_one_of: 'Maybe from one of {n} tasks',
+    ask_also_asking: "The task “{title}” asks the same, so the office can't tell whose this is: answer it in Cindy.",
+    ask_also_buddy: "{name} asks the same too, so the office can't tell which is this task's: answer it in Cindy.",
     ask_multi: 'Pick any',
     ask_send: 'Send answer',
     ask_allow: 'Allow…',
@@ -1891,6 +2237,95 @@ const STRINGS = {
     tip_click_unmute: 'Click: turn sounds back on',
     said_muted: 'Sounds muted',
     said_unmuted: 'Sounds on',
+    // The search (searchui.js).
+    search: 'Search',
+    tip_search: 'Finds buddies by name, conversations by title, and what was said in them.',
+    tip_now_search: 'Keys: / or {key}',
+    tip_click_search: 'Click: open the search',
+    search_box: 'Search buddies and chats',
+    search_list: 'Search results',
+    search_hint: 'Find buddies by name, conversations by title, and what was said in them.',
+    search_hintSum: 'Find buddies by name, conversations by title or summary, and what was said in them.',
+    search_keyMove: 'choose',
+    search_keyOpen: 'open',
+    search_keyClose: 'close',
+    search_closeBy: 'Close ({key})',
+    search_closeHeld: 'Close ({key}, or hold Esc)',
+    search_keySlash: 'search',
+    search_g_buddies: 'Buddies',
+    search_viewStages: 'View all stages ({n})',
+    search_removeScope: 'Remove conversation filter',
+    search_by_project: 'Projects',
+    search_by_time: 'Timeline',
+    search_clear: 'Clear search',
+    search_today: 'Today',
+    search_yesterday: 'Yesterday',
+    search_days: '{n} days',
+    search_all: 'All time',
+    search_collapse: 'Collapse all projects',
+    search_unfold: 'Expand all projects',
+    search_countStage: '{n} stage',
+    search_countStages: '{n} stages',
+    search_totals: '{groups} groups · {n} chats',
+    search_loading: 'Loading conversations…',
+    search_moreIndex: 'More results available',
+    search_moreBusyIndex: 'Loading more results…',
+    search_load: 'Load more',
+    search_enable: 'Enable AI summaries to browse the timeline',
+    search_noStages: 'No stages in this period yet',
+    search_noRecent: 'No conversations in this period',
+    search_timeHint: 'Find a task or stage',
+    search_compact: 'Search tasks',
+    search_stageTotal: '{n} stages',
+    search_ai: 'AI summary',
+    // Where a conversation's messages get older than its summaries, between the rows; at the end of the timeline.
+    search_edgeSoon: '{what} not summarised yet; working back to them',
+    search_edgeUntil: '{what} not summarised yet; resumes {when}',
+    search_edgeLater: '{what} not summarised yet',
+    search_edgeOlder: 'Older ones are',
+    search_edgeThese: 'These are',
+    search_edgeOld: 'Older ones are outside the last {n} days, so not summarised',
+    search_edgeTime: 'Summarised back to {day} so far; nothing older yet',
+    search_openChat: 'Open conversation',
+    search_archived: 'archived',
+    search_says: '{name}: ',
+    search_you: 'You',
+    search_reply: 'Reply',
+    search_more: 'Find more conversations',
+    search_moreBusy: 'Looking for more conversations…',
+    search_moreFailed: "Couldn't find more conversations",
+    search_older_ok: 'Show older messages',
+    search_older_loading: 'Looking through this conversation…',
+    search_older_more: 'Looking for older messages…',
+    search_older_failed: "Couldn't look through all of it. Try again",
+    search_busy: 'Searching messages…',
+    search_short: 'One more character searches messages too',
+    search_noMessages: 'Nothing in the messages',
+    search_none: 'Nothing found for “{q}”',
+    search_noneNames: 'No name or title has “{q}”',
+    search_titles: 'Still reading the list of conversations; more titles may turn up',
+    search_titlesSlow: 'The list of conversations is not all read yet, so some titles may be missing',
+    search_again: 'Search again',
+    search_offline: "{names} aren't connected, so their messages weren't searched",
+    search_offline_one: "{names} isn't connected, so its messages weren't searched",
+    search_denied: "The plugin isn't allowed to read your history, so messages can't be searched. Allow it on the plugin's page and try again.",
+    search_unsupported: "This version of Cindy can't search messages yet",
+    search_failed: "The search didn't go through",
+    search_slow: 'The search took too long',
+    search_retry: 'Retry',
+    search_found: 'Found {list}',
+    search_n_buddies: '{n} buddies',
+    search_n_buddies_one: '{n} buddy',
+    search_n_sessions: '{n} conversations',
+    search_n_sessions_one: '{n} conversation',
+    search_n_summaries: '{n} summaries',
+    search_n_summaries_one: '{n} summary',
+    search_opening: 'Opening…',
+    search_opened: 'Opened',
+    search_openedChat: "Opened the conversation; couldn't go to this message",
+    search_gone: "This conversation can't be opened now; it may have been deleted.",
+    search_tookLong: 'it took too long',
+    search_pageNote: 'This view opens the conversation. For direct jumps from messages or AI summaries, use the office at the top right of Cindy.',
     away_label: 'What happened while you were away',
     away_title: 'While you were away ({time}):',
     away_seconds: '{n} s',
@@ -2375,6 +2810,17 @@ function requestOfTask(req, task) {
   return mine.some((m) => theirs.some((t) => sameText(m, t)));
 }
 
+/**
+ * Whether more of a buddy's requests match the words a task waits on than its digest lists (usually
+ * one): then which of them is the task's can't be told, the others being asked in the buddy's own
+ * conversation or another chat of theirs. Counted for the words this request matches, so a task
+ * waiting on a question and a command keeps its command when only the question is asked twice.
+ */
+function crowded(req, task, requests) {
+  const words = (task.interactions || []).filter((i) => requestOfTask(req, { interactions: [i] }));
+  return requests.filter((r) => requestOfTask(r, { interactions: words })).length > words.length;
+}
+
 /** Tasks a buddy sent out that wait on the owner now (in the buddy's room or in a project). */
 function waitingTasksOf(companionId, entities) {
   const out = [];
@@ -2387,35 +2833,54 @@ function waitingTasksOf(companionId, entities) {
 
 /**
  * The requests the side panel lists for a person, with what each answer needs:
- * { buddy, loose, items: [{ companionId, ref, kind, title, detail, from }] }.
- *   - a buddy: all of theirs, each with `from` (the task it is in) when one of the tasks they sent
- *     out matches it;
+ * { buddy, loose, items: [{ companionId, ref, kind, title, detail, from, maybeFrom?, alsoAsking? }] }.
+ * Requests are matched to tasks by their words only, so when several tasks a buddy sent out wait on
+ * the same words (a click on one task's card could then answer the other's), or more
+ * of the buddy's requests match a task's words than it waits on (crowded), which request is whose
+ * can't be told, and the card says so instead of guessing:
+ *   - a buddy: all of theirs, each with `from` (the task it is in) when exactly one of the tasks they
+ *     sent out matches it and the count fits; when it is not that sure, `maybeFrom` (the task or
+ *     tasks it may be in) instead: it is still the buddy's request, answered here;
  *   - a task a buddy sent out, waiting: that buddy's requests that match it (no `from`: it is this
- *     task); when none does (the digest may not name it yet, or a tool approval has no title there),
- *     the buddy's requests no other task of theirs matches, with loose: true (the panel then says
- *     they are the buddy's);
+ *     task), those that may be someone else's with `alsoAsking`: the other waiting tasks of theirs
+ *     that match it too, or else the buddy, when the count does not fit. Those are answered in
+ *     Cindy, not from this card. When none matches (the digest may not name it yet, or a tool
+ *     approval has no title there), the buddy's requests no other task of theirs matches, with
+ *     loose: true (the panel then says they are the buddy's);
  *   - anyone else (the owner's own tasks and conversations, helpers): none.
  */
 function requestsFor(e, entities) {
   const none = { buddy: null, loose: false, items: [] };
   if (!e || !entities) return none;
   const with_ = (buddy, list, from) => list.map((r) => ({ ...r, companionId: buddy.open.companionId, from: from(r) }));
+  const named = (t) => ({ id: t.id, title: t.title || '' });
   if (e.kind === 'companion') {
     const id = e.open && e.open.companionId;
     if (!id || !e.requests || !e.requests.length) return none;
     const tasks = waitingTasksOf(id, entities);
-    const from = (r) => {
-      const t = tasks.find((x) => requestOfTask(r, x));
-      return t ? { id: t.id, title: t.title || '' } : null;
-    };
-    return { buddy: e, loose: false, items: with_(e, e.requests, from) };
+    const items = e.requests.map((r) => {
+      const of = tasks.filter((x) => requestOfTask(r, x));
+      const sure = of.length === 1 && !crowded(r, of[0], e.requests);
+      const item = { ...r, companionId: id, from: sure ? named(of[0]) : null };
+      if (of.length && !sure) item.maybeFrom = of.map(named);
+      return item;
+    });
+    return { buddy: e, loose: false, items };
   }
   if (e.kind === 'worker' || !e.delegatedById || e.status !== 'awaiting') return none;
   const buddy = entities.get(`companion:${e.delegatedById}`);
   if (!buddy || !buddy.requests || !buddy.requests.length || !buddy.open) return none;
-  const mine = buddy.requests.filter((r) => requestOfTask(r, e));
-  if (mine.length) return { buddy, loose: false, items: with_(buddy, mine, () => null) };
   const others = waitingTasksOf(e.delegatedById, entities).filter((x) => x.id !== e.id);
+  const mine = buddy.requests.filter((r) => requestOfTask(r, e));
+  if (mine.length) {
+    const items = with_(buddy, mine, () => null);
+    for (const r of items) {
+      const also = others.filter((x) => requestOfTask(r, x));
+      if (also.length) r.alsoAsking = also.map(named);
+      else if (crowded(r, e, buddy.requests)) r.alsoAsking = [named(buddy)];
+    }
+    return { buddy, loose: false, items };
+  }
   const left = buddy.requests.filter((r) => !others.some((x) => requestOfTask(r, x)));
   return left.length ? { buddy, loose: true, items: with_(buddy, left, () => null) } : none;
 }
@@ -2838,7 +3303,7 @@ return { ARRIVAL_MS, WELCOME_MS, BOX_MS, CLAP_MS, HUNDRED_DAYS, timeOf, annivers
 })();
 
 // ---- model.js ----
-const { NAME_MAX, STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
+const { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
 // Snapshot → office model. A snapshot is what the logic page (or the demo generator) sends:
 // raw host fields with light pre-processing. The model groups characters into teams (companion
 // rooms, project teams, conversations, other computers), normalizes status, and counts the
@@ -2858,8 +3323,30 @@ const STATUSES = ['awaiting', 'error', 'running', 'done', 'idle', 'offline'];
 /** Lower = more urgent. Used for sorting and for picking which desks survive a cap. */
 const STATUS_PRIORITY = { awaiting: 0, error: 1, running: 2, done: 3, idle: 4, offline: 5 };
 
+const HOUR_MS = 3600 * 1000;
+
+/**
+ * How long a finished or idle conversation in the conversation area stays after its last activity:
+ * the choices of the setting under More, kept in /kv as `keepStandalone`. Only that area: buddies'
+ * conversations, other computers' and projects' keep their own rules.
+ */
+const STANDALONE_KEEP = Object.freeze({ '1h': HOUR_MS, '12h': 12 * HOUR_MS, '24h': 24 * HOUR_MS, '7d': 7 * 24 * HOUR_MS });
+const STANDALONE_KEEP_IDS = Object.freeze(Object.keys(STANDALONE_KEEP));
+const STANDALONE_KEEP_DEFAULT = '12h';
+
+/** A saved choice when it is one of them, else null (which means the default). */
+function standaloneKeepId(v) {
+  return typeof v === 'string' && STANDALONE_KEEP_IDS.includes(v) ? v : null;
+}
+
+/** The choice in ms; an unknown or missing one is the default, 12 hours. */
+function standaloneKeepMs(v) {
+  return STANDALONE_KEEP[standaloneKeepId(v) || STANDALONE_KEEP_DEFAULT];
+}
+
 const MODEL_DEFAULTS = {
-  recentIdleMs: 6 * 3600 * 1000, // after this long without activity a task's person goes home
+  recentIdleMs: 6 * 3600 * 1000, // after this long without activity a task's person goes home (a conversation's too: isVisibleSession)
+  standaloneKeepMs: STANDALONE_KEEP[STANDALONE_KEEP_DEFAULT], // the conversation area's, as the owner set it (STANDALONE_KEEP)
   recentDoneMs: 24 * 3600 * 1000, // "hide quiet projects": finished tasks older than this stay off the floor
   recentProjectMs: 7 * 24 * 3600 * 1000, // projects keep their (empty) desks for tasks active this recently
   maxDesksPerTeam: 12,
@@ -2889,6 +3376,11 @@ function companionOfWorkspace(path) {
  */
 function signOfLife(v) {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** A conversation's summary (summaries.js, by way of the logic page): { text, made (ms) }, or null for none. */
+function recapFact(v) {
+  return v && typeof v === 'object' && typeof v.text === 'string' && v.text ? { text: v.text, made: signOfLife(v.made), at: signOfLife(v.at), count: Number.isSafeInteger(v.count) && v.count > 0 ? v.count : 0 } : null;
 }
 
 /** Companion status → visual status + unread flag. */
@@ -2946,6 +3438,19 @@ function isVisibleTask(e, now, opts) {
   const age = now - (e.lastActivityAt || 0);
   if (e.status === 'done') return age <= opts.recentDoneMs;
   return age <= opts.recentIdleMs;
+}
+
+/**
+ * Someone the session list brings in (a standalone conversation, one a buddy started, another
+ * computer's): at work, waiting or failed, always; otherwise, finished or idle, until `keepMs` after
+ * the last activity, and then gone without an empty desk. `keepMs`: in the conversation area, the
+ * owner's setting (opts.standaloneKeepMs, 12 hours unless set); anywhere else 6 hours, like a
+ * project task's person (sessions.js SESSION_KEEP_MS is the same).
+ */
+function isVisibleSession(e, now, keepMs) {
+  if (e.archived) return false;
+  if (e.status === 'awaiting' || e.status === 'error' || e.status === 'running') return true;
+  return now - (e.lastActivityAt || 0) <= keepMs;
 }
 
 /**
@@ -3069,6 +3574,7 @@ function buildModel(snapshot, options = {}) {
         phase: status === 'running' ? t.workingPhase || null : null,
         phaseInferred: Boolean(t.workingPhase),
         summary: '',
+        recap: recapFact(t.recap),
         startedAt: d.startedAt || 0,
         lastActivityAt: t.lastActivityAt || 0,
         quietSince: status === 'running' ? signOfLife(t.quietSince) : 0,
@@ -3157,6 +3663,7 @@ function buildModel(snapshot, options = {}) {
       unread: false,
       phase: s.workingPhase || null,
       summary: s.summary || '',
+      recap: recapFact(s.recap),
       startedAt: s.startedAt || 0,
       lastActivityAt: s.lastActivityAt || 0,
       quietSince: status === 'running' ? signOfLife(s.quietSince) : 0,
@@ -3181,8 +3688,11 @@ function buildModel(snapshot, options = {}) {
       workers.push(e);
       continue;
     }
-    if (!isVisibleTask(e, now, opts) && status !== 'offline') continue;
     const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`companion:${s.companionId}`) : null;
+    // Where they sit decides how long they stay: the conversation area (no buddy's room, not another
+    // computer) as long as the owner set it, everywhere else 6 hours.
+    const standalone = !buddy && !(s.companionId && teamById.has(`companion:${s.companionId}`)) && !(s.deviceId && s.deviceId !== 'local');
+    if (!isVisibleSession(e, now, standalone ? opts.standaloneKeepMs : opts.recentIdleMs) && status !== 'offline') continue;
     if (buddy) {
       // A buddy chatting in an IM group is still that buddy: list the chat on them instead of
       // drawing a second person in their room.
@@ -3376,7 +3886,7 @@ function attentionList(model) {
   return [...model.entities.values()].filter((e) => needsOwner(e, model.entities)).sort(byUrgency);
 }
 
-return { NAME_MAX, STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList };
+return { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList };
 })();
 
 // ---- oneliner.js ----
@@ -4909,7 +5419,7 @@ return { WAVE_AFTER_MS, CAT_AFTER_MS, STUCK_AFTER_MS, waitedMs, waitedLong, long
 })();
 
 // ---- routines.js ----
-const { LUNCH_AT, LUNCH_LEAVE_MIN, LUNCH_BACK_AT, LUNCH_GAP_MS, LUNCH_GAP_SPAN_MS, LUNCH_BACK_SLOTS, LUNCH_BACK_STEP_MS, TEA_AT, TEA_MIN, TEA_DRINK_MS, TEA_DRINK_SPAN_MS, TEA_FETCH_GAP_MS, todayAt, lunchLeaving, lunchBack, lunchOut, lunchGroup, teaTime, teaOver } = (function () {
+const { LUNCH_AT, LUNCH_LEAVE_MIN, LUNCH_BACK_AT, LUNCH_GAP_MS, LUNCH_GAP_SPAN_MS, LUNCH_BACK_SLOTS, LUNCH_BACK_STEP_MS, TEA_AT, TEA_MIN, TEA_DRINK_MS, TEA_DRINK_SPAN_MS, TEA_FETCH_GAP_MS, todayAt, lunchLeaving, lunchBack, lunchOut, lunchGroup, teaTime, SANTA_TEA_FROM, SANTA_TEA_TO, santaWeek, santaTea, teaOver } = (function () {
 // The office's day: what the local clock says. Pure: behavior.js moves people and the courier by it
 // (Office.routines), render.js draws the signs, the bag and the cups. The time is read only through Date, so a
 // page that sets the clock (a demo time) moves the office's day with it.
@@ -4977,12 +5487,27 @@ function teaTime(now) {
   return now >= from && now < from + TEA_MIN * 60000;
 }
 
+/**
+ * Santa brings the afternoon tea, in a sleigh behind his reindeer, in the week before Christmas and on the
+ * day itself: 18 to 25 December by the local date, and only while the Christmas decorations are on (the
+ * 圣诞装饰 switch), like the hats. The rest of December the courier comes, in a Santa hat.
+ */
+const SANTA_TEA_FROM = 18;
+const SANTA_TEA_TO = 25;
+/** The days themselves, 18 to 25 December, whatever the switch. */
+function santaWeek(date = new Date()) {
+  return date.getMonth() === 11 && date.getDate() >= SANTA_TEA_FROM && date.getDate() <= SANTA_TEA_TO;
+}
+function santaTea(pref, date = new Date()) {
+  return xmasOn(pref, date) && santaWeek(date);
+}
+
 /** When the bag is cleared away (ms), on `now`'s day. */
 function teaOver(now) {
   return todayAt(now, TEA_AT) + TEA_MIN * 60000;
 }
 
-return { LUNCH_AT, LUNCH_LEAVE_MIN, LUNCH_BACK_AT, LUNCH_GAP_MS, LUNCH_GAP_SPAN_MS, LUNCH_BACK_SLOTS, LUNCH_BACK_STEP_MS, TEA_AT, TEA_MIN, TEA_DRINK_MS, TEA_DRINK_SPAN_MS, TEA_FETCH_GAP_MS, todayAt, lunchLeaving, lunchBack, lunchOut, lunchGroup, teaTime, teaOver };
+return { LUNCH_AT, LUNCH_LEAVE_MIN, LUNCH_BACK_AT, LUNCH_GAP_MS, LUNCH_GAP_SPAN_MS, LUNCH_BACK_SLOTS, LUNCH_BACK_STEP_MS, TEA_AT, TEA_MIN, TEA_DRINK_MS, TEA_DRINK_SPAN_MS, TEA_FETCH_GAP_MS, todayAt, lunchLeaving, lunchBack, lunchOut, lunchGroup, teaTime, SANTA_TEA_FROM, SANTA_TEA_TO, santaWeek, santaTea, teaOver };
 })();
 
 // ---- summary.js ----
@@ -7238,6 +7763,797 @@ class SpriteCache {
 }
 
 return { parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, PARTY_HAT_COUNT, BIRTHDAY_HAT, paintPartyHat, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, paintStuckIcon, LEISURE, paintLeisureIcon, paintPaper, paintBox, paintCake, paintCat, paintTeaBag, paintCatBowl, bufferToCanvas, SPRITE_CACHE_MAX, SpriteCache };
+})();
+
+// ---- santa.js ----
+const { REINDEER_W, REINDEER_H, REINDEER_FOOT_Y, REINDEER_CENTER_X, SLEIGH_W, SLEIGH_H, SLEIGH_FOOT_Y, SLEIGH_CENTER_X, SANTA_SACK_W, SANTA_SACK_H, SANTA_SACK_NECK_Y, paintReindeer, paintSleigh, sleighHand, sleighHead, reindeerHitch, sleighHitch, harnessColour, paintSantaSack } = (function () {
+// Santa brings the afternoon tea in the week before Christmas: instead of the courier, a reindeer pulls
+// Santa's sleigh in, he holds his sack of milk tea out, leaves it on the lounge table and waves goodbye. The art
+// only, painted into PixelBuffers like sprites.js: the reindeer (a trot of four frames), the sleigh with Santa in
+// it (riding, holding the sack out, waving), each from all four sides, and the sack he leaves. The renderer joins
+// the two with harness lines between the points below. Santa wears the very reds and whites of everyone's December
+// hat.
+
+
+
+
+/**
+ * The reindeer's frame: 41×48, the hooves on row 45 (the floor line), its middle over column 20; an odd
+ * width, so the mirror facing right has its middle on the same column.
+ */
+const REINDEER_W = 41;
+const REINDEER_H = 48;
+const REINDEER_FOOT_Y = 45;
+const REINDEER_CENTER_X = 20;
+
+/** The sleigh's frame, Santa in it: 49×48, the runners on row 45, its middle over column 24. */
+const SLEIGH_W = 49;
+const SLEIGH_H = 48;
+const SLEIGH_FOOT_Y = 45;
+const SLEIGH_CENTER_X = 24;
+
+/** The sack: 14×15 with its outline, the gold string round its neck on row 6. */
+const SANTA_SACK_W = 14;
+const SANTA_SACK_H = 15;
+const SANTA_SACK_NECK_Y = 6;
+
+const shade = (hex, t) => mixHex(hex, '#000000', t);
+const tint = (hex, t) => mixHex(hex, '#ffffff', t);
+
+/** The dark office: a little darker and less saturated (as the cat and the tea bag are at night). */
+function dim(hex) {
+  const p = parseInt(hex.slice(1), 16);
+  const y = Math.round(0.3 * ((p >> 16) & 255) + 0.59 * ((p >> 8) & 255) + 0.11 * (p & 255));
+  const grey = '#' + ((1 << 24) | (y << 16) | (y << 8) | y).toString(16).slice(1);
+  return shade(mixHex(hex, grey, 0.15), 0.1);
+}
+const dimAll = (pal) => Object.fromEntries(Object.entries(pal).map(([k, v]) => [k, dim(v)]));
+
+function stamp(b, x0, y0, rows, pal) {
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const c = pal[row[x]];
+      if (c) b.px(x0 + x, y0 + y, c);
+    }
+  });
+}
+
+/** Rows given for the left half and the middle column, mirrored into whole rows. */
+const whole = (rows) => rows.map((r) => r + [...r.slice(0, -1)].reverse().join(''));
+
+/** Lay a sprite's opaque pixels over another's, its corner at (x0, y0). */
+function lay(b, src, x0, y0) {
+  for (let y = 0; y < src.h; y++) {
+    for (let x = 0; x < src.w; x++) {
+      const i = (y * src.w + x) * 4;
+      const X = x0 + x;
+      const Y = y0 + y;
+      if (!src.data[i + 3] || X < 0 || Y < 0 || X >= b.w || Y >= b.h) continue;
+      const j = (Y * b.w + X) * 4;
+      for (let k = 0; k < 4; k++) b.data[j + k] = src.data[i + k];
+    }
+  }
+}
+
+/**
+ * Paint a layer on its own, outline it, and lay it over the sprite: so Santa, the sack and the sleigh
+ * (three reds) keep a dark line between them.
+ */
+function layer(b, outline, paint) {
+  const l = new PixelBuffer(b.w, b.h);
+  paint(l);
+  lay(b, l.outline(outline), 0, 0);
+}
+
+// ── The reindeer ──────────────────────────────────────────────────────────────────────────
+
+const DEER = {
+  b: '#94643f', // coat
+  h: '#ad7b52', // the light along its back
+  s: '#865938', // shoulder and haunch
+  d: '#764d30', // in the shade
+  l: '#dcc4a0', // muzzle, belly, rump
+  w: '#f4eee4', // throat fluff, tail, socks
+  a: '#c8a46e', // antlers
+  A: '#a7834f', // the far antler
+  i: '#d9a989', // inside its ears
+  e: '#2a2630', // eyes
+  E: '#f4f2f7',
+  F: '#6f4b30', // far legs
+  f: '#d9d1c4', // their socks
+  k: '#2f2a30', // hooves
+  H: '#bf2f37', // harness and reins
+  G: '#f2c14e', // bells and rings
+};
+// Rudolph's nose: as red at night, it glows.
+const NOSE = '#e0393e';
+const NOSE_HI = '#ff8f84';
+
+// Side view, facing left, without its legs; row 0 is y = 7.
+const DEER_SIDE = [
+  //         1111111111222222222233333333334
+  //1234567890123456789012345678901234567890
+  '...a..a......A..A........................',
+  '....a.a......A.A.........................',
+  '.....aa.......AA.........................',
+  '......a..a....A..........................', // y 10
+  '......a.a....A...........................',
+  '.......a....A............................',
+  '........a..A.............................',
+  '.........aA..............................',
+  '........bbbbb..bb........................', // 15
+  '......bbbbbbbbbib........................',
+  '.....bbbbbbbbbbb.........................',
+  '....bbbbEebbbbbb.........................',
+  '....bbbbeebbbbbb.........................',
+  '...lllllbbbbbbbb.........................', // 20
+  '...llllllbbbbbbb.........................',
+  '....llllllbbbbbbb........................',
+  '......lllwwbbbbbb........................',
+  '.........wwbbbbbbb.......................',
+  '.........wwbbbbbbbb......................', // 25
+  '.........wwwbbbbbbbhhhhhhhhhhhhh.........',
+  '.........wwwbbbbbbbbbbbbbbbbbbbbhhh......',
+  '..........wwbbbbbbbbbbbbbbbbbbbbbbbh.ww..',
+  '..........wwbbbbbbbbbbbbbbbbbbbbbbbbbww..',
+  '..........wbbbbbbbbbbbbbbbbbbbbbbbbbbw...', // 30
+  '..........bbbbbbsbbbbbbbbbbbbbbbbbbbbb...',
+  '..........bbbbbbsbbbbbbbbbbbbbbsbbbbbb...',
+  '..........bbbbbbbsbbbbbbbbbbbbbsbbbbbd...',
+  '...........dbbbbbbbbbbbbbbbbbbsbbbbbdd...',
+  '............ddllllllllllllllllldddd......', // 35
+  '..............dlllllllllllllllldd........',
+];
+// The rest from behind and from the front: the left half and the middle column (x = 20).
+const ANTLERS = whole([
+  //          11111111112
+  //12345678901234567890
+  '......a...a..........', // y 3
+  '......a...a..........',
+  '.......a..a....a.....',
+  '........a.a....a.....',
+  '.........aa....a.....',
+  '...........a..a......',
+  '............a.a......',
+  '.............a.......', // 10
+  '..............a......',
+  '...............a.....',
+]);
+const DEER_UP = whole([
+  '................abbbb', // y 13
+  '..............bbbbbbb',
+  '..........bbb.bbbbbbb',
+  '...........bb.bbbbbbb',
+  '..............bbbbbbb',
+  '...............bbbbbb',
+  '...............bbbbbb',
+  '...............bbbbbh', // 20
+  '..............HHHHHHH',
+  '..............bbbbbbh',
+  '..............bbbbbbh',
+  '..............bbbbbbh',
+  '.............HHHHHHHH', // 25: the strap over its back
+  '.............bbbbbbbh',
+  '............bbbbbbbbb',
+  '............bbbbbbllw',
+  '............bbbbbllww',
+  '............bbbbbllww', // 30
+  '............bbbbbllww',
+  '............bbbbbllww',
+  '............dbbbbbllw',
+  '............dbbbbbbll',
+  '............dbbbbbbbb', // 35
+  '.............dbbbbbbd',
+  '.............dddbbbdd',
+]);
+// From the front the head is a layer of its own, before the chest.
+const DEER_CHEST = whole([
+  '...............bbbbbb', // y 22
+  '.............bbbbbbbb',
+  '............dbbbbbbbb',
+  '............dbbbbwwww', // 25
+  '............dbbwwwwww',
+  '............dbwwwwwww',
+  '............HHHHHHHHH',
+  '............dbbwwwwww',
+  '............dbbbwwwww', // 30
+  '............dbbbbwwww',
+  '............dbbbbbwww',
+  '............dbbbbbbww',
+  '.............dbbbbbbw',
+  '.............dbbbbbbb', // 35
+  '.............ddbbbbbb',
+  '..............ddbbbbb',
+]);
+const DEER_FACE = whole([
+  '................abbbb', // y 13
+  '..............bbbbbbb',
+  '.........biii.bbbbbbb',
+  '..........bii.bbbbbbb',
+  '..............bEebbbb',
+  '..............beebbbb',
+  '..............bbbbbbb',
+  '...............bbllll', // 20
+  '...............llllNN',
+  '...............lllNNN',
+  '...............lllNNN',
+  '...............llllNN',
+  '................lllll', // 25
+  '................dllll',
+]);
+
+// Side legs, facing left: x the coat, w the white above the hoof, k the hoof. A planted leg stands
+// with its last row on the floor; a lifted one hangs from the body (its first row moves with it).
+const SIDE_LEGS = {
+  foreStand: ['xxx', 'xxx', 'xxx', 'xxx', 'xxx', 'xxx', 'xx.', 'xx.', 'xx.', 'xx.', 'xx.', 'ww.', 'kk.', 'kk.'],
+  foreReach: ['.xxx', '.xxx', '.xxx', '.xxx', '.xxx', '.xxx', '.xx.', 'xx..', 'xx..', 'xx..', 'xx..', 'ww..', 'kk..', 'kk..'],
+  forePush: ['xxx.', 'xxx.', 'xxx.', 'xxx.', 'xxx.', 'xxx.', '.xx.', '.xx.', '..xx', '..xx', '..xx', '..ww', '..kk', '..kk'],
+  foreLift: ['xxx.', 'xxx.', 'xxx.', 'xxx.', 'xxx.', 'xx..', 'xx..', '.xx.', '..xx', '..ww', '..kk'],
+  hindStand: ['xxxx', 'xxxx', 'xxxx', 'xxxx', 'xxxx', '.xxx', '.xxx', '..xx', '.xx.', '.xx.', '.xx.', '.ww.', '.kk.', '.kk.'],
+  hindReach: ['.xxxx', '.xxxx', '.xxxx', '.xxxx', '.xxxx', '..xxx', '..xxx', '...xx', '..xx.', '.xx..', '.xx..', '.ww..', '.kk..', '.kk..'],
+  hindPush: ['xxxx.', 'xxxx.', 'xxxx.', 'xxxx.', 'xxxx.', '.xxx.', '..xxx', '...xx', '..xx.', '..xx.', '..xx.', '..ww.', '..kk.', '..kk.'],
+  hindLift: ['xxxx.', 'xxxx.', 'xxxx.', 'xxxx.', 'xxxx.', '.xxx.', '..xxx', '..xx.', '.xx..', '.ww..', '.kk..'],
+};
+// A reaching leg leans out in front of its column; a lifted one hangs from this row (plus the bob).
+const LEG_DX = { foreReach: -1, hindReach: -1 };
+const LIFT_TOP = 32;
+
+// The trot, frame by frame; frame 0 is also standing still. Side: the poses of the near fore, far fore,
+// near hind and far hind legs. Ends (from behind or the front): which of the near pair, left and
+// right, and of the far pair, are up. Then the body's bob and the bells' swing.
+const GAIT = [
+  { side: ['foreStand', 'foreStand', 'hindStand', 'hindStand'], ends: [0, 0, 0, 0], dy: 0, swing: 0 },
+  { side: ['foreLift', 'forePush', 'hindPush', 'hindLift'], ends: [1, 0, 0, 1], dy: -1, swing: 1 },
+  { side: ['foreReach', 'forePush', 'hindPush', 'hindReach'], ends: [0, 0, 0, 0], dy: 0, swing: 0 },
+  { side: ['forePush', 'foreLift', 'hindLift', 'hindPush'], ends: [0, 1, 1, 0], dy: -1, swing: -1 },
+];
+
+function bell(b, x, y, D) {
+  b.rect(x, y, 2, 2, D.G);
+  b.px(x, y, tint(D.G, 0.55));
+}
+
+function deerSide(b, g, D) {
+  const { dy } = g;
+  const near = { x: D.b, w: D.w, k: D.k };
+  const far = { x: D.F, w: D.f, k: D.k };
+  const legs = [[1, 16, far], [3, 32, far], [0, 13, near], [2, 29, near]]; // the far ones first
+  for (const [i, x, pal] of legs) {
+    const pose = g.side[i];
+    const rows = SIDE_LEGS[pose];
+    const y = pose.endsWith('Lift') ? LIFT_TOP + dy : REINDEER_FOOT_Y - rows.length + 1;
+    stamp(b, x + (LEG_DX[pose] || 0), y, rows, pal);
+  }
+  stamp(b, 0, 7 + dy, DEER_SIDE, D);
+  b.rect(2, 20 + dy, 2, 2, NOSE);
+  b.px(2, 20 + dy, NOSE_HI);
+  // The collar, the strap over its back with a ring on it, the strap along its side that pulls the
+  // sleigh; the reins from its mouth, through the ring, along its back to its rump.
+  const red = D.H;
+  for (let i = 0; i < 7; i++) {
+    b.px(17 - i, 24 + i + dy, red);
+    b.px(18 - i, 24 + i + dy, shade(red, 0.2));
+  }
+  b.rect(20, 26 + dy, 2, 7, red);
+  b.rect(13, 31 + dy, 25, 1, red);
+  for (const [x, y, w] of [[7, 22, 5], [12, 23, 2], [14, 24, 4], [18, 25, 2], [22, 26, 10], [32, 27, 2]]) b.rect(x, y + dy, w, 1, red);
+  b.rect(20, 26 + dy, 2, 1, D.G);
+  bell(b, 10 + g.swing, 31 + dy, D);
+  bell(b, 14 + g.swing, 29 + dy, D);
+}
+
+/** The legs seen from behind or the front: the far pair small and dark between the near one. */
+function endLegs(b, g, D, x0, x1) {
+  const { ends, dy } = g;
+  for (const [x, up] of [[16, ends[2]], [23, ends[3]]]) {
+    b.rect(x, 36 + dy, 2, 4 - up, D.F);
+    b.rect(x, 40 + dy - up, 2, 2, D.k);
+  }
+  for (const [x, inner, up] of [[x0, 1, 2 * ends[0]], [x1, 0, 2 * ends[1]]]) {
+    b.rect(x, 34 + dy, 3, 5 - dy, D.b);
+    b.rect(x + inner, 39, 2, 4 - up, D.b);
+    b.rect(x + inner, 43 - up, 2, 1, D.w);
+    b.rect(x + inner, 44 - up, 2, 2, D.k);
+  }
+}
+
+function deerUp(b, g, D, frame) {
+  const { dy } = g;
+  endLegs(b, g, D, 13, 25);
+  stamp(b, 0, 3 + dy, ANTLERS, D);
+  stamp(b, 0, 13 + dy, DEER_UP, D);
+  // The straps along its sides, to where the sleigh is hitched.
+  b.rect(12, 26 + dy, 1, 6, D.H);
+  b.rect(28, 26 + dy, 1, 6, D.H);
+  if (frame === 2) {
+    // Its tail flicks to one side.
+    b.rect(19, 33, 3, 2, D.l);
+    b.rect(21, 30, 2, 4, D.w);
+  }
+}
+
+function deerDown(b, g, D, frame) {
+  const { dy } = g;
+  const nod = frame === 2 ? 1 : dy; // its head nods
+  endLegs(b, g, D, 14, 24);
+  stamp(b, 0, 22 + dy, DEER_CHEST, D);
+  bell(b, 14 + g.swing, 29 + dy, D);
+  bell(b, 19 + g.swing, 30 + dy, D);
+  bell(b, 25 + g.swing, 29 + dy, D);
+  stamp(b, 0, 3 + nod, ANTLERS, D);
+  stamp(b, 0, 13 + nod, DEER_FACE, { ...D, N: NOSE });
+  b.px(18, 22 + nod, NOSE_HI);
+  b.px(19, 21 + nod, NOSE_HI);
+}
+
+/**
+ * The reindeer in its harness, nobody on it: facing 'left', 'right' (the mirror), 'up' (from behind) or
+ * 'down' (from the front); frame 0–3 a trot (0 standing still). At night a little darker, its nose
+ * as red. Outlined with theme.outline.
+ */
+function paintReindeer(facing, frame, theme) {
+  if (facing === 'right') return paintReindeer('left', frame, theme).flipX();
+  const D = theme.night ? dimAll(DEER) : DEER;
+  const b = new PixelBuffer(REINDEER_W, REINDEER_H);
+  const f = frame & 3;
+  const g = GAIT[f];
+  if (facing === 'up') deerUp(b, g, D, f);
+  else if (facing === 'down') deerDown(b, g, D, f);
+  else deerSide(b, g, D);
+  return b.outline(theme.outline);
+}
+
+// ── Santa ─────────────────────────────────────────────────────────────────────────────────
+
+// The December hat's reds and whites (sprites.js santaHat), so he matches everyone's.
+const SANTA = {
+  r: '#a3242c',
+  R: '#c4434b',
+  q: '#771a20',
+  W: '#fbf8f2',
+  V: '#e2dbcf',
+  s: '#f6d7bf', // skin
+  p: '#efb3a1', // his nose
+  c: '#ec9b92', // rosy cheeks
+  E: '#2a2630',
+  k: '#2f2a30', // belt
+  g: '#f2c14e', // buckle
+  m: '#3a3338', // gloves
+};
+
+// Each view down to where the sleigh hides him, without the hat's pompom: that moves
+// on its own, as [column, row, rows].
+const SANTA_SIDE = [
+  '.....rrrrr..........',
+  '....rRRrrrrq........',
+  '...rRrrrrrrrqq......',
+  '...rrrrrrrrrrqqq....',
+  '...rrrrrrrrrq..qq...',
+  '..WWWWWWWWWWW.......', // 5
+  '..VVWWWWWWWVV.......',
+  '..sEsssssWWW........',
+  '.psEssssWWW.........',
+  '.pWWWccsWWW.........',
+  'WWWWWWWWWWrq........', // 10
+  'WWWWWWWWWrrrq.......',
+  '.WWWWWWWrRrrrq......',
+  '.VWWWWWrrRrrrq......',
+  '..VWWWrrrrrrrrq.....',
+  '..rVWrrrrrrrrrq.....', // 15
+  '.Wrrrrrrrrrrrrq.....',
+  '.kggkkkkkkkkkkk.....',
+  '.Wggrrrrrrrrrqq.....',
+  '.Wrrrrrrrrrrrqq.....',
+];
+const SIDE_POM = [15, 5, ['.WWW.', 'WWWWW', 'VWWV.']];
+const SANTA_FRONT = [ // his middle is column 10
+  '........rrrrr......',
+  '......rrRRrrrrq....',
+  '.....rrRrrrrrrrq...',
+  '....rrrrrrrrrrrrq..',
+  '...qrrrrrrrrrrrrq..',
+  '..qq.WWWWWWWWWWW...', // 5
+  '.....VWWWWWWWWWV...',
+  '......WsssssssW....',
+  '......WsEsssEsW....',
+  '......WcsspsscW....',
+  '......WWWWpWWWW....', // 10
+  '.....rWWWWWWWWWr...',
+  '....rrWWWWWWWWWrr..',
+  '...rrrrWWWWWWWrrrr.',
+  '...rRrrrWWWWWrrrrq.',
+  '...rRrrrrWWWrrrrrq.', // 15
+  '...rrrrrrrWrrrrrrq.',
+  '...kkkkkkgggkkkkkk.',
+  '...rrrrrrgggrrrrrq.',
+  '...rrrrrrrWrrrrrrq.',
+];
+const FRONT_POM = [1, 6, ['WWW.', 'WWWW', '.VWV']];
+const SANTA_BACK = [
+  '........rrrrr......',
+  '......rrRRrrrrq....',
+  '.....rrRrrrrrrrq...',
+  '....rrrrrrrrrrrrq..',
+  '....rrrrrrrrrrrrqq.',
+  '.....WWWWWWWWWWW.qq', // 5
+  '.....VWWWWWWWWWV...',
+  '......WWWWWWWWW....',
+  '......WWWWWWWWW....',
+  '.......VWWWWWV.....',
+  '.....WWWWWWWWWWW...', // 10
+  '....rrrrrrrrrrrrr..',
+  '...rrrrrrrqrrrrrrr.',
+  '...rRrrrrrqrrrrrrq.',
+  '...rRrrrrrqrrrrrrq.',
+  '...rrrrrrrqrrrrrrq.', // 15
+  '...kkkkkkkkkkkkkkk.',
+  '...rrrrrrrrrrrrrrr.',
+];
+const BACK_POM = [16, 6, ['WWW', 'WWW', '.V.']];
+
+// His arms, over his coat. Driving, seen from the side: the hand with the reins above the dash.
+const REIN_ARM = [
+  '.........qqq.', // 10
+  '......qrrrrq.',
+  '.mmWrrrrrrrq.',
+  '.mmWrrrrrqq..',
+  '....qqqqq....',
+];
+// Driving, seen from the front: both hands forward at the dash.
+const REIN_ARMS = [
+  '...rr.........rr...', // 14
+  '...rrr.......rrr...',
+  '....rrr.....rrr....',
+  '.....Wmm...mmW.....',
+  '......mm...mm......',
+];
+// Holding the sack out by its neck, his elbows wide (two columns to the left of him).
+const HOLD_ARMS = [
+  '....rrr...........rrr..', // 12
+  '...rrr.............rrr.',
+  '..rrr...............rrr',
+  '..rqr...............rqr',
+  '...rrWmm........mmWrr..',
+  '....qqmm........mmqq...',
+];
+// Waving: one arm up, the hand to one side and the other.
+const WAVE_ARMS = [
+  [
+    '....................mm.',
+    '...................mmm.',
+    '...................mmm.',
+    '...................WW..',
+    '...................rr..',
+    '...................rq..', // 5
+    '...................rq..',
+    '...................rq..',
+    '..................rrq..',
+    '..................rq...',
+    '.................rrq...', // 10
+    '................rrrq...',
+    '................rrq....',
+  ],
+  [
+    '.....................mm',
+    '.....................mm',
+    '....................mmm',
+    '....................WW.',
+    '....................rr.',
+    '...................rrq.', // 5
+    '...................rq..',
+    '..................rrq..',
+    '..................rq...',
+    '..................rq...',
+    '.................rrq...', // 10
+    '................rrrq...',
+    '................rrq....',
+  ],
+];
+
+/** A view of Santa, its corner at (x, y), `up` with the trot; the pompom up too, and still up as he comes down. */
+function santaView(b, rows, [px, py, pom], x, y, { up, pomUp }) {
+  stamp(b, x, y - up, rows, SANTA);
+  stamp(b, x + px, y + py - pomUp, pom, SANTA);
+}
+
+/** Turned to the viewer. */
+function santaFront(b, x, y, o) {
+  santaView(b, SANTA_FRONT, FRONT_POM, x, y, o);
+  if (o.pose === 'hold') stamp(b, x - 2, y + 12, HOLD_ARMS, SANTA);
+  else if (o.pose === 'wave') stamp(b, x, y, WAVE_ARMS[o.frame & 1], SANTA);
+  else stamp(b, x, y + 14 - o.up, REIN_ARMS, SANTA);
+}
+
+// ── The sleigh ────────────────────────────────────────────────────────────────────────────
+
+const SLEIGH = {
+  R: '#b3222b', // its panels
+  H: '#cf3d42', // lit
+  D: '#86151f', // in the shade, and inside
+  g: '#e6b443', // gold trim, runners
+  Y: '#f8dd8a',
+  y: '#b07f24',
+  P: '#4f8f5c', // a green present, a gold bow
+  p: '#3b6f46',
+  B: '#4f7cc4', // a blue one, a white bow
+  b: '#3a5f9c',
+  W: '#f6f3ea',
+};
+
+function present(l, x, y, w, h, c, dark, ribbon) {
+  l.rect(x, y, w, h, c);
+  l.rect(x, y, w, 1, tint(c, 0.25));
+  l.rect(x + w - 1, y + 1, 1, h - 1, dark);
+  const m = x + (w >> 1);
+  l.rect(m, y, 1, h, ribbon);
+  l.px(m - 1, y - 1, ribbon);
+  l.px(m + 1, y - 1, ribbon);
+}
+const bluePresent = (l, x, y, w, h, C) => present(l, x, y, w, h, C.B, C.b, C.W);
+const greenPresent = (l, x, y, size, C) => present(l, x, y, size, size, C.P, C.p, C.g);
+
+/** A panel column, gold along its top (two pixels) and its bottom, lit below the top, dark above the bottom. */
+function panelColumn(l, x, top, bottom, C) {
+  l.rect(x, top, 1, bottom - top + 1, C.R);
+  l.px(x, top + 2, C.H);
+  l.px(x, bottom - 1, C.D);
+  l.px(x, top, C.Y);
+  l.px(x, top + 1, C.g);
+  l.px(x, bottom, C.g);
+}
+
+/** Columns out from the middle (x = 24), the same on either side: rows[i] is what paint gets i columns away. */
+function outwards(rows, paint) {
+  rows.forEach((r, i) => (i ? [24 - i, 24 + i] : [24]).forEach((x) => paint(x, r)));
+}
+
+/** The gold star on a panel, its middle at (x, y). */
+function star(l, x, y, C) {
+  l.rect(x, y - 2, 1, 5, C.g);
+  l.rect(x - 2, y, 5, 1, C.g);
+  l.rect(x - 1, y - 1, 3, 3, C.g);
+  l.px(x, y, C.Y);
+}
+
+/** A rolled-up corner of gold, 5×4 with its corner at (x, y). */
+function scroll(l, x, y, C) {
+  l.rect(x + 1, y, 3, 1, C.Y);
+  l.rect(x, y + 1, 1, 2, C.g);
+  l.rect(x + 4, y + 1, 1, 2, C.g);
+  l.rect(x + 1, y + 3, 3, 1, C.g);
+  l.px(x + 2, y + 1, C.y);
+}
+
+// The near side in profile: for each column from x = 8 its top and bottom row; the curled dash, the
+// panel, the high back sweeping up behind him.
+const SIDE = [
+  [31, 35], [29, 37], [28, 38], [28, 39], [29, 40], [31, 40], [32, 41],
+  [33, 41], [33, 41], ...Array.from({ length: 17 }, () => [34, 41]), [33, 41], [33, 41], [32, 41],
+  [31, 40], [29, 40], [27, 39], [25, 38], [23, 37], [21, 36], [20, 34], [19, 32], [19, 29],
+];
+
+function sleighSide(b, th, C, o) {
+  const O = th.outline;
+  // Behind: the far runner, the far wall of the sleigh.
+  layer(b, O, (l) => {
+    l.rect(10, 42, 32, 1, C.y);
+    l.rect(13, 32, 26, 3, C.D);
+    l.rect(37, 28, 4, 6, C.D);
+    l.rect(40, 22, 3, 8, C.D);
+  });
+  // In the back: a blue present, the tea sack, a green present before it.
+  layer(b, O, (l) => bluePresent(l, 36, 26, 5, 9, C));
+  if (o.sack) lay(b, paintSantaSack(th), 26, 22);
+  layer(b, O, (l) => greenPresent(l, 26, 30, 6, C));
+  layer(b, O, (l) => {
+    if (o.pose === 'ride') {
+      santaView(l, SANTA_SIDE, SIDE_POM, 11, 14, o);
+      stamp(l, 11, 24 - o.up, REIN_ARM, SANTA);
+    } else {
+      santaFront(l, 8, 14, o);
+    }
+  });
+  layer(b, O, (l) => {
+    SIDE.forEach(([top, bottom], i) => panelColumn(l, 8 + i, top, bottom, C));
+    star(l, 24, 38, C);
+    // The near runner on its posts, curling up in front, a ring for the harness on the curl.
+    l.rect(13, 42, 2, 2, C.y);
+    l.rect(35, 42, 2, 2, C.y);
+    l.rect(8, 44, 35, 2, C.g);
+    l.rect(8, 44, 35, 1, C.Y);
+    for (const [x, y] of [[7, 43], [6, 42], [5, 41], [4, 40], [4, 39], [4, 38], [5, 37], [6, 37], [7, 38]]) {
+      l.px(x, y, C.g);
+      l.px(x, y + 1, C.y);
+    }
+    l.rect(6, 35, 2, 2, C.g);
+    l.px(6, 35, C.Y);
+  });
+}
+
+// From behind: the high back, for each column out from the middle its top and bottom row.
+const BACK = [
+  [31, 41], [31, 41], [31, 41], [31, 41], [30, 41], [30, 41], [30, 41], [29, 41], [29, 41], [28, 41], [28, 41], [27, 41],
+  [26, 39], [25, 37], [24, 35],
+];
+
+function sleighUp(b, th, C, o) {
+  const O = th.outline;
+  // Far away, the front: the dash beside him, rolled up at both corners; under it all the runners.
+  layer(b, O, (l) => {
+    l.rect(13, 20, 23, 12, C.D);
+    l.rect(13, 20, 23, 1, C.Y);
+    l.rect(13, 21, 23, 1, C.g);
+    scroll(l, 9, 18, C);
+    scroll(l, 35, 18, C);
+  });
+  layer(b, O, (l) => {
+    l.rect(15, 43, 19, 1, C.y);
+    for (const x of [11, 33]) {
+      l.rect(x + 1, 42, 3, 2, C.y);
+      l.rect(x, 44, 5, 2, C.g);
+      l.rect(x, 44, 5, 1, C.Y);
+    }
+  });
+  layer(b, O, (l) => {
+    if (o.pose === 'ride') santaView(l, SANTA_BACK, BACK_POM, 14, 8, o);
+    else santaFront(l, 14, 8, o);
+  });
+  layer(b, O, (l) => bluePresent(l, 14, 25, 6, 8, C));
+  if (o.sack) lay(b, paintSantaSack(th), 22, 22);
+  layer(b, O, (l) => greenPresent(l, 16, 28, 6, C));
+  layer(b, O, (l) => {
+    outwards(BACK, (x, [top, bottom]) => panelColumn(l, x, top, bottom, C));
+    star(l, 24, 36, C);
+  });
+}
+
+// From the front: the curled dash, for each column out from the middle its top and bottom row; and
+// the top of the high back behind his shoulders.
+const DASH = [[32, 42], [32, 42], [32, 42], [32, 42], [32, 42], [31, 42], [31, 41], [31, 41], [30, 40], [30, 39], [29, 38], [28, 36], [28, 34]];
+const HIGH_BACK = [18, 18, 18, 18, 18, 18, 18, 18, 18, 17, 17, 16, 15, 15];
+
+function sleighDown(b, th, C, o) {
+  const O = th.outline;
+  layer(b, O, (l) => {
+    outwards(HIGH_BACK, (x, top) => {
+      l.rect(x, top, 1, 34 - top, C.D);
+      l.px(x, top, C.Y);
+      l.px(x, top + 1, C.g);
+    });
+    scroll(l, 7, 13, C);
+    scroll(l, 37, 13, C);
+  });
+  layer(b, O, (l) => bluePresent(l, 11, 23, 5, 8, C));
+  if (o.sack) lay(b, paintSantaSack(th), 25, 18);
+  layer(b, O, (l) => greenPresent(l, 33, 26, 5, C));
+  layer(b, O, (l) => santaFront(l, 14, 12, o));
+  layer(b, O, (l) => {
+    outwards(DASH, (x, [top, bottom]) => panelColumn(l, x, top, bottom, C));
+    star(l, 24, 37, C);
+  });
+  // The runners, coming up from the floor and curling over outwards like canes, a bar between them.
+  layer(b, O, (l) => {
+    l.rect(17, 43, 15, 1, C.y);
+    for (const [x, d] of [[13, -1], [35, 1]]) {
+      l.rect(x, 37, 1, 7, C.g);
+      l.rect(x - d, 38, 1, 6, C.y);
+      l.rect(d < 0 ? x - 2 : x + 1, 36, 2, 1, C.Y);
+      l.rect(x + 3 * d, 37, 1, 2, C.g);
+      l.px(x + 2 * d, 39, C.g);
+      l.rect(d < 0 ? x - 3 : x - 2, 44, 6, 2, C.g);
+      l.rect(d < 0 ? x - 3 : x - 2, 44, 6, 1, C.Y);
+    }
+  });
+}
+
+/**
+ * Santa in his sleigh: facing 'left', 'right' (the mirror), 'up' (from behind) or 'down' (from the
+ * front). pose 'ride': looking where he goes, the reins in hand, frame 0–3 bobbing in step with the
+ * reindeer (the sleigh itself glides); 'hold': turned to the viewer, both hands out round the sack's
+ * neck (the sack itself is the renderer's, at sleighHand); 'wave': turned to the viewer, one arm up,
+ * frame 0 and 1 the wave. Turned to the viewer in every facing: going up he looks back over the seat.
+ * sack: whether the tea sack is in the back, between two presents that stay. At night the sleigh is a
+ * little darker, Santa not, as nobody's December hat is.
+ */
+function paintSleigh(facing, theme, { pose = 'ride', frame = 0, sack = true } = {}) {
+  if (facing === 'right') return paintSleigh('left', theme, { pose, frame, sack }).flipX();
+  const C = theme.night ? dimAll(SLEIGH) : SLEIGH;
+  const b = new PixelBuffer(SLEIGH_W, SLEIGH_H);
+  const f = frame & 3;
+  const trot = pose === 'ride' ? f : 0;
+  const o = { pose, frame: f, sack, up: -GAIT[trot].dy, pomUp: trot ? 1 : 0 };
+  if (facing === 'up') sleighUp(b, theme, C, o);
+  else if (facing === 'down') sleighDown(b, theme, C, o);
+  else sleighSide(b, theme, C, o);
+  return b;
+}
+
+// ── Where the renderer joins the two, hands the sack over and hangs a bubble ──────────────
+
+const POINTS = {
+  hand: { left: [18, 31], up: [24, 25], down: [24, 29] },
+  head: { left: [18, 14], up: [24, 8], down: [24, 12] },
+  // Two lines, first to first and second to second. From the side: the strap that pulls the sleigh
+  // (from the reindeer's flank to the ring on the runner) and the reins (from its rump to Santa's
+  // hand on the dash). From behind and from the front: the straps on the viewer's left and right.
+  deer: { left: [[37, 31], [33, 27]], up: [[12, 31], [28, 31]], down: [[12, 26], [28, 26]] },
+  sleigh: { left: [[6, 35], [11, 26]], up: [[11, 19], [37, 19]], down: [[11, 39], [37, 39]] },
+};
+
+function points(kind, facing, w, dy = 0) {
+  const right = facing === 'right';
+  const at = ([x, y]) => ({ x: right ? w - 1 - x : x, y: y + dy });
+  const p = POINTS[kind][right ? 'left' : facing] || POINTS[kind].left;
+  return Array.isArray(p[0]) ? p.map(at) : at(p);
+}
+
+/** {x, y} sprite px: where he holds the sack by its neck (its row SANTA_SACK_NECK_Y) in 'hold'. */
+function sleighHand(facing) {
+  return points('hand', facing, SLEIGH_W);
+}
+
+/** {x, y} sprite px: the top middle of his hat, for a speech bubble to point at. */
+function sleighHead(facing) {
+  return points('head', facing, SLEIGH_W);
+}
+
+/** The ends of the two harness lines on the reindeer, [{x, y}, {x, y}] sprite px, with the trot's bob. */
+function reindeerHitch(facing, frame = 0) {
+  return points('deer', facing, REINDEER_W, GAIT[frame & 3].dy);
+}
+
+/** The ends of the two harness lines on the sleigh, in the same order: draw first to first, second to second. */
+function sleighHitch(facing) {
+  return points('sleigh', facing, SLEIGH_W);
+}
+
+/** The colour of the harness lines (1 px). */
+function harnessColour(theme) {
+  return theme.night ? dim(DEER.H) : DEER.H;
+}
+
+/**
+ * The sack Santa leaves on the table, SANTA_SACK_W × SANTA_SACK_H with its outline (anchor: bottom
+ * middle): red, tied with a gold string, two cups of milk tea in its mouth (domed lids, straws).
+ */
+function paintSantaSack(theme) {
+  const night = theme.night;
+  const R = night ? '#9e2c2e' : '#b8312f';
+  const G = night ? '#d9ab45' : '#f2c14e';
+  const pal = {
+    R,
+    h: tint(R, 0.2),
+    d: shade(R, 0.18),
+    f: tint(R, 0.1),
+    L: night ? '#d8d4cb' : '#fbfaf6', // lids
+    T: night ? '#b39a7a' : '#d9bf98', // milk tea
+    s: night ? '#8e8b98' : '#9a96a3', // straws
+    G,
+    g: shade(G, 0.2),
+  };
+  const rows = [
+    '..............',
+    '....s....s....',
+    '....s....s....',
+    '...LLL..LLL...',
+    '..fTTTffTTTf..',
+    '...fffffffd...',
+    '....GGGGGG....',
+    '...RRGRRgRd...',
+    '..RhRRRRRRRd..',
+    '.RhRRRRRRRRRd.',
+    '.RhRRRRRRRRRd.',
+    '.RRRRRRRRRRRd.',
+    '.RRRRRRRRRRdd.',
+    '..dddddddddd..',
+    '..............',
+  ];
+  const b = new PixelBuffer(SANTA_SACK_W, SANTA_SACK_H);
+  stamp(b, 0, 0, rows, pal);
+  return b.outline(theme.outline);
+}
+
+return { REINDEER_W, REINDEER_H, REINDEER_FOOT_Y, REINDEER_CENTER_X, SLEIGH_W, SLEIGH_H, SLEIGH_FOOT_Y, SLEIGH_CENTER_X, SANTA_SACK_W, SANTA_SACK_H, SANTA_SACK_NECK_Y, paintReindeer, paintSleigh, sleighHand, sleighHead, reindeerHitch, sleighHitch, harnessColour, paintSantaSack };
 })();
 
 // ---- newyear.js ----
@@ -10410,7 +11726,7 @@ return { AWAY_MS, AWAY_DEMO_MS, PRESENCE_GRACE_MS, AWAY_CARD_MS, GREET_MS, prese
 })();
 
 // ---- behavior.js ----
-const { TILE, TICK_MS, CAT_HOP_MS, PET_ROLL_MS, PET_STILL_MS, CAT_EAT_MS, TEA_PICK_MS, COURIER_DROP_MS, MOVER_GAP, PUT_DOWN_MS, PAT_MS, ACK_MS, desiredPlace, sameSeats, Office } = (function () {
+const { TILE, TICK_MS, CAT_HOP_MS, PET_ROLL_MS, PET_STILL_MS, CAT_EAT_MS, TEA_PICK_MS, COURIER_DROP_MS, COURIER_CALL_MS, TEA_CALL_READ_MS, SLEIGH_BEHIND, MOVER_GAP, PUT_DOWN_MS, PAT_MS, ACK_MS, desiredPlace, sameSeats, Office } = (function () {
 // Characters ("actors") and what they do each tick: walk to their desk when there is work, go to
 // the lounge when idle or done, pick staggered random activities there, and walk around
 // furniture using the shared path planner.
@@ -10444,6 +11760,27 @@ const CAT_EAT_MS = 6000;
 /** Taking a cup out of the bag, and the courier putting the bag down (ms). */
 const TEA_PICK_MS = 1000;
 const COURIER_DROP_MS = 1200;
+/**
+ * The tea down on the table, whoever brought it stays by it this long, 「下午茶到啦」 over their head (render.js),
+ * before they go; the first one gets up for a cup once that has been read.
+ */
+const COURIER_CALL_MS = 8000;
+const TEA_CALL_READ_MS = 1500;
+/**
+ * Santa's sleigh: the reindeer leads the way and the sleigh comes this far behind it along the same way,
+ * middle to middle (px); quicker than walking.
+ */
+const SLEIGH_BEHIND = 48;
+const SLEIGH_PX_PER_TICK = 9;
+const SLEIGH_HALF = 22; // half the length of the longer one, side on (px)
+/**
+ * In front of the table it stops with its middle this far right of the table's (px), two rows below it:
+ * what Santa says goes over his head (render.js), just right of the tea on the table.
+ */
+const SLEIGH_BERTH_PX = 34;
+/** Rows below the front door it comes from, and goes to: out of the picture, the sleigh behind the reindeer too. */
+const SLEIGH_FROM_ROWS = 3;
+const SLEIGH_TO_ROWS = 5;
 // A new colleague (newcomers.js) sits a moment at their desk once the box is down.
 const UNPACK_MS = 2500;
 // Two movers carrying a new project's desk in (newcomers.js): slower than walking, the second one
@@ -10461,6 +11798,9 @@ const OWNER_LEG_MS = 45000; // one stretch of the walk taking longer than this: 
 const OWNER_WAIT_MS = 6000; // waiting by someone's desk for them before the note is left there anyway
 const OWNER_STOPS_MAX = 4; // answers in a row visited in turn, at most this many waiting
 const OWNER_RETARGETS = 3; // times the owner turns after someone on the move
+// Someone answered while standing in the line at the owner's door waits there at most this long for
+// the owner to come out to them (_holdAtDoor); the pat ends it sooner.
+const OWNER_HOLD_MS = 12000;
 
 /** Where an entity wants to be, given its status. */
 function desiredPlace(entity) {
@@ -10476,6 +11816,11 @@ function desiredPlace(entity) {
       return 'rest';
   }
 }
+
+/** The middle of tile column or row `n`, world px. */
+const centre = (n) => n * TILE + TILE / 2;
+/** The open floor nearest to where `o` is (the tile it is on where that is open), else the front door. */
+const openNear = (layout, o) => layout.grid.nearestFree(tileOf(o.x), tileOf(o.y), 40) || layout.entrance;
 
 function tileOf(px) {
   return Math.floor(px / TILE);
@@ -10554,7 +11899,10 @@ class Office {
     this.teaDay = null; // the day the milk tea came (or would have)
     this.teaNext = 0; // when the next person may go for a cup
     this.tea = null; // the bag on the table: { day, x, y, sides, at }
-    this.courier = null; // bringing it: { x, y, path, phase, facing, table, stand, carry, step }
+    // Bringing it: { x, y, path, phase, facing, table, stand, carry, step, holds }. `sled`: Santa's sleigh
+    // behind his reindeer (which is then what x, y and path are of): { x, y, facing, path }.
+    this.courier = null;
+    this.santa = null; // the page's: () => whether Santa brings it today (app.js, routines.js santaTea)
     this.moves = new Map(); // team id → two movers carrying its desk in (newcomers.js; movers below)
     this.cat = null;
     this._catInit(layout);
@@ -10568,7 +11916,14 @@ class Office {
    * their status says.
    */
   setQueue(ids) {
-    this.queueIds = Array.isArray(ids) ? ids.slice() : [];
+    const next = Array.isArray(ids) ? ids.slice() : [];
+    // Someone the owner is coming out to keeps their place until the pat (_holdAtDoor), even when the
+    // answer has them back at work already: nobody steps into it meanwhile.
+    for (const a of this.actors.values()) {
+      if (!a.ownerHold || a.ownerHold.slot < 0 || next.includes(a.id)) continue;
+      next.splice(Math.min(a.ownerHold.slot, next.length), 0, a.id);
+    }
+    this.queueIds = next;
   }
 
   /** Someone's place in the line at the owner's door (0 is at the door), or -1. */
@@ -10624,9 +11979,11 @@ class Office {
       if (w.to === id || w.stops.includes(id)) return true;
       if (w.stops.length >= OWNER_STOPS_MAX) return false;
       w.stops.push(id);
+      this._holdAtDoor(this.actors.get(id), now);
       if (w.phase === 'back') this._ownerNext(now); // on the way home: turn round
       return true;
     }
+    this._holdAtDoor(this.actors.get(id), now);
     const seat = L.me.seat;
     this.ownerWalk = {
       id: 'me', x: seat.x * TILE + TILE / 2, y: seat.y * TILE + TILE / 2, path: null, mode: 'waiting', facing: 'down', step: 0,
@@ -10657,6 +12014,7 @@ class Office {
    * file or on a break; without a desk, where they are headed or stand.
    */
   _placeOf(a) {
+    if (a.ownerHold) return { x: a.ownerHold.x, y: a.ownerHold.y }; // waiting at the door for the owner
     if (a.target && a.target.kind === 'queue') return { x: a.target.x, y: a.target.y };
     const d = this.layout.desks.get(a.id);
     if (d) return { x: d.seat.x, y: d.seat.y };
@@ -10669,6 +12027,7 @@ class Office {
     const w = this.ownerWalk;
     const a = this.actors.get(id);
     if (!w || !a || a.leaving || a.mode === 'gone') return false;
+    if (!turning) this._holdAtDoor(a, now); // still at the door (a later stop): wait there from now on
     const goal = this._placeOf(a);
     if (!turning) {
       w.turns = 0;
@@ -10714,6 +12073,54 @@ class Office {
       .filter((p) => grid.isFree(p.x, p.y) && !inMine(p) && !taken(p));
     cands.sort((p, q) => Math.abs(p.x - from.x) + Math.abs(p.y - from.y) - (Math.abs(q.x - from.x) + Math.abs(q.y - from.y)));
     return cands[0] || null;
+  }
+
+  /** Whether someone stands in (or right by) the line at the owner's door: within a tile of one of its places. */
+  _atDoor(a) {
+    const line = (this.layout && this.layout.me && this.layout.me.queue) || [];
+    const x = tileOf(a.x);
+    const y = tileOf(a.y);
+    return line.some((q) => Math.abs(q.x - x) <= 1 && Math.abs(q.y - y) <= 1);
+  }
+
+  /**
+   * Someone answered while they stand in the line at the owner's door waits right there for the owner:
+   * the answer often has them back at work (their status changes) before the owner is out of the
+   * office, and they walked off to their desk, an errand or the lounge with the owner sent after them,
+   * or the owner went to their desk while they still stood at the door. Now they stay where they stand
+   * (keeping their place in the line: setQueue) until patted, at most OWNER_HOLD_MS, then go on with
+   * what their status says. Someone not at the door is met at their desk, as before.
+   */
+  _holdAtDoor(a, now) {
+    if (!a || a.leaving || a.mode === 'gone' || a.mode === 'out' || !this._atDoor(a)) return false;
+    const x = tileOf(a.x);
+    const y = tileOf(a.y);
+    // Their place in the line, or the place they stand on when the line has already moved on without
+    // them (their new status came first): taken back, so the one behind does not step onto them.
+    const line = this.layout.me.queue || [];
+    const on = line.findIndex((q) => q.x === x && q.y === y);
+    const slot = this.queueSlot(a.id) >= 0 ? this.queueSlot(a.id) : a.ownerHold && a.ownerHold.slot >= 0 ? a.ownerHold.slot : on;
+    a.ownerHold = { until: now + OWNER_HOLD_MS, x, y, slot };
+    if (slot >= 0 && this.queueSlot(a.id) !== slot) this.setQueue((this.queueIds || []).filter((q) => q !== a.id));
+    if (a.mode === 'walking' || a.mode === 'waiting') {
+      // Just set off (the answer changed their status): they stop where they are and decide again
+      // after the pat. A path still being looked for is dropped with the target (_goto).
+      this._place(a, x, y);
+      a.path = null;
+      a.mode = 'standing';
+      if (!(a.target && a.target.kind === 'queue')) a.target = null;
+    }
+    return true;
+  }
+
+  /** Still waiting at the door for the owner? Past the time, or with the owner back in the chair: no longer. */
+  _held(a, now) {
+    if (!a.ownerHold) return false;
+    if (now < a.ownerHold.until && this.ownerWalk) return true;
+    a.ownerHold = null;
+    // Back at work or done with the owner: out of the line now (the others step up), not at the next update.
+    if (!(a.entity && a.entity.status === 'awaiting')) this.queueIds = (this.queueIds || []).filter((q) => q !== a.id);
+    return false;
   }
 
   /** Back to the chair: to the floor beside it, then into it. */
@@ -10771,6 +12178,7 @@ class Office {
     w.phase = 'pat';
     w.phaseAt = now;
     if (a) a.ack = { at: now, until: now + ACK_MS };
+    if (a && a.ownerHold) a.ownerHold.until = now + PAT_MS; // patted: through the pat, then on with their day
     const d = this.layout.desks.get(w.to);
     const byDesk = d && Math.abs(tileOf(w.x) - d.seat.x) + Math.abs(tileOf(w.y) - d.seat.y) <= 1;
     if (byDesk) this.drops.set(w.to, { kind: 'note', at: now + DROP_MS, until: now + DROP_MS + FILE_STAYS_MS });
@@ -11117,7 +12525,10 @@ class Office {
         // (Someone joining the line at the owner's door gets up and walks there, below.)
         // Out for lunch, or on the way out: back in through the front door on foot (routines.js).
         const away = a.mode === 'out' || (a.target && a.target.kind === 'out');
-        if (moment === 'cheer' && a.target && (a.mode === 'sitting' || a.mode === 'activity' || a.mode === 'standing')) {
+        if (this._held(a, now)) {
+          // Answered in the line at the door and waiting there for the owner (_holdAtDoor): the new
+          // status takes them where it says after the pat, not before (not even to their desk at once).
+        } else if (moment === 'cheer' && a.target && (a.mode === 'sitting' || a.mode === 'activity' || a.mode === 'standing')) {
           // The stretch happens where they are; then on to the lounge (or with the result to the
           // buddy who sent the work).
           a.holdUntil = now + MOMENT_MS;
@@ -11462,6 +12873,7 @@ class Office {
       if (a.moment && now >= a.moment.until) a.moment = null;
       if (a.cup && now >= a.cup.until) a.cup = null;
       if (a.holdUntil > now) continue; // stretching where they are after finishing (cues.js)
+      if (this._held(a, now)) continue; // answered in the line at the door: waiting there for the owner
       if (a.teaRun && a.teaRun.at && now - a.teaRun.at >= TEA_PICK_MS) {
         // A cup out of the bag: back to the lounge with it, drinking there a while.
         a.teaRun = null;
@@ -12059,8 +13471,8 @@ class Office {
     // someone by its bed is petting it).
     const tea = this.tea;
     if (tea && !petter && c.teaSeen !== tea.at) {
-      c.teaSeen = tea.at;
-      const side = tea.sides.find((p) => this.catPlanner.grid.get(p.x, p.y) === TILE_FREE); // in its own lounge
+      const side = this._teaSides().find((p) => this.catPlanner.grid.get(p.x, p.y) === TILE_FREE); // in its own lounge
+      if (side || !(this.courier && this.courier.holds)) c.teaSeen = tea.at; // (whoever brought it in the way: once they go)
       if (side) {
         this._catGo({ kind: 'tea', facing: side.facing }, side);
         return;
@@ -12145,9 +13557,10 @@ class Office {
   // every quarter to half a minute until half past; a sign on their desk says so; each group is
   // back at its own time from one o'clock. Work again (running, waiting for the owner, an error)
   // brings someone straight back on foot. Afternoon tea: at three a courier brings a bag of milk
-  // tea in through the front door, puts it on the coffee table in the lounge with the cat and
-  // goes; whoever is free goes for a cup, one after another, and drinks it in the lounge. Busy
-  // people never move for either. Opened (or the clock moved on: a page hidden a while, a demo
+  // tea in through the front door, puts it on the coffee table in the lounge with the cat, says it
+  // is there and goes; whoever is free goes for a cup, one after another, and drinks it in the
+  // lounge. In the week before Christmas Santa brings it in his sleigh. Busy people never move for
+  // either. Opened (or the clock moved on: a page hidden a while, a demo
   // time) in the middle of it, the office is as it would be by then, nobody walking for it.
 
   _routineTick(now) {
@@ -12218,7 +13631,7 @@ class Office {
       this.tea = null; // cleared away (or not yet come)
       // A courier still on the way when the page was away past half past three is gone too: left
       // there, it would walk on the spot with its bag until the next relayout or the next tea.
-      this.courier = null;
+      this._courierGone();
       return;
     }
     if (this.teaDay !== day) {
@@ -12230,7 +13643,7 @@ class Office {
       else this._courierIn(table, now);
     }
     this._courierTick(now);
-    if (!this.tea || now < this.teaNext) return;
+    if (!this.tea || now < this.teaNext || !this._teaSides().length) return;
     // Whoever is free goes for a cup, one after another, until everyone has had one.
     const free = [...this.actors.values()].filter((a) => a.teaDay !== day && !a.teaRun && !a.lunch && a.mode !== 'out' && this._offFree(a));
     if (!free.length) return;
@@ -12259,19 +13672,28 @@ class Office {
     return null;
   }
 
+  /** The tiles beside the table to take a cup from: not where whoever brought it still stands. */
+  _teaSides() {
+    const held = (this.courier && this.courier.holds) || [];
+    return this.tea ? this.tea.sides.filter((p) => !held.some((h) => h.x === p.x && h.y === p.y)) : [];
+  }
+
   /** Where someone stands to take a cup: a tile beside the table (they spread round it). */
   _teaSpot(a) {
     const t = this.tea;
     if (!t || !t.sides.length) return null;
-    const s = t.sides[a.seed % t.sides.length];
+    const open = this._teaSides();
+    const sides = open.length ? open : t.sides;
+    const s = sides[a.seed % sides.length];
     return { kind: 'tea', x: s.x, y: s.y, facing: s.facing };
   }
 
-  /** The courier comes in through the front door with the bag, to the table. */
+  /** The courier comes in through the front door with the bag, to the table; or Santa does, in his sleigh. */
   _courierIn(table, now) {
+    if (this.santa && this.santa() && this._sleighIn(table, now)) return;
     const L = this.layout;
     const stand = table.sides[0];
-    const c = { x: L.entrance.x * TILE + TILE / 2, y: L.entrance.y * TILE + TILE / 2, facing: 'up', path: null, phase: 'plan', table, stand, carry: true, at: now, step: 0 };
+    const c = { x: centre(L.entrance.x), y: centre(L.entrance.y), facing: 'up', path: null, phase: 'plan', table, stand, carry: true, at: now, step: 0, holds: null };
     this.courier = c;
     this._courierGo(c, stand, 'in');
   }
@@ -12283,8 +13705,7 @@ class Office {
     this.planner.request('courier', { x: tileOf(c.x), y: tileOf(c.y) }, { x: to.x, y: to.y }, (path) => {
       if (this.courier !== c) return;
       if (!path) {
-        if (phase === 'in') this.tea = { day: dayKey(this.now), x: c.table.x, y: c.table.y, sides: c.table.sides, at: this.now };
-        this.courier = null;
+        this._courierGone(phase === 'in');
         return;
       }
       c.path = path;
@@ -12292,22 +13713,164 @@ class Office {
     });
   }
 
+  /** Gone; `left`: with no way for the courier to bring it, the tea is simply there. */
+  _courierGone(left = false) {
+    const c = this.courier;
+    if (c && left) this._teaDown(c);
+    this.courier = null;
+    this.planner.avoid = null;
+  }
+
+  _teaDown(c) {
+    c.carry = false;
+    this.tea = { day: dayKey(this.now), x: c.table.x, y: c.table.y, sides: c.table.sides, at: this.now };
+  }
+
   _courierTick(now) {
     const c = this.courier;
     if (!c) return;
     c.step++;
     if (c.phase === 'in' || c.phase === 'out') {
-      if (!this._stepAlong(c, SPEED_PX_PER_TICK)) return;
+      if (!(c.sled ? this._sleighGoes(c, SLEIGH_PX_PER_TICK) : this._stepAlong(c, SPEED_PX_PER_TICK))) return;
       if (c.phase === 'out') {
-        this.courier = null; // out of the front door
+        this._courierGone(); // out of the front door
         return;
       }
-      Object.assign(c, { phase: 'drop', at: now, facing: c.stand.facing });
+      Object.assign(c, { phase: 'drop', at: now });
+      this._courierStands(c);
     } else if (c.phase === 'drop' && now - c.at >= COURIER_DROP_MS) {
-      c.carry = false;
-      this.tea = { day: dayKey(now), x: c.table.x, y: c.table.y, sides: c.table.sides, at: now };
-      this._courierGo(c, this.layout.entrance, 'out');
+      this._teaDown(c);
+      this.teaNext = now + TEA_CALL_READ_MS;
+      Object.assign(c, { phase: 'call', at: now });
+      this._courierStands(c);
+    } else if (c.phase === 'call' && now - c.at >= COURIER_CALL_MS) {
+      c.holds = null;
+      this.planner.avoid = null;
+      if (!c.sled) this._courierGo(c, this.layout.entrance, 'out');
+      else if (this._sleighWayOut(c)) c.phase = 'out';
+      else this._courierGone();
     }
+  }
+
+  /**
+   * By the table: facing it to put the tea down, then the room to say it is there. People walk round
+   * them meanwhile (path.js `avoid`), and take their cups from the table's other sides.
+   */
+  _courierStands(c) {
+    if (!c.sled) c.facing = c.phase === 'drop' ? c.stand.facing : 'down';
+    c.holds = c.sled ? this._sleighTiles(c) : [{ x: c.stand.x, y: c.stand.y }];
+    const w = this.layout.grid.w;
+    this.planner.avoid = new Set(c.holds.map((p) => p.y * w + p.x));
+  }
+
+  // ── Santa's sleigh ────────────────────────────────────────────────────────────────────
+  // The courier's job, done by two in a row: the reindeer walks the way (it is the courier's x, y and
+  // path), the sleigh follows along the very tiles it went, so neither ever cuts a corner through a
+  // desk. In from below the front door, parked side on in front of the table, round and out again.
+
+  /** Santa sets off from outside the front door; false when there is no way to the table. */
+  _sleighIn(table, now) {
+    const e = this.layout.entrance;
+    const way = this._sleighWay(table, e);
+    if (!way) return false;
+    const c = { facing: 'up', path: null, phase: 'in', table, stand: table.sides[0], carry: true, at: now, step: 0, holds: null, sled: null, door: e.y };
+    this._sleighPut(c, { x: e.x, y: e.y + SLEIGH_FROM_ROWS }, e);
+    for (let y = e.y + SLEIGH_FROM_ROWS - 1; y >= e.y; y--) c.path.push({ x: e.x, y });
+    c.path.push(...way);
+    this.courier = c;
+    return true;
+  }
+
+  /** The reindeer put down on tile `at`, about to go towards `next`, the sleigh right behind it. */
+  _sleighPut(c, at, next) {
+    const dx = Math.sign(next.x - at.x);
+    const dy = dx ? 0 : Math.sign(next.y - at.y) || -1;
+    const facing = dx > 0 ? 'right' : dx < 0 ? 'left' : dy > 0 ? 'down' : 'up';
+    Object.assign(c, { x: centre(at.x), y: centre(at.y), facing, path: [] });
+    c.sled = { x: c.x - dx * SLEIGH_BEHIND, y: c.y - dy * SLEIGH_BEHIND, facing, path: [{ x: at.x, y: at.y }] };
+  }
+
+  /**
+   * The reindeer's way from tile `from` to where it stands for the tea: along the open row two below the
+   * table, leftwards, until the sleigh is in front of the table. The two are then side on and all there
+   * to see, with the table and what is on it above them (a row nearer they would cover it). Where that
+   * row is not open (a lounge arranged otherwise), to where the courier would stand. Null: no way.
+   */
+  _sleighWay(table, from) {
+    const { grid } = this.layout;
+    const go = (to) => findPath(grid, from.x, from.y, to.x, to.y);
+    const row = table.y + 2;
+    const turn = { x: table.x + 3, y: row };
+    const stop = { x: table.x + (SLEIGH_BERTH_PX - SLEIGH_BEHIND) / TILE, y: row };
+    const last = [];
+    for (let x = turn.x - 1; x > stop.x; x--) last.push({ x, y: row });
+    if ([turn, ...last, { x: Math.floor(stop.x), y: row }].every((p) => grid.isFree(p.x, p.y))) {
+      last.push(stop);
+      const way = go(turn);
+      const before = way && (way.length > 1 ? way[way.length - 2] : from);
+      if (way && !(before.x < turn.x && before.y === row)) return [...way, ...last];
+      // Coming along the row from the left: it would have to turn back on itself. Up into the row
+      // from two below instead.
+      const low = { x: turn.x, y: row + 2 };
+      const up = { x: turn.x, y: row + 1 };
+      const round = grid.isFree(low.x, low.y) && grid.isFree(up.x, up.y) ? go(low) : null;
+      if (round) return [...round, up, turn, ...last];
+    }
+    return go(table.sides[0]);
+  }
+
+  /** Both of them `budget` px on along the reindeer's way; true when it has got there. */
+  _sleighGoes(c, budget) {
+    const { sled } = c;
+    const before = c.path.slice();
+    const there = this._stepAlong(c, budget);
+    sled.path.push(...before.slice(0, before.length - c.path.length));
+    let behind = 0;
+    let from = sled;
+    for (const p of [...sled.path.map((n) => ({ x: centre(n.x), y: centre(n.y) })), c]) {
+      behind += Math.abs(p.x - from.x) + Math.abs(p.y - from.y);
+      from = p;
+    }
+    if (behind > SLEIGH_BEHIND) this._stepAlong(sled, behind - SLEIGH_BEHIND);
+    return there;
+  }
+
+  /** The tiles the two of them stand on, and the one between the sleigh and the table. */
+  _sleighTiles(c) {
+    const { sled, table } = c;
+    const flat = c.facing === 'left' || c.facing === 'right';
+    const px = flat ? SLEIGH_HALF : 8;
+    const py = flat ? 0 : SLEIGH_HALF - TILE / 2;
+    const out = [];
+    for (let y = tileOf(Math.min(c.y, sled.y) - py); y <= tileOf(Math.max(c.y, sled.y) + py); y++) {
+      for (let x = tileOf(Math.min(c.x, sled.x) - px); x <= tileOf(Math.max(c.x, sled.x) + px); x++) out.push({ x, y });
+    }
+    if (out.some((p) => p.x === table.x && p.y === table.y + 2)) out.push({ x: table.x, y: table.y + 1 });
+    return out;
+  }
+
+  /**
+   * On its way out of the front door, from where it is: round, not back through the sleigh behind it
+   * (the tiles that stands on are gone round where they can be). It turns into the very next row, on the
+   * door's side: of the ways out, all as long, the one the sleigh is seen best on (further down the
+   * desks' monitors hide half of it). False: no way.
+   */
+  _sleighWayOut(c) {
+    const { grid, entrance: e } = this.layout;
+    const at = { x: tileOf(c.x), y: tileOf(c.y) };
+    const [bx, by] = { left: [1, 0], right: [-1, 0], up: [0, 1], down: [0, -1] }[c.facing];
+    const avoid = new Set();
+    for (let n = 1; n <= 3; n++) if (grid.inBounds(at.x + bx * n, at.y + by * n)) avoid.add((at.y + by * n) * grid.w + at.x + bx * n);
+    const far = (p) => Math.abs(p.x - e.x) + Math.abs(p.y - e.y);
+    const beside = [1, -1].map((d) => ({ x: at.x + by * d, y: at.y + bx * d })).filter((p) => grid.isFree(p.x, p.y)).sort((p, q) => far(p) - far(q))[0];
+    const go = (from) => findPath(grid, from.x, from.y, e.x, e.y, avoid);
+    const turned = beside && by === 0 ? go(beside) : null;
+    const way = turned ? [beside, ...turned] : go(at);
+    if (!way) return false;
+    c.path = [at, ...way];
+    for (let y = e.y + 1; y <= e.y + SLEIGH_TO_ROWS; y++) c.path.push({ x: e.x, y });
+    c.door = e.y;
+    return true;
   }
 
   /** Move along `o.path` by `budget` px, facing the way it goes; true when it has got there. */
@@ -12336,38 +13899,93 @@ class Office {
   }
 
   /**
-   * A new floor plan (`full`), or the same one taller: the bag goes on the table where it is now
-   * (or away, with none); the courier on its way finds its way again from where it is, or, on a new
-   * floor plan, has simply been and gone.
+   * A new floor plan (`full`), or the same one taller: the tea goes on the table where it is now (or
+   * away, with none), and whoever brings it carries on from where they are, as everyone does
+   * (setLayout, extendFloor): on to the table or out, or still by the table if they were.
    */
   _routineRelayout(full) {
-    const day = this.tea ? this.tea.day : null;
-    if (this.tea || (full && this.courier && this.courier.carry)) {
-      const t = this._teaTable();
-      this.tea = t ? { day: day || dayKey(this.now), x: t.x, y: t.y, sides: t.sides, at: this.tea ? this.tea.at : this.now } : null;
-    }
     const c = this.courier;
+    const table = this.tea || (c && full) ? this._teaTable() : null;
+    if (this.tea) this.tea = table ? { ...this.tea, x: table.x, y: table.y, sides: table.sides } : null;
     if (!c) return;
     if (full) {
-      this.courier = null;
+      if (!table) {
+        this._courierGone();
+        return;
+      }
+      Object.assign(c, { table, stand: table.sides[0] });
+    }
+    if (c.sled) this._sleighRelayout(c, full);
+    else this._courierRelayout(c, full);
+  }
+
+  _courierRelayout(c, full) {
+    const L = this.layout;
+    const standing = c.phase === 'drop' || c.phase === 'call';
+    if (full) {
+      const at = standing ? c.stand : openNear(L, c);
+      c.x = centre(at.x);
+      c.y = centre(at.y);
+    }
+    if (standing) this._courierStands(c);
+    else if (c.phase === 'in' || c.phase === 'plan') this._courierGo(c, c.stand, 'in');
+    else this._courierGo(c, L.entrance, 'out');
+  }
+
+  _sleighRelayout(c, full) {
+    const L = this.layout;
+    const { grid } = L;
+    const e = L.entrance;
+    if (c.phase === 'drop' || c.phase === 'call') {
+      if (full) {
+        // In front of the table where it is now: as if it had just come the whole way there.
+        const way = this._sleighWay(c.table, e);
+        if (!way || !way.length) {
+          this._courierGone(c.carry);
+          return;
+        }
+        this._sleighPut(c, e, way[0]);
+        c.path = way;
+        this._sleighGoes(c, Infinity);
+      }
+      this._courierStands(c);
       return;
     }
-    // Only the bottom changed (the front door with it): on its way, it asks the way again.
-    if (c.phase === 'in' || c.phase === 'plan') this._courierGo(c, c.stand, 'in');
-    else if (c.phase === 'out' || c.phase === 'leave') this._courierGo(c, this.layout.entrance, 'out');
+    const inside = grid.inBounds(tileOf(c.x), tileOf(c.y)) && tileOf(c.y) <= c.door; // (the door it came by)
+    if (c.phase === 'in') {
+      if (!inside) {
+        // Still outside: in by the front door where it is now.
+        if (!this._sleighIn(c.table, this.now)) this._courierGone(true);
+        return;
+      }
+      if (!full && c.path.every((p) => grid.get(Math.round(p.x), p.y) !== TILE_BLOCKED)) return; // nothing up there changed
+    } else if (!inside) {
+      this._courierGone(); // through the door already
+      return;
+    }
+    const from = openNear(L, c);
+    const way = c.phase === 'in' ? this._sleighWay(c.table, from) : findPath(grid, from.x, from.y, e.x, e.y);
+    if (!way) {
+      this._courierGone(c.phase === 'in');
+      return;
+    }
+    if (full) this._sleighPut(c, from, way[0] || e);
+    if (c.phase === 'in') c.path = way;
+    else this._sleighWayOut(c);
   }
 }
 
 
-return { TILE, TICK_MS, CAT_HOP_MS, PET_ROLL_MS, PET_STILL_MS, CAT_EAT_MS, TEA_PICK_MS, COURIER_DROP_MS, MOVER_GAP, PUT_DOWN_MS, PAT_MS, ACK_MS, desiredPlace, sameSeats, Office };
+return { TILE, TICK_MS, CAT_HOP_MS, PET_ROLL_MS, PET_STILL_MS, CAT_EAT_MS, TEA_PICK_MS, COURIER_DROP_MS, COURIER_CALL_MS, TEA_CALL_READ_MS, SLEIGH_BEHIND, MOVER_GAP, PUT_DOWN_MS, PAT_MS, ACK_MS, desiredPlace, sameSeats, Office };
 })();
 
 // ---- render.js ----
-const { MAX_BACKING_PX, cameraPose, PLATE_H, PLATE_CHARS, placePlates, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxEllipse, showsSentTag, iconFor, cueOf, loungeKey, blockName, figureNeck, SCARF_NECK, paintCustomLook, Renderer } = (function () {
+const { MAX_BACKING_PX, cameraPose, PLATE_H, PLATE_CHARS, placePlates, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxLine, pxEllipse, showsSentTag, iconFor, cueOf, loungeKey, blockName, figureNeck, SCARF_NECK, paintCustomLook, Renderer } = (function () {
 // Canvas renderer: cached static background (floors, walls, carpets), depth-sorted
 // furniture and characters, animated screens / lamps, status icons, speech bubbles and labels.
 // Pixel art is drawn at an integer device-pixel factor; labels are drawn at CSS resolution, and what
 // is written in the office itself (the summary whiteboard, the Spring Festival couplets) at its scale.
+
 
 
 
@@ -12596,6 +14214,13 @@ function pxRing(g, cx, cy, rx, ry, fill) {
       if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) g.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1);
     }
   }
+}
+
+/** A pixel line from one point to another, both ends included, whole pixels (world px). */
+function pxLine(g, x0, y0, x1, y1, fill) {
+  const n = Math.max(Math.abs(Math.round(x1) - Math.round(x0)), Math.abs(Math.round(y1) - Math.round(y0)));
+  g.fillStyle = fill;
+  for (let i = 0; i <= n; i++) g.fillRect(Math.round(x0 + ((x1 - x0) * i) / (n || 1)), Math.round(y0 + ((y1 - y0) * i) / (n || 1)), 1, 1);
 }
 
 function pxEllipse(g, cx, cy, rx, ry, fill) {
@@ -14431,6 +16056,7 @@ class Renderer {
     const th = this.theme;
     if (!L || !th) return;
     this.lastState = state; // what the office looked like last: the group photo draws the same (photo.js)
+    this.bearer = null; // whoever brings the afternoon tea, once drawn: where they are and what they say
     // The group photo: everyone facing the camera (cameraPose), names on plates when asked.
     this.camera = Boolean(state.camera);
     this.platePeople = this.camera && state.names ? [] : null;
@@ -14554,9 +16180,12 @@ class Renderer {
     }
     // Afternoon tea (behavior.js, routines.js): the bag on the table, and the courier bringing it.
     const tea = office.tea;
-    if (tea) items.push({ z: (tea.y + 1) * TILE + 0.5, draw: () => this.drawTeaBag(tea.x * TILE + 12, tea.y * TILE + 9) });
+    if (tea) items.push({ z: (tea.y + 1) * TILE + 0.5, draw: () => this.drawTeaBag(tea.x * TILE + 12, tea.y * TILE + 9, Boolean(state.santa)) });
     const courier = office.courier;
-    if (courier) items.push({ z: courier.y + FOOT, draw: () => this.drawCourier(courier, state) });
+    if (courier && courier.sled && state.santa) {
+      items.push({ z: courier.y + FOOT, draw: () => this.drawReindeer(courier, state) });
+      items.push({ z: courier.sled.y + FOOT + 0.1, draw: () => this.drawSleigh(courier, state) });
+    } else if (courier) items.push({ z: courier.y + FOOT, draw: () => this.drawCourier(courier, state) });
     // A new colleague's box on their desk (once they have put it down), and a cake on the desk of
     // whoever has their 100th day or an anniversary (newcomers.js).
     for (const id of state.boxes || []) {
@@ -15736,24 +17365,29 @@ class Renderer {
 
   // ── The office's day (behavior.js routines, routines.js) ──────────────────────────────────
 
-  /** The bag of milk tea, its bottom middle at (x, y), world px. */
-  drawTeaBag(x, y) {
-    const bag = this.cache.get(`teabag|${this.theme.name}`, () => paintTeaBag(this.theme));
+  /**
+   * The bag of milk tea, its bottom middle at (x, y), world px; `sack`: Santa's red sack with the cups in
+   * it instead (routines.js santaTea).
+   */
+  drawTeaBag(x, y, sack = false) {
+    const bag = sack ? this.cache.get(`santasack|${this.theme.name}`, () => paintSantaSack(this.theme)) : this.cache.get(`teabag|${this.theme.name}`, () => paintTeaBag(this.theme));
     if (bag) this.ctx.drawImage(bag, Math.round(x - bag.width / 2), Math.round(y - bag.height));
   }
 
   /**
    * The courier who brings the milk tea: an orange jacket and a navy cap (December's hat, the Spring
-   * Festival's scarf, like everyone), walking, or putting the bag on the table; the bag in hand until then.
+   * Festival's scarf, like everyone), walking, putting the bag on the table, or waving to the room to
+   * say it is there (teaCall); the bag in hand until then.
    */
   drawCourier(c, state) {
     const tick = state.reduced ? 0 : state.tick;
     // The group photo: stops where they are and faces the camera, bag in hand.
     const walking = !this.camera && (c.phase === 'in' || c.phase === 'out') && c.path && c.path.length;
     const side = c.facing === 'left' || c.facing === 'right';
-    const pose = this.camera ? 'stand' : walking ? 'walk' : c.phase === 'drop' ? (side ? 'chat' : c.facing === 'up' ? 'reach' : 'stand') : 'stand';
+    const calling = !this.camera && c.phase === 'call';
+    const pose = this.camera ? 'stand' : walking ? 'walk' : calling ? 'wave' : c.phase === 'drop' ? (side ? 'chat' : c.facing === 'up' ? 'reach' : 'stand') : 'stand';
     const facing = this.camera ? 'down' : c.facing || 'down';
-    const frame = walking ? tick % 4 : 0;
+    const frame = walking ? tick % 4 : calling ? Math.floor(tick / 3) & 3 : 0;
     const hat = Boolean(state.xmas);
     const scarf = Boolean(state.spring);
     const th = this.theme;
@@ -15769,6 +17403,7 @@ class Renderer {
     const sy = Math.round(cy + FOOT - CHAR_FOOT_Y);
     pxEllipse(this.ctx, cx, cy + FOOT, 7, 2, th.shadow);
     this.ctx.drawImage(sprite, sx, sy);
+    this.bears(c, state, { x: cx, y: sy + 5 }, [{ x: sx + 4, y: sy + 3, w: CHAR_W - 8, h: CHAR_H - 5 }]);
     if (c.carry) {
       // In hand; put down over a second onto the table, in a little arc.
       let x = cx + (facing === 'left' ? -8 : facing === 'right' ? 8 : facing === 'up' ? 9 : -1);
@@ -15782,6 +17417,81 @@ class Renderer {
       }
       this.drawTeaBag(x, y);
     }
+  }
+
+  // In the week before Christmas (routines.js santaTea) Santa brings it, in a sleigh behind his reindeer,
+  // the milk tea in his sack. Two sprites (santa.js), each where behavior.js has it and facing the way it
+  // goes, so they round a corner one after the other; the harness joins them.
+
+  /** The reindeer's trot, 0 (standing) by the table and in the group photo. */
+  sleighStep(c, state) {
+    return this.camera || state.reduced || (c.phase !== 'in' && c.phase !== 'out') ? 0 : state.tick % 4;
+  }
+
+  drawReindeer(c, state) {
+    const th = this.theme;
+    const frame = this.sleighStep(c, state);
+    const sprite = this.cache.get(`reindeer|${c.facing}|${frame}|${th.name}`, () => paintReindeer(c.facing, frame, th));
+    const side = c.facing === 'left' ? 1 : c.facing === 'right' ? -1 : 0;
+    pxEllipse(this.ctx, c.x + 3 * side, c.y + FOOT, side ? 15 : 9, side ? 2 : 3, th.shadow);
+    if (c.sled.y + 0.1 < c.y) this.drawHarness(c, frame); // the sleigh behind it (further up): the harness goes under it
+    if (sprite) this.ctx.drawImage(sprite, Math.round(c.x - REINDEER_CENTER_X), Math.round(c.y + FOOT - REINDEER_FOOT_Y));
+  }
+
+  drawHarness(c, frame) {
+    const { sled } = c;
+    const from = { x: Math.round(c.x - REINDEER_CENTER_X), y: Math.round(c.y + FOOT - REINDEER_FOOT_Y) };
+    const to = { x: Math.round(sled.x - SLEIGH_CENTER_X), y: Math.round(sled.y + FOOT - SLEIGH_FOOT_Y) };
+    const ends = sleighHitch(sled.facing);
+    reindeerHitch(c.facing, frame).forEach((p, i) => pxLine(this.ctx, from.x + p.x, from.y + p.y, to.x + ends[i].x, to.y + ends[i].y, harnessColour(this.theme)));
+  }
+
+  /**
+   * Santa in his sleigh: the reins in his hands on the way; by the table he turns to the room, hands the
+   * sack over onto it in an arc, and waves with a word that the tea is there (teaCall). In the group
+   * photo he turns to the camera wherever he is.
+   */
+  drawSleigh(c, state) {
+    const th = this.theme;
+    const { sled } = c;
+    const ride = this.sleighStep(c, state);
+    const pose = this.camera || c.phase === 'call' ? 'wave' : c.phase === 'drop' ? 'hold' : 'ride';
+    const frame = pose === 'ride' ? ride : pose === 'wave' && !this.camera && !state.reduced ? (state.tick >> 2) & 1 : 0;
+    const handing = c.carry && c.phase === 'drop' && !this.camera;
+    const sack = c.carry && !handing;
+    const sprite = this.cache.get(`sleigh|${sled.facing}|${pose}|${frame}|${sack ? 1 : 0}|${th.name}`, () => paintSleigh(sled.facing, th, { pose, frame, sack }));
+    const sx = Math.round(sled.x - SLEIGH_CENTER_X);
+    const sy = Math.round(sled.y + FOOT - SLEIGH_FOOT_Y);
+    const side = sled.facing === 'left' ? 1 : sled.facing === 'right' ? -1 : 0;
+    pxEllipse(this.ctx, sled.x + 2 * side, sled.y + FOOT, side ? 19 : 15, side ? 2 : 3, th.shadow);
+    if (c.sled.y + 0.1 >= c.y) this.drawHarness(c, ride);
+    if (sprite) this.ctx.drawImage(sprite, sx, sy);
+    const head = sleighHead(sled.facing);
+    this.bears(c, state, { x: sx + head.x, y: sy + head.y }, [
+      { x: sx, y: sy + head.y, w: SLEIGH_W, h: SLEIGH_H - head.y },
+      { x: Math.round(c.x - REINDEER_CENTER_X), y: Math.round(c.y + FOOT - REINDEER_FOOT_Y), w: REINDEER_W, h: REINDEER_H },
+    ]);
+    if (!handing) return;
+    const hand = sleighHand(sled.facing);
+    const x = sx + hand.x;
+    const y = sy + hand.y + SANTA_SACK_H - SANTA_SACK_NECK_Y;
+    // Held out a moment, then over to the side and up onto the table (not up past his face).
+    const k = clamp((state.now - c.at - 250) / 750, 0, 1);
+    const tx = c.table.x * TILE + 12;
+    const ty = c.table.y * TILE + 9;
+    this.drawTeaBag(x + (tx - x) * (1 - (1 - k) * (1 - k)), y + (ty - y) * k * k, true);
+  }
+
+  /**
+   * Whoever brings the tea, for the text drawn over everything (drawTagsAndBubbles): where they are,
+   * which tags and bubbles keep clear of (by the table, of the table too), and, once it is down, over
+   * which point their word that it is there goes. `head`, `boxes`: world px.
+   */
+  bears(c, state, head, boxes) {
+    const standing = c.phase === 'drop' || c.phase === 'call';
+    if (standing && c.table) boxes.push({ x: c.table.x * TILE + 3, y: c.table.y * TILE - 8, w: TILE - 6, h: TILE + 6 }); // the table with the tea on it
+    const santa = Boolean(c.sled && state.santa);
+    this.bearer = { head, boxes, standing, santa, at: c.at, says: c.phase === 'call' && !this.camera ? state.t(santa ? 'tea_here_santa' : 'tea_here') : null };
   }
 
   /**
@@ -16552,6 +18262,10 @@ class Renderer {
     const th = this.theme;
     const t = state.t;
     this.labelRects = [];
+    // Santa's sleigh going by under an area's name (the few seconds it passes): the name steps back, faint,
+    // rather than cover him.
+    const sleigh = this.bearer && this.bearer.santa ? this.bearer.boxes.slice(0, 2) : [];
+    const passing = (x, y, w, h) => sleigh.some((b) => x < (b.x + b.w - 5) * s && (b.x + 5) * s < x + w && y < (b.y + b.h - 5) * s && (b.y + 5) * s < y + h);
     ctx.textBaseline = 'middle';
     // Zone labels: Cindy-style chips (elevated surface, hairline border, colour only in the dot).
     ctx.font = this.smallType ? LABEL_FONT_SM : LABEL_FONT;
@@ -16602,6 +18316,8 @@ class Renderer {
         const bench = L.furniture.find((f) => f.type === 'buddyBench' && f.y === plate.desk.y && plate.desk.x >= f.x && plate.desk.x < f.x + f.w);
         if (bench) x = Math.max(Math.round((bench.x * TILE + 3) * s), Math.min(x, Math.round(((bench.x + bench.w) * TILE - 3) * s) - w));
       }
+      const faint = passing(x, y, w, h);
+      if (faint) ctx.globalAlpha = 0.25;
       this.chip(x, y, w, h, plate ? 6 : 8);
       if (dot) {
         ctx.fillStyle = dot;
@@ -16615,6 +18331,7 @@ class Renderer {
         ctx.fillStyle = th.textSoft;
         ctx.fillText(extra, x + 8 + dotW + ctx.measureText(text).width, y + h / 2 + 0.5);
       }
+      if (faint) ctx.globalAlpha = 1;
       this.labelRects.push({ x, y, w, h, full: full + extra, cut: text !== full, key: z.key });
     }
   }
@@ -16776,11 +18493,16 @@ class Renderer {
     if (meBox) taken.push(meBox);
     // The group photo's name plates (drawNamePlates) take their places first.
     for (const r of this.plateRects || []) taken.push(r);
-    const free = (r) => !taken.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
+    const apart = (r, list) => !list.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
+    const free = (r) => apart(r, taken);
     const clampX = (x, w) => Math.max(4, Math.min(this.layout.w * TILE * s - w - 4, x));
     // People (sprites) are soft obstacles: bubbles try not to cover anyone.
     const people = (this.hits || []).map((h) => ({ x: h.x * s, y: h.y * s, w: h.w * s, h: h.h * s, id: h.id }));
     const clearOfPeople = (r, self) => !people.some((q) => q.id !== self && r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h);
+    // Whoever brings the afternoon tea: a person on the way, and by the table nothing goes over them.
+    const bearer = this.bearer;
+    const bearerBoxes = (bearer ? bearer.boxes : []).map((b) => ({ x: b.x * s, y: b.y * s, w: b.w * s, h: b.h * s, id: 'bearer' }));
+    (bearer && bearer.standing ? taken : people).push(...bearerBoxes);
     // Icons above heads count as occupied space.
     for (const a of office.actors.values()) if (a.iconRect && (a.entity.status === 'awaiting' || a.entity.status === 'error' || a.entity.status === 'done')) taken.push({ x: a.iconRect.x * s, y: a.iconRect.y * s, w: a.iconRect.w * s, h: a.iconRect.h * s });
     // 1. Name tags.
@@ -16933,6 +18655,26 @@ class Renderer {
     ctx.font = this.smallType ? BUBBLE_FONT_SM : BUBBLE_FONT;
     const lineH = this.smallType ? 15 : 17;
     const padY = this.smallType ? 5 : 6;
+    if (bearer && bearer.says) {
+      // 「下午茶到啦」, the few seconds they stay by the table: always shown, right over their head, out to one
+      // side of it where the table with the tea on it or a tag is in the way (with something everywhere,
+      // only clear of the table), and then just there until they go.
+      const lines = this.wrap(bearer.says, (this.layout.narrow ? 172 : BUBBLE_MAX_W) - 24, 2);
+      const w = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 24;
+      const h = lines.length * lineH + 2 * padY;
+      const ax = bearer.head.x * s;
+      const top = bearer.head.y * s;
+      const spots = [ax - w / 2, ax - 13, ax - w + 13].map((x) => ({ x: clampX(Math.round(x), w), y: Math.max(2, Math.round(top - h - 7)), w, h }));
+      const clear = spots.map((r) => apart(r, bearerBoxes));
+      let i = this.saidAt && this.saidAt.at === bearer.at ? this.saidAt.i : -1;
+      if (!clear[i]) i = spots.findIndex(free);
+      if (i < 0) i = Math.max(0, clear.indexOf(true));
+      this.saidAt = { at: bearer.at, i };
+      taken.push(spots[i]);
+      this.bubbleFrame(spots[i], ax, top, null);
+      ctx.fillStyle = th.bubbleText;
+      lines.forEach((l, n) => ctx.fillText(l, spots[i].x + 12, spots[i].y + padY + lineH / 2 + 0.5 + n * lineH));
+    }
     for (const { a, b } of list) {
       // The narrow sidebar gets one-line bubbles: two lines there cover half the width and outshout
       // the "?" and "!" signs (the whole reply is in the hover card and the side panel).
@@ -17450,7 +19192,7 @@ class Renderer {
 }
 
 
-return { MAX_BACKING_PX, cameraPose, PLATE_H, PLATE_CHARS, placePlates, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxEllipse, showsSentTag, iconFor, cueOf, loungeKey, blockName, figureNeck, SCARF_NECK, paintCustomLook, Renderer };
+return { MAX_BACKING_PX, cameraPose, PLATE_H, PLATE_CHARS, placePlates, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxLine, pxEllipse, showsSentTag, iconFor, cueOf, loungeKey, blockName, figureNeck, SCARF_NECK, paintCustomLook, Renderer };
 })();
 
 // ---- png.js ----
@@ -18706,10 +20448,348 @@ function renderReportSheet(canvas, pages, ctx) {
 return { REPORT_PAGE_W, REPORT_PAGE_H, REPORT_SHEET_FACTOR, digitsWidth, countText, prettyModel, yearOver, reportFileName, reportPages, reportWords, wrapText, photoPlace, drawReportPage, renderReportPage, reportScale, reportSheetLayout, reportSheetFactors, renderReportSheet };
 })();
 
+// ---- search.js ----
+const { QUERY_MAX, GROUP_MAX, SNIPPET_CHARS, TITLE_MAX, cleanQuery, fold, queryTerms, matchRanges, titleParts, snippetParts, partsText, messageText, titleRank, searchBuddies, searchSince, searchSessions, searchSummaries, messageRow, sessionKey } = (function () {
+// Searching the office: what was typed into words, texts matched against them with where they matched,
+// and the rows the search shows. Pure: the logic page runs it over the buddies, the session list, what
+// Cindy's own history search finds and the summaries; the page over the demo's made-up data. Nothing here
+// is kept or sent anywhere.
+
+/** The longest search (characters); Cindy's own history search takes 256. */
+const QUERY_MAX = 100;
+/** At most this many rows of each kind in one answer; more messages come a page at a time. */
+const GROUP_MAX = Object.freeze({ buddies: 6, sessions: 12, summaries: 48, messages: 20 });
+/** About this many characters of a text around where it matched. */
+const SNIPPET_CHARS = 90;
+/** A title as a row shows it. */
+const TITLE_MAX = 80;
+
+/** What was typed, as it is searched: one line, trimmed, at most QUERY_MAX characters. */
+function cleanQuery(text) {
+  const line = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+  return Array.from(line).slice(0, QUERY_MAX).join('').trim();
+}
+
+/**
+ * A text for comparing, the same length as the text (so a place in the one is a place in the other):
+ * lower case, full-width letters, digits and signs as plain ones.
+ */
+function fold(text) {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    const plain = code >= 0xff01 && code <= 0xff5e ? String.fromCharCode(code - 0xfee0) : code === 0x3000 ? ' ' : text[i];
+    const low = plain.toLowerCase();
+    out += low.length === 1 ? low : plain;
+  }
+  return out;
+}
+
+/** The words of a search, folded, each once. */
+function queryTerms(query) {
+  return [...new Set(fold(cleanQuery(query)).split(' ').filter(Boolean))];
+}
+
+/** Sorted ranges [from, to) with those that touch or overlap made one. */
+function merged(ranges) {
+  const out = [];
+  for (const [from, to] of ranges.slice().sort((p, q) => p[0] - q[0] || p[1] - q[1])) {
+    const last = out[out.length - 1];
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else out.push([from, to]);
+  }
+  return out;
+}
+
+/**
+ * Where the words are in `text`: merged ranges [from, to), every place of every word; null when one of
+ * them is not in it (`any`: null only when none is).
+ */
+function matchRanges(text, terms, any = false) {
+  if (typeof text !== 'string' || !text || !terms.length) return null;
+  const low = fold(text);
+  const ranges = [];
+  for (const term of terms) {
+    let at = low.indexOf(term);
+    if (at < 0 && !any) return null;
+    for (; at >= 0; at = low.indexOf(term, at + term.length)) ranges.push([at, at + term.length]);
+  }
+  return ranges.length ? merged(ranges) : null;
+}
+
+/** Not between the two halves of a character written as a pair (emoji). */
+function whole(text, at) {
+  const c = text.charCodeAt(at);
+  return at > 0 && at < text.length && c >= 0xdc00 && c <= 0xdfff ? at - 1 : at;
+}
+
+/**
+ * `text` from `from` to `to` as parts to draw, [{ t, hit? }]: what matched marked, `…` at an end that is cut.
+ * The parts' texts put together are what is shown, and nothing in them is markup.
+ */
+function partsOf(text, ranges, from, to) {
+  const parts = [];
+  const add = (t, hit) => {
+    if (t) parts.push(hit ? { t, hit: true } : { t });
+  };
+  let at = from;
+  if (from > 0) add('…');
+  for (const [a, b] of ranges || []) {
+    if (b <= from || a >= to) continue;
+    add(text.slice(at, Math.max(a, from)));
+    add(text.slice(Math.max(a, from), Math.min(b, to)), true);
+    at = Math.min(b, to);
+  }
+  add(text.slice(at, to));
+  if (to < text.length) add('…');
+  return parts;
+}
+
+/** A title (or a name) with what matched marked, cut at its end when long. */
+function titleParts(text, terms) {
+  const line = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+  const end = line.length > TITLE_MAX ? whole(line, TITLE_MAX) : line.length;
+  return partsOf(line, matchRanges(line, terms, true), 0, end);
+}
+
+/**
+ * A piece of a longer text around where it matched first (a little before it, the rest after), as
+ * parts. A text none of the words is in (Cindy's search found it by its meaning) shows its beginning.
+ */
+function snippetParts(text, terms, chars = SNIPPET_CHARS) {
+  const line = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+  const ranges = matchRanges(line, terms, true);
+  const first = ranges ? ranges[0][0] : 0;
+  let from = Math.max(0, first - Math.round(chars / 4));
+  let to = Math.min(line.length, from + chars);
+  from = Math.max(0, Math.min(from, to - chars)); // near its end: more of what comes before instead
+  from = whole(line, from);
+  to = whole(line, to);
+  return partsOf(line, ranges, from, to);
+}
+
+/** The text of parts, as shown. */
+function partsText(parts) {
+  return (Array.isArray(parts) ? parts : []).map((p) => (p && typeof p.t === 'string' ? p.t : '')).join('');
+}
+
+const MESSAGE_CHARS = 60000; // a message is searched for its snippet this far in
+const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+
+/**
+ * The words of a message as Cindy's history gives it (content parsed from JSON): a string, { text },
+ * blocks [{ type: 'text', text }], questions ({ questions: [{ question }] }) or a plan ({ plan }). '' for none.
+ */
+function messageText(content) {
+  let text = '';
+  if (typeof content === 'string') text = content;
+  else if (Array.isArray(content)) text = content.map((b) => (typeof b === 'string' ? b : isObj(b) && typeof b.text === 'string' && (!b.type || b.type === 'text') ? b.text : '')).filter(Boolean).join('\n');
+  else if (isObj(content)) {
+    if (typeof content.text === 'string') text = content.text;
+    else if (Array.isArray(content.content) || typeof content.content === 'string') return messageText(content.content);
+    else if (Array.isArray(content.questions)) text = content.questions.map((q) => (isObj(q) && typeof q.question === 'string' ? q.question : '')).filter(Boolean).join('\n');
+    else if (typeof content.question === 'string') text = content.question;
+    else if (typeof content.plan === 'string') text = content.plan;
+  }
+  return text.slice(0, MESSAGE_CHARS);
+}
+
+/**
+ * How well a name or title matches, smaller first: the whole search at its start, the whole search in it,
+ * then its words apart.
+ */
+function titleRank(title, query) {
+  const t = fold(String(title || '').replace(/\s+/g, ' ').trim());
+  const q = fold(cleanQuery(query));
+  const at = q ? t.indexOf(q) : -1;
+  return at === 0 ? 0 : at > 0 ? 1 : 2;
+}
+
+// ── Rows ──────────────────────────────────────────────────────────────────────────────────────
+// A row: { kind: 'buddy' | 'session' | 'summary' | 'message', key (its own in one answer), title: parts,
+// text: parts (a buddy's description, the summary, the message around the match; absent for none),
+// at: ms (last activity, when the message was written; absent when not known), role: 'user' | 'assistant' (a
+// message), place: { project?, device?, buddy? } (names to show), target: what the office opens for it —
+// { kind: 'companion', companionId } or { kind: 'session', sessionId, deviceId?, fallbackCompanionId? }, and
+// for a message also message: { id, at, role } (its row in Cindy's history: the logic page finds the link) }.
+// A summary also has until (ms, when that work ended; absent when it is the moment it began).
+
+/** Buddies by name or description: name matches first, then in the order given. `buddies`: [{ id, name, description, deviceName? }]. */
+function searchBuddies(buddies, query) {
+  const terms = queryTerms(query);
+  if (!terms.length) return [];
+  const found = [];
+  (buddies || []).forEach((b, i) => {
+    if (!b || typeof b.id !== 'string' || !b.id) return;
+    const name = String(b.name || '');
+    const about = String(b.description || '');
+    const byName = matchRanges(name, terms);
+    if (!byName && !matchRanges(`${name} ${about}`, terms)) return;
+    const row = { kind: 'buddy', key: `buddy:${b.id}`, title: titleParts(name, terms), target: { kind: 'companion', companionId: b.id } };
+    if (about) row.text = snippetParts(about, terms);
+    if (b.deviceName) row.place = { device: String(b.deviceName) };
+    found.push({ row, rank: byName ? titleRank(name, query) : 3, i });
+  });
+  return found.sort((p, q) => p.rank - q.rank || p.i - q.i).slice(0, GROUP_MAX.buddies).map((f) => f.row);
+}
+
+/** Local calendar days, including today. 0 means the full history. */
+function searchSince(days, now) {
+  if (!days) return 0;
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - days + 1);
+  return d.getTime();
+}
+
+const newest = (a, b) => b.at - a.at || a.rank - b.rank || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+/** Browse recent chats without sending a blank query to Cindy's full-text search. */
+function searchSessions(sessions, query, max = GROUP_MAX.sessions, { since = 0, browse = false, offset = 0 } = {}) {
+  const terms = queryTerms(query);
+  if (!terms.length && !browse) return [];
+  const found = [];
+  for (const s of sessions || []) {
+    if (!s || typeof s.id !== 'string' || !s.id || (s.at || 0) < since) continue;
+    if (terms.length && !matchRanges([s.title, s.place?.project, s.place?.buddy].filter(Boolean).join(' '), terms)) continue;
+    found.push({ key: sessionKey(s), at: s.at || 0, rank: terms.length ? titleRank(s.title, query) : 0, s });
+  }
+  return found.sort(newest).slice(offset, offset + max).map(({ key, s }) => rowOf('session', `session:${key}`, s, titleParts(s.title, terms)));
+}
+
+/** A task's start is the timestamp of its actual user message. The conversation's last activity is
+ * separate and only orders the outer project list. Old notes without an anchor cannot be dated. */
+function searchSummaries(items, query, max = GROUP_MAX.summaries, { since = 0, browse = false, offset = 0, timeline = false } = {}) {
+  const terms = queryTerms(query);
+  if (!terms.length && !browse) return [];
+  // A remembered description often has a conversational prefix. Only shorten for a second
+  // attempt, never introducing a match on an empty string.
+  const relaxed = terms.map((x) => x.replace(/^(?:帮我找一下|找一下|之前做过的|之前的|上次的|那个)+/u, '').replace(/(?:的那个|的事|那件事)$/u, '')).filter(Boolean);
+  const found = [];
+  for (const s of items || []) {
+    if (!s || typeof s.id !== 'string' || !s.id || typeof s.summary !== 'string' || !s.summary) continue;
+    if ((timeline || since || !terms.length) && !s.anchor) continue;
+    const at = s.anchor?.at || s.at || 0;
+    if (at < since) continue;
+    const key = 'summary:' + sessionKey(s) + (s.anchor ? ':' + s.anchor.id : '');
+    let text = s.summary;
+    if (terms.length) {
+      const words = (Array.isArray(s.keywords) ? s.keywords : []).filter((k) => typeof k === 'string');
+      const own = [s.stageTitle, s.summary, ...words].filter(Boolean).join(' ');
+      if (!s.anchor && !matchRanges(own, terms, true)) continue;
+      const all = [own, s.title, s.place?.project, s.place?.buddy].filter(Boolean).join(' ');
+      if (!matchRanges(all, terms) && !matchRanges(all, relaxed)) continue;
+      // Found by a keyword alone: shown with that one, not with all of them.
+      const by = matchRanges([s.stageTitle, s.summary].filter(Boolean).join(' '), terms, true) ? [] : words.filter((k) => matchRanges(k, terms, true));
+      if (by.length) text += ' ' + by.join(' · ');
+    }
+    found.push({ key, at, rank: 0, s, text });
+  }
+  return found.sort(newest).slice(offset, offset + max).map(({ key, s, text }) => {
+    const row = rowOf('summary', key, s, titleParts(s.title, terms));
+    if (s.stageTitle) row.stageTitle = titleParts(s.stageTitle, terms);
+    if (s.anchor) {
+      row.target.message = { ...s.anchor };
+      row.sessionAt = s.at;
+      row.at = s.anchor.at;
+      if (s.until > row.at) row.until = s.until; // the end of that work
+    }
+    row.text = snippetParts(text, terms, SNIPPET_CHARS * 2);
+    return row;
+  });
+}
+
+/** A message Cindy's search found, as a row: `m`: { id, sessionId, role, at, text }, `s`: its session as above. */
+function messageRow(m, s, query) {
+  const terms = queryTerms(query);
+  const row = rowOf('message', `message:${sessionKey(s)}:${m.id}`, s, titleParts(s.title, terms));
+  row.text = snippetParts(m.text, terms);
+  row.role = m.role === 'user' ? 'user' : 'assistant';
+  // Keep the conversation's last activity separate from the time used to locate this message.
+  if (Number.isFinite(s.at)) row.sessionAt = s.at;
+  row.at = m.at;
+  row.target = { ...row.target, message: { id: m.id, at: m.at, role: m.role } };
+  return row;
+}
+
+/** A session on this computer by its id, one on another by both: the same wherever it was found. */
+function sessionKey(s) {
+  return s.deviceId ? `${s.deviceId}::${s.id}` : s.id;
+}
+
+function rowOf(kind, key, s, title) {
+  const row = { kind, key, title, target: { kind: 'session', sessionId: s.id } };
+  if (s.deviceId) row.target.deviceId = s.deviceId;
+  if (s.buddyId) row.target.fallbackCompanionId = s.buddyId;
+  if (Number.isFinite(s.at)) row.at = s.at;
+  if (s.projectKey) row.projectKey = s.projectKey;
+  if (isObj(s.place)) row.place = s.place;
+  return row;
+}
+
+return { QUERY_MAX, GROUP_MAX, SNIPPET_CHARS, TITLE_MAX, cleanQuery, fold, queryTerms, matchRanges, titleParts, snippetParts, partsText, messageText, titleRank, searchBuddies, searchSince, searchSessions, searchSummaries, messageRow, sessionKey };
+})();
+
+// ---- sumsettings.js ----
+const { RULES_MAX, EXCEPT_MAX, DEFAULT_RULES, summaryRules, summaryExcept, exceptKeys } = (function () {
+// What the owner can set about the summaries besides the days: the rules they are written by, and what
+// they leave alone. The page writes both to /kv, the logic page reads them there; every value is checked
+// on both sides.
+
+
+
+/** The longest rules kept, in characters: more than twice the office's own. */
+const RULES_MAX = 2000;
+/** The most projects, buddies and conversations left out. */
+const EXCEPT_MAX = 200;
+
+/**
+ * The rules until the owner writes others, and again when they want these back: the same for every language of
+ * the office, as what is written by them is in the language of the conversation anyway. What the page shows is
+ * what the model is given, word for word.
+ */
+const DEFAULT_RULES = `One entry is one whole piece of work. Looking into it, changing it, running it again, checking it, sending it to someone and confirming that it took effect, with the questions and corrections in between, all belong in the same entry; never one entry per step.
+Start a new entry only for unrelated work, or after a night's break. If in doubt, keep it together: one or two entries are usually enough.
+The title says in a few words what the whole work was, without listing its steps: at most 10 words, or 20 characters in Chinese.
+The summary says in one or two sentences what was done and what came of it, so that someone else would follow; no steps, figures or ids: at most 40 words, or 80 characters in Chinese.`;
+
+/**
+ * The owner's rules as stored (/kv summaryRules): { text ('' for the office's own), since (ms: when the owner
+ * last wanted all the summaries there were gone, or written anew by the rules; 0: never) }.
+ */
+function summaryRules(v) {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  const text = typeof o.text === 'string' ? truncateText(o.text.replace(/\r\n?/g, '\n').replace(/[^\S\n]+$/gm, '').trim(), RULES_MAX) : '';
+  return { text: text === DEFAULT_RULES ? '' : text, since: Number.isFinite(o.since) && o.since > 0 ? o.since : 0 };
+}
+
+const KEY_RE = /^(?:s|[pbc]:[^\s"]{1,200})$/;
+
+/** What is left out, as stored (/kv summaryExcept): the keys below, each once. */
+function summaryExcept(v) {
+  return [...new Set((Array.isArray(v) ? v : []).filter((k) => typeof k === 'string' && KEY_RE.test(k)))].slice(0, EXCEPT_MAX);
+}
+
+/**
+ * The keys a conversation is left out by, the widest first. `s` as search.js has it ({ id, projectKey?,
+ * place?, buddyId? }): 'p:…' its project, else 'b:…' the buddy it is in the room of, else 's', all
+ * standalone conversations, and 'c:…', this one.
+ */
+function exceptKeys(s) {
+  if (s.place && s.place.project) return [`p:${s.projectKey || s.place.project}`];
+  if (s.buddyId) return [`b:${s.buddyId}`];
+  return ['s', `c:${s.id}`];
+}
+
+return { RULES_MAX, EXCEPT_MAX, DEFAULT_RULES, summaryRules, summaryExcept, exceptKeys };
+})();
+
 // ---- demo.js ----
-const { demoSnapshot, applyDemoAnswers } = (function () {
+const { demoSnapshot, applyDemoAnswers, demoSearch, demoSummaries, demoRecap } = (function () {
 // Demo data: fictional buddies, projects and conversations that cover every state, evolving on a
 // fixed schedule so screenshots and tests are reproducible. Same snapshot shape as live data.
+
+
 
 
 
@@ -18880,7 +20960,110 @@ const EN = {
   赶在上线前修好登录页: 'Fix the login page before launch',
   重写像素小人的寻路: 'Rewrite the pixel people pathfinding',
   '新年第一件事：清理收件箱': "New Year's first job: clear the inbox",
+  // What the search finds (PAST, SAID and SUMMED below).
+  周五下午茶点什么: 'What to order for Friday tea',
+  周末去植物园: 'A day at the botanic garden',
+  挑一台咖啡机: 'Pick a coffee machine',
+  给小猫起名字: 'Name the kitten',
+  阳台种什么菜: 'What to grow on the balcony',
+  学做生日蛋糕: 'Learn to bake a birthday cake',
+  '开头改好了：窗外下着雪，像素小人端着热茶，慢慢走回自己的工位。': 'New opening: snow outside, and a pixel person walking slowly back to their desk with a cup of hot tea.',
+  '照片库备份好了，1.2 万张照片，用了 38 分钟。': 'The photo library is backed up: 12,000 photos in 38 minutes.',
+  '周六中午 12 点在老地方吃饭，天气预报说有雨，记得带伞。': 'Lunch on Saturday is at noon, at the usual place. Rain is forecast, so bring an umbrella.',
+  '橙色降了一档，晚上看不刺眼了，和背景的对比度也够。': 'The orange is one step darker now: easy on the eyes at night, and still clear against the background.',
+  '设计规范里的间距统一成了 8 的倍数，图标大小只留三档。': 'Spacing in the design guide now goes in steps of 8, and icons come in three sizes only.',
+  '博客开头写得轻松一点，就从下雪天办公室里的下午茶写起。': 'Make the opening of the blog post lighter: start with afternoon tea in the office on a snowy day.',
+  '一共 3200 张照片，按月分好了；重复的 41 张单独放着，等你看过再说。': '3,200 photos in all, sorted by month; the 41 duplicates are set aside until you have had a look.',
+  '把相机里的照片按拍摄日期放进文件夹，重复的先别删，挑出来给我看。': 'Sort the photos from the camera into folders by the day they were taken. Keep the duplicates aside for me to look at.',
+  '暗色下的橙色太亮了，晚上看有点刺眼，压一压。': 'The orange is too bright in the dark theme and hurts my eyes at night. Tone it down a little.',
+  '点好了：四杯奶茶、两杯柠檬茶，再加一盒小蛋糕，三点送到。': 'Ordered: four milk teas, two lemon teas and a box of little cakes, here at three.',
+  '周五下午茶帮大家点一下，有两个人不喝奶。': 'Please order tea for everyone on Friday afternoon. Two of us do not drink milk.',
+  '周六多云，22 度，正适合去植物园。带上水、帽子、防晒霜和野餐垫，走累了门口有茶室。': 'Saturday is cloudy and 22 degrees, just right for the botanic garden. Bring water, hats, sunscreen and a picnic rug; there is a tea house by the gate.',
+  '周末想带孩子去植物园，看看天气，再列一张要带的东西。': 'I want to take the kids to the botanic garden at the weekend. Check the weather and list what to bring.',
+  '三台里第二台最好清洗，水箱和奶管都能拆下来冲；想省钱就选第一台。': 'Of the three, the second is the easiest to clean: the tank and the milk tube both come out. The first costs less.',
+  '想买一台家用咖啡机，好清洗最重要。': 'I am looking for a coffee machine for home. Easy to clean matters most.',
+  '就叫奶茶吧！再帮它排一张喂食的时间表。': 'Milk Tea it is! Now draw up a feeding schedule for her.',
+  '给小猫想了五个名字：年糕、汤圆、奶茶、芝麻、团子。': 'Five names for the kitten: Mochi, Dumpling, Milk Tea, Sesame and Bun.',
+  '阳台朝南，冬天种菠菜和小葱正好，番茄等春天再种。': 'The balcony faces south: spinach and spring onions do well in winter; leave the tomatoes for spring.',
+  '蛋糕先烤 35 分钟，放凉再抹奶油；草莓和茶冻放在最上面，好看又清爽。': 'Bake the cake for 35 minutes and let it cool before the cream. Strawberries and tea jelly on top look lovely.',
+  '给像素小人画走路的每一帧，还差往左走的一步。': 'Draws every frame of the pixel people walking; one step to the left is still missing.',
+  '给暗色主题挑状态用的颜色，橙色压低了一档，等你选最后一套。': 'Picks the status colours for the dark theme; the orange is toned down, and you choose the final set.',
+  '读天气预报的数据，卡在一个缺少的字段上。': 'Reads the weather forecast data; stuck on a missing field.',
+  '把设计规范里的间距和图标大小统一起来，旧写法列成了一张对照表。': 'Evens out the spacing and icon sizes in the design guide, with a table of the old ways beside the new.',
+  '写一篇讲像素小人怎么走路的博客，开头从下午茶写起，配三张动图。': 'A blog post on how the pixel people walk, opening with afternoon tea, with three GIFs.',
+  '把产品说明翻成英文，用词统一了，留了两处等你定。': 'Translates the product notes into English with the same words throughout; two spots are left for you to decide.',
+  '把三本书的读书笔记按主题整理成一页。': 'Puts the notes on three books onto one page, by theme.',
+  '把相机里的照片按拍摄日期归档，重复的单独放着等你看。': 'Files the photos from the camera by the day they were taken; the duplicates wait for you to look at.',
+  '周五下午茶点了奶茶、柠檬茶和小蛋糕，照顾到不喝奶的人。': 'Friday tea: milk tea, lemon tea and little cakes, with those who do not drink milk in mind.',
+  '定了周六去植物园，列好了天气和要带的东西。': 'Saturday at the botanic garden it is, with the weather and what to bring listed.',
+  '比了三台家用咖啡机，推荐最好清洗的那一台。': 'Compares three coffee machines for home and suggests the easiest one to clean.',
+  '给小猫起名叫奶茶，还排好了喂食的时间。': 'Names the kitten Milk Tea and sets her feeding times.',
+  动画: 'animation', 配色: 'Colours', 天气: 'weather', 图标: 'icons', 博客: 'blog', 英文: 'English', 读书: 'reading', 相册: 'album', 点心: 'snacks', 野餐: 'picnic', 家电: 'appliances', 宠物: 'pets',
 };
+
+// ── What the search finds in the demo ─────────────────────────────────────────────────────────
+// Besides who and what is on the floor: older conversations no longer there (as the real search goes
+// through the whole history), a few messages in all of them, and summaries of some (searchui.js). All
+// made up, everyday things.
+
+/** Older conversations: [id, title, days ago, the buddy they were with]. */
+const PAST = [
+  ['demo-p1', '周五下午茶点什么', 3, 'demo-buddy-doudou'],
+  ['demo-p2', '周末去植物园', 5, 'demo-buddy-doudou'],
+  ['demo-p3', '挑一台咖啡机', 12, null],
+  ['demo-p4', '给小猫起名字', 26, null],
+  ['demo-p5', '阳台种什么菜', 41, 'demo-buddy-doudou'],
+  ['demo-p6', '学做生日蛋糕', 73, null],
+];
+
+/** What was said: [conversation (search.js sessionKey), who, minutes ago, the words], the latest first. */
+const SAID = [
+  ['demo-s1', 'assistant', 2, '开头改好了：窗外下着雪，像素小人端着热茶，慢慢走回自己的工位。'],
+  ['demo-dev2::s6', 'assistant', 6, '照片库备份好了，1.2 万张照片，用了 38 分钟。'],
+  ['demo-s7', 'assistant', 8, '周六中午 12 点在老地方吃饭，天气预报说有雨，记得带伞。'],
+  ['demo-t3', 'assistant', 14, '橙色降了一档，晚上看不刺眼了，和背景的对比度也够。'],
+  ['demo-t11', 'assistant', 25, '设计规范里的间距统一成了 8 的倍数，图标大小只留三档。'],
+  ['demo-s1', 'user', 28, '博客开头写得轻松一点，就从下雪天办公室里的下午茶写起。'],
+  ['demo-s4', 'assistant', 34, '一共 3200 张照片，按月分好了；重复的 41 张单独放着，等你看过再说。'],
+  ['demo-s4', 'user', 52, '把相机里的照片按拍摄日期放进文件夹，重复的先别删，挑出来给我看。'],
+  ['demo-t3', 'user', 70, '暗色下的橙色太亮了，晚上看有点刺眼，压一压。'],
+  ['demo-p1', 'assistant', 3 * 1440, '点好了：四杯奶茶、两杯柠檬茶，再加一盒小蛋糕，三点送到。'],
+  ['demo-p1', 'user', 3 * 1440 + 6, '周五下午茶帮大家点一下，有两个人不喝奶。'],
+  ['demo-p2', 'assistant', 5 * 1440, '周六多云，22 度，正适合去植物园。带上水、帽子、防晒霜和野餐垫，走累了门口有茶室。'],
+  ['demo-p2', 'user', 5 * 1440 + 3, '周末想带孩子去植物园，看看天气，再列一张要带的东西。'],
+  ['demo-p3', 'assistant', 12 * 1440, '三台里第二台最好清洗，水箱和奶管都能拆下来冲；想省钱就选第一台。'],
+  ['demo-p3', 'user', 12 * 1440 + 9, '想买一台家用咖啡机，好清洗最重要。'],
+  ['demo-p4', 'user', 26 * 1440, '就叫奶茶吧！再帮它排一张喂食的时间表。'],
+  ['demo-p4', 'assistant', 26 * 1440 + 4, '给小猫想了五个名字：年糕、汤圆、奶茶、芝麻、团子。'],
+  ['demo-p5', 'assistant', 41 * 1440, '阳台朝南，冬天种菠菜和小葱正好，番茄等春天再种。'],
+  ['demo-p6', 'assistant', 73 * 1440, '蛋糕先烤 35 分钟，放凉再抹奶油；草莓和茶冻放在最上面，好看又清爽。'],
+];
+/** So many messages at a time, so that 「再看一些消息」 shows in the demo too. */
+const SAID_PAGE = 5;
+
+/** Summaries: [conversation, the summary, its keywords]. */
+const SUMMED = [
+  ['demo-t1', '给像素小人画走路的每一帧，还差往左走的一步。', ['动画']],
+  ['demo-t3', '给暗色主题挑状态用的颜色，橙色压低了一档，等你选最后一套。', ['配色']],
+  ['demo-t6', '读天气预报的数据，卡在一个缺少的字段上。', ['天气']],
+  ['demo-t11', '把设计规范里的间距和图标大小统一起来，旧写法列成了一张对照表。', ['图标']],
+  ['demo-s1', '写一篇讲像素小人怎么走路的博客，开头从下午茶写起，配三张动图。', ['博客']],
+  ['demo-s2', '把产品说明翻成英文，用词统一了，留了两处等你定。', ['英文']],
+  ['demo-s3', '把三本书的读书笔记按主题整理成一页。', ['读书']],
+  ['demo-s4', '把相机里的照片按拍摄日期归档，重复的单独放着等你看。', ['相册']],
+  ['demo-p1', '周五下午茶点了奶茶、柠檬茶和小蛋糕，照顾到不喝奶的人。', ['点心']],
+  ['demo-p2', '定了周六去植物园，列好了天气和要带的东西。', ['野餐']],
+  ['demo-p3', '比了三台家用咖啡机，推荐最好清洗的那一台。', ['家电']],
+  ['demo-p4', '给小猫起名叫奶茶，还排好了喂食的时间。', ['宠物']],
+];
+/** How far back each choice of summaries goes (searchui.js SUMMARIES_CHOICES); anything else, all of them. */
+const SUMMED_DAYS = { off: -1, '3d': 3, '7d': 7, '30d': 30 };
+
+/** The summaries a choice covers: those of conversations on the floor are all of the last days. */
+function summedFor(mode) {
+  const days = Object.prototype.hasOwnProperty.call(SUMMED_DAYS, mode) ? SUMMED_DAYS[mode] : Infinity;
+  return SUMMED.filter(([id]) => ((PAST.find((p) => p[0] === id) || [])[2] || 0) <= days);
+}
 
 // What the demo's desks have earned and its year (history.js): every tier is on some desk (阿杏 and
 // design-tokens have everything, 老周 only the pothos, docs-site nothing yet). [tasks done, days in
@@ -19023,8 +21206,12 @@ function flip(t, period, offset = 0) {
  * 'en'). The first ~40 s show every state; later the office keeps changing gently.
  */
 function demoSnapshot(t, now, lang = 'zh') {
-  const tr = (text) => (lang === 'en' && text != null && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text);
-  return translate(rawSnapshot(t, now), tr);
+  return translate(rawSnapshot(t, now), wordsIn(lang));
+}
+
+/** The demo's words in a language: each text as it is, or its English (EN). */
+function wordsIn(lang) {
+  return (text) => (lang === 'en' && text != null && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text);
 }
 
 /** Every user-facing text field of a snapshot through `tr` (names, titles, replies, questions). */
@@ -19214,7 +21401,86 @@ function applyDemoAnswers(snap, answered) {
   };
 }
 
-return { demoSnapshot, applyDemoAnswers };
+/** Everyone and everything the demo's search goes through, `age` ms into the demo: { buddies, sessions } as search.js takes them. */
+function searchable(age, now, lang) {
+  const tr = wordsIn(lang);
+  const snap = demoSnapshot(age, now, lang);
+  const nameOf = new Map(snap.companions.items.map((c) => [c.id, c.name]));
+  const buddies = snap.companions.items.map((c) => ({ id: c.id, name: c.name, description: c.description, deviceName: c.home.isSelf ? '' : c.home.deviceName }));
+  const sessions = snap.projects.items.flatMap((p) => p.tasks.map((x) => ({ id: x.id, title: x.title, at: x.lastActivityAt, place: { project: p.name } })));
+  for (const s of snap.sessions.items) {
+    if (s.role === 'worker') continue; // specialists are not conversations of the owner's
+    const place = s.deviceId ? { device: s.deviceName } : s.companionId ? { buddy: nameOf.get(s.companionId) } : undefined;
+    sessions.push({ id: s.sessionId || s.id, deviceId: s.deviceId, title: s.title, at: s.lastActivityAt, place, buddyId: s.companionId });
+  }
+  for (const [id, title, days, buddy] of PAST) sessions.push({ id, title: tr(title), at: now - days * DAY, place: buddy ? { buddy: nameOf.get(buddy) } : undefined, buddyId: buddy || undefined });
+  return { buddies, sessions };
+}
+
+/**
+ * A search over the demo, answered as the logic page answers one over the real office: `scope` 'names'
+ * (buddies, conversations by title, summaries) or 'messages', a few at a time (`cursor`: the last
+ * answer's next). The old laptop is off in the demo, so what was said on it is not searched. `lang`:
+ * 'zh' or 'en'. opts: now; age, how long the demo has run (who has come by then); cursor; summaries,
+ * the choice beside the search field (all of them when not given); except, what they leave out (sumsettings.js);
+ * chat, the one conversation to look for messages in: the latest first.
+ */
+function demoSearch(q, scope, lang = 'zh', { now = Date.now(), age = 0, cursor = null, summaries = 'all', except = [], days = 0, timeline = false, stageSession = null, chat = '' } = {}) {
+  const query = cleanQuery(q);
+  const tr = wordsIn(lang);
+  const { buddies, sessions } = searchable(age, now, lang);
+  const byKey = new Map(sessions.map((s) => [sessionKey(s), s]));
+  const since = searchSince(days, now);
+  if (scope === 'names') {
+    const summed = summedFor(summaries).map(([id, text, keywords], i) => {
+      const chat = byKey.get(id);
+      const asked = SAID.find(([key, role]) => key === id && role === 'user')?.[2];
+      // From what was asked (else a while before) to the last of the conversation.
+      const at = asked ? now - asked * MIN : id === 'demo-t1' ? now - 6 * MIN : chat.at - 25 * MIN;
+      return { ...chat, stageTitle: chat.title, summary: tr(text), keywords: keywords.map(tr), anchor: { id: 'stage-' + i, at, role: 'user' }, until: chat.at };
+    });
+    // One conversation with several pieces of work, each from when it was asked for until it was done:
+    // [minutes ago, for so many minutes, title and summary in both languages, words]. The first took several steps.
+    if (summaries !== 'off') for (const [ago, went, zh, en, words] of [
+      [96, 52, ['让圣诞老人坐雪橇送下午茶', '给雪橇加上驯鹿，拐弯和停靠试了三遍，送到后会停下来打招呼。最后录了一段，大家看过都说好。'], ['Deliver afternoon tea by sleigh', 'Adds reindeer, tries the turns and the stops three times, has them pause to say hello, and records a clip that everyone liked.'], ['送东西', '餐车']],
+      [1520, 18, ['解决测试时耳机被占用的问题', '浏览器启动时静音，补上启动参数检查。'], ['Keep tests from interrupting music', 'Mute the test browser and check the launch arguments.'], ['声音', '音频']],
+      [4230, 75, ['缩短办公桌', '桌子改窄，量过尺寸后重新排了一遍，宽窗口里可以并排摆放更多项目。'], ['Shorten office desks', 'Makes the desks narrower and lays them out again, so more projects fit in each row of a wide window.'], ['布局', '桌子']],
+    ]) {
+      const [stageTitle, summary] = lang === 'en' ? en : zh;
+      summed.push({ ...byKey.get('demo-t1'), stageTitle, summary, keywords: lang === 'en' ? [] : words,
+        anchor: { id: 'stage-' + ago, at: now - ago * MIN, role: 'user' }, until: now - (ago - went) * MIN });
+    }
+    const opt = { since, browse: !query, timeline };
+    return { ok: true, q: query, buddies: timeline ? [] : searchBuddies(buddies, query), sessions: timeline ? [] : searchSessions(sessions, query, 100, opt), summaries: searchSummaries(summed.filter((s) => summarised(s, except) && (!stageSession || s.id === stageSession)), query, 100, opt), titles: 'ok' };
+  }
+  if (scope !== 'messages') return { ok: false, error: 'INVALID_ARGS' };
+  const terms = queryTerms(query);
+  const found = SAID.map(([id, role, ago, text], i) => ({ m: { id: `demo-m${i + 1}`, role, at: now - ago * MIN, text: tr(text) }, s: byKey.get(id) })).filter((x) => x.s && (!chat || sessionKey(x.s) === chat) && x.m.at >= since && terms.length && matchRanges(x.m.text, terms));
+  if (chat) found.sort((a, b) => b.m.at - a.m.at);
+  const from = Number(cursor) || 0;
+  return { ok: true, q: query, messages: found.slice(from, from + SAID_PAGE).map((x) => messageRow(x.m, x.s, query)), next: found.length > from + SAID_PAGE ? String(from + SAID_PAGE) : null, offline: [tr('旧笔记本')], history: 'ok' };
+}
+
+/** Whether the owner has a conversation of the demo summarised: none of its keys is among what is left out. */
+const summarised = (s, except) => !exceptKeys(s).some((k) => except.includes(k));
+
+/** How the demo's summaries stand for a choice beside the search field, as the snapshot says it of the real ones: all written, but for what is left out. */
+function demoSummaries(mode, except = []) {
+  if (mode === 'off') return { mode, state: 'off', done: 0, left: 0 };
+  const chats = except.length ? new Map(searchable(0, Date.now(), 'zh').sessions.map((s) => [s.id, s])) : null;
+  const done = summedFor(mode).filter(([id]) => !chats || summarised(chats.get(id), except)).length;
+  return { mode, state: 'idle', done, left: 0, days: '1'.repeat(SUMMED_DAYS[mode]), model: 'openai/gpt-5-mini' };
+}
+
+/** The demo's summary of a task or conversation on the floor (its id in Cindy), as the office has a real one: { text, made }; null for none. */
+function demoRecap(id, lang = 'zh', now = Date.now()) {
+  const s = SUMMED.find((x) => x[0] === id);
+  if (!s) return null;
+  const ago = SAID.find(([key, role]) => key === id && role === 'user')?.[2];
+  return { text: wordsIn(lang)(s[1]), made: now - 6 * MIN, at: now - (ago || 6) * MIN, count: id === 'demo-t1' ? 4 : 1 };
+}
+
+return { demoSnapshot, applyDemoAnswers, demoSearch, demoSummaries, demoRecap };
 })();
 
 // ---- placement.js ----
@@ -19292,28 +21558,1328 @@ function placeCard({ bounds, card, target, anchor = null, margin = 8, gap = 10 }
 return { overlaps, placeCard };
 })();
 
+// ---- searchui.js ----
+const { NAMES_AFTER_MS, MESSAGES_AFTER_MS, TITLES_AGAIN_MS, TITLES_TRIES, MORE_ROW, EXCEPT_SHOWN, cleanAnswer, messagesWorth, moveTo, SearchBox, opensSearch, searchKey, searchKeyName, openRow, openErrorText, SUMMARIES_CHOICES, summariesPick, summariesNow, summariesDays, summariesText, summariesDaysText, searchView, searchSaid, partsHtml, searchListHtml, searchLinesHtml, searchFootHtml, summariesHtml, settingRowsHtml, rulesState, rulesPageHtml, exceptGroups, exceptPageHtml, modelPageHtml, keptPageHtml, openPlugins, searchBlankHtml } = (function () {
+// The search panel: the plain parts — when to ask, what came back, the rows and the lines as HTML, the
+// keys, what a row opens, how the summaries stand — apart from the page so they can be tested. app.js
+// draws the panel and talks to the logic page; search.js has the words and the rows. What was typed
+// and found is kept in this page's memory only and goes with it.
+
+
+
+
+
+const CHATS_MAX = 40; // conversations asked about at once (viewtool.js)
+/** After the last key: the names (the logic page has them in memory), then the messages (Cindy's own search, on every computer). */
+const NAMES_AFTER_MS = 80;
+const MESSAGES_AFTER_MS = 350;
+/** While the whole session list is still being read, the names are asked again this much later, so many times at most. */
+const TITLES_AGAIN_MS = 2000;
+const TITLES_TRIES = 5;
+/** The row after the messages that brings the next page, where the rows' keys are listed. */
+const MORE_ROW = 'more';
+/** A page of messages may come back with nothing new in it and more to go: so many more are asked for by themselves… */
+const EMPTY_PAGES = 3;
+const FEW_SAID = GROUP_MAX.messages / 2; // …and in one conversation when it brings fewer than this
+/** So many standalone conversations are listed to be left out, and so many more each time. */
+const EXCEPT_SHOWN = 60;
+
+const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// ── What comes back ───────────────────────────────────────────────────────────────────────────
+
+const KIND_OF = { buddies: 'buddy', sessions: 'session', summaries: 'summary', messages: 'message' };
+const word = (v) => (typeof v === 'string' ? v.slice(0, 120) : '');
+
+/** Parts as search.js makes them ({ t, hit? }); anything else is left out. */
+function cleanParts(parts) {
+  return (Array.isArray(parts) ? parts : []).filter((p) => isObj(p) && typeof p.t === 'string' && p.t).map((p) => (p.hit === true ? { t: p.t, hit: true } : { t: p.t }));
+}
+
+/** A row as the panel needs it, every field checked; null when it has no key or nothing to open. */
+function cleanRow(r, group) {
+  if (!isObj(r) || typeof r.key !== 'string' || !r.key || !isObj(r.target)) return null;
+  const at = isObj(r.place) ? r.place : {};
+  const row = { kind: KIND_OF[group], key: r.key, title: cleanParts(r.title), text: cleanParts(r.text), place: { project: word(at.project), device: word(at.device), buddy: word(at.buddy) }, target: r.target };
+  if (Number.isFinite(r.at) && r.at > 0) row.at = r.at;
+  if (group === 'summaries' && r.stageTitle) row.stageTitle = cleanParts(r.stageTitle);
+  if (group === 'summaries' && row.at && Number.isFinite(r.until) && r.until > row.at) row.until = r.until;
+  if (word(r.projectKey)) row.projectKey = word(r.projectKey);
+  if (group === 'messages') row.role = r.role === 'user' ? 'user' : 'assistant';
+  if (Number.isFinite(r.sessionAt) && r.sessionAt > 0) row.sessionAt = r.sessionAt;
+  return row;
+}
+
+/** What of some conversations has no summary (summaries.js missing), checked: Map session id → [[from, to]] (ms). */
+function cleanMissing(m) {
+  const pair = (g) => Array.isArray(g) && g.length === 2 && g.every(Number.isFinite) && g[0] < g[1];
+  return new Map(Object.entries(isObj(m) ? m : {}).slice(0, 100).map(([id, list]) => [id, (Array.isArray(list) ? list : []).filter(pair)]));
+}
+
+/**
+ * An answer of the logic page (or the demo, demo.js) to a search, checked: for 'names' { ok: true,
+ * buddies, sessions, summaries (rows), titles: 'ok' | 'loading' }, for 'messages' { ok: true, messages
+ * (rows), next (the next page's cursor or null), offline (names of computers not searched) }, both with
+ * missing (cleanMissing); anything else { ok: false, error: a code }.
+ */
+function cleanAnswer(scope, a) {
+  if (!isObj(a) || a.ok !== true) return { ok: false, error: isObj(a) && typeof a.error === 'string' && /^[A-Z][A-Z_]{2,40}$/.test(a.error) ? a.error : 'FAILED' };
+  const rows = (group) => {
+    const seen = new Set();
+    return (Array.isArray(a[group]) ? a[group] : []).map((r) => cleanRow(r, group)).filter((r) => r && !seen.has(r.key) && seen.add(r.key));
+  };
+  if (scope === 'names') return { ok: true, buddies: rows('buddies'), sessions: rows('sessions'), summaries: rows('summaries'), nextNames: word(a.nextNames), titles: a.titles === 'loading' ? 'loading' : 'ok', missing: cleanMissing(a.missing) };
+  return {
+    ok: true,
+    messages: rows('messages'),
+    next: typeof a.next === 'string' && a.next ? a.next : null,
+    offline: [...new Set((Array.isArray(a.offline) ? a.offline : []).filter((n) => typeof n === 'string' && n.trim()).map((n) => word(n.trim())))].slice(0, 8),
+    missing: cleanMissing(a.missing),
+  };
+}
+
+// The search has two streams (names and messages), and messages arrive a page at a time. Join by
+// computer and conversation before grouping by project. A title, a summary and any number of messages
+// then share one heading, even if the conversation was renamed while the search was in progress.
+const byActivity = (a, b) => (b.at || 0) - (a.at || 0);
+/** The row of the conversation something is of. */
+const chatKey = (row) => 'session:' + sessionKey({ id: row.target.sessionId, deviceId: row.target.deviceId });
+
+/** When a stage ended, or a message was written. */
+const endOf = (row) => row.until || row.at || 0;
+const byEnd = (a, b) => endOf(b) - endOf(a);
+
+/**
+ * What a conversation stands under: { kind: 'project' | 'buddy' | 'standalone', key, name, device }. The
+ * key does not depend on the order, so a later answer never opens a different group, and what stands
+ * under the same key has the same colour everywhere.
+ */
+function groupOf({ place, target, projectKey }) {
+  const { project, buddy, device } = place;
+  const kind = project ? 'project' : buddy ? 'buddy' : 'standalone';
+  const key = 'group:' + JSON.stringify([target.deviceId || device, kind, project ? projectKey || project : target.fallbackCompanionId || buddy]);
+  return { kind, key, name: project || buddy, device };
+}
+
+/**
+ * The rows of a conversation that is open, under its own: its stages first, then what was said, each the latest
+ * first, and the way into it. What was said is asked of this conversation alone (`told`: SearchBox said): the
+ * search of all of them brings only the best of each.
+ */
+function chatRows({ key, target, place, summaries, messages }, told) {
+  const texts = !told || (told.state !== 'loading' && !told.rows.length) ? messages : told.rows; // at least what is known of it
+  const rows = [...summaries.slice().sort(byEnd), ...texts.slice().sort(byActivity)];
+  if (told && (told.next || told.state !== 'ok')) rows.push({ kind: 'older', key: 'older:' + key, chat: key, state: told.state });
+  rows.push({ kind: 'open', key: 'open:' + key, target, place });
+  return rows;
+}
+
+function resultGroups(names, messages, expanded, collapsed = new Set(), said = new Map()) {
+  const chats = new Map();
+  for (const row of [...names.sessions, ...names.summaries, ...messages]) {
+    const id = sessionKey({ id: row.target.sessionId, deviceId: row.target.deviceId });
+    let chat = chats.get(id);
+    if (!chat) {
+      const { message, ...target } = row.target;
+      chat = { kind: 'session', key: 'session:' + id, title: row.title, place: row.place, target,
+        projectKey: row.projectKey, summaries: [], messages: [], at: 0 };
+      chats.set(id, chat);
+    }
+    if (row.kind === 'message') chat.messages.push(row);
+    if (row.kind === 'summary') chat.summaries.push(row);
+    chat.at = Math.max(chat.at, row.sessionAt || 0, endOf(row));
+  }
+
+  // Insertion order gives each project the position of its newest conversation.
+  const projects = new Map();
+  if (names.buddies.length) projects.set('buddies', { kind: 'buddies', key: 'buddies', entries: names.buddies });
+  for (const chat of [...chats.values()].sort(byActivity)) {
+    const { kind, key, name, device } = groupOf(chat);
+    if (!projects.has(key)) projects.set(key, { kind, key, name, device, entries: [] });
+    projects.get(key).entries.push(chat);
+  }
+  return [...projects.values()].map(({ entries, ...group }) => {
+    const visible = !collapsed.has(group.key);
+    const rows = [{ kind: 'group', key: group.key, expanded: visible }];
+    if (visible) for (const entry of entries) {
+      if (entry.kind === 'buddy') { rows.push(entry); continue; }
+      const { summaries, messages, ...head } = entry;
+      const open = expanded.has(head.key);
+      rows.push({ ...head, expanded: open, stages: summaries.length });
+      if (open) rows.push(...chatRows(entry, said.get(head.key)));
+    }
+    return { ...group, count: entries.length, rows };
+  });
+}
+
+/** Dates use the local calendar, even over the day the clocks change. */
+function midnight(at) {
+  const d = new Date(at);
+  return d.setHours(0, 0, 0, 0);
+}
+
+function stageDays(summaries) {
+  const days = new Map();
+  for (const row of summaries.slice().sort(byActivity)) {
+    if (!row.target.message || !row.at) continue;
+    const at = midnight(row.at);
+    if (!days.has(at)) days.set(at, []);
+    days.get(at).push(row);
+  }
+  return [...days].map(([at, rows]) => ({ kind: 'day', at, rows, count: rows.length }));
+}
+
+// ── The search in the box ─────────────────────────────────────────────────────────────────────
+
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+/** Whether a search is worth going through every message for: two characters, or one Chinese, Japanese or Korean one. */
+function messagesWorth(q) {
+  return CJK.test(q) || Array.from(q.replace(/\s/g, '')).length >= 2;
+}
+
+const noNames = (state = 'blank') => ({ state, q: '', buddies: [], sessions: [], summaries: [], titles: 'ok', tries: 0, error: null });
+const noMessages = (state = 'blank') => ({ state, q: '', rows: [], next: null, offline: [], error: null });
+
+/** The key `how` ('next', 'prev', 'first', 'last') from `sel` in the rows' keys, stopping at either end; null when there is none. */
+function moveTo(keys, sel, how) {
+  if (!keys.length) return null;
+  const i = keys.indexOf(sel);
+  if (how === 'first' || i < 0) return how === 'last' || how === 'prev' ? keys[keys.length - 1] : keys[0];
+  if (how === 'last') return keys[keys.length - 1];
+  return keys[Math.max(0, Math.min(keys.length - 1, i + (how === 'prev' ? -1 : 1)))];
+}
+
+/**
+ * The search as it goes: what was typed, when the logic page is asked, what it has found so far, which
+ * row is selected and what was opened. An answer to anything but the latest question is dropped, so an
+ * old one never takes the place of a newer one.
+ *   names: { state: 'blank' | 'waiting' | 'ok' | 'failed', q (what its rows were found for), buddies,
+ *     sessions, summaries, titles: 'ok' | 'loading' | 'slow' (asked again as often as it is), error };
+ *   messages: { state: 'blank' | 'short' (too little typed) | 'waiting' | 'loading' | 'ok' | 'more'
+ *     (the next page on its way) | 'failed' | 'moreFailed', q, rows, next, offline, error }.
+ * missing: Map session id → what of the conversations with messages here has no summary (summaries.js
+ * missing), asked for anew with the names as the summaries go on.
+ * ask(scope, q, cursor, refused, { days, timeline, chats }) → a promise of an answer (refused: the last one
+ * was a refusal and the owner wants to try again; chats: the conversations to say what is missing of); changed(came) after anything to show has changed (came: rows came in between the others); pick(key) opens a row whose
+ * Enter came before it was found (enter()); after and cancel: setTimeout and clearTimeout.
+ */
+class SearchBox {
+  constructor({ ask, changed, pick = () => {}, after = (f, ms) => setTimeout(f, ms), cancel = (h) => clearTimeout(h) }) {
+    Object.assign(this, { ask, changed, pick, after, cancel });
+    this.q = '';
+    this.names = noNames();
+    this.messages = noMessages();
+    this.sel = null;
+    this.chosen = false;
+    this.expanded = new Set(); // conversation ids
+    this.collapsed = new Set(); // projects are open by default
+    this.timeline = false;
+    this.range = null; // auto: one week on entry, full history when typing
+    this.browsing = false;
+    this.missing = new Map();
+    this.said = new Map(); // an open conversation's row key → what was said in it: { state: 'loading' | 'ok' | 'more' | 'failed', rows, next }
+    this.opened = new Map(); // row key → how opening it went: { state: 'busy' | 'done' | 'session' | 'error' | 'demo', code }
+    this.timers = new Map();
+    this.turn = { names: 0, messages: 0 };
+    this.eager = false; // Enter was pressed before this search's names were in
+  }
+
+  days() {
+    return this.range ?? (this.q ? 0 : 7);
+  }
+
+  filter(timeline, range = this.range) {
+    this.timeline = timeline;
+    this.range = range;
+    this.names = noNames('waiting');
+    this.messages = noMessages();
+    this.chosen = false;
+    this.sel = null;
+    this._fold();
+    this.again();
+  }
+
+  /** Everything as at first: no conversation open, and nothing kept of what was said in one. */
+  _fold() {
+    this.expanded.clear();
+    this.collapsed.clear();
+    this.said.clear();
+  }
+
+  toggleAll() {
+    const keys = this.groups().map((g) => g.rows[0].key);
+    this.collapsed = keys.some((k) => !this.collapsed.has(k)) ? new Set(keys) : new Set();
+    this._settle();
+    this.changed();
+  }
+
+  /** What is in the box now. What was found before stays until the new answer is here, so the list does not flicker. */
+  type(text) {
+    const q = cleanQuery(text);
+    if (q === this.q) return;
+    this.q = q;
+    this.chosen = false;
+    this._fold();
+    this._stop();
+    if (!q) {
+      this.names = noNames();
+      this.messages = noMessages();
+      this.sel = null;
+      if (this.browsing) this.again();
+      else this.changed();
+      return;
+    }
+    this.names = { ...this.names, state: 'waiting', tries: 0, error: null };
+    this.messages = this.timeline ? noMessages('blank') : { ...this.messages, state: messagesWorth(q) ? 'waiting' : 'short', error: null };
+    this._later('names', () => this._askNames(), NAMES_AFTER_MS);
+    if (!this.timeline && messagesWorth(q)) this._later('messages', () => this._askMessages(), MESSAGES_AFTER_MS);
+    this.changed();
+  }
+
+  /** The same search asked again at once: the panel opened again with it, 「再搜一次」, or 「重试」 after the names failed. */
+  again() {
+    this.browsing = true;
+    this._stop();
+    this.names = { ...this.names, state: this.names.q === this.q && this.names.state === 'ok' ? 'ok' : 'waiting', tries: 0 };
+    this._askNames();
+    if (!this.timeline && messagesWorth(this.q)) this._askMessages();
+    else this.messages = noMessages(this.q && !this.timeline ? 'short' : 'blank');
+    this.changed();
+  }
+
+  /** Refresh the in-memory index without restarting the full-text search or losing its pages. */
+  refreshNames() {
+    if (this.names.state === 'ok' && !this.names.more) {
+      if (this.timers.has('names')) this.cancel(this.timers.get('names'));
+      this._askNames();
+    }
+  }
+
+  /** 「重试」: what failed asked again. */
+  retry() {
+    if (this.names.state === 'failed') this.again();
+    else if (this.messages.state === 'failed') this._askMessages(null, 0, this.messages.error === 'PERMISSION_DENIED');
+    else if (this.messages.state === 'moreFailed') this.more();
+  }
+
+  moreNames() {
+    if (this.names.state === 'ok' && this.names.nextNames && !this.names.more) {
+      this._askNames(this.names.nextNames);
+    }
+  }
+
+  /** The next page of messages, merged into the projects already shown. */
+  more() {
+    const m = this.messages;
+    if ((m.state === 'ok' || m.state === 'moreFailed') && m.next) this._askMessages(m.next);
+  }
+
+  /** The panel closed: nothing is asked any more and what is still on its way is dropped. What was found stays, for the next time. */
+  stop() {
+    this._stop();
+    this._fold();
+    this.chosen = false;
+    this._settle();
+    for (const [key, o] of this.opened) if (o.state !== 'done' && o.state !== 'session') this.opened.delete(key);
+  }
+
+  /** The keyboard and the HTML always use the same ordering, including after a new page. */
+  groups() {
+    return this.timeline ? stageDays(this.names.summaries) : resultGroups(this.names, this.messages.rows, this.expanded, this.collapsed, this.said);
+  }
+
+  rows() {
+    return this.groups().flatMap((g) => g.rows);
+  }
+
+  toggle(row) {
+    const set = row.kind === 'group' ? this.collapsed : this.expanded;
+    if (set.has(row.key)) set.delete(row.key);
+    else set.add(row.key);
+    this.select(row.key);
+    if (row.kind === 'session' && set.has(row.key)) this._askChat(row.key);
+    this.changed();
+  }
+
+  /** The row under what was said in a conversation: what came before it, or the same asked again. */
+  older(row) {
+    this.select(row.key);
+    this._askChat(row.chat, true);
+    this.changed();
+  }
+
+  /** The keys the arrows go through: every row, then the one for more messages. */
+  keys() {
+    const keys = this.rows().map((r) => r.key);
+    if (this.hasMore() && this.messages.rows.length) keys.push(MORE_ROW);
+    return keys;
+  }
+
+  /** Whether there are more messages to ask for after the ones shown. */
+  hasMore() {
+    return Boolean(this.messages.next) && ['ok', 'more', 'moreFailed'].includes(this.messages.state);
+  }
+
+  select(key) {
+    this.eager = false;
+    this.chosen = true;
+    this.sel = key;
+  }
+
+  move(how) {
+    this.select(moveTo(this.keys(), this.sel, how));
+  }
+
+  /**
+   * Enter: the key of the row to open. Typed on since the list was made, its rows are still those of the
+   * search before: null, and the first row of this one is picked as soon as it is in.
+   */
+  enter() {
+    if (this.names.state !== 'waiting') return this.sel;
+    this.eager = true;
+    return null;
+  }
+
+  row(key) {
+    return this.rows().find((r) => r.key === key) || null;
+  }
+
+  /** How opening a row went. One note of something gone wrong at a time: an older one goes with the next row tried. */
+  mark(key, how) {
+    for (const [k, o] of this.opened) if (k === key || o.state === 'error' || o.state === 'demo') this.opened.delete(k);
+    this.opened.set(key, how);
+    this.changed();
+  }
+
+  /** Whether everything asked for has come back (or failed). */
+  settled() {
+    return ['ok', 'failed'].includes(this.names.state) && (this.timeline || !this.q || ['ok', 'failed', 'moreFailed', 'short'].includes(this.messages.state));
+  }
+
+  _later(what, fn, ms) {
+    this.timers.set(what, this.after(() => {
+      this.timers.delete(what);
+      fn();
+    }, ms));
+  }
+
+  _stop() {
+    for (const h of this.timers.values()) this.cancel(h);
+    this.timers.clear();
+    this.turn.names++;
+    this.turn.messages++;
+    this.eager = false;
+  }
+
+  /** The conversations of this computer with messages in the list: what of them has no summary moves on while it is open. */
+  _chats() {
+    return [...new Set([...[...this.said.values()].flatMap((s) => s.rows), ...this.messages.rows].filter((r) => !r.target.deviceId && typeof r.target.sessionId === 'string').map((r) => r.target.sessionId))].slice(0, CHATS_MAX);
+  }
+
+  async _get(scope, cursor, refused = false, chats = []) {
+    const turn = ++this.turn[scope];
+    let a = null;
+    try {
+      a = await this.ask(scope, this.q, cursor, refused, { days: this.days(), timeline: this.timeline, ...(chats.length ? { chats } : {}) });
+    } catch (_) { /* FAILED, below */ }
+    return turn === this.turn[scope] ? cleanAnswer(scope, a) : null; // null: something else was asked since
+  }
+
+  async _askNames(cursor = null) {
+    const q = this.q;
+    if (cursor) {
+      this.names.more = true;
+      this.changed();
+    }
+    const chats = cursor ? [] : this._chats();
+    const a = await this._get('names', cursor, false, chats);
+    if (!a) return;
+    if (a.ok) for (const id of chats) this.missing.set(id, a.missing.get(id) || []);
+    // Refresh as many pages as the owner has already opened. A new stage from the background
+    // must not silently drop older hits or invalidate their existing selection.
+    let pages = 1;
+    if (!cursor && this.names.q === q && this.names.pages > 1 && a.ok) {
+      while (a.nextNames && pages < this.names.pages) {
+        const next = await this._get('names', a.nextNames);
+        if (!next) return;
+        if (!next.ok || next.nextNames === a.nextNames) break;
+        for (const kind of ['sessions', 'summaries']) a[kind].push(...next[kind]);
+        a.nextNames = next.nextNames;
+        pages++;
+      }
+    }
+    const first = this.names.state !== 'ok'; // not the titles asked for again
+    const { tries } = this.names;
+    if (a.ok) {
+      const again = a.titles === 'loading' && tries < TITLES_TRIES;
+      const combine = (kind) => [...new Map([...(cursor ? this.names[kind] : []), ...a[kind]].map((r) => [r.key, r])).values()];
+      this.names = { state: 'ok', q, buddies: combine('buddies'), sessions: combine('sessions'), summaries: combine('summaries'),
+        nextNames: a.nextNames, pages: cursor ? (this.names.pages || 1) + 1 : pages, titles: a.titles === 'ok' ? 'ok' : again ? 'loading' : 'slow', tries: tries + 1, error: null };
+      if (again) this._later('names', () => this._askNames(), TITLES_AGAIN_MS);
+    } else if (cursor) this.names = { ...this.names, more: false, moreFailed: true };
+    else if (first) this.names = { ...noNames('failed'), q, error: a.error };
+    else this.names = { ...this.names, titles: this.names.titles === 'ok' ? 'ok' : 'slow' }; // what was found stays
+    // The messages of the search before go now that this one's names are here.
+    if (this.messages.q !== q) this.messages = noMessages(this.messages.state);
+    this._settle();
+    this.changed();
+    if (!this.eager) return;
+    this.eager = false;
+    if (this.sel) this.pick(this.sel);
+  }
+
+  /**
+   * What was said in a conversation that was opened, with the words searched for: asked of it alone, the latest
+   * first and nothing left out (logic.js searchChat), once, and then a page further back each time (`more`).
+   */
+  async _askChat(key, more = false, again = 0) {
+    const was = this.said.get(key);
+    if (!messagesWorth(this.q) || (was && (was.state === 'loading' || was.state === 'more' || (!more && was.state === 'ok') || (was.state === 'ok' && !was.next)))) return;
+    const rows = was ? was.rows : [];
+    const now = { state: rows.length ? 'more' : 'loading', rows, next: was ? was.next : null };
+    this.said.set(key, now);
+    let a = null;
+    try {
+      a = await this.ask('messages', this.q, now.next, false, { days: this.days(), timeline: false, chat: key.slice('session:'.length) });
+    } catch (_) { /* FAILED, below */ }
+    if (this.said.get(key) !== now) return; // another search since
+    a = cleanAnswer('messages', a);
+    let on = false;
+    if (!a.ok) this.said.set(key, { ...now, state: 'failed' });
+    else {
+      const seen = new Set(rows.map((r) => r.key));
+      const added = a.messages.filter((r) => chatKey(r) === key && !seen.has(r.key));
+      for (const r of added) if (!r.target.deviceId) this.missing.set(r.target.sessionId, a.missing.get(r.target.sessionId) || []);
+      this.said.set(key, { state: 'ok', rows: rows.concat(added), next: a.next });
+      if (this.sel === 'older:' + key && added.length) this.select(added[0].key); // the first of them, where the way to them was
+      on = Boolean(a.next) && added.length < FEW_SAID && again < EMPTY_PAGES;
+    }
+    if (on) this._askChat(key, true, again + 1);
+    this._settle();
+    this.changed(true); // under what is there already: the rest makes room
+  }
+
+  async _askMessages(cursor = null, empty = 0, refused = false) {
+    const q = this.q;
+    this.messages = { ...this.messages, state: cursor && this.messages.rows.length ? 'more' : 'loading', error: null };
+    this.changed();
+    const a = await this._get('messages', cursor, refused);
+    if (!a) return;
+    const had = cursor ? this.messages : noMessages();
+    if (a.ok) {
+      const seen = new Set(had.rows.map((r) => r.key));
+      const added = a.messages.filter((r) => !seen.has(r.key));
+      for (const r of a.messages) if (!r.target.deviceId) this.missing.set(r.target.sessionId, a.missing.get(r.target.sessionId) || []);
+      this.messages = { state: 'ok', q, rows: had.rows.concat(added), next: a.next, offline: [...new Set(had.offline.concat(a.offline))], error: null };
+      if (this.sel === MORE_ROW && (added.length || !a.next)) {
+        // Keep closed branches closed: the first of the conversations that came with it, or the project it is in.
+        // None, and no more to come: the end of the list, where the owner was.
+        const old = new Set([...this.names.sessions, ...this.names.summaries, ...had.rows].map(chatKey));
+        const fresh = new Set(added.map(chatKey).filter((k) => !old.has(k)));
+        const group = resultGroups(this.names, this.messages.rows, new Set()).find((g) => g.rows.some((r) => fresh.has(r.key)));
+        if (group) this.select(this.collapsed.has(group.key) ? group.key : group.rows.find((r) => fresh.has(r.key)).key);
+        else if (!a.next) this.select((this.rows().at(-1) || {}).key);
+      }
+      if (!added.length && a.next && empty < EMPTY_PAGES) {
+        this._askMessages(a.next, empty + 1);
+        return;
+      }
+    } else this.messages = { ...had, state: cursor ? 'moreFailed' : 'failed', q, error: a.error };
+    if (this.names.q !== q) this.names = noNames(this.names.state); // names slower than messages: none of the search before beside them
+    this._settle();
+    this.changed();
+  }
+
+  /** Follow the newest match as groups move, unless the owner already chose a row. */
+  _settle() {
+    const rows = this.rows();
+    if (this.chosen && (rows.some((r) => r.key === this.sel) || (this.sel === MORE_ROW && this.hasMore()))) return;
+    this.chosen = false;
+    this.sel = rows[0]?.key || null;
+  }
+}
+
+// ── Keys ──────────────────────────────────────────────────────────────────────────────────────
+
+/** A field that takes what is typed (so a plain key is not the office's). */
+function typesText(el) {
+  if (!el || typeof el.tagName !== 'string') return false;
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true) return true;
+  return tag === 'INPUT' && !/^(button|checkbox|radio|range|submit|reset|file|color|image)$/i.test(el.type || 'text');
+}
+
+const composing = (ev) => Boolean(ev.isComposing) || ev.keyCode === 229;
+
+/** Whether a key opens the search: `/` outside a text field, and ⌘K or Ctrl+K (when Cindy lets the page have it). */
+function opensSearch(ev) {
+  if (ev.defaultPrevented || composing(ev)) return false;
+  if (ev.metaKey || ev.ctrlKey) return !ev.altKey && !ev.shiftKey && /^k$/i.test(ev.key || '');
+  return !ev.altKey && (ev.key === '/' || ev.key === '／') && !typesText(ev.target);
+}
+
+/**
+ * What a key does in the search box: 'close', 'open' (the selected row), 'next', 'prev', 'first', 'last',
+ * or null: the box's own (what is typed, and the arrows, Enter and Esc of a Chinese input method).
+ */
+function searchKey(ev) {
+  if (composing(ev)) return null;
+  if (ev.key === 'Escape') return 'close';
+  if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return null;
+  return { ArrowDown: 'next', ArrowUp: 'prev', Home: 'first', End: 'last', Enter: 'open' }[ev.key] || null;
+}
+
+/** The second way to open the search, as this computer writes it. */
+function searchKeyName(platform) {
+  return /mac|iphone|ipad/i.test(String(platform || '')) ? '⌘K' : 'Ctrl+K';
+}
+
+// ── Opening a row ─────────────────────────────────────────────────────────────────────────────
+
+/** Whether bridge.openLink says the link was followed (it may answer with nothing, a yes or no, or the host's own result). */
+const followed = (r) => r !== false && !(isObj(r) && (r.isError || r.ok === false));
+
+/**
+ * Open a row in Cindy: a message at the message itself where the page can follow Cindy's links
+ * (bridge.openLink: the title-bar view), else (and when that fails) the conversation it is in; any
+ * other row as the office opens it. Resolves to { state: 'done' }, { state: 'session' } (went for the
+ * message, only its conversation opened) or { state: 'error', code }. Never rejects.
+ */
+async function openRow(row, bridge) {
+  const toMessage = (row.kind === 'message' || (row.kind === 'summary' && !!row.target.message)) && typeof bridge.openLink === 'function';
+  try {
+    if (toMessage) {
+      const r = await bridge.request('link', { target: row.target });
+      const url = r && r.ok && typeof r.url === 'string' ? r.url : '';
+      // Only Cindy's own links to a session, whatever came back. Some messages have no place a link can
+      // point at (`message: false`): it opens the conversation then.
+      if (/^cindy:\/\/session\//.test(url) && followed(await bridge.openLink(url))) return { state: r.message === false || !/[?&]message=/.test(url) ? 'session' : 'done' };
+    }
+  } catch (_) { /* the conversation instead */ }
+  try {
+    const r = await bridge.request('open', { target: row.target });
+    if (r && r.ok) return { state: toMessage ? 'session' : 'done' };
+    return { state: 'error', code: String((r && (r.error || r.message)) || '?') };
+  } catch (e) {
+    return { state: 'error', code: String((e && (e.code || e.message)) || '?') };
+  }
+}
+
+/** Why a row did not open, in the words the office has for it where it has them. */
+function openErrorText(code, row, t) {
+  if (code === 'ARCHIVED') return t('openArchived');
+  if (code === 'PERMISSION_DENIED') return t('permissionDenied');
+  if (/^(UNSUPPORTED|UNSUPPORTED_CAPABILITY|METHOD_NOT_FOUND)$/.test(code)) return t('unsupported');
+  if (/^REMOTE_/.test(code)) return t('openFailed', { why: [row && row.place && row.place.device, t('status_offline')].filter(Boolean).join(' · ') });
+  if (code === 'TARGET_UNAVAILABLE') return t('search_gone');
+  return t('openFailed', { why: code === 'TIMEOUT' ? t('search_tookLong') : code });
+}
+
+/** The note under a row once it was opened (or not): { tone: 'busy' | 'done' | 'error', text }, or null. */
+function openedNote(o, row, t) {
+  if (!o) return null;
+  if (o.state === 'busy') return { tone: 'busy', text: t('search_opening') };
+  if (o.state === 'done') return { tone: 'done', text: t('search_opened') };
+  if (o.state === 'session') return { tone: 'done', text: t('search_openedChat') };
+  return { tone: 'error', text: o.state === 'demo' ? t('demoNoOpen') : openErrorText(o.code, row, t) };
+}
+
+// ── Summaries (the setting in Search) ────────────────────────────────────────────────────────
+
+/**
+ * The choices of 「会话总结」: none, or what was said in the last 3, 7 or 30 days, today included (as the dates
+ * beside the tabs count).
+ */
+const SUMMARIES_CHOICES = Object.freeze(['off', '3d', '7d', '30d']);
+const SUMMARIES_DAYS = { '3d': 3, '7d': 7, '30d': 30 };
+
+/** A choice that turns summaries on, as it is kept in /kv; null for off (then nothing is kept) and for anything odd. */
+function summariesPick(v) {
+  return v !== 'off' && SUMMARIES_CHOICES.includes(v) ? v : null;
+}
+
+const SUMMARIES_STATES = ['off', 'idle', 'working', 'no-model', 'unsupported', 'error'];
+const amount = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
+const moment = (v) => (Number.isFinite(v) && v > 0 && v < 8e15 ? v : 0);
+/** Cindy's plugin page, the one other place the office links to. */
+const PLUGINS_RE = /^cindy:\/\/settings-link\/ghosts\?[\w=&%.~-]{1,300}$/;
+
+/**
+ * How the summaries stand: { mode, state, done, left } and, as far as the snapshot's `summaries` (`raw`)
+ * says it: days ('1' or '0' for each day of the window, today last: whether all of it is summarised), at
+ * (a moment of the day being filled in), title (the conversation being written), until (nothing is
+ * written before it) and cap ([so many, 'hour' | 'day']: that is why); and whatever they are at, also
+ * off, model (the one that wrote last, 'who runs it/its name'), kept (how many summaries there are, of all
+ * days) and plugins (the link to Cindy's plugin page). Nothing
+ * in the snapshot: the choice this page knows (`picked`), off when there is none, and state null: nothing
+ * is said of how far they are. Just picked here (`fresh`) and not yet in the snapshot: the same.
+ */
+function summariesNow(raw, picked, fresh = false) {
+  const mode = summariesPick(picked) || 'off';
+  const said = isObj(raw) && SUMMARIES_CHOICES.includes(raw.mode) ? raw : null;
+  const line = (v) => (typeof v === 'string' ? truncateText(v.replace(/\s+/g, ' ').trim(), 80) : '');
+  const also = said ? { model: line(said.model), kept: amount(said.kept), plugins: typeof said.plugins === 'string' && PLUGINS_RE.test(said.plugins) ? said.plugins : '' } : {};
+  for (const k of Object.keys(also)) if (!also[k]) delete also[k];
+  if (!said || (fresh && said.mode !== mode)) return { mode, state: null, done: 0, left: 0, ...also };
+  const out = { mode: said.mode, state: SUMMARIES_STATES.includes(said.state) ? said.state : null, done: amount(said.done), left: amount(said.left), ...also };
+  if (typeof said.days === 'string' && said.days.length === SUMMARIES_DAYS[out.mode] && /^[01]+$/.test(said.days)) out.days = said.days;
+  if (line(said.title)) out.title = line(said.title);
+  if (!out.left) return out;
+  if (moment(said.at)) out.at = said.at;
+  if (moment(said.until)) out.until = said.until;
+  if (out.until && Array.isArray(said.cap) && amount(said.cap[0]) && ['hour', 'day'].includes(said.cap[1])) out.cap = [said.cap[0], said.cap[1]];
+  return out;
+}
+
+/** The days of the window as they stand: [{ at (its midnight), state: 'done' | 'now' | 'todo' }], the oldest first; [] when not known. */
+function summariesDays(s, now) {
+  if (!s || !s.days || s.mode === 'off') return [];
+  const d = new Date(now);
+  return [...s.days].map((c, i) => {
+    const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (s.days.length - 1 - i)).getTime();
+    return { at, state: c === '1' ? 'done' : s.at && midnight(s.at) === at ? 'now' : 'todo' };
+  });
+}
+
+/** Right after a Chinese word: a number has a space before it, 「昨天」 has none. */
+const after = (text, lang) => (lang !== 'en' && /^\d/.test(text) ? ' ' + text : text);
+
+/** 「今天」「昨天」 or the date, inside a sentence. */
+function dayIn(at, now, t, lang) {
+  const day = dayText(at, now, t, lang);
+  if (lang !== 'en') return after(day, lang);
+  return day === t('search_today') || day === t('search_yesterday') ? day.toLowerCase() : day;
+}
+
+/** When something goes on: 「16:55」, 「明天 09:12」, or with its date; in English with its "at". */
+function whenText(at, now, t, lang) {
+  const time = exactTime(at).slice(11);
+  const next = new Date(now);
+  next.setDate(next.getDate() + 1);
+  const key = midnight(at) <= midnight(now) ? 'today' : midnight(at) === midnight(next) ? 'tomorrow' : 'another';
+  return t('summaries_' + key, { time, date: dayText(at, now, t, lang) });
+}
+
+const countOf = (key, n, t) => t(n === 1 ? key + '_one' : key, { n });
+
+/** Held up for good, or until it is tried again: { text, warn: true }, the same at the foot and above the choices; null when it goes on. */
+function summariesHeld(s, { t, lang, now }) {
+  if (s.state === 'unsupported') return { text: t('summaries_unsupported'), warn: true };
+  if (s.state === 'no-model') return { text: t('summaries_noModel'), warn: true };
+  if (s.state === 'error') return { text: s.until ? t('summaries_errorUntil', { when: whenText(s.until, now, t, lang) }) : t('summaries_error'), warn: true };
+  return null;
+}
+
+/**
+ * What the summaries are at, in one line: { text, warn, busy? (one is being written, or the next in a
+ * moment), all? (none left) }; '' while they are off or nothing is known (a Cindy that cannot write
+ * them says so either way). `brief`: the same in a few words, for the foot of the search.
+ */
+function summariesText(s, t, { lang = 'zh', now = Date.now(), brief = false } = {}) {
+  const none = { text: '', warn: false };
+  if (!s || (s.state !== 'unsupported' && (s.mode === 'off' || !s.state || s.state === 'off'))) return none;
+  const held = summariesHeld(s, { t, lang, now });
+  if (held) return held;
+  const say = (key, o) => ({ text: t('summaries_' + key, o), warn: false });
+  if (s.state === 'working') {
+    const day = s.at ? dayIn(s.at, now, t, lang) : '';
+    if (brief) return { ...(day ? say('footDay', { day }) : say(s.left ? 'footLeft' : 'busy', { n: s.left })), busy: true };
+    return { ...say(day ? (s.title ? 'busyBoth' : 'busyDay') : s.title ? 'busyTitle' : 'busy', { day, title: s.title }), busy: true };
+  }
+  if (s.left) {
+    const when = s.until ? whenText(s.until, now, t, lang) : '';
+    if (when && s.cap && !brief) return say(s.cap[1] === 'hour' ? 'capHour' : 'capDay', { n: s.cap[0], when });
+    return say(brief ? (when ? 'footUntil' : 'footLater') : when ? 'until' : 'later', { when: after(when, lang) });
+  }
+  if (s.done) return { ...say(brief ? 'footAll' : 'all'), all: true };
+  return say(brief ? 'footNone' : 'none');
+}
+
+/** The days in words: 「12 月 12 日到今天：已总结；12 月 11 日：正在总结」, the newest first, days that stand the same together. */
+function summariesDaysText(days, { t, lang = 'zh', now = Date.now() }) {
+  const runs = [];
+  for (const d of days.slice().reverse()) {
+    const run = runs[runs.length - 1];
+    if (run && run.state === d.state) run.from = d.at;
+    else runs.push({ from: d.at, to: d.at, state: d.state });
+  }
+  const day = (at) => dayIn(at, now, t, lang);
+  return runs.map((r) => t('summaries_dayIs', {
+    days: r.from === r.to ? day(r.to).trim() : t('summaries_days', { from: day(r.from).trim(), to: day(r.to) }), state: t('summaries_day_' + r.state),
+  })).join(t('summaries_join'));
+}
+
+// ── What the panel shows ──────────────────────────────────────────────────────────────────────
+
+/** 「旧笔记本 没连上，没搜到它的消息」, or of several. */
+function offlineText(names, t, lang) {
+  return t(names.length === 1 ? 'search_offline_one' : 'search_offline', { names: names.join(lang === 'en' ? ', ' : '、') });
+}
+
+/** What went wrong with a search, and whether trying again may help: { text, tone, button }. */
+function failedLine(id, error, t) {
+  const retry = { act: 'retry', text: t('search_retry') };
+  if (error === 'PERMISSION_DENIED') return { id, text: t('search_denied'), tone: 'warn', button: retry };
+  if (error === 'UNSUPPORTED') return { id, text: t('search_unsupported'), tone: 'quiet', button: null };
+  return { id, text: t(error === 'TIMEOUT' ? 'search_slow' : id === 'more' ? 'search_moreFailed' : 'search_failed'), tone: 'error', button: retry };
+}
+
+/** 「重试」 for summaries held up for want of a quick model, or after failures (they are tried again by themselves later too). */
+const resumeButton = (sum, t) => (sum.state === 'no-model' || sum.state === 'error' ? { act: 'resume', text: t('search_retry') } : null);
+
+/**
+ * Where a conversation's messages begin that are in no summary (`missing`, SearchBox): told of each row in turn,
+ * { edge: the words to stand above it }, or null. 'soon', once in a conversation: still to come, with
+ * when; 'old', once, and only under something newer (another message, or the stages): before the days the owner picked.
+ */
+function edges(sum, missing, { t, lang, now }) {
+  const since = sum.mode === 'off' ? 0 : searchSince(SUMMARIES_DAYS[sum.mode], now);
+  const unsummed = (row) => {
+    const gaps = row.kind === 'message' && since && !row.target.deviceId ? missing.get(row.target.sessionId) : null;
+    return gaps?.some(([from, to]) => row.at >= from && row.at < to) ? (row.at < since ? 'old' : 'soon') : '';
+  };
+  let seen = new Set();
+  let stages = false;
+  let above = false;
+  return (row) => {
+    if (row.kind === 'session') {
+      seen = new Set();
+      stages = above = false;
+      return null;
+    }
+    if (row.kind === 'summary') stages = true;
+    if (row.kind !== 'message') return null;
+    const why = unsummed(row);
+    const under = above;
+    above = true;
+    if (!why || seen.has(why)) return null;
+    seen.add(why);
+    if (why === 'old' && !under && !stages) return null;
+    if (why === 'old') return { edge: t('search_edgeOld', { n: SUMMARIES_DAYS[sum.mode] }) };
+    const key = sum.state === 'working' ? 'search_edgeSoon' : sum.until ? 'search_edgeUntil' : 'search_edgeLater';
+    return { edge: t(key, { what: t(under ? 'search_edgeOlder' : 'search_edgeThese'), when: sum.until ? whenText(sum.until, now, t, lang) : '' }) };
+  };
+}
+
+/**
+ * The panel in words: { blank (nothing typed: { text, keys: [[key, what it does]] }), groups: [{ id, title,
+ * count, rows: [row with its note] }], more: null | 'more' | 'busy', lines: [{ id, text, tone: 'quiet' | 'busy'
+ * | 'warn' | 'error' | 'none', button: { act, text } | null }], foot: [the same; how far the summaries are
+ * has `days` (summariesDays) instead of a button, and is one itself] }. A message row that is the first of
+ * its conversation without a summary around it has that in words (`edge`).
+ * `page`: the full page, where a message opens its conversation (and says so); `summaries`: summariesNow();
+ * `closeKey`: the key that closes the window, as it is called.
+ */
+function searchView(box, { t, lang = 'zh', page = false, summaries = null, now = Date.now(), closeKey = 'Esc' }) {
+  const sum = summaries || summariesNow(null, null);
+  const days = summariesDays(sum, now);
+  const out = { blank: null, groups: [], more: null, lines: [], foot: [] };
+  const far = summariesText(sum, t, { lang, now, brief: true });
+  if (far.warn) out.foot.push({ id: 'summaries', text: far.text, tone: 'warn', button: resumeButton(sum, t) });
+  else if (far.text) out.foot.push({ id: 'summaries', text: far.text, tone: 'quiet', button: null, days: sum.done || sum.left ? days : [], busy: Boolean(far.busy) });
+  if (!box.q && box.names.state === 'blank') {
+    out.blank = { text: t(sum.mode === 'off' ? 'search_hint' : 'search_hintSum'), keys: [['↑ ↓', t('search_keyMove')], ['Enter', t('search_keyOpen')], [closeKey, t('search_keyClose')], ['/', t('search_keySlash')]] };
+    return out;
+  }
+  const { names, messages } = box;
+  const edge = edges(sum, box.missing, { t, lang, now });
+  out.groups = box.groups().map((g, i) => {
+    if (g.kind === 'day') return { ...g, id: 'day' + i, total: g.count, rows: g.rows.map((r) => ({ ...r, note: openedNote(box.opened.get(r.key), r, t) })) };
+    const buddies = g.kind === 'buddies';
+    const title = buddies ? t('search_g_buddies') : [g.name || t('team_standalone'), g.device].filter(Boolean).join(' · ');
+    const count = buddies ? g.count + (g.count === GROUP_MAX.buddies ? '+' : '') : t(g.count === 1 ? 'search_n_sessions_one' : 'search_n_sessions', { n: g.count });
+    const rows = g.rows.map((r) => ({ ...r, ...edge(r), note: openedNote(box.opened.get(r.key), r, t) }));
+    return { id: buddies ? 'buddies' : 'project' + i, kind: g.kind, title, count, total: g.count, rows };
+  });
+  if (box.hasMore() && messages.rows.length) out.more = messages.state === 'more' ? 'busy' : 'more';
+  if (page && (messages.rows.length || names.summaries.length)) out.foot.unshift({ id: 'page', text: t('search_pageNote'), tone: 'info', button: null });
+  const line = (id, key, tone, button = null) => out.lines.push({ id, text: t(key, { q: box.q }), tone, button });
+
+  if (names.nextNames) line('moreNames', names.more ? 'search_moreBusyIndex' : names.moreFailed ? 'search_moreFailed' : 'search_moreIndex', names.more ? 'busy' : 'quiet', names.more ? null : { act: 'moreNames', text: t(names.moreFailed ? 'search_retry' : 'search_load') });
+  if (names.state === 'waiting' && !out.groups.length) line('titles', 'search_loading', 'busy');
+  if (names.state === 'failed') out.lines.push(failedLine('names', names.error, t));
+  if (box.settled() && names.state === 'ok' && !out.groups.length && !messages.next && !names.nextNames && names.titles !== 'loading') {
+    if (box.timeline && sum.mode === 'off') line('none', 'search_enable', 'none', { act: 'enable', text: t('search_ai') });
+    else line('none', !box.q ? (box.timeline ? 'search_noStages' : 'search_noRecent') : (box.timeline || messages.state === 'ok') ? 'search_none' : 'search_noneNames', 'none');
+  }
+  // The end of the timeline while the summaries are still on their way back through the days.
+  if (box.timeline && names.state === 'ok' && !names.nextNames) {
+    const from = searchSince(box.days(), now);
+    const gap = days.filter((d) => d.state !== 'done' && d.at >= from && d.at < midnight(now)).pop();
+    if (gap) out.lines.push({ id: 'unsummed', text: t('search_edgeTime', { day: dayIn(gap.at, now, t, lang) }), tone: 'quiet', button: null });
+  }
+  if (names.titles === 'loading') line('titles', 'search_titles', 'quiet');
+  else if (names.titles === 'slow') line('titles', 'search_titlesSlow', 'quiet', { act: 'again', text: t('search_again') });
+  if (messages.state === 'waiting' || messages.state === 'loading') line('messages', 'search_busy', 'busy');
+  else if (messages.state === 'short') line('messages', 'search_short', 'quiet');
+  else if (messages.state === 'moreFailed') out.lines.push(failedLine('more', messages.error, t));
+  // The same trouble as with the names is said once.
+  else if (messages.state === 'failed' && !(names.state === 'failed' && names.error === messages.error)) out.lines.push(failedLine('messages', messages.error, t));
+  // Nothing in the first pages, and more to look through.
+  else if (messages.state === 'ok' && !messages.rows.length && messages.next) line('messages', 'search_noMessages', 'quiet', { act: 'more', text: t('search_more') });
+  else if (messages.state === 'ok' && !messages.rows.length && out.groups.length) line('messages', 'search_noMessages', 'quiet');
+  if (messages.offline.length) out.lines.push({ id: 'offline', text: offlineText(messages.offline, t, lang), tone: 'quiet', button: null });
+  return out;
+}
+
+/**
+ * A search for screen readers, once everything is in: how many of each kind were found, and what the
+ * lines under them say of what was not found or went wrong.
+ */
+function searchSaid(box, view, { t, lang = 'zh' }) {
+  if (!box.settled()) return '';
+  const counts = {
+    buddies: box.names.buddies.length,
+    sessions: box.timeline ? 0 : view.groups.reduce((n, g) => n + (g.kind === 'buddies' ? 0 : g.total), 0),
+    summaries: box.names.summaries.length,
+  };
+  const list = Object.entries(counts).filter(([, n]) => n).map(([id, n]) => t(`search_n_${id}${n === 1 ? '_one' : ''}`, { n }));
+  const found = list.length ? t('search_found', { list: list.join(lang === 'en' ? ', ' : '、') }) : '';
+  const rest = view.lines.filter((l) => ['none', 'warn', 'error'].includes(l.tone)).map((l) => l.text);
+  return [found, ...rest].filter(Boolean).join(lang === 'en' ? '. ' : '。');
+}
+
+// ── As HTML ───────────────────────────────────────────────────────────────────────────────────
+// Titles, messages, names: everything from outside goes through esc(), what matched inside <mark>.
+
+const svg = (d) => `<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
+/** What was said, beside a message: a speech bubble, stroked like the top bar's icons. */
+const said = svg('<path d="M2.75 4.25c0-.83.67-1.5 1.5-1.5h7.5c.83 0 1.5.67 1.5 1.5v5c0 .83-.67 1.5-1.5 1.5H7.5l-2.75 2.5v-2.5h-.5c-.83 0-1.5-.67-1.5-1.5z"/>');
+
+/**
+ * What conversations stand under, in pixels like the office: a folder for a project, a speech bubble
+ * for standalone ones, one of the office's people for a buddy. A letter for each pixel: e the outline,
+ * t the darker and p the plain tone, s the light.
+ */
+const PIXELS = {
+  project: [
+    '................',
+    '................',
+    '.eeeeee.........',
+    'etttttee........',
+    'etttttteeeeeeee.',
+    'etttttttttttttte',
+    'etpppppppppppppe',
+    'epsssssssssssspe',
+    'eppppppppppppppe',
+    'eppppppppppppppe',
+    'eppppppppppppppe',
+    'eppppppppppppppe',
+    'etttttttttttttte',
+    '.eeeeeeeeeeeeee.',
+  ],
+  standalone: [
+    '................',
+    '................',
+    '.eeeeeeeeeeeeee.',
+    'eppppppppppppppe',
+    'epsssssssssssspe',
+    'eppppppppppppppe',
+    'eppeeppeeppeeppe',
+    'eppeeppeeppeeppe',
+    'eppppppppppppppe',
+    'etttttttttttttte',
+    '.eeetteeeeeeeee.',
+    '...ette.........',
+    '...ete..........',
+    '...ee...........',
+  ],
+  buddy: [
+    '................',
+    '....eeeeeeee....',
+    '..eettttttttee..',
+    '.ettpptttttttte.',
+    '.etttttttttttte.',
+    '.etttsttttsttte.',
+    '.etsssssssssste.',
+    '.etsseesseesste.',
+    '.etsseesseesste.',
+    '.eessssssssssee.',
+    '...eessssssee...',
+    '..epppsssspppe..',
+    '.eppppppppppppe.',
+    '.etttttttttttte.',
+    '..eeeeeeeeeeee..',
+  ],
+};
+const PIXEL_ICONS = Object.fromEntries(Object.entries(PIXELS).map(([kind, rows]) => {
+  const d = {};
+  rows.forEach((row, y) => {
+    for (const run of row.matchAll(/([etps])\1*/g)) d[run[1]] = (d[run[1]] || '') + `M${run.index} ${y}h${run[0].length}v1h-${run[0].length}z`;
+  });
+  return [kind, Object.entries(d).map(([tone, path]) => `<path class="px-${tone}" d="${path}"/>`).join('')];
+}));
+
+/** The icon of a group (groupOf, or 「伙伴」) in one of the five colours, the same one for the same key. */
+const groupIcon = ({ kind, key }) => `<svg class="px-icon tone-${hashStr(key) % 5}" viewBox="0 0 16 16" aria-hidden="true">${PIXEL_ICONS[kind === 'buddies' ? 'buddy' : kind]}</svg>`;
+
+/** Parts as HTML: each piece escaped, what matched marked. Nothing in them is ever markup. */
+function partsHtml(parts) {
+  return parts.map((p) => (p.hit ? `<mark>${esc(p.t)}</mark>` : esc(p.t))).join('');
+}
+
+/** At most this much of a text before what matched (letters; a Chinese character is as wide as two). */
+const LEAD_IN = 80;
+
+/**
+ * A piece of text with the start of a long lead-in left out, so that what matched is within the few lines a
+ * row shows, also in the narrowest sidebar: search.js gives more of what comes before when it is near the end.
+ */
+function leadIn(parts) {
+  const i = parts.findIndex((p) => p.hit);
+  if (i <= 0) return parts;
+  const before = partsText(parts.slice(0, i));
+  let from = before.length;
+  let room = LEAD_IN;
+  for (const c of Array.from(before).reverse()) {
+    room -= c.codePointAt(0) >= 0x2e80 ? 2 : 1;
+    if (room < 0) break;
+    from -= c.length;
+  }
+  return from > 0 ? [{ t: `…${before.slice(from)}` }, ...parts.slice(i)] : parts;
+}
+
+/** A moment in full (local time), for the title of 「3 天前」. */
+function exactTime(at) {
+  const d = new Date(at);
+  const two = (n) => String(n).padStart(2, '0');
+  return Number.isFinite(d.getTime()) ? `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}` : '';
+}
+
+/** Who wrote a message, before its text: 「你」, the buddy by name, else 「回复」. */
+function whoText(row, t) {
+  return t('search_says', { name: row.role === 'user' ? t('search_you') : row.place.buddy || t('search_reply') });
+}
+
+const spark = svg('<path d="M6.5 3q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5zM12 1v4m-2-2h4m-2 8v3m-1.5-1.5h3"/>');
+const arrow = svg('<path d="M4 12l8-8M5 4h7v7"/>');
+const clock = svg('<circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.5"/>');
+const caret = svg('<path d="M6 3.5l4.5 4.5L6 12.5"/>');
+
+/** Session activity and phase dates use the local calendar. Never substitute generation time. */
+function dayText(at, now, t, lang, full = false) {
+  const d = new Date(now);
+  const same = midnight(at) === midnight(now);
+  d.setDate(d.getDate() - 1);
+  const relative = same ? t('search_today') : midnight(at) === midnight(d) ? t('search_yesterday') : '';
+  const date = new Date(at);
+  const year = date.getFullYear() !== new Date(now).getFullYear();
+  const short = year ? exactTime(at).slice(0, 10) : lang === 'en' ?
+    date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日';
+  return full && relative ? relative + ' · ' + short : relative || short;
+}
+
+/**
+ * When a message was written, or a stage went on: { text, title (in full) }. 「今天 13:39–14:30」, under its
+ * day in the timeline without the day; over midnight still so; longer than a day, from one date to the other.
+ */
+function spanOf(row, now, t, lang, timeline) {
+  const from = exactTime(row.at);
+  if (!from) return null;
+  const day = timeline ? '' : dayText(row.at, now, t, lang);
+  const start = [day, from.slice(11)].filter(Boolean).join(' ');
+  const to = row.until ? exactTime(row.until) : '';
+  if (!to || to === from) return { text: start, title: from };
+  const text = row.until - row.at < 86400000 ? start + '–' + to.slice(11) : (day || from.slice(11)) + ' – ' + dayText(row.until, now, t, lang);
+  return { text, title: from + ' – ' + to };
+}
+
+function rowHtml(row, i, { t, lang, now, portrait }, heading, timeline) {
+  const option = (cls, body) => {
+    const described = heading !== null && row.kind !== 'session' ? ` aria-describedby="searchChat${heading}"` : '';
+    const level = timeline || row.kind === 'group' ? 1 : row.kind === 'session' || row.kind === 'buddy' ? 2 : 3;
+    const branch = typeof row.expanded === 'boolean' ? ` aria-expanded="${row.expanded}"` : '';
+    return `<div class="search-row ${cls}" role="treeitem" aria-level="${level}"${branch} id="searchRow${i}" data-key="${esc(row.key)}" aria-selected="false"${described}>${body}</div>`;
+  };
+  const note = row.note ? `<span class="search-note is-${row.note.tone}">${esc(row.note.text)}</span>` : '';
+  if (row.kind === 'group') {
+    const g = row.group;
+    return option('search-head', groupIcon({ kind: g.kind, key: row.key }) +
+      `<span class="search-name" title="${esc(g.title)}">${esc(g.title)}</span><span class="search-n">${esc(g.count)}</span>` + caret);
+  }
+  if (row.kind === 'older') return option(`search-open search-older is-${row.state}`, (row.state === 'ok' ? clock : '') + esc(t('search_older_' + row.state)));
+  if (row.kind === 'open') return option('search-open', arrow + esc(t('search_openChat')) + note);
+  const stamp = row.at ? exactTime(row.at) : '';
+  const hm = stamp.slice(11);
+  const date = stamp ? dayText(row.at, now, t, lang) : '';
+  const title = partsHtml(row.title) || `<span class="search-untitled">${esc(t('untitled'))}</span>`;
+  const isStage = row.kind === 'summary';
+  if (isStage || row.kind === 'message') {
+    const when = !isStage || row.target.message ? spanOf(row, now, t, lang, timeline) : null;
+    const who = isStage ? t('search_ai') : whoText(row, t);
+    const source = [row.place.project || row.place.buddy || t('team_standalone'), row.place.device].filter(Boolean).join(' · ');
+    const crumb = timeline ? `<span class="search-source">${groupIcon(groupOf(row))}${esc(source)} · ${title}</span>` : '';
+    const task = row.stageTitle?.length ? `<span class="search-task">${partsHtml(row.stageTitle)}</span>` : '';
+    const meta = when ? `<span class="search-time" title="${esc(when.title)}">${esc(when.text)}</span>` : '';
+    const content = isStage ? `<span class="search-summary">${timeline ? '' : '<span class="search-ai">' + esc(who) + '</span>'}${meta}${task}<span class="search-bodytext${task ? '' : ' is-brief'}">${partsHtml(row.text)}</span></span>` :
+      meta + `<span class="search-text"><span class="search-who">${esc(who)}</span>${partsHtml(leadIn(row.text))}</span>`;
+    return option('search-message' + (isStage ? ' is-summary' : ''), `<span class="search-dot">${isStage ? spark : said}</span><span class="search-content">${content}${crumb}${note}</span>${arrow}`);
+  }
+  const buddy = row.kind === 'buddy';
+  const who = buddy && row.target.companionId && portrait?.(row.target.companionId) ? row.target.companionId : '';
+  const ico = who ? `<span class="search-ico is-portrait" aria-hidden="true"><canvas data-portrait="${esc(who)}"></canvas></span>` : `<span class="search-ico" aria-hidden="true">${buddy ? groupIcon(groupOf({ place: { ...row.place, buddy: row.target.companionId }, target: { fallbackCompanionId: row.target.companionId } })) : caret}</span>`;
+  const place = buddy ? row.place.device : row.target.archived === true ? t('search_archived') : '';
+  const meta = place ? `<span class="search-place">${esc(place)}</span>` : '';
+  const detail = buddy && row.text.length ? `<span class="search-text">${partsHtml(leadIn(row.text))}</span>` : '';
+  const stages = row.stages ? `<span class="search-stage-count" title="${esc(t('search_ai'))}">${spark}${esc(t(row.stages === 1 ? 'search_countStage' : 'search_countStages', { n: row.stages }))}</span>` : '';
+  const time = stamp ? `<span class="search-time" title="${esc(stamp)}">${esc(midnight(row.at) === midnight(now) ? hm : date)}</span>` : '';
+  return option(buddy ? 'search-buddy' : 'search-session',
+    ico + `<span class="search-title" id="searchChat${i}">${title}</span>` + meta + stages + time + detail + note);
+}
+
+/** Only visible rows participate in keyboard navigation. */
+function searchListHtml(view, ctx) {
+  let i = 0;
+  const groups = view.groups.map((g) => {
+    let heading = null;
+    const timeline = g.kind === 'day';
+    const head = timeline ? `<div class="search-date" id="searchDay${i}">${esc(dayText(g.at, ctx.now, ctx.t, ctx.lang, true))}</div>` : '';
+    const rows = g.rows.map((r) => {
+      if (r.kind === 'session') heading = i;
+      const edge = r.edge ? `<div class="search-edge" role="presentation"><span>${esc(r.edge)}</span></div>` : '';
+      return edge + rowHtml(r.kind === 'group' ? { ...r, group: g } : r, i++, ctx, heading, timeline);
+    }).join('');
+    return `<div class="search-group${timeline ? ' is-day' : ''}" role="presentation">${head}${rows}</div>`;
+  }).join('');
+  if (!view.more) return groups;
+  const busy = view.more === 'busy';
+  return groups + `<div class="search-row search-more${busy ? ' is-busy' : ''}" role="treeitem" aria-level="1" id="searchRow${i}" data-key="${MORE_ROW}" aria-selected="false"><span class="search-title">${esc(ctx.t(busy ? 'search_moreBusy' : 'search_more'))}</span></div>`;
+}
+
+/** Lines under the results, or at the panel's foot, each with its button when it has one. */
+function searchLinesHtml(lines) {
+  return lines.map((l) => `<p class="search-line is-${l.tone}" data-line="${l.id}"><span>${esc(l.text)}</span>${l.button ? ` <button type="button" class="notice-btn" data-act="${l.button.act}">${esc(l.button.text)}</button>` : ''}</p>`).join('');
+}
+
+/** The days in small, for the foot: a block for each, 30 of them as one bar. */
+function daysSvg(days) {
+  if (!days.length) return '';
+  const fine = days.length > 7;
+  const step = fine ? 1.5 : 7;
+  const size = fine ? 1.5 : 5;
+  const width = step * days.length - step + size;
+  const blocks = [];
+  for (const [i, d] of days.entries()) {
+    const last = blocks[blocks.length - 1];
+    if (fine && last && last.state === d.state) last.n++;
+    else blocks.push({ i, n: 1, state: d.state });
+  }
+  return `<svg class="sum-mini${fine ? ' is-fine' : ''}" width="${width}" height="8" viewBox="0 0 ${width} 8" aria-hidden="true">` +
+    blocks.map((b) => `<rect class="is-${b.state}" x="${b.i * step}" width="${b.n * step - step + size}" height="8"${fine ? '' : ' rx="1.5"'}/>`).join('') + '</svg>';
+}
+
+/** The foot: how far the summaries are is a button to the choices (`open`: they are open); the rest are lines as above. */
+function searchFootHtml(foot, { t, open = false }) {
+  return foot.map((l) => (!l.days ? searchLinesHtml([l]) :
+    `<button type="button" class="sum-foot${l.busy ? ' is-busy' : ''}" data-act="summaries" aria-controls="searchSettings" aria-expanded="${open}" title="${esc(t('search_ai'))}">${daysSvg(l.days)}<span>${esc(l.text)}</span></button>`)).join('');
+}
+
+/**
+ * How far the summaries are, above the choices: the conversations done and left, a bar for each day (for
+ * 30 of them only the first and the last named), and what is going on; '' while there is nothing to say.
+ */
+function summariesHtml(s, { t, lang = 'zh', now = Date.now() }) {
+  const line = summariesText(s, t, { lang, now });
+  if (!line.text) return '';
+  const days = s.done || s.left ? summariesDays(s, now) : [];
+  const left = s.left ? `<span>${esc(t('summaries_left', { n: s.left }))}</span>` : '';
+  const counts = s.done || s.left ? `<p class="sum-count"><b>${esc(countOf('summaries_done', s.done, t))}</b>${left}</p>` : '';
+  const name = (d) => {
+    const at = new Date(d.at);
+    if (d.at === midnight(now)) return t('search_today');
+    return lang === 'en' ? `${at.getMonth() + 1}/${at.getDate()}` : `${at.getDate()} 日`;
+  };
+  const fine = days.length > 7;
+  const bars = days.map((d) => `<span class="is-${d.state}">${fine ? '' : esc(name(d))}</span>`).join('');
+  const ends = fine ? `<p class="sum-ends" aria-hidden="true"><span>${esc(dayText(days[0].at, now, t, lang))}</span><span>${esc(t('search_today'))}</span></p>` : '';
+  const row = bars ? `<div class="sum-days${fine ? ' is-fine' : ''}${line.busy ? ' is-busy' : ''}" role="img" aria-label="${esc(summariesDaysText(days, { t, lang, now }))}">${bars}</div>${ends}` : '';
+  const button = line.warn ? resumeButton(s, t) : null;
+  const tone = line.warn ? 'warn' : line.busy ? 'busy' : line.all ? 'all' : 'wait';
+  return counts + row + `<p class="sum-line is-${tone}">${tone === 'wait' && s.left ? clock : ''}<span title="${esc(line.text)}">${esc(line.text)}</span>` +
+    `${button ? ` <button type="button" class="notice-btn" data-act="${button.act}">${esc(button.text)}</button>` : ''}</p>`;
+}
+
+// ── What the owner sets about the summaries: rows under the choices, a page behind each ───────
+
+const back = svg('<path d="M10 3.5L5.5 8l4.5 4.5"/>');
+
+/** A model as Cindy names it, 'who runs it/its name', in its two parts. */
+function modelParts(model) {
+  const i = model.indexOf('/');
+  return i > 0 && i < model.length - 1 ? { by: model.slice(0, i), name: model.slice(i + 1) } : { by: '', name: model };
+}
+
+/**
+ * The rows: the rules (the owner's own or not; `draft`: changes not saved yet), how many projects,
+ * buddies and conversations are left out (`except`: their keys), the model, and, when there are any, how many
+ * summaries are `kept`: these also while it is `off`, when the rest says nothing.
+ */
+function settingRowsHtml({ off = false, rules = '', draft = false, except = [], model = '', kept = 0 }, { t }) {
+  const row = (page, value, set) => `<button type="button" class="sum-row" data-page="${page}"><span>${esc(t('sumset_' + page))}</span><span class="sum-value${set ? ' is-set' : ''}">${esc(value)}</span>${caret}</button>`;
+  return (off ? '' : row('rules', t(draft ? 'sumset_unsaved' : rules ? 'sumset_own' : 'sumset_default'), Boolean(draft || rules)) +
+    row('except', except.length ? t('sumset_n', { n: except.length }) : t('sumset_none'), except.length > 0) +
+    row('model', model ? modelParts(model).name : t('sumset_follow'), false)) +
+    (kept ? row('kept', t('kept_n', { n: kept }), false) : '');
+}
+
+/** A page's head: the way back, and what it is. */
+const pageHead = (page, t) => `<div class="sum-head"><button type="button" class="sum-back" data-page="main" aria-label="${esc(t('sumset_back'))}" title="${esc(t('sumset_back'))}">${back}</button><h3 id="sumPageTitle">${esc(t('sumset_' + page))}</h3></div>`;
+
+/**
+ * The rules as the page has them: `text` in the box, `stored` what is kept of them (sumsettings.js
+ * summaryRules), `again` whether what there is is to be written anew as well: only when the owner ticks it, as
+ * it is all paid for again. { text, count, over, changed, again, save (worth saving) }.
+ */
+function rulesState({ text, again = false }, stored) {
+  const changed = summaryRules({ text }).text !== stored.text;
+  const count = Array.from(text.trim()).length;
+  const over = count > RULES_MAX;
+  return { text, count, over, changed, again, save: !over && (changed || again) };
+}
+
+/** The rules' page. What is in the box and under it changes with the typing (app.js _markRules). */
+function rulesPageHtml({ t }) {
+  return pageHead('rules', t) + `<div class="sum-scroll"><p class="sum-about" id="rulesAbout">${esc(t('rules_about'))}</p>` +
+    `<textarea id="rulesText" class="rules-text" rows="9" aria-label="${esc(t('sumset_rules'))}" aria-describedby="rulesAbout rulesWhich rulesCount" placeholder="${esc(t('rules_empty'))}"></textarea>` +
+    `<div class="rules-under"><span id="rulesWhich"></span><span id="rulesCount"></span></div>` +
+    `<label class="rules-again"><input type="checkbox" id="rulesAgain" aria-describedby="rulesAgainAbout"><span class="rules-tick" aria-hidden="true"></span><span>${esc(t('rules_again'))}<small id="rulesAgainAbout">${esc(t('rules_againAbout'))}</small></span></label></div>` +
+    `<div class="sum-buttons"><button type="button" class="secondary is-small" id="rulesReset" data-rules="reset">${esc(t('rules_reset'))}</button><button type="button" class="secondary is-small" data-rules="cancel">${esc(t('rules_cancel'))}</button><button type="button" class="primary is-small" id="rulesSave" data-rules="save">${esc(t('rules_save'))}</button></div>`;
+}
+
+/**
+ * This computer's conversations of late (`rows` of the names, cleaned) by what they can be left out by:
+ * { projects, buddies: [{ key, name, n, group }], chats: [{ key, name, at }], known: every key there }, each
+ * with the latest first. `name` '': a conversation without a title.
+ */
+function exceptGroups(rows) {
+  const groups = { project: new Map(), buddy: new Map() };
+  const chats = new Map();
+  const known = new Set(['s']);
+  for (const r of rows.filter((x) => x.kind === 'session' && x.target.sessionId && !x.target.deviceId).sort(byActivity)) {
+    const keys = exceptKeys({ id: r.target.sessionId, projectKey: r.projectKey, place: r.place, buddyId: r.target.fallbackCompanionId });
+    const key = keys[keys.length - 1];
+    known.add(key);
+    const group = groupOf(r);
+    const map = groups[group.kind];
+    if (!map) {
+      if (!chats.has(key)) chats.set(key, { key, name: partsText(r.title), at: r.at || 0 });
+    } else if (map.has(key)) map.get(key).n++;
+    else map.set(key, { key, name: group.name, n: 1, group });
+  }
+  return { projects: [...groups.project.values()], buddies: [...groups.buddy.values()], chats: [...chats.values()], known };
+}
+
+/**
+ * What is left out, as a page: projects, standalone conversations (all of them, then `shown` single
+ * ones), buddies, each with a switch that is on while it is summarised. `list`: { state: 'loading' | 'ok' |
+ * 'failed', rows, more (the whole list is still being read) }; `except`: the keys left out.
+ */
+function exceptPageHtml(list, except, { t, lang = 'zh', now = Date.now(), shown = EXCEPT_SHOWN }) {
+  const off = new Set(except);
+  const row = ({ key, name, group = null, about = '', disabled = false }) => `<button type="button" role="switch" class="except-row${group ? '' : ' is-chat'}" data-except="${esc(key)}" aria-checked="${!disabled && !off.has(key)}"${disabled ? ' disabled' : ''}>` +
+    `${group ? groupIcon(group) : ''}<span class="except-name" title="${esc(name)}">${esc(name)}</span><span class="except-n">${esc(about)}</span><span class="sum-switch" aria-hidden="true"></span></button>`;
+  const section = (title, body) => (body ? `<h4>${esc(title)}</h4>${body}` : '');
+  const line = (text, tone, button = '') => `<p class="search-line is-${tone}"><span>${esc(text)}</span>${button}</p>`;
+  let body = '';
+  if (list.state === 'loading' && !list.rows.length) body = line(t('search_loading'), 'busy');
+  else if (list.state === 'failed') body = line(t('except_failed'), 'error', ` <button type="button" class="notice-btn" data-list="retry">${esc(t('search_retry'))}</button>`);
+  else {
+    const { projects, buddies, chats, known } = exceptGroups(list.rows);
+    const n = (x) => t(x.n === 1 ? 'search_n_sessions_one' : 'search_n_sessions', { n: x.n });
+    const rest = except.filter((k) => !known.has(k));
+    body += section(t('except_projects'), projects.map((p) => row({ ...p, about: n(p) })).join(''));
+    if (chats.length || off.has('s')) {
+      const all = { kind: 'standalone', key: groupOf({ place: { device: '', buddy: '' }, target: {} }).key };
+      body += section(t('team_standalone'), row({ key: 's', name: t('except_all'), group: all, about: n({ n: chats.length }) }) +
+        chats.slice(0, shown).map((c) => row({ key: c.key, name: c.name || t('untitled'), about: c.at ? dayText(c.at, now, t, lang) : '', disabled: off.has('s') })).join('') +
+        (chats.length > shown ? `<button type="button" class="sum-link" data-list="more">${esc(t('except_more'))}</button>` : ''));
+    }
+    body += section(t('search_g_buddies'), buddies.map((b) => row({ ...b, about: n(b) })).join(''));
+    if (!body) body = line(t('except_empty'), 'quiet');
+    // Left out, and nothing of them of late: no name for them here, but a way to have them again.
+    if (rest.length && !list.more) body += `<button type="button" role="switch" class="except-row is-rest" data-list="rest" aria-checked="false"><span class="except-name">${esc(t('except_others', { n: rest.length }))}</span><span class="except-n">${esc(t('except_othersAbout'))}</span><span class="sum-switch" aria-hidden="true"></span></button>`;
+    if (list.more) body += line(t('search_titles'), 'quiet');
+  }
+  return pageHead('except', t) + `<p class="sum-about">${esc(t('except_about'))}</p><div class="sum-scroll${list.state === 'loading' && !list.rows.length ? ' is-loading' : ''}" id="exceptList">${body}</div>`;
+}
+
+/** The model's page: the one in use, and where in Cindy another is picked; `open`: there is a way to that page. */
+function modelPageHtml({ model = '', open = false }, { t }) {
+  const { by, name } = model ? modelParts(model) : { by: '', name: t('model_follow') };
+  return pageHead('model', t) + `<div class="sum-scroll"><p class="model-now"><span>${esc(t('model_now'))}</span><b title="${esc(model || name)}">${esc(name)}</b>${by ? `<small>${esc(by)}</small>` : ''}</p>` +
+    `<p class="sum-about">${esc(t('model_about'))}</p><ol class="model-steps"><li>${esc(t('model_step1'))}</li><li>${esc(t('model_step2'))}</li></ol><p class="sum-about">${esc(t('model_after'))}</p></div>` +
+    (open ? `<div class="sum-buttons"><span class="sum-said" id="modelSaid" role="status"></span><button type="button" class="primary is-small" data-model="open">${esc(t('model_open'))}</button></div>` : '');
+}
+
+/**
+ * The summaries there are (`n`): nothing else deletes them, so here is where they can be, all together.
+ * `sure`: asked to, so first what it means; `off`: no more are being written.
+ */
+function keptPageHtml({ n, sure = false, off = false }, { t }) {
+  const button = (key, act, look) => `<button type="button" class="secondary is-small${look}" data-kept="${act}">${esc(t(key))}</button>`;
+  return pageHead('kept', t) + `<div class="sum-scroll"><p class="sum-about">${esc(sure ? t('kept_sure') : countOf('kept_about', n, t))}</p></div><div class="sum-buttons">` +
+    (sure ? button('rules_cancel', 'no', '') + button(off ? 'kept_yes' : 'kept_yesStop', 'yes', ' look-danger') : button('kept_delete', 'ask', '')) + '</div>';
+}
+
+/** Whether Cindy followed the link to its plugin page (bridge.openLink, the title-bar view). Never rejects. */
+async function openPlugins(link, bridge) {
+  try {
+    return PLUGINS_RE.test(link) && followed(await bridge.openLink(link));
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Nothing typed yet: what can be searched, and the keys. */
+function searchBlankHtml(blank) {
+  return blank ? `<p class="search-hint">${esc(blank.text)}</p><p class="search-keys">${blank.keys.map(([key, what]) => `<span><kbd>${esc(key)}</kbd>${esc(what)}</span>`).join('')}</p>` : '';
+}
+
+return { NAMES_AFTER_MS, MESSAGES_AFTER_MS, TITLES_AGAIN_MS, TITLES_TRIES, MORE_ROW, EXCEPT_SHOWN, cleanAnswer, messagesWorth, moveTo, SearchBox, opensSearch, searchKey, searchKeyName, openRow, openErrorText, SUMMARIES_CHOICES, summariesPick, summariesNow, summariesDays, summariesText, summariesDaysText, searchView, searchSaid, partsHtml, searchListHtml, searchLinesHtml, searchFootHtml, summariesHtml, settingRowsHtml, rulesState, rulesPageHtml, exceptGroups, exceptPageHtml, modelPageHtml, keptPageHtml, openPlugins, searchBlankHtml };
+})();
+
 // ---- tips.js ----
-const { TIP_FOR, MORE_ITEMS, chipTip, menuItem, demoTimeItems, statTip, placeTip } = (function () {
-// Tips for the switches in the top bar, drawn by the page itself: Cindy does not always show native
-// `title` tooltips, and a name alone does not say what a switch does. Each tip says what the switch
-// is, what it does, how it is set now and what a click will do. The switches used less often sit in
-// the "More" menu, where the same words say what each item does. Pure functions (the words, the
-// menu items and where a tip goes) so they can be tested.
+const { TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, keepItems, statTip, placeTip } = (function () {
+// Tips for the top bar, drawn by the page itself: Cindy does not always show native `title` tooltips,
+// and a name alone does not say what a button does. Each tip says what it is, what it does, how it is
+// set now (the search: its keys) and what a click will do. Only the search has a button of its own
+// beside "More"; every other switch sits in the "More" menu, where the same words say what each item does. Pure functions (the words, the menu
+// items and where a tip goes) so they can be tested.
 
 
 
-/** The buttons left in the top bar that have a tip, with the id of their tip element (aria-describedby). */
+
+/** The top bar's buttons that have a tip, with the id of their tip element (aria-describedby). */
 const TIP_FOR = {
-  libraryToggle: 'libraryTip',
-  quietToggle: 'quietTip',
-  soundToggle: 'soundTip',
+  searchToggle: 'searchTip',
 };
 
 /**
- * The switches in the "More" menu, in its order: the group photo after arranging, and the year in
- * review (its last page is the group photo) after it, both actions; demo time after demo data.
+ * The "More" menu in its groups, a thin line between two: the three that used to have a button of their
+ * own; what is done to the office or made of it (arrange, the group photo, the year in review, whose
+ * last page is the group photo); how it looks and how much it keeps (its style, how long the
+ * conversation area keeps its people); the decorations, in their days;
+ * demo data with its time, and the language.
  */
-const MORE_ITEMS = ['arrangeToggle', 'photoShot', 'yearReport', 'styleToggle', 'xmasToggle', 'newYearToggle', 'springToggle', 'demoToggle', 'demoTime', 'langToggle'];
+const MORE_GROUPS = [
+  ['libraryToggle', 'quietToggle', 'soundToggle'],
+  ['arrangeToggle', 'photoShot', 'yearReport'],
+  ['styleToggle', 'keepStandalone'],
+  ['xmasToggle', 'newYearToggle', 'springToggle'],
+  ['demoToggle', 'demoTime', 'langToggle'],
+];
+/** Every item of the "More" menu, in its order. */
+const MORE_ITEMS = MORE_GROUPS.flat();
+
+/** The conversation area's keep in the state (`s.keep`), the default when not set or unknown. */
+function keepOf(s) {
+  return standaloneKeepId(s && s.keep) || STANDALONE_KEEP_DEFAULT;
+}
+
+/** A number in words that know one from many. */
+const many = (t, key, n) => t(n === 1 ? key + '_one' : key, { n });
 
 /** The year the "More" menu's report is of (`s.year`), else the one it offers today (history.js reportYear). */
 function yearOf(s) {
@@ -19323,19 +22889,15 @@ function yearOf(s) {
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown switch.
  * `s` is the current state: { hideQuiet, hidden, xmas, spring, newYear, demo, demoTime, open, arranging,
- * arranged, looks, muted, year (of the year in review) }.
+ * arranged, looks, muted, year (of the year in review), searchKey (the
+ * second way to open the search, as this computer writes it) }.
  */
 function chipTip(id, s, t) {
   switch (id) {
-    case 'libraryToggle': {
-      const n = Math.max(0, Number(s.looks) || 0);
-      return {
-        title: t('library'),
-        body: t('tip_library'),
-        now: t(n === 1 ? 'tip_now_looks_one' : 'tip_now_looks', { n }),
-        click: t('tip_click_library'),
-      };
-    }
+    case 'searchToggle':
+      return { title: t('search'), body: t('tip_search'), now: t('tip_now_search', { key: s.searchKey || '⌘K' }), click: t('tip_click_search') };
+    case 'libraryToggle':
+      return { title: t('custom_lib_title'), body: t('tip_library'), now: many(t, 'tip_now_looks', Math.max(0, Number(s.looks) || 0)), click: t('tip_click_library') };
     case 'quietToggle':
       return {
         title: t('hideQuiet'),
@@ -19385,6 +22947,13 @@ function chipTip(id, s, t) {
         now: s.demo ? t('tip_now_demo') : t('tip_now_live'),
         click: s.demo ? t('tip_click_live') : t('tip_click_demo'),
       };
+    case 'keepStandalone': // how long the conversation area keeps finished or idle conversations (model.js STANDALONE_KEEP)
+      return {
+        title: t('keep_title'),
+        body: t('tip_keep'),
+        now: t('tip_now_keep', { name: t('keepShort_' + keepOf(s)) }),
+        click: t('tip_click_keep'),
+      };
     case 'demoTime': // demo data only: the moment the office clock is set to (democlock.js)
       return {
         title: t('demoTime'),
@@ -19417,10 +22986,11 @@ function chipTip(id, s, t) {
 
 /**
  * One item of the "More" menu: { id, label, role ('menuitemcheckbox' for an on/off switch, else
- * 'menuitem'), checked (for a switch), state (the short word shown at its end: on or off, or the
- * interface language), title (the switch's tip in one text: what it does, how it is set, what a
- * click does) }. Arrange is an action whose label says what a click does (start, or finish). Null
- * for an unknown id. `s` as for chipTip.
+ * 'menuitem'), checked (for a switch), state (the short word shown at its end: on or off, how many
+ * looks there are or projects are hidden, the interface language), title (the switch's tip in one text:
+ * what it does, how it is set, what a click does), help (it has a "?" instead of a title) }. Arrange is
+ * an action whose label says what a click does (start, or finish). Null for an unknown id. `s` as for
+ * chipTip.
  */
 function menuItem(id, s, t) {
   const tip = chipTip(id, s, t);
@@ -19428,6 +22998,13 @@ function menuItem(id, s, t) {
   const title = [tip.body, tip.now, tip.click].filter(Boolean).join('\n');
   const onOff = (on) => ({ role: 'menuitemcheckbox', checked: Boolean(on), state: t(on ? 'menu_on' : 'menu_off') });
   switch (id) {
+    case 'libraryToggle':
+      return { id, label: t('custom_lib_title'), role: 'menuitem', checked: null, state: many(t, 'menu_looks', Math.max(0, Number(s.looks) || 0)), title };
+    case 'quietToggle':
+      // On, it says how many projects it hides (none now: just that it is on).
+      return { id, label: t('hideQuiet'), ...onOff(s.hideQuiet), ...(s.hideQuiet && s.hidden ? { state: many(t, 'menu_hidden', s.hidden) } : {}), title };
+    case 'soundToggle':
+      return { id, label: t('sound'), ...onOff(!s.muted), title };
     case 'arrangeToggle':
       return { id, label: s.arranging ? t('menu_arrangeDone') : t('arrange'), role: 'menuitem', checked: null, state: '', title };
     case 'photoShot':
@@ -19446,6 +23023,9 @@ function menuItem(id, s, t) {
       return { id, label: t('demo'), ...onOff(s.demo), title };
     case 'demoTime':
       return { id, label: t('demoTime'), role: 'menuitem', checked: null, state: t('demoTimeShort_' + (s.demoTime || 'now')), title };
+    case 'keepStandalone':
+      // Its tip is the "?" at its end (hover, focus or a tap: app.js), not the item's title.
+      return { id, label: t('keep'), role: 'menuitem', checked: null, state: t('keepShort_' + keepOf(s)), title: '', help: true };
     default:
       return { id, label: t('lang'), role: 'menuitem', checked: null, state: t('langName'), title };
   }
@@ -19462,6 +23042,22 @@ function demoTimeItems(ids, current, t) {
     role: 'menuitemradio',
     checked: (current || 'now') === k,
     state: (current || 'now') === k ? t('menu_current') : '',
+    title: '',
+  }));
+}
+
+/**
+ * The second list under More, for how long the conversation area keeps its people: one item per
+ * choice (model.js STANDALONE_KEEP_IDS), the one set checked. Their ids are `keep:<choice>`.
+ */
+function keepItems(current, t) {
+  const now = standaloneKeepId(current) || STANDALONE_KEEP_DEFAULT;
+  return STANDALONE_KEEP_IDS.map((k) => ({
+    id: 'keep:' + k,
+    label: t('keep_' + k),
+    role: 'menuitemradio',
+    checked: now === k,
+    state: now === k ? t('menu_current') : '',
     title: '',
   }));
 }
@@ -19504,7 +23100,7 @@ function placeTip({ anchor, tip, view, gap = 8, margin = 8, prefer = 'below' }) 
   return { x, y: Math.round(side === 'below' ? below : above), side, arrow };
 }
 
-return { TIP_FOR, MORE_ITEMS, chipTip, menuItem, demoTimeItems, statTip, placeTip };
+return { TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, keepItems, statTip, placeTip };
 })();
 
 // ---- kvstore.js ----
@@ -20577,7 +24173,7 @@ return { MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, sniffPicture, pictureSize, pictureP
 })();
 
 // ---- apphost.js ----
-const { VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, ANSWER_TIMEOUT_MS, PHOTO_MAX_BYTES, viewToolData, callViewTool, photoViaTool, savePhotoFile, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, AppBridge } = (function () {
+const { VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, ANSWER_TIMEOUT_MS, SEARCH_TIMEOUT_MS, PHOTO_MAX_BYTES, viewToolData, callViewTool, photoViaTool, savePhotoFile, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, AppBridge } = (function () {
 // The office as an MCP Apps view (app-view.html): the page Cindy opens in its right sidebar from the
 // Office Buddies button in the window title bar, on every page, a new conversation included. Cindy
 // serves that page as one document on an origin of its own, so it cannot reach what the plugin's own
@@ -20599,6 +24195,11 @@ const KV_BODY_MAX = 60000;
 /** How long the page waits for an answer to a buddy's request (Cindy's confirmation box may be open). */
 const ANSWER_TIMEOUT_MS = 10 * 60000;
 /**
+ * How long the page waits for what a search finds in the messages: Cindy looks through the whole history,
+ * here and on every other computer that is on (the logic page answers within 20 s: logic.js SEARCH_MS).
+ */
+const SEARCH_TIMEOUT_MS = 25000;
+/**
  * The biggest group photo (PNG bytes) the tool takes, as viewtool.js says: Cindy takes at most 4 MiB
  * in one message from this view, base64 included. A bigger photo is taken again at a smaller scale.
  */
@@ -20611,6 +24212,10 @@ const CALL_TIMEOUT_MS = { hello: 15000, bye: 5000, open: 15000, retry: 30000, 'k
 CALL_TIMEOUT_MS.answer = ANSWER_TIMEOUT_MS;
 CALL_TIMEOUT_MS.sound = 5000; // a sound late is a sound wrong: give up soon
 CALL_TIMEOUT_MS['report-check'] = 30000; // a few small reads of the session list, in the office's line
+/** What a search or a link can fail with, as the logic page says it; whatever else goes wrong is FAILED. */
+const SEARCH_ERRORS = ['PERMISSION_DENIED', 'UNSUPPORTED', 'HOST_NOT_READY', 'TIMEOUT', 'INVALID_ARGS'];
+/** The links the office opens (AppBridge.openLink): to a conversation in Cindy, and to Cindy's page of plugins (the model that writes the summaries is picked there). */
+const LINK_RE = /^cindy:\/\/(?:session\/[^/?#\s]+(?:\?[^#\s]+)?|settings-link\/ghosts\?device=[A-Za-z0-9_-]{1,128})$/;
 
 const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 
@@ -20728,12 +24333,27 @@ function kvResponse(status, value) {
   return { ok: s >= 200 && s < 300, status: s, json: async () => value, text: async () => JSON.stringify(value) };
 }
 
+// What ties toolKvFetch to toolLocks: app.js makes each on its own from the same App, so they meet
+// here, by App. token: the lock's while a request's fn runs (null otherwise), lent to the writes;
+// tail: the last request, settled either way, which the next one waits for.
+const kvLeases = new WeakMap();
+
+/** This App's lease (no App: a throwaway one, as every call then fails as not connected). */
+function kvLease(app) {
+  if (!app || (typeof app !== 'object' && typeof app !== 'function')) return { token: null, tail: Promise.resolve() };
+  let lease = kvLeases.get(app);
+  if (!lease) kvLeases.set(app, (lease = { token: null, tail: Promise.resolve() }));
+  return lease;
+}
+
 /**
  * fetch('/kv') for this page, so kvstore.js and customstore.js read and write /kv here as in the
  * plugin's pages: GET reads the stored object (json(): the object, or null when there is none), PUT
  * writes the whole object (init.body, JSON text, passed on as it is). It resolves like fetch
  * ({ ok, status, json(), text() }, ok for a 2xx status) and rejects, as fetch does when the network
- * fails, when the call fails; a body longer than the tool takes is refused here (413) unsent.
+ * fails, when the call fails; a body longer than the tool takes is refused here (413) unsent. A PUT
+ * carries the token of the lock this page holds (toolLocks): the logic page writes nothing without
+ * one that still holds the lock (the call rejects, code LOCK_LOST), so a write outside it never lands.
  */
 function toolKvFetch(app) {
   return async (url, init = {}) => {
@@ -20746,7 +24366,8 @@ function toolKvFetch(app) {
     if (method === 'PUT') {
       if (typeof init.body !== 'string') throw callError('INVALID_ARGS: the body is JSON text');
       if (init.body.length > KV_BODY_MAX) return kvResponse(413, null);
-      const data = await callViewTool(app, { op: 'kv-put', body: init.body });
+      const { token } = kvLease(app);
+      const data = await callViewTool(app, token ? { op: 'kv-put', body: init.body, token } : { op: 'kv-put', body: init.body });
       return kvResponse(data.status, null);
     }
     throw callError('INVALID_ARGS: ' + method);
@@ -20758,20 +24379,44 @@ function toolKvFetch(app) {
  * takes the lock the plugin's pages share and holds it for this page while fn runs, and lets it go
  * after, whether fn succeeded or not (or by itself 15 s after granting it, should this page go away
  * first). When the lock cannot be had (LOCK_TIMEOUT after 10 s, or the call fails) fn does not run
- * and the promise rejects: nothing is ever written outside the lock.
+ * and the promise rejects: nothing is ever written outside the lock. While fn runs, toolKvFetch's
+ * writes carry the lock's token, and the logic page takes them only while it still holds the lock
+ * for that token. Requests run one at a time, in order, as Web Locks grant them: the token lent is
+ * always the lock of the fn running, never one taken since by another request of this page.
  */
 function toolLocks(app) {
-  return {
-    async request(name, fn) {
-      const { token } = await callViewTool(app, { op: 'lock', name });
-      if (typeof token !== 'string' || !token) throw callError('TOOL_FAILED: no lock token');
+  const lease = kvLease(app);
+  /** fn once, under a lock taken for it. */
+  const once = async (name, fn) => {
+    const { token } = await callViewTool(app, { op: 'lock', name });
+    if (typeof token !== 'string' || !token) throw callError('TOOL_FAILED: no lock token');
+    lease.token = token;
+    try {
+      return await fn();
+    } finally {
+      lease.token = null;
       try {
-        return await fn();
-      } finally {
-        try {
-          await callViewTool(app, { op: 'unlock', token });
-        } catch (_) { /* the logic page lets it go by itself */ }
-      }
+        await callViewTool(app, { op: 'unlock', token });
+      } catch (_) { /* the logic page lets it go by itself */ }
+    }
+  };
+  const run = async (name, fn) => {
+    try {
+      return await once(name, fn);
+    } catch (e) {
+      if (!e || e.code !== 'LOCK_LOST') throw e;
+      // The write was refused, nothing written: this page was paused past the 15 s the logic page
+      // holds the lock for it (throttled timers, the machine asleep), and another page may have
+      // saved since. fn once more, the whole read, merge and write, under a fresh lock: the change
+      // is merged into what is stored now. Refused again, it fails as any write that fails.
+      return once(name, fn);
+    }
+  };
+  return {
+    request(name, fn) {
+      const done = lease.tail.then(() => run(name, fn));
+      lease.tail = done.then(() => {}, () => {});
+      return done;
     },
   };
 }
@@ -20895,23 +24540,44 @@ class AppBridge {
    * Resolves to the logic page's answer ({ ok: true } or { ok: false, error }); a failed call is
    * { ok: false, error: its code }. After a retry the refreshed snapshot is fetched at once.
    * 'answer' (payload.target: a buddy's request and the owner's answer) likewise, the snapshot
-   * without the answered request fetched right after.
+   * without the answered request fetched right after. 'search' (payload: q, scope 'names' or 'messages',
+   * and cursor for the next page of messages) brings what it found, 'link' (payload.target) the link of a
+   * message it found (openLink). Without timeoutMs a search in the messages waits SEARCH_TIMEOUT_MS.
    */
-  async request(type, payload = {}, timeoutMs = 15000) {
+  async request(type, payload = {}, timeoutMs = type === 'search' && payload && payload.scope === 'messages' ? SEARCH_TIMEOUT_MS : 15000) {
     let args;
     if (type === 'open') args = { op: 'open', viewId: this.viewId, target: payload && payload.target };
     else if (type === 'retry') args = { op: 'retry', viewId: this.viewId };
     else if (type === 'answer') args = { op: 'answer', viewId: this.viewId, target: payload && payload.target };
     else if (type === 'sound') args = { op: 'sound', viewId: this.viewId, name: payload && payload.name };
     else if (type === 'report-check') args = { op: 'report-check', viewId: this.viewId, year: payload && payload.year };
+    else if (type === 'search') args = { op: 'search', viewId: this.viewId, q: payload && payload.q, scope: payload && payload.scope, ...(payload?.days !== undefined ? { days: payload.days } : {}), ...(payload?.timeline ? { timeline: true } : {}), ...(payload?.stageSession ? { stageSession: payload.stageSession } : {}), ...(payload?.chats ? { chats: payload.chats } : {}), ...(payload?.chat ? { chat: payload.chat } : {}), ...(payload && payload.cursor ? { cursor: payload.cursor } : {}) };
+    else if (type === 'link') args = { op: 'link', viewId: this.viewId, target: payload && payload.target };
     else return { ok: false, error: 'UNSUPPORTED' };
     try {
       return await callViewTool(this.app, args, timeoutMs);
     } catch (e) {
-      return { ok: false, error: (e && e.code) || 'TOOL_FAILED' };
+      const code = (e && e.code) || 'TOOL_FAILED';
+      return { ok: false, error: (type === 'search' || type === 'link') && !SEARCH_ERRORS.includes(code) ? 'FAILED' : code };
     } finally {
       if (type === 'retry') this._hello();
       if (type === 'answer') this._hello();
+    }
+  }
+
+  /**
+   * Open a link to a conversation, at one of its messages, in Cindy's main window (app.openLink: only
+   * this view can, the plugin's own pages have nothing like it). Resolves to true when Cindy took it, false
+   * when it did not, cannot, or the link is not one to a conversation; never throws.
+   */
+  async openLink(url) {
+    if (typeof url !== 'string' || url.length > 8192 || !LINK_RE.test(url)) return false;
+    if (!this.app || typeof this.app.openLink !== 'function') return false;
+    try {
+      const r = await this.app.openLink({ url });
+      return !(r && r.isError);
+    } catch (_) {
+      return false;
     }
   }
 
@@ -20923,7 +24589,7 @@ class AppBridge {
   }
 }
 
-return { VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, ANSWER_TIMEOUT_MS, PHOTO_MAX_BYTES, viewToolData, callViewTool, photoViaTool, savePhotoFile, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, AppBridge };
+return { VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, ANSWER_TIMEOUT_MS, SEARCH_TIMEOUT_MS, PHOTO_MAX_BYTES, viewToolData, callViewTool, photoViaTool, savePhotoFile, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, AppBridge };
 })();
 
 // ---- app.js ----
@@ -20932,6 +24598,9 @@ const { CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, dete
 // the plugin's office_view tool in the title-bar view (apphost.js), or demo), status bar, hover card,
 // click → one-sentence bubble, side panel with "open in Cindy", theme and preferences, and the 8 fps
 // loop. Rendering itself lives in render.js.
+
+
+
 
 
 
@@ -20996,7 +24665,7 @@ const FILL_SETTLE_MS = 800;
 /** A floor plan's signature without the window height it was stretched to (layout.js). */
 const unstretched = (sig) => String(sig || '').replace(/\|h\d+$/, '');
 const PREF_KEYS = ['xmas', 'spring', 'newYear', 'demo', 'hideQuiet'];
-PREF_KEYS.push('muted'); // the top bar's speaker: sounds off (sounds.js); kept in /kv like the switches
+PREF_KEYS.push('muted'); // sounds off (sounds.js); kept in /kv like the switches
 // Whether the owner arranged the blocks by hand (the order itself is kept either way: arrange.js keepOrder).
 PREF_KEYS.push('arranged');
 // The group photo's 「显示名字」 switch: name plates on the photo, as last picked.
@@ -21008,6 +24677,25 @@ const PET_HOLD_AFTER_MS = 400;
 const PETS_SAVE_MS = 1500;
 // One-time notes, kept by id once shown; only these ids are stored.
 const NEWS_IDS = ['openPlan'];
+// Someone finished says their last line now and then (_rotateDoneBubble) for this long after their
+// last activity, or while a buddy's reply is unread. Conversations stay on the floor for 6 hours
+// now (sessions.js SESSION_KEEP_MS): without this, lines hours old would keep coming back.
+const DONE_TALK_MS = 60 * 60000;
+// The items under More with a "?", each with the id of its tip: shown on hover of the "?", keyboard focus of the item, or a tap of the "?".
+const HELP_TIPS = { keepStandalone: 'keepTip' };
+// How long a search may take (ms): the names are in the logic page's memory; the messages are looked for
+// on every computer, some of them slow to answer (as long as the title-bar view waits: apphost.js).
+const SEARCH_WAIT_MS = { names: 10000, messages: 25000 };
+// A choice of summaries picked here counts before the snapshot says so for this long (ms): the logic
+// page reads the switches again first.
+const SUMMARIES_FRESH_MS = 20000;
+// The conversations there are to leave out of the summaries: as far back as this (days), read in so many
+// pages of the names search at most.
+const EXCEPT_DAYS = 30;
+const EXCEPT_PAGES = 12;
+const ROWS_MOVE = Object.freeze({ duration: 240, easing: 'cubic-bezier(.22,.78,.22,1)' }); // the rows found, when some come or go
+// The summaries' list going from one of its pages to another: all of it in one movement this long.
+const SUM_MOVE = Object.freeze({ duration: 460, easing: 'cubic-bezier(.4,0,.15,1)', fill: 'both' });
 
 function validSeen(x) {
   return Array.isArray(x) ? NEWS_IDS.filter((id) => x.includes(id)) : [];
@@ -21040,6 +24728,13 @@ function prefsFromStore(stored, defaults) {
   prefs.style = officeStyle(s.style);
   prefs.styleChosen = s.style === 'open' || s.style === 'rooms';
   prefs.seen = validSeen(s.seen);
+  // How long the conversation area keeps its people: one of the choices, else not set (12 hours).
+  prefs.keepStandalone = standaloneKeepId(s.keepStandalone);
+  // What gets a summary: what was said in the last 3, 7 or 30 days, else nothing (searchui.js).
+  prefs.summaries = summariesPick(s.summaries);
+  // The owner's own rules for them, and what they leave out (sumsettings.js).
+  prefs.summaryRules = summaryRules(s.summaryRules);
+  prefs.summaryExcept = summaryExcept(s.summaryExcept);
   return prefs;
 }
 
@@ -21057,6 +24752,16 @@ function prefsToStore(prefs) {
   if (prefs.styleChosen) data.style = officeStyle(prefs.style);
   const seen = validSeen(prefs.seen);
   if (seen.length) data.seen = seen;
+  // Only once picked, like the office style: a later default reaches everyone who never chose.
+  const keep = standaloneKeepId(prefs.keepStandalone);
+  if (keep) data.keepStandalone = keep;
+  // Off is not kept: the field goes. What was written stays.
+  const sum = summariesPick(prefs.summaries);
+  if (sum) data.summaries = sum;
+  const { text, since } = summaryRules(prefs.summaryRules);
+  if (text || since) data.summaryRules = { text, ...(since ? { since } : {}) };
+  const except = summaryExcept(prefs.summaryExcept);
+  if (except.length) data.summaryExcept = except;
   return data;
 }
 
@@ -21070,11 +24775,19 @@ function atLunch(office, id) {
   return Boolean(a && a.lunch);
 }
 
-/** Icons of the top-bar buttons and of the switches in the More menu (stroked, 16 × 16). */
+/** Icons of the top bar's two buttons and of the items in the More menu, by item (stroked, 16 × 16). */
 const CHIP_ICONS = {
+  // A magnifier, as in the search box.
+  search: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.25 10.25l3.25 3.25"/></svg>',
   // A portrait in a frame: the looks people wear.
-  library: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.5"/><circle cx="8" cy="6.6" r="2"/><path d="M4.6 12.1c.6-1.6 1.9-2.5 3.4-2.5s2.8.9 3.4 2.5"/></svg>',
+  libraryToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.5"/><circle cx="8" cy="6.6" r="2"/><path d="M4.6 12.1c.6-1.6 1.9-2.5 3.4-2.5s2.8.9 3.4 2.5"/></svg>',
   more: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/></svg>',
+  // An eye, struck through while quiet projects are hidden (chipIcon).
+  quietToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg>',
+  quietHidden: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/><path d="M2.5 2.5l11 11"/></svg>',
+  // A speaker with waves, struck out with an x while sounds are muted (chipIcon; on More too).
+  soundToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 6.1h2.6l3.4-2.85v9.5l-3.4-2.85h-2.6z"/><path d="M10.6 5.9c.65.6 1 1.3 1 2.1s-.35 1.5-1 2.1M12.4 4.2c1.2 1.05 1.85 2.35 1.85 3.8s-.65 2.75-1.85 3.8"/></svg>',
+  soundMuted: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 6.1h2.6l3.4-2.85v9.5l-3.4-2.85h-2.6z"/><path d="M10.75 6.25l3.5 3.5M14.25 6.25l-3.5 3.5"/></svg>',
   // A camera: the group photo.
   photoShot: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 5.5c0-.69.56-1.25 1.25-1.25h1.75l1.1-1.5h3.3l1.1 1.5h1.75c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25h-9c-.69 0-1.25-.56-1.25-1.25z"/><circle cx="8" cy="8.5" r="2.25"/></svg>',
   // A folded newspaper: the year in review.
@@ -21089,8 +24802,23 @@ const CHIP_ICONS = {
   springToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v1.5M6 2.5h4M6 12.5h4M8 12.5V15M4.25 7.5c0-2.76 1.68-5 3.75-5s3.75 2.24 3.75 5-1.68 5-3.75 5-3.75-2.24-3.75-5zM8 2.5c-1.2 1.2-1.7 3-1.7 5s.5 3.8 1.7 5c1.2-1.2 1.7-3 1.7-5s-.5-3.8-1.7-5z"/></svg>',
   demoToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="3.25" width="11.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.75V14M6.75 5.75 9.75 7.5 6.75 9.25z"/></svg>',
   demoTime: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.5"/></svg>',
+  // An hourglass: how long the conversation area keeps its people.
+  keepStandalone: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.25 1.75h7.5M4.25 14.25h7.5M5 1.75v2.1c0 1.2.6 2.3 1.6 3L8 8l1.4-1.15c1-.7 1.6-1.8 1.6-3v-2.1M5 14.25v-2.1c0-1.2.6-2.3 1.6-3L8 8l1.4 1.15c1 .7 1.6 1.8 1.6 3v2.1"/></svg>',
   langToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>',
 };
+
+/** The item of the menu an element is in, when it is one with a "?" (HELP_TIPS); else null. */
+function helpItem(el) {
+  const item = el && el.closest ? el.closest('[data-item]') : null;
+  return item && Object.prototype.hasOwnProperty.call(HELP_TIPS, item.dataset.item) ? item.dataset.item : null;
+}
+
+/** An item's icon under More; the eye and the speaker show how they are set, as their buttons did. */
+function chipIcon(item) {
+  if (item.id === 'quietToggle' && item.checked) return CHIP_ICONS.quietHidden;
+  if (item.id === 'soundToggle' && !item.checked) return CHIP_ICONS.soundMuted;
+  return CHIP_ICONS[item.id] || '';
+}
 
 /** Resolves once the page has had a chance to paint (so a "working…" line shows before a long step). */
 function afterPaint() {
@@ -21116,6 +24844,29 @@ function setHtml(el, html) {
   el.__html = html;
   el.innerHTML = html;
   return true;
+}
+
+/** The same for buttons made again as things go on: the focus stays on the one it was on (the same in one of the data-`keys`). */
+function setButtons(el, html, ...keys) {
+  const was = el.contains(document.activeElement) ? document.activeElement.dataset : {};
+  const key = keys.find((k) => was[k] !== undefined);
+  const on = was[key];
+  if (!setHtml(el, html)) return false;
+  if (key) [...el.querySelectorAll('button')].find((b) => b.dataset[key] === on && !b.disabled)?.focus({ preventScroll: true });
+  return true;
+}
+
+/** The same for a list of switches: when nothing else changed they are turned where they are, so that they are seen to move. */
+function setSwitches(el, html, key) {
+  const state = / aria-checked="(true|false)"( disabled)?/g;
+  if (typeof el.__html !== 'string' || el.__html.replace(state, '') !== html.replace(state, '')) return setButtons(el, html, key);
+  const states = [...html.matchAll(state)];
+  for (const [i, b] of [...el.querySelectorAll('[role="switch"]')].entries()) {
+    if (b.getAttribute('aria-checked') !== states[i][1]) b.setAttribute('aria-checked', states[i][1]);
+    b.disabled = Boolean(states[i][2]);
+  }
+  el.__html = html;
+  return false;
 }
 
 /**
@@ -21281,12 +25032,13 @@ class App {
     // Five switches, the owner's order of blocks (arrange.js), the interface language the owner
     // picked (null: follow Cindy) and the office style (the open plan until the owner picks one);
     // nothing else is saved (prefsToStore).
-    this.prefs = { xmas: true, spring: true, newYear: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
+    this.prefs = { xmas: true, spring: true, newYear: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [], keepStandalone: null, summaries: null, summaryRules: summaryRules(null), summaryExcept: [] };
     this.prefs.muted = false; // sounds on until the owner mutes them
     this.prefs.arranged = false; // the blocks arranged by hand (the order is kept either way)
     this.prefs.photoNames = false; // the group photo without name plates until the owner asks for them
     // Demo data's own order of blocks: kept in this page only, so made-up projects never go into storage.
     this.demoOrder = { order: [], arranged: false };
+    this.demoExcept = []; // the same for what the demo's summaries leave out
     // Arrange mode: picked block, the drag in progress and where it would land.
     this.arrange = { on: false, sel: null, drag: null, drop: null };
     this.tipId = null; // the top-bar switch whose tip is showing
@@ -21344,6 +25096,14 @@ class App {
     this.awayRows = [];
     this.awayNext = {};
     this.demoAnswered = new Map(); // demo requests answered in this page (demo.js applyDemoAnswers)
+    // The search (searchui.js): what was last typed and found, in this page's memory only, made when the
+    // panel is first opened and kept for the next time it is.
+    this.search = null;
+    this.searchOpen = false;
+    this.searchSaid = ''; // what screen readers were last told of it since it was opened
+    this.searchShown = ''; // the search whose results the list shows (another's start from the top)
+    this.summariesAt = 0; // when a choice of summaries was last picked here (real clock)
+    this.help = { hover: null, tap: null, focus: null }; // whose "?" tip is up in the menu, and why (_helpBy)
   }
 
   async start() {
@@ -21442,6 +25202,7 @@ class App {
     if (this.prefs.demo && !this.fixedSnapshot) this._ingest(this._demoNow(now));
     else if (this.snapshot) this._ingest(this.snapshot);
     this._renderChrome();
+    this._renderSearch();
     this._paint();
     this._say(this.t('langChanged', { name: this.t('langName') }));
   }
@@ -21537,6 +25298,7 @@ class App {
         this._renderLookResult();
       }
       if (this.galleryOpen) this._renderGallery();
+      if (this.searchOpen) this._searchPortraits(); // the buddies' outlines are the theme's
     }
     // Wallpaper or desktop background: Cindy makes the page transparent; let it show through.
     if (this.mode === 'plugin') {
@@ -21595,12 +25357,14 @@ class App {
   }
 
   _bindUi() {
+    if (this.mode === 'app') this._bindHeldEscape(); // before anything else listens for it
     this._bindAway();
     this._bindLook();
     this._bindGallery();
     this._bindPhoto();
     this._bindReport();
     this._bindMenu();
+    this._bindSearch();
     const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
     if (mq && mq.addEventListener) mq.addEventListener('change', () => this._applyTheme());
     // Cindy re-injects its theme CSS without touching the DOM, so a mutation observer would never
@@ -21616,6 +25380,7 @@ class App {
       if (this.tipId) this._placeTip();
       if (this.newsOpen) this._placeStyleNews();
       if (this.menuOpen) this._placeMenu();
+      if (this.searchOpen) this._placeSearch();
     });
     if (window.ResizeObserver) new ResizeObserver(() => this._resize()).observe($('stage'));
     document.addEventListener('visibilitychange', () => {
@@ -21649,6 +25414,12 @@ class App {
     $('spAsks').addEventListener('click', (ev) => this._onAskClick(ev));
     // The whiteboard's panel lists people: a click goes to them (their card, the office scrolled to them).
     $('spFields').addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-stages]')) {
+        const e = this.model?.entities.get(this.selectedId);
+        const id = e?.open?.taskId || e?.open?.sessionId;
+        if (id) this._openSearch({ id, title: e.title || this.t('untitled') });
+        return;
+      }
       const b = ev.target.closest('[data-pick]');
       if (b && this.model && this.model.entities.get(b.dataset.pick)) this._select(b.dataset.pick, true);
     });
@@ -21657,16 +25428,7 @@ class App {
     document.addEventListener('pointerdown', (ev) => {
       if (this.newsOpen && !$('styleNews').contains(ev.target)) this._closeStyleNews();
     }, true);
-    const setHideQuiet = (on) => {
-      this.prefs.hideQuiet = on;
-      this._savePrefs('hideQuiet');
-      if (this.snapshot) this._ingest(this.snapshot);
-      this._renderChrome();
-    };
-    $('quietToggle').addEventListener('click', () => setHideQuiet(!this.prefs.hideQuiet));
-    $('quietShow').addEventListener('click', () => setHideQuiet(false));
-    $('libraryToggle').addEventListener('click', () => this._openGallery());
-    $('soundToggle').addEventListener('click', () => this._toggleSound());
+    $('quietShow').addEventListener('click', () => this._setHideQuiet(false));
     // Browsers may keep sounds quiet until the page is clicked: every click or key wakes the player.
     const unlock = () => this.sounds.unlock();
     document.addEventListener('pointerdown', unlock, true);
@@ -21681,19 +25443,51 @@ class App {
     });
   }
 
+  /** Projects with nothing new for a while hidden, or shown again (under More, and 「显示出来」 under the top bar). */
+  _setHideQuiet(on) {
+    this.prefs.hideQuiet = on;
+    this._savePrefs('hideQuiet');
+    if (this.snapshot) this._ingest(this.snapshot);
+    this._renderChrome();
+  }
+
   /** Demo data on or off (not in the standalone preview, where it is all there is). */
   _toggleDemo() {
     if (this.mode === 'standalone') return;
     this.prefs.demo = !this.prefs.demo;
     this._savePrefs('demo');
     if (!this.prefs.demo) this._clockBack(); // real data only on the real clock
-    else this.demoOrder = { order: [], arranged: false };
+    else {
+      this.demoOrder = { order: [], arranged: false };
+      this.demoExcept = [];
+    }
+    this._dataSwitched(); // after the clock is back: the away card counts from the real now
     // Another set of people, not people arriving: start a fresh office so everyone is already
     // at their desk or in the lounge (as on first open), instead of all walking in at the door.
     this._freshOffice();
     if (this.prefs.demo) this._useDemo();
     else this._useLive();
     this._renderChrome();
+  }
+
+  /**
+   * Real data swapped for demo data, or back. Demo data is there to show the office to others (a real
+   * task's name could stay on the "while you were away" card over the demo, or come up on one queued a
+   * moment before the switch), so nothing from the other data may
+   * stay on screen or come up later, either way round: the away card, one about to come up and what was
+   * noted for the next (_awayAfresh); the words last said to screen readers (the card's rows, a block's
+   * name: the person announcer only takes back its own); a group photo or year in review of it (the
+   * menu cannot be reached while one is open, the office behind it being inert, but this does not
+   * count on that); what was last searched and found in it (_dropSearch). The people, their bubbles,
+   * the side panel, the hover card and the cut-name tip go with _freshOffice.
+   */
+  _dataSwitched() {
+    this._awayAfresh();
+    const live = $('srLive');
+    if (live) live.textContent = '';
+    this._closePhoto();
+    this._closeReport();
+    this._dropSearch();
   }
 
   /**
@@ -21709,7 +25503,7 @@ class App {
     setDemoClock(target);
     this._clockJumped();
     this._freshOffice();
-    this._useDemo();
+    this._useDemo(demoAge(id));
     this._renderChrome();
     this.renderer.invalidate();
     this._paint();
@@ -21729,12 +25523,7 @@ class App {
    * nor as a sound played hours ahead (sounds.js SoundGate), and a card from before the jump goes.
    */
   _clockJumped() {
-    const now = Date.now();
-    this.presence = new Presence(now);
-    this.lastInputAt = now;
-    this.awayEvents = [];
-    this.seenStatuses = new Map();
-    this._hideAway(false);
+    this._awayAfresh();
     this.soundGate = new SoundGate();
   }
 
@@ -21774,6 +25563,58 @@ class App {
     this._paint();
   }
 
+  /**
+   * How long the conversation area keeps finished or idle conversations (model.js STANDALONE_KEEP),
+   * picked beside the search field: the office follows at once, the choice is saved with the switches, and then the
+   * logic page reads it again (the full page tells it on the channel; the title-bar view's write goes
+   * through it, which does the same), for how far back it looks and what goes into the snapshot.
+   */
+  async _setKeep(id) {
+    const v = standaloneKeepId(id);
+    if (!v) return;
+    this.prefs.keepStandalone = v;
+    if (this.snapshot) this._ingest(this.snapshot);
+    this._renderChrome();
+    await this._savePrefs('keepStandalone');
+    if (this.mode === 'plugin' && this.bridge) this.bridge.request('prefs', {}, 5000);
+  }
+
+  /**
+   * What gets a summary (searchui.js SUMMARIES_CHOICES), picked beside the search field: saved like the
+   * keep above (with `also` what else changed), and the logic page reads it again and writes what is missing,
+   * or with 'off' stops and shows none. The demo's made-up summaries follow the same choice.
+   */
+  async _setSummaries(id, ...also) {
+    if (!SUMMARIES_CHOICES.includes(id)) return;
+    this.prefs.summaries = summariesPick(id);
+    this.summariesAt = realNow();
+    if (this.searchOpen) {
+      this.search.names.summaries = [];
+      this._renderSearch();
+    }
+    if (this.prefs.demo && !this.fixedSnapshot) this._ingest(this._demoNow(Date.now()));
+    this._renderChrome();
+    await this._saveSum('summaries', ...also);
+  }
+
+  /**
+   * Save some of the summaries' settings and have the logic page read them again (the full page tells it;
+   * what the title-bar view saves goes through it anyway). What the search shows of them follows.
+   */
+  async _saveSum(...keys) {
+    await this._savePrefs(...keys);
+    if (this.mode === 'plugin' && this.bridge) await this.bridge.request('prefs', {}, 5000);
+    if (this.searchOpen) {
+      this.search.refreshNames();
+      this._renderSearch();
+    }
+  }
+
+  /** How the summaries stand (searchui.js summariesNow): as the snapshot says, or as just picked here. */
+  _summaries() {
+    return summariesNow(this.snapshot && this.snapshot.summaries, this.prefs.summaries, realNow() - this.summariesAt < SUMMARIES_FRESH_MS);
+  }
+
   /** Forget who is where (switching between real and demo data): the next snapshot places everyone. */
   _freshOffice() {
     this.office = null;
@@ -21785,23 +25626,28 @@ class App {
     this.primed = false; // no "just finished" bubbles for the whole new cast
     this._select(null);
     this._setHover(null);
+    // A cut area name's full name stays up until the pointer moves, which it need not have done (the
+    // menu works from the keyboard): it named a block of the floor plan that goes.
+    this._hideLabelTip();
   }
 
-  _useDemo() {
-    this.demoStart = Date.now();
+  /** The demo from its start, or as it is `age` ms in. */
+  _useDemo(age = 0) {
+    const now = Date.now();
+    this.demoStart = now - age;
     this.demoAnswered = new Map();
-    this._ingest(demoSnapshot(0, Date.now(), this._l()));
+    this._ingest(this._demoNow(now));
   }
 
   /**
    * The demo now, with what was answered in this page applied (demo.js applyDemoAnswers): the one
    * answered goes back to work; a request the demo no longer lists is forgotten, so its next round
-   * asks again.
+   * asks again. Its summaries follow the choice in Search.
    */
   _demoNow(now) {
     const { snapshot, listed } = applyDemoAnswers(demoSnapshot(now - this.demoStart, now, this._l()), this.demoAnswered);
     for (const ref of [...this.demoAnswered.keys()]) if (!listed.has(ref)) this.demoAnswered.delete(ref);
-    return snapshot;
+    return { ...snapshot, summaries: demoSummaries(this.prefs.summaries || 'off', this.demoExcept) };
   }
 
   _useLive() {
@@ -21813,8 +25659,18 @@ class App {
   }
 
   _onLive(snapshot) {
+    const changed = snapshot.summaryRevision !== this.liveSnapshot?.summaryRevision ||
+      snapshot.summaries?.mode !== this.liveSnapshot?.summaries?.mode || snapshot.summaries?.left !== this.liveSnapshot?.summaries?.left;
     this.liveSnapshot = snapshot;
-    if (!this.prefs.demo) this._ingest(snapshot);
+    if (this.prefs.demo) return;
+    this._ingest(snapshot);
+    if (changed && this.search) {
+      if (snapshot.summaries?.mode === 'off') {
+        this.search.names.summaries = [];
+        this._renderSearch();
+      }
+      if (this.searchOpen) this.search.refreshNames();
+    }
   }
 
   _onBridgeState(state) {
@@ -21838,7 +25694,7 @@ class App {
   _ingest(snapshot) {
     this.snapshot = snapshot;
     const now = Date.now();
-    const model = buildModel(snapshot, { now, hideQuiet: this.prefs.hideQuiet });
+    const model = buildModel(snapshot, { now, hideQuiet: this.prefs.hideQuiet, standaloneKeepMs: standaloneKeepMs(this.prefs.keepStandalone) });
     this.model = model;
     this._pruneAsks(model);
     this._updateSummary(now);
@@ -21865,6 +25721,7 @@ class App {
           this.office = new Office(this.layout, { now, seed: 7 });
           this.office.reduced = this.reducedMotion;
           this.office.routines = true; // lunch at noon, afternoon tea at three (routines.js)
+          this.office.santa = () => this._xmasOn() && santaWeek(new Date()); // who brings the tea that day (santaTea)
         }
         else if (stretched) this.office.extendFloor(this.layout);
         else this.office.setLayout(this.layout);
@@ -21898,6 +25755,7 @@ class App {
     $('empty').hidden = model.entities.size > 0 || !snapshot || (snapshot.companions && snapshot.companions.state === 'loading');
     $('empty').textContent = this.t('noData');
     if (this.reportOpen) this._reportRefresh();
+    if (this.searchOpen) this._renderSearchFoot(); // how far the summaries are
     // A new floor plan resizes the canvas, which blanks it: draw it now, not at the next tick.
     if (relaid || this.blanked) this._paint(now);
   }
@@ -21942,10 +25800,14 @@ class App {
     return this.lang === 'en' ? 'en' : 'zh';
   }
 
-  /** Every ~10 s, let one finished character say its last line (one at a time, in turn). */
+  /**
+   * Every ~10 s, let one finished character say its last line (one at a time, in turn): someone
+   * who finished within DONE_TALK_MS, or whose reply is still unread.
+   */
   _rotateDoneBubble(now) {
     if (!this.model || [...this.bubbles.values()].some((b) => !b.sticky)) return;
-    const done = [...this.model.entities.values()].filter((e) => e.status === 'done' && !e.quiet && e.reply && e.reply.firstLine && !this.bubbles.has(e.id));
+    const recent = (e) => e.unread || now - (e.lastActivityAt || 0) < DONE_TALK_MS;
+    const done = [...this.model.entities.values()].filter((e) => e.status === 'done' && !e.quiet && e.reply && e.reply.firstLine && !this.bubbles.has(e.id) && recent(e));
     if (!done.length) return;
     done.sort((a, b) => (a.id < b.id ? -1 : 1));
     this.doneCursor = ((this.doneCursor ?? -1) + 1) % done.length;
@@ -22097,6 +25959,7 @@ class App {
       hoverId: this.hoverId,
       selectedId: this.selectedId,
       xmas: this._xmasOn(),
+      santa: this._xmasOn() && santaWeek(new Date()), // the week before Christmas: Santa brings the tea (routines.js santaTea)
       spring: this._springOn(),
       snow: isWinter(new Date()),
       weather: weatherAt(new Date()), // the season and rain outside the north windows (weather.js)
@@ -22211,12 +26074,12 @@ class App {
       const aria = `${it.label} ${it.n}`;
       if (b.getAttribute('aria-label') !== aria) b.setAttribute('aria-label', aria);
     }
-    // Top-bar buttons: the look library, hide quiet projects, and More (the switches used less
-    // often). No native `title` on them (Cindy does not always show it, and it would sit on top of
-    // the page's own tip): the library and the eye have a drawn tip (tips.js) that says what they do.
-    const lib = $('libraryToggle');
-    setHtml(lib, `${CHIP_ICONS.library}<span class="chip-label">${this._esc(t('custom_lib_title'))}</span>`);
-    lib.setAttribute('aria-label', t('custom_lib_title'));
+    // Top-bar buttons: the search, and More with every other switch (tips.js). No native `title` on
+    // them (Cindy does not always show it, and it would sit on top of the page's own tip): the search
+    // has a drawn tip that says what it finds and its keys.
+    const find = $('searchToggle');
+    setHtml(find, `${CHIP_ICONS.search}<span class="chip-label">${this._esc(t('search'))}</span>`);
+    find.setAttribute('aria-label', t('search'));
     const bar = $('arrangeBar');
     bar.hidden = !this.arrange.on;
     if (this.arrange.on) {
@@ -22230,12 +26093,6 @@ class App {
       $('arrangeReset').disabled = !this._order().length;
     }
     // "Hide quiet projects": off by default; when on, say how many projects it hides.
-    const q = $('quietToggle');
-    // An eye (icon-only in the sidebar), struck through while quiet projects are hidden.
-    const eye = `<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/>${this.prefs.hideQuiet ? '<path d="M2.5 2.5l11 11"/>' : ''}</svg>`;
-    setHtml(q, `${eye}<span class="chip-label">${this._esc(t('hideQuiet'))}</span>`);
-    q.setAttribute('aria-pressed', String(this.prefs.hideQuiet));
-    q.setAttribute('aria-label', t('hideQuiet'));
     const hidden = this.prefs.hideQuiet && this.model ? this.model.hiddenTeams : 0;
     const note = $('quietNote');
     note.hidden = !hidden;
@@ -22244,33 +26101,33 @@ class App {
       if ($('quietNoteText').textContent !== txt) $('quietNoteText').textContent = txt;
       if ($('quietShow').textContent !== t('showQuiet')) $('quietShow').textContent = t('showQuiet');
     }
-    // Sounds: a speaker with waves, or struck out with an x while muted (icon-only in the sidebar).
-    const snd = $('soundToggle');
-    const speaker = `<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 6.1h2.6l3.4-2.85v9.5l-3.4-2.85h-2.6z"/>${this.prefs.muted ? '<path d="M10.75 6.25l3.5 3.5M14.25 6.25l-3.5 3.5"/>' : '<path d="M10.6 5.9c.65.6 1 1.3 1 2.1s-.35 1.5-1 2.1M12.4 4.2c1.2 1.05 1.85 2.35 1.85 3.8s-.65 2.75-1.85 3.8"/>'}</svg>`;
-    setHtml(snd, `${speaker}<span class="chip-label">${this._esc(t('sound'))}</span>`);
-    snd.setAttribute('aria-pressed', String(!this.prefs.muted));
-    snd.setAttribute('aria-label', t('sound'));
+    // Muted sounds can be seen without opening the menu, as they could when the speaker was in the bar.
     const more = $('moreToggle');
-    setHtml(more, `${CHIP_ICONS.more}<span class="chip-label">${this._esc(t('more'))}</span>`);
-    more.setAttribute('aria-label', t('more'));
+    const muted = this.prefs.muted;
+    setHtml(more, `${CHIP_ICONS.more}<span class="chip-label">${this._esc(t('more'))}</span>${muted ? `<span class="chip-muted">${CHIP_ICONS.soundMuted}</span>` : ''}`);
+    more.setAttribute('aria-label', muted ? `${t('more')} · ${t('said_muted')}` : t('more'));
     if (this.menuOpen) this._renderMenu();
     this._renderTips(hidden);
     this._fitTopbar();
   }
 
   /**
-   * When the counters and the switches do not fit on one line, the counters get a line of their
-   * own under the title and the switches (instead of the switches wrapping alone to the right).
-   * Narrow windows (sidebar) always use that layout, from the stylesheet.
+   * When the title, the counters and the two buttons do not fit on one line, the buttons' labels go;
+   * when that is not enough, the counters get a line of their own under the title and the buttons
+   * (which then have room for their labels again), instead of the buttons wrapping alone to the right.
+   * Narrow windows (sidebar) always use that layout, icons only, from the stylesheet.
    */
   _fitTopbar() {
     const tb = $('topbar');
     const brand = tb && tb.querySelector('.brand');
     if (!brand) return;
-    tb.classList.remove('is-split');
-    // In Cindy's right sidebar the title is not shown; the counters and switches share a row there.
+    tb.classList.remove('is-split', 'is-tight');
+    // In Cindy's right sidebar the title is not shown; the counters and the buttons share a row there.
     if (window.innerWidth <= 640 || !brand.getClientRects().length) return;
-    if ($('tools').getBoundingClientRect().top > brand.getBoundingClientRect().top + 8) tb.classList.add('is-split');
+    const wraps = () => $('tools').getBoundingClientRect().top > brand.getBoundingClientRect().top + 8;
+    if (!wraps()) return;
+    tb.classList.add('is-tight');
+    if (wraps()) tb.classList.replace('is-tight', 'is-split');
   }
 
   // ── Tips for the top bar (switches and counters) ───────────────────────────────────────────
@@ -22286,12 +26143,14 @@ class App {
       newYear: this.prefs.newYear,
       demo: this.prefs.demo,
       demoTime: this.demoTime || 'now',
+      keep: standaloneKeepId(this.prefs.keepStandalone) || STANDALONE_KEEP_DEFAULT,
       open: this.prefs.style === 'open',
       arranging: this.arrange.on,
       muted: this.prefs.muted,
       arranged: Boolean(this._orderState().arranged),
       looks: PRESETS.length + Object.keys(this.lookLibrary || {}).length,
       year: reportYear(new Date()), // the year in review offered today (January: last year's)
+      searchKey: searchKeyName(typeof navigator !== 'undefined' ? navigator.platform : ''),
     };
   }
 
@@ -22434,11 +26293,13 @@ class App {
     $('moreToggle').classList.remove('is-news');
   }
 
-  // ── More: the switches used less often ─────────────────────────────────────────────────────
-  // A menu button (Enter, Space or the down arrow opens it on the first item, the up arrow on the
-  // last); arrows, Home and End move, Enter or Space picks, Esc closes (focus back on More), Tab
-  // closes and moves on, a click elsewhere closes. Each item says how its switch is set (on or off,
-  // the language); its title holds the switch's tip.
+  // ── More: every switch but the search ──────────────────────────────────────────────────────
+  // Switches that are not used all the time, so they leave the bar to the search. A menu button (Enter,
+  // Space or the down arrow opens it on the first item, the up arrow on the last); arrows, Home and
+  // End move (the list follows when it is taller than the window), Enter or Space picks, Esc closes
+  // (focus back on More), Tab closes and moves on, a click elsewhere closes. The items come in groups
+  // (tips.js MORE_GROUPS) with a thin line between two. Each says how its switch is set (on or off,
+  // how many, the language); its title holds the switch's tip.
 
   _bindMenu() {
     const btn = $('moreToggle');
@@ -22451,8 +26312,36 @@ class App {
     });
     menu.addEventListener('click', (ev) => {
       const item = ev.target.closest('[data-item]');
-      if (item) this._menuPick(item.dataset.item);
+      if (!item) return;
+      const id = item.dataset.item;
+      // The "?" says what its item does (a tap or a click shows it, another hides it); it opens nothing.
+      if (ev.target.closest('.menu-help')) {
+        const on = this.help.tap !== id;
+        this._helpBy('tap', on ? id : null);
+        if (!on) this._helpBy('focus', null);
+        return;
+      }
+      this._menuPick(id);
     });
+    // Hovering the "?" (a mouse or a pen) and keyboard focus on its item show the tip too.
+    menu.addEventListener('pointerover', (ev) => {
+      if (ev.pointerType !== 'touch' && ev.target.closest('.menu-help')) this._helpBy('hover', helpItem(ev.target));
+    });
+    menu.addEventListener('pointerout', (ev) => {
+      const h = ev.target.closest('.menu-help');
+      if (h && !(ev.relatedTarget && h.contains(ev.relatedTarget))) this._helpBy('hover', null);
+    });
+    menu.addEventListener('focusin', (ev) => this._helpBy('focus', helpItem(ev.target)));
+    menu.addEventListener('focusout', (ev) => {
+      if (!helpItem(ev.target) || helpItem(ev.target) === helpItem(ev.relatedTarget)) return;
+      this._helpBy('focus', null);
+      this._helpBy('tap', null);
+    });
+    // Scrolled (by hand, or by the focus moving in a short window): the pointer's tip goes, the focused item's follows it.
+    menu.addEventListener('scroll', () => {
+      this.help.hover = this.help.tap = null;
+      this._syncHelp();
+    }, { passive: true });
     menu.addEventListener('keydown', (ev) => this._menuKey(ev));
     document.addEventListener('pointerdown', (ev) => {
       if (this.menuOpen && !menu.contains(ev.target) && !btn.contains(ev.target)) this._closeMenu(false);
@@ -22467,8 +26356,9 @@ class App {
   }
 
   /**
-   * Open the menu with focus on its first (or last) item; `list` 'time' is demo time's list of moments
-   * in the same place, with focus on the one the clock is set to.
+   * Open the menu with focus on its first (or last) item; `list` 'time' and 'keep' are the
+   * lists of choices of demo time, the conversation area's keep, in the same place,
+   * with focus on the one set.
    */
   _openMenu(where, list = 'main') {
     if (this.menuOpen) return;
@@ -22489,6 +26379,7 @@ class App {
   _closeMenu(refocus) {
     if (!this.menuOpen) return;
     this.menuOpen = false;
+    this._helpClear();
     $('moreMenu').hidden = true;
     $('moreToggle').setAttribute('aria-expanded', 'false');
     if (refocus) $('moreToggle').focus();
@@ -22507,19 +26398,36 @@ class App {
     return true;
   }
 
+  /**
+   * What the menu lists now: the choices of one item, or every item the menu has here, with a line
+   * ({ role: 'separator' }) between two groups that have any.
+   */
+  _menuContent(st) {
+    if (this.menuList === 'time' && this.prefs.demo) return demoTimeItems(DEMO_TIMES, this.demoTime, this.t);
+    if (this.menuList === 'keep') return keepItems(this.prefs.keepStandalone, this.t);
+    const groups = MORE_GROUPS.map((ids) => ids.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean)).filter((g) => g.length);
+    return groups.flatMap((g, i) => (i ? [{ role: 'separator' }, ...g] : g));
+  }
+
   /** The items, each with how its switch is set; made again only when that changes (focus stays). */
   _renderMenu() {
     const menu = $('moreMenu');
     const st = this._tipState();
-    const items = this.menuList === 'time' && this.prefs.demo
-      ? demoTimeItems(DEMO_TIMES, this.demoTime, this.t)
-      : MORE_ITEMS.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean);
+    const items = this._menuContent(st);
+    for (const it of items) if (it.help) this._fillHelpTip(it.id, st);
     const sig = JSON.stringify(items);
-    if (menu.__sig === sig) return;
+    if (menu.__sig === sig) return this._syncHelp();
     const had = document.activeElement && menu.contains(document.activeElement) ? document.activeElement.dataset.item : null;
     menu.__sig = sig;
     menu.textContent = '';
     for (const it of items) {
+      if (it.role === 'separator') {
+        const line = document.createElement('div');
+        line.className = 'menu-sep';
+        line.setAttribute('role', 'separator');
+        menu.append(line);
+        continue;
+      }
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'menu-item' + (it.id === 'langToggle' ? ' is-lang' : '');
@@ -22527,14 +26435,71 @@ class App {
       if (it.role === 'menuitemcheckbox' || it.role === 'menuitemradio') b.setAttribute('aria-checked', String(it.checked));
       b.tabIndex = -1;
       b.dataset.item = it.id;
-      b.title = it.title;
-      // An on/off switch says so with aria-checked; the language is part of the item's name.
-      const state = it.state ? `<span class="menu-state"${it.role === 'menuitemcheckbox' || it.role === 'menuitemradio' ? ' aria-hidden="true"' : ''}>${this._esc(it.state)}</span>` : '';
-      b.innerHTML = `${CHIP_ICONS[it.id] || ''}<span class="menu-label">${this._esc(it.label)}</span>${state}`;
+      if (it.title) b.title = it.title;
+      // An item with a "?" is described by that tip (screen readers too).
+      if (it.help) b.setAttribute('aria-describedby', HELP_TIPS[it.id]);
+      // A switch or a choice says with aria-checked what "on", "off" and "current" show; anything else
+      // (how many projects are hidden, how many looks, the language) is part of the item's name.
+      const said = (it.role === 'menuitemcheckbox' || it.role === 'menuitemradio') && ['menu_on', 'menu_off', 'menu_current'].some((k) => this.t(k) === it.state);
+      const state = it.state ? `<span class="menu-state"${said ? ' aria-hidden="true"' : ''}>${this._esc(it.state)}</span>` : '';
+      const help = it.help ? '<span class="menu-help" aria-hidden="true">?</span>' : '';
+      b.innerHTML = `${chipIcon(it)}<span class="menu-label">${this._esc(it.label)}</span>${state}${help}`;
       menu.append(b);
     }
     const back = had && this._menuItems().find((b) => b.dataset.item === had);
     if (back) back.focus();
+    this._syncHelp();
+  }
+
+  /**
+   * The tip of an item's "?" (role tooltip, above the menu), made on first use: what the setting does and
+   * whom it is for, in two short lines; how it is set is on the item.
+   */
+  _fillHelpTip(id, st = this._tipState()) {
+    let el = $(HELP_TIPS[id]);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'tip tip-help';
+      el.id = HELP_TIPS[id];
+      el.setAttribute('role', 'tooltip');
+      el.hidden = true;
+      $('app').appendChild(el);
+    }
+    const tip = chipTip(id, st, this.t);
+    setHtml(el, this._tipHtml({ title: tip.title, body: tip.body })); // only when it changed
+    return el;
+  }
+
+  /** Whose "?" tip is up and why: 'hover' (over the "?"), 'tap' (the "?" pressed), 'focus' (its item focused); null: not for that. */
+  _helpBy(why, id) {
+    this.help[why] = id;
+    this._syncHelp();
+  }
+
+  _helpClear() {
+    this.help = { hover: null, tap: null, focus: null };
+    this._syncHelp();
+  }
+
+  /** Show that tip under its "?" (above when there is no room, kept inside the window), and only that one. */
+  _syncHelp() {
+    const menu = $('moreMenu');
+    const id = this.menuOpen ? this.help.hover || this.help.tap || this.help.focus : null;
+    const anchor = id ? menu.querySelector(`[data-item="${id}"] .menu-help`) : null;
+    const a = anchor && anchor.getBoundingClientRect();
+    const box = menu.getBoundingClientRect();
+    // Not for a "?" scrolled out of the menu.
+    const shown = a && (!box.height || (a.top >= box.top && a.bottom <= box.bottom)) ? id : null;
+    for (const [other, tipId] of Object.entries(HELP_TIPS)) if (other !== shown && $(tipId)) $(tipId).hidden = true;
+    if (!shown) return;
+    const el = this._fillHelpTip(shown);
+    el.hidden = false;
+    const view = { w: document.documentElement.clientWidth || window.innerWidth, h: window.innerHeight };
+    const place = placeTip({ anchor: { x: a.left, y: a.top, w: a.width, h: a.height }, tip: { w: el.offsetWidth, h: el.offsetHeight }, view });
+    el.dataset.side = place.side;
+    el.style.setProperty('--tip-arrow', place.arrow + 'px');
+    el.style.left = place.x + 'px';
+    el.style.top = place.y + 'px';
   }
 
   _menuItems() {
@@ -22569,17 +26534,23 @@ class App {
   }
 
   /**
-   * An item picked: the menu closes (focus back on More) and its switch switches. Demo time opens its
-   * list of moments in the same place; a moment sets the clock.
+   * An item picked: the menu closes (focus back on More) and its switch switches. Demo time, the
+   * conversation area's keep open their list of choices in the same place; a choice
+   * there sets it.
    */
   _menuPick(id) {
-    if (id === 'demoTime') {
+    const list = { demoTime: 'time', keepStandalone: 'keep' }[id];
+    if (list) {
       this._closeMenu(false);
-      this._openMenu('first', 'time');
+      this._openMenu('first', list);
       return;
     }
     this._closeMenu(true);
     if (id.startsWith('time:')) this._setDemoTime(id.slice(5));
+    else if (id.startsWith('keep:')) this._setKeep(id.slice(5));
+    else if (id === 'libraryToggle') this._openGallery();
+    else if (id === 'quietToggle') this._setHideQuiet(!this.prefs.hideQuiet);
+    else if (id === 'soundToggle') this._toggleSound();
     else if (id === 'arrangeToggle') this._setArrange(!this.arrange.on);
     else if (id === 'photoShot') this._openPhoto();
     else if (id === 'yearReport') this._openReport();
@@ -22589,6 +26560,818 @@ class App {
     else if (id === 'newYearToggle') this._toggleNewYear();
     else if (id === 'demoToggle') this._toggleDemo();
     else if (id === 'langToggle') this._setLang(this.lang === 'en' ? 'zh-CN' : 'en');
+  }
+
+  // ── Search (top bar, `/`; searchui.js) ─────────────────────────────────────────────────────
+  // A window like the look library's, near the top of the page (in the sidebar as wide as it, under the top
+  // bar). Focus stays in its box, which points at the selected row (aria-activedescendant): the arrows, Home
+  // and End move it, Enter or a click opens it, Esc (⌘K), the close button or a click beside the window
+  // closes. The logic page answers (searchui.js SearchBox asks it), the demo by itself (demo.js demoSearch).
+  // A row opens in Cindy (openRow): a message at the message itself from the title-bar view, where the window
+  // stays open for the next one; from the full page the conversation, which takes the office's place, so the
+  // window closes. What was typed and found is there when it is opened again, kept in this page's memory
+  // only.
+
+  _bindSearch() {
+    const layer = $('searchLayer');
+    const box = $('searchInput');
+    const list = $('searchList');
+    $('searchToggle').addEventListener('click', () => this._openSearch());
+    $('searchClose').addEventListener('click', () => this._closeSearch());
+    // What is typed; a word being put together with a Chinese input method counts once it is done.
+    box.addEventListener('input', (ev) => {
+      if (!ev.isComposing && this.search) this.search.type(box.value);
+    });
+    box.addEventListener('compositionend', () => {
+      if (this.search) this.search.type(box.value);
+    });
+    const rowOf = (ev) => ev.target.closest('[data-key]');
+    list.addEventListener('mousedown', (ev) => {
+      if (rowOf(ev)) ev.preventDefault(); // the box keeps the focus
+    });
+    list.addEventListener('pointermove', (ev) => {
+      const row = rowOf(ev);
+      if (!row || !this.search || this.search.sel === row.dataset.key) return;
+      list.classList.remove('is-keyboard');
+      this.search.select(row.dataset.key);
+      this._markSearch();
+    });
+    list.addEventListener('click', (ev) => {
+      const row = rowOf(ev);
+      if (row) this._searchPick(row.dataset.key);
+    });
+    $('searchClear').addEventListener('click', () => {
+      box.value = '';
+      this.search.type('');
+      box.focus();
+    });
+    const change = (timeline, range) => {
+      this._searchSettings(false);
+      if (!timeline) this.searchScope = null;
+      this.search.filter(timeline, range);
+      $('searchBody').scrollTop = 0;
+      if (!this.reducedMotion) list.animate?.([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 230, easing: 'ease-out' });
+      box.focus();
+    };
+    $('searchScope').addEventListener('click', () => {
+      this.searchScope = null;
+      change(true);
+    });
+    $('searchByProject').addEventListener('click', () => change(false));
+    $('searchByTime').addEventListener('click', () => change(true));
+    $('searchFold').addEventListener('click', () => {
+      box.focus();
+      this._foldSearch(null);
+    });
+    $('searchRange').addEventListener('click', () => this._searchSettings(false, $('searchDates').hidden));
+    $('searchDates').addEventListener('click', (ev) => {
+      const choice = ev.target.closest('[data-days]');
+      if (choice) change(this.search.timeline, Number(choice.dataset.days));
+    });
+    $('searchBody').addEventListener('pointerdown', () => {
+      this._searchSettings(false);
+      box.focus({ preventScroll: true });
+    });
+    $('searchSummaries').addEventListener('click', () => this._searchSettings($('searchSettings').hidden));
+    $('searchModes').addEventListener('click', (ev) => {
+      const choice = ev.target.closest('[data-mode]');
+      if (choice && choice.dataset.mode !== this._summaries().mode) this._moveSum(() => { this._setSummaries(choice.dataset.mode); });
+    });
+    this._bindSum();
+    box.addEventListener('focus', () => this._searchSettings(false));
+    // Try again, look further or resume summaries.
+    $('searchDialog').addEventListener('click', (ev) => {
+      const act = ev.target.closest('[data-act]');
+      if (!act || !this.search) return;
+      const what = act.dataset.act;
+      const choices = $('searchSettings');
+      const open = !choices.hidden;
+      const foot = choices.classList.contains('is-foot');
+      box.focus(); // the button may be gone with its line; and this closes the choices
+      if (what === 'enable') this._searchSettings(true);
+      else if (what === 'summaries') this._searchSettings(!open, false, true);
+      else if (what === 'resume') {
+        if (choices.contains(act)) this._searchSettings(true, false, foot); // what comes of it is said there
+        if (this.bridge) this.bridge.request('retry', {}, 30000);
+      } else if (['retry', 'again', 'more', 'moreNames'].includes(what)) this.search[what]();
+    });
+    // A click beside the window closes it (one that began in it, selecting what was typed, does not).
+    let beside = false;
+    layer.addEventListener('pointerdown', (ev) => { beside = ev.target === layer; });
+    layer.addEventListener('click', (ev) => {
+      if (beside && ev.target === layer) this._closeSearch();
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && (ev.repeat || ev.isComposing || ev.keyCode === 229)) return; // once a press, and not the input method's
+      this._searchKeydown(ev);
+    }, true);
+    document.addEventListener('focusin', (ev) => {
+      if (this.searchOpen && !layer.contains(ev.target)) box.focus();
+    });
+  }
+
+  /**
+   * Cindy keeps Escape for itself where this page is in its window (it leaves full screen with it): a short press
+   * never gets here, neither its keydown nor its keyup. Held, the key repeats, and that does get here: the first
+   * repeat then stands for the press, for whatever in the office listens for it. The search also closes with the
+   * keys that open it (_searchKeydown).
+   */
+  _bindHeldEscape() {
+    let seen = false; // this press
+    window.addEventListener('keyup', (ev) => {
+      if (ev.key === 'Escape') seen = false;
+    }, true);
+    window.addEventListener('blur', () => { seen = false; });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape' || seen) return;
+      seen = true;
+      if (!ev.repeat || ev.isComposing || ev.keyCode === 229) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      ev.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    }, true);
+  }
+
+  /** The key that closes the search, as it is called: Escape, or where that never gets here the one that opens it. */
+  _searchCloseKey() {
+    return this.mode === 'app' ? searchKeyName(navigator.platform) : 'Esc';
+  }
+
+  _searchEscape(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if ($('searchSettings').hidden && $('searchDates').hidden) this._closeSearch();
+    else if (this.sumPage) this._openSum(null); // back to the choices first
+    else {
+      this._searchSettings(false);
+      $('searchInput').focus();
+    }
+  }
+
+  /** The keys that open the search from anywhere in the office, and those of the open window (Tab goes round inside it). */
+  _searchKeydown(ev) {
+    const box = $('searchInput');
+    if (opensSearch(ev)) {
+      if (this.searchOpen && ev.key !== '/' && ev.key !== '／') return this._searchEscape(ev); // the same keys again: back, and out
+      if (!this.searchOpen && !this._openSearch()) return; // another window is open: the key is its own
+      ev.preventDefault();
+      ev.stopPropagation();
+      box.focus();
+      box.select();
+      return;
+    }
+    if (!this.searchOpen) return;
+    if (ev.key === 'Escape') return this._searchEscape(ev);
+    if (ev.key === 'Tab') {
+      this._lookTrap(ev, $('searchDialog'));
+      return;
+    }
+    const what = searchKey(ev);
+    if (!what || ev.target !== box) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (what === 'open') this._searchPick(this.search.enter());
+    else {
+      $('searchList').classList.add('is-keyboard');
+      this.search.move(what);
+      this._markSearch(true);
+    }
+  }
+
+  /** Open the search, with what was searched last still in it (and looked for again); false when another window is open. */
+  _openSearch(scope = null) {
+    if (this.searchOpen || this.lookOpen || this.galleryOpen || this.photoOpen || this.reportOpen) return false;
+    this._hideTip();
+    this._hideLabelTip();
+    this._closeStyleNews();
+    this._closeMenu(false);
+    this._setHover(null);
+    this.searchReturn = document.activeElement;
+    if (scope || this.searchScope) {
+      this.search?.stop();
+      this.search = null;
+      $('searchInput').value = '';
+    }
+    this.searchScope = scope;
+    this.searchOpen = true;
+    this.searchSaid = '';
+    if (!this.search) this.search = new SearchBox({ ask: (...asked) => this._searchAsk(...asked), changed: (came) => (came ? this._glideRows(() => this._renderSearch()) : this._renderSearch()), pick: (key) => this._searchPick(key) });
+    if (scope) {
+      this.search.timeline = true;
+      this.search.range = 0;
+    }
+    $('searchLayer').hidden = false;
+    $('app').inert = true;
+    this._placeSearch();
+    $('searchBody').scrollTop = 0;
+    $('searchList').classList.remove('is-keyboard');
+    this.search.again();
+    const box = $('searchInput');
+    box.focus();
+    box.select();
+    return true;
+  }
+
+  /**
+   * Close it; focus goes back to where it was. Not when the page no longer has the focus: a conversation
+   * just opened from here has it now, in Cindy, and what is typed next belongs there.
+   */
+  _closeSearch() {
+    if (!this.searchOpen) return;
+    this.searchOpen = false;
+    this.search.stop();
+    this._searchSettings(false);
+    $('searchLayer').hidden = true;
+    $('app').inert = false;
+    $('searchLive').textContent = '';
+    const back = [this.searchReturn, $('searchToggle'), this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
+    this.searchReturn = null;
+    if (back && document.hasFocus()) back.focus({ preventScroll: true });
+  }
+
+  /** Forget what was searched and found (real data swapped for demo data, or back): nothing of it may come up again. */
+  _dropSearch() {
+    this._closeSearch();
+    this.search = null;
+    this.searchScope = null;
+    this.exceptList = null;
+    setHtml($('searchPage'), '');
+    $('searchScope').textContent = '';
+    $('searchStats').textContent = '';
+    $('searchInput').value = '';
+    for (const id of ['searchList', 'searchLines', 'searchFoot', 'searchBlank']) setHtml($(id), '');
+    $('searchLive').textContent = '';
+  }
+
+  /** Keep the hint short enough to leave the summary control in sight. */
+  _placeSearch() {
+    $('searchInput').setAttribute('placeholder', this.t(window.innerWidth < 390 ? 'search_compact' : this.search?.timeline ? 'search_timeHint' : 'search_box'));
+  }
+
+  /** One question of the search to the logic page; the demo, or the preview without Cindy, answers from its own made-up data. */
+  async _searchAsk(scope, q, cursor, refused, { days = 0, timeline = false, chats = [], chat = '' } = {}) {
+    const stageSession = timeline ? this.searchScope?.id : null;
+    if (this.prefs.demo || !this.bridge) return demoSearch(q, scope, this._l(), { age: Date.now() - this.demoStart, cursor, days, timeline, stageSession, chat, summaries: this._summaries().mode, except: this.demoExcept });
+    // Refused before: the logic page asks Cindy again only once it hears that the owner wants to try.
+    if (refused) await this.bridge.request('retry', {}, 30000);
+    const payload = { q, scope };
+    if (cursor) payload.cursor = cursor;
+    if (!q || days) payload.days = days;
+    if (timeline) payload.timeline = true;
+    if (stageSession) payload.stageSession = stageSession;
+    if (chats.length) payload.chats = chats;
+    if (chat) payload.chat = chat;
+    const answer = await this.bridge.request('search', payload, SEARCH_WAIT_MS[scope]);
+    if (scope === 'names' && answer?.ok && this._summaries().mode === 'off') return { ...answer, summaries: [] };
+    return answer;
+  }
+
+  /** The window as the search stands now; what it found is made again only when it changed. */
+  _renderSearch() {
+    const S = this.search;
+    if (!S || !this.searchOpen) return;
+    const t = this.t;
+    const lang = this._l();
+    const text = (id, s) => {
+      if ($(id).textContent !== s) $(id).textContent = s;
+    };
+    text('searchTitle', t('search'));
+    $('searchClose').setAttribute('aria-label', t('a11y_close'));
+    $('searchClose').title = t(this.mode === 'app' ? 'search_closeHeld' : 'search_closeBy', { key: this._searchCloseKey() });
+    const box = $('searchInput');
+    box.setAttribute('aria-label', t('search_box'));
+    this._placeSearch();
+    $('searchClear').hidden = !box.value;
+    $('searchClear').setAttribute('aria-label', t('search_clear'));
+    $('searchScope').hidden = !this.searchScope;
+    text('searchScope', this.searchScope?.title || '');
+    $('searchScope').title = t('search_removeScope');
+    text('searchProjectLabel', t('search_by_project'));
+    text('searchTimeLabel', t('search_by_time'));
+    $('searchTabs').classList.toggle('is-time', S.timeline);
+    $('searchByProject').setAttribute('aria-pressed', String(!S.timeline));
+    $('searchByTime').setAttribute('aria-pressed', String(S.timeline));
+    const period = (days) => days === 0 ? t('search_all') : days === 1 ? t('search_today') : t('search_days', { n: days });
+    text('searchRangeLabel', period(S.days()));
+    setHtml($('searchDates'), [1, 3, 7, 30, 0].map((days) =>
+      `<button type="button" data-days="${days}" aria-pressed="${S.days() === days}">${this._esc(period(days))}</button>`).join(''));
+    const view = searchView(S, { t, lang, page: this.mode === 'plugin' && !this.prefs.demo, summaries: this._summaries(), closeKey: this._searchCloseKey() });
+    const fold = $('searchFold');
+    fold.hidden = S.timeline || !view.groups.length;
+    const open = view.groups.some((g) => g.rows[0]?.expanded);
+    fold.classList.toggle('is-closed', !open);
+    fold.title = t(open ? 'search_collapse' : 'search_unfold');
+    fold.setAttribute('aria-label', fold.title);
+    const groups = view.groups.filter((g) => g.kind !== 'buddies');
+    const n = groups.reduce((total, g) => total + g.total, 0);
+    const buddies = S.names.buddies.length;
+    text('searchStats', n ? t(S.timeline ? 'search_stageTotal' : 'search_totals', { n, groups: groups.length }) :
+      buddies ? t(buddies === 1 ? 'search_n_buddies_one' : 'search_n_buddies', { n: buddies }) : '');
+    setHtml($('searchBlank'), searchBlankHtml(view.blank));
+    $('searchBlank').hidden = !view.blank;
+    const list = $('searchList');
+    list.setAttribute('aria-label', t('search_list'));
+    const portrait = (id) => Boolean(this.model && this.model.entities.has(`companion:${id}`));
+    if (setHtml(list, searchListHtml(view, { t, lang, now: Date.now(), portrait }))) this._searchPortraits();
+    list.hidden = !view.groups.length;
+    setHtml($('searchLines'), searchLinesHtml(view.lines));
+    $('searchLines').hidden = !view.lines.length;
+    this._renderSearchFoot(view);
+    // Another search's results: from the top.
+    if (this.searchShown !== S.names.q) $('searchBody').scrollTop = 0;
+    this.searchShown = S.names.q;
+    this._markSearch(this.searchOnMore && S.sel !== MORE_ROW);
+    this.searchOnMore = S.sel === MORE_ROW;
+    // For screen readers, once everything is in (and again only when it says something else).
+    const said = searchSaid(S, view, { t, lang });
+    if (said && said !== this.searchSaid) $('searchLive').textContent = said;
+    if (said || !S.q) this.searchSaid = said;
+  }
+
+  /** Animate only the changed rows. The search field keeps focus and selection through layout. */
+  _foldSearch(row) {
+    const list = $('searchList');
+    const rows = () => [...list.querySelectorAll('[data-key]')];
+    const motion = this._glideRows(() => {
+      if (row) this.search.toggle(row);
+      else this.search.toggleAll();
+      this._markSearch(true);
+    });
+    if (row && !row.expanded) {
+      const body = $('searchBody');
+      const current = rows().find((el) => el.dataset.key === row.key);
+      if (current && body.scrollBy) {
+        const bounds = body.getBoundingClientRect();
+        const rect = current.getBoundingClientRect();
+        const dy = Math.min(rect.top - bounds.top - 6, rect.bottom + 165 - bounds.bottom);
+        if (dy > 0) body.scrollBy({ top: dy, behavior: motion ? 'smooth' : 'instant' });
+      }
+    }
+    if (!motion || !row) return;
+    const arrow = rows().find((x) => x.dataset.key === row.key)?.querySelector(row.kind === 'group' ? '.chip-svg:last-child' : '.search-ico svg');
+    arrow?.animate([{ transform: row.expanded ? 'rotate(90deg)' : 'rotate(0)' }, { transform: row.expanded ? 'rotate(0)' : 'rotate(90deg)' }], ROWS_MOVE);
+  }
+
+  /** Change the rows, and let those that are still there glide to their new places and the new ones appear; returns whether they do. */
+  _glideRows(change) {
+    const list = $('searchList');
+    const motion = !this.reducedMotion && typeof list.animate === 'function';
+    const rows = () => [...list.querySelectorAll('[data-key]')];
+    const before = motion && new Map(rows().map((el) => [el.dataset.key, el.getBoundingClientRect().top]));
+    change();
+    for (const el of motion ? rows() : []) {
+      const y = before.get(el.dataset.key);
+      const dy = y - el.getBoundingClientRect().top;
+      if (y === undefined) el.animate([{ opacity: 0, transform: 'translateY(-5px)' }, { opacity: 1, transform: 'none' }], ROWS_MOVE);
+      else if (dy) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], ROWS_MOVE);
+    }
+    return motion;
+  }
+
+  /** Open or close the two lists: the summaries' choices (`foot`: opened from the foot, so they stand there) and the dates. */
+  _searchSettings(open, dates = false, foot = false) {
+    if ($('searchSettings').hidden === open) {
+      this._showSum(null); // always from the choices; rules not saved yet are kept (rulesDraft)
+      if (open) this._readSum();
+      // What can be left out is read ahead, so that its page opens at the size it has.
+      if (!open) this.exceptTurn = null;
+      else if (this._summaries().mode !== 'off') this._readExcept();
+    }
+    $('searchSettings').hidden = !open;
+    $('searchSettings').classList.toggle('is-foot', foot);
+    $('searchDates').hidden = !dates;
+    $('searchSummaries').setAttribute('aria-expanded', String(open));
+    const far = $('searchFoot').querySelector('[data-act="summaries"]');
+    if (far) far.setAttribute('aria-expanded', String(open));
+    $('searchSettings').style.bottom = foot && far ? far.closest('.search-footer').offsetHeight + 5 + 'px' : '';
+    $('searchRange').setAttribute('aria-expanded', String(dates));
+    if (open || dates) $(open ? 'searchModes' : 'searchDates').querySelector('[aria-pressed="true"]')?.focus();
+  }
+
+  /**
+   * The current choice is visible with the query. Its list: how far the summaries are, the choices, and
+   * what they cost and where they are kept; off, that comes first.
+   */
+  _renderSearchSetting() {
+    const t = this.t;
+    const sum = this._summaries();
+    const { mode } = sum;
+    const toggle = $('searchSummaries');
+    const value = mode === 'off' ? t('menu_off') : t('summariesShort_' + mode);
+    toggle.classList.toggle('is-on', mode !== 'off');
+    setHtml(toggle, '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5zM12 1v4m-2-2h4m-2 8v3m-1.5-1.5h3"/></svg>' + this._esc(t('search_ai')) + ' <span>' + this._esc(value) + '</span>');
+    toggle.setAttribute('aria-label', t('search_ai') + ' ' + value);
+    const far = summariesHtml(sum, { t, lang: this._l() });
+    setButtons($('searchProgress'), far, 'act');
+    $('searchProgress').hidden = !far;
+    $('searchSettings').classList.toggle('is-on', mode !== 'off');
+    $('searchPrivacy').textContent = t('summaries_note');
+    const modes = $('searchModes');
+    modes.setAttribute('aria-label', t('search_ai'));
+    setHtml(modes, SUMMARIES_CHOICES.map((m) =>
+      `<button type="button" data-mode="${m}" aria-label="${this._esc(t('summaries_' + m))}">${this._esc(t('summariesShort_' + m))}</button>`).join(''));
+    for (const [i, b] of modes.querySelectorAll('[data-mode]').entries()) {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+      modes.classList.toggle('at-' + i, b.dataset.mode === mode);
+    }
+    const rules = this._rules();
+    const rows = settingRowsHtml({ off: mode === 'off', rules: this.prefs.summaryRules.text, draft: rules.changed || rules.again, except: this._except(), model: sum.model, kept: sum.kept }, { t });
+    $('searchRows').hidden = !rows;
+    setButtons($('searchRows'), rows, 'page');
+    this._renderSum();
+  }
+
+  // ── What the owner sets about the summaries ───────────────────────────────────────────────
+  // Three rows under the choices open a page each in the same list: the rules (a draft until saved), what
+  // is left out (each switch counts at once) and the model, which is picked on Cindy's plugin page. The
+  // logic page reads the first two from /kv; the demo's own list of what is left out is never stored. A
+  // fourth, also while they are off, is for the summaries there are: how long they stay, and deleting them.
+
+  _bindSum() {
+    const el = $('searchSettings');
+    el.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button');
+      if (!b || b.disabled) return;
+      const { page, rules, except, list, model, kept } = b.dataset;
+      if (page) this._openSum(page === 'main' ? null : page);
+      else if (rules) this._rulesAct(rules);
+      else if (except) this._leaveOut(except);
+      else if (list) this._exceptAct(list);
+      else if (model) this._openPlugins();
+      else if (kept) this._keptAct(kept);
+    });
+    el.addEventListener('input', (ev) => {
+      if (ev.target.id === 'rulesText') this._rulesTyped();
+    });
+    el.addEventListener('change', (ev) => {
+      if (ev.target.id === 'rulesAgain') this._rulesTyped($('rulesAgain').checked);
+    });
+  }
+
+  /** The rules and what is left out as they are stored now: another page of the office may have changed them. */
+  async _readSum() {
+    if (!this.kvFetch) return;
+    const turn = this.sumTurn;
+    let kv;
+    try {
+      kv = await readKv(this.kvFetch);
+    } catch (_) {
+      return;
+    }
+    if (turn !== this.sumTurn) return; // changed here meanwhile
+    this.prefs.summaryRules = summaryRules(kv.summaryRules);
+    this.prefs.summaryExcept = summaryExcept(kv.summaryExcept);
+    if (this.searchOpen) this._renderSearchSetting();
+  }
+
+  /** Show a page in the list ('rules', 'except', 'model' or 'kept'), or the choices (null). */
+  _showSum(page) {
+    this.sumMove?.();
+    this.sumPage = page;
+    this.keptSure = false;
+    $('searchSettings').classList.toggle('is-page', Boolean(page));
+    $('sumMain').hidden = Boolean(page);
+    $('searchPage').hidden = !page;
+  }
+
+  /** The same from a click or Escape: with its content, and the focus on the way back or on the row it was opened from. */
+  _openSum(page) {
+    const from = this.sumPage;
+    this._moveSum(() => {
+      this._showSum(page);
+      this.rulesFrom = null;
+      if (page === 'except') {
+        this.exceptShown = EXCEPT_SHOWN;
+        if (!this.exceptTurn) this._readExcept();
+      }
+      this._renderSearchSetting();
+      const scroll = $('searchPage').querySelector('.sum-scroll');
+      if (page && scroll) scroll.scrollTop = 0;
+      const on = page ? $('searchPage').querySelector('.sum-back') :
+        $('searchRows').querySelector(`[data-page="${from}"]`) || $('searchModes').querySelector('[aria-pressed="true"]');
+      on?.focus({ preventScroll: true });
+    }, true);
+  }
+
+  /**
+   * Change what the list shows as one movement: the page slides in over the choices, or off them again, while the
+   * list grows or shrinks from the size it has, all of it at the same pace. `turn`: from the choices to a page or
+   * back; else it is the same one with more or less in it. Changed again on the way, it goes on from where it is.
+   */
+  _moveSum(change, turn = false) {
+    const el = $('searchSettings');
+    if (this.reducedMotion || el.hidden || typeof el.animate !== 'function') {
+      change();
+      return;
+    }
+    const main = $('sumMain');
+    const page = $('searchPage');
+    const shown = () => (main.hidden ? page : main);
+    const size = () => ({ width: el.offsetWidth + 'px', height: el.offsetHeight + 'px' });
+    // The list keeps one corner: it opens down from the box, or up from the foot.
+    const foot = el.classList.contains('is-foot');
+    const place = () => {
+      const v = shown();
+      const top = v.offsetTop - el.scrollTop;
+      return { v, at: { width: v.offsetWidth, height: v.offsetHeight, right: el.clientWidth - v.offsetLeft - v.offsetWidth, ...(foot ? { bottom: el.clientHeight - top - v.offsetHeight } : { top }) } };
+    };
+    // The parts of the choices, each with how far it is from that corner as it is seen now.
+    const parts = () => new Map(turn || main.hidden ? [] : [...main.children].filter((b) => !b.hidden).map((b) => [b, b.getBoundingClientRect().top - el.getBoundingClientRect()[foot ? 'bottom' : 'top']]));
+    const half = this.sumMove ? new Map([main, page].map((v) => [v, { transform: getComputedStyle(v).transform }])) : null;
+    const from = size();
+    const stood = parts();
+    let old = null;
+    if (half && !turn) {
+      const was = shown().textContent;
+      change();
+      if (shown().textContent === was) return; // nothing new after all: it goes on as it was
+      this.sumMove();
+    } else {
+      this.sumMove?.();
+      old = place();
+      change();
+    }
+    const now = place();
+    const to = size();
+    if (!turn && !half && to.width === from.width && to.height === from.height) return;
+
+    const stands = parts();
+    el.classList.add('is-moving');
+    for (const { v, at } of turn ? [old, now] : [now]) for (const [k, n] of Object.entries(at)) v.style[k] = n + 'px';
+    const how = half ? { ...SUM_MOVE, easing: 'cubic-bezier(.15,.6,.2,1)' } : SUM_MOVE; // moving already: not from a standstill
+    const here = { transform: 'none' };
+    const moves = [el.animate([from, to], how)];
+    if (turn) {
+      old.v.classList.add('is-leaving');
+      old.v.inert = true;
+      const off = new Map([[main, { transform: 'translateX(-30%)' }], [page, { transform: 'translateX(100%)' }]]);
+      moves.push(old.v.animate([half?.get(old.v) || here, off.get(old.v)], how), now.v.animate([half?.get(now.v) || off.get(now.v), here], how));
+    } else if (half) moves.push(now.v.animate([half.get(now.v), here], how));
+    // A part goes to its new place; one that is new, or would cross the choice of days, appears there.
+    const modes = $('searchModes');
+    for (const [b, y] of stands) {
+      const was = stood.get(b);
+      if (was === undefined || (was < stood.get(modes)) !== (y < stands.get(modes))) moves.push(b.animate([{ opacity: 0 }, { opacity: 1 }], how));
+      else if (was !== y) moves.push(b.animate([{ transform: `translateY(${was - y}px)` }, here], how));
+    }
+    const done = () => {
+      if (this.sumMove !== done) return;
+      this.sumMove = null;
+      for (const m of moves) m.cancel();
+      for (const v of [main, page]) {
+        for (const k of ['width', 'height', 'right', 'top', 'bottom']) v.style[k] = '';
+        v.classList.remove('is-leaving');
+        v.inert = false;
+      }
+      el.classList.remove('is-moving');
+    };
+    this.sumMove = done;
+    Promise.all(moves.map((m) => m.finished)).then(done, () => {});
+  }
+
+  /** The open page as things stand. What is being typed and where the focus is stay. */
+  _renderSum() {
+    const el = $('searchPage');
+    const t = this.t;
+    if (this.sumPage === 'rules') {
+      if (setHtml(el, rulesPageHtml({ t }))) this.rulesFrom = null;
+      const text = this.rulesDraft ? this.rulesDraft.text : this._rulesKept();
+      // Written only when it is not what stands there or was put there last: the cursor stays where it is.
+      if (this.rulesFrom !== text && $('rulesText').value !== text) $('rulesText').value = text;
+      this.rulesFrom = text;
+      this._markRules();
+    } else if (this.sumPage === 'except') {
+      const inside = el.contains(document.activeElement);
+      const top = $('exceptList')?.scrollTop || 0;
+      if (!setSwitches(el, exceptPageHtml(this.exceptList || { state: 'loading', rows: [] }, this._except(), { t, lang: this._l(), now: Date.now(), shown: this.exceptShown }), 'except')) return;
+      $('exceptList').scrollTop = top;
+      if (inside && !el.contains(document.activeElement)) el.querySelector('.sum-back').focus({ preventScroll: true }); // what had it is gone
+    } else if (this.sumPage === 'model') {
+      const { model, plugins } = this._summaries();
+      const open = Boolean(plugins && this.bridge && typeof this.bridge.openLink === 'function');
+      setButtons(el, modelPageHtml({ model, open }, { t }), 'page', 'model');
+    } else if (this.sumPage === 'kept') {
+      const { kept = 0, mode } = this._summaries();
+      setButtons(el, keptPageHtml({ n: kept, sure: this.keptSure, off: mode === 'off' }, { t }), 'page', 'kept');
+    }
+  }
+
+  /** On the page of the summaries there are: asked to delete them ('ask'), called off ('no'), or really ('yes'). */
+  _keptAct(what) {
+    if (what === 'yes') {
+      // Stopped as well, or they would all be written again at once; in one go, so that none is in between.
+      this.sumTurn = (this.sumTurn || 0) + 1;
+      this.prefs.summaryRules = summaryRules({ text: this.prefs.summaryRules.text, since: this._sumAnew() });
+      this._setSummaries('off', 'summaryRules');
+      this._openSum(null);
+      $('searchModes').querySelector('[data-mode="off"]').focus();
+      return;
+    }
+    this._moveSum(() => {
+      this.keptSure = what === 'ask';
+      this._renderSum();
+      $('searchPage').querySelector('[data-kept]').focus({ preventScroll: true }); // the harmless one of the two
+    });
+  }
+
+  /** The moment all summaries so far are to go (sumsettings.js `since`): later than the last time, whatever the clock says. */
+  _sumAnew() {
+    return Math.max(realNow(), this.prefs.summaryRules.since + 1);
+  }
+
+  /** The rules in force: the owner's, else the office's own. */
+  _rulesKept() {
+    return this.prefs.summaryRules.text || DEFAULT_RULES;
+  }
+
+  /** The rules in the box (searchui.js rulesState), or as they would be in it. */
+  _rules() {
+    return rulesState(this.rulesDraft || { text: this._rulesKept() }, this.prefs.summaryRules);
+  }
+
+  /** Typed in the box, or `again` ticked or not: kept until it is saved or called off, also when the list is closed meanwhile. */
+  _rulesTyped(again = Boolean(this.rulesDraft?.again)) {
+    const text = $('rulesText').value;
+    this.rulesDraft = !again && text === this._rulesKept() ? null : { text, again };
+    this._markRules();
+  }
+
+  /** What follows the typing: how long they are, whether they are the office's own, what the buttons do. */
+  _markRules() {
+    const s = this._rules();
+    $('rulesCount').textContent = `${s.count} / ${RULES_MAX}`;
+    $('rulesCount').classList.toggle('is-over', s.over);
+    $('rulesWhich').textContent = this.t(summaryRules({ text: s.text }).text ? 'rules_isOwn' : 'rules_isDefault');
+    $('rulesReset').disabled = s.text.trim() === DEFAULT_RULES;
+    $('rulesAgain').checked = s.again;
+    $('rulesSave').disabled = !s.save;
+  }
+
+  _rulesAct(what) {
+    if (what === 'reset') {
+      $('rulesText').value = DEFAULT_RULES;
+      this._rulesTyped();
+      $('rulesText').focus();
+      return;
+    }
+    const s = this._rules();
+    this.rulesDraft = null;
+    this._openSum(null);
+    if (what !== 'save') return;
+    this.sumTurn = (this.sumTurn || 0) + 1;
+    this.prefs.summaryRules = summaryRules({ text: s.text, since: s.again ? this._sumAnew() : this.prefs.summaryRules.since });
+    this._renderSearchSetting();
+    this._saveSum('summaryRules');
+  }
+
+  /** What the summaries leave out (sumsettings.js exceptKeys): the owner's list, or the demo's. */
+  _except() {
+    return this.prefs.demo ? this.demoExcept : this.prefs.summaryExcept;
+  }
+
+  /** This computer's conversations of late, from the names the search has, page after page; what was read before stays until then. */
+  async _readExcept(tries = 0) {
+    const turn = this.exceptTurn = {};
+    const list = { state: 'ok', rows: [], more: false };
+    const was = this.exceptList?.rows || [];
+    this.exceptList = { state: 'loading', rows: was, more: false };
+    let cursor = null;
+    try {
+      for (let i = 0; i < EXCEPT_PAGES; i++) {
+        const a = cleanAnswer('names', await this._searchAsk('names', '', cursor, false, { days: EXCEPT_DAYS }));
+        if (this.exceptTurn !== turn) return;
+        if (!a.ok) throw new Error(a.error);
+        list.rows.push(...a.sessions);
+        if (a.titles === 'loading') list.more = true;
+        if (!a.nextNames || a.nextNames === cursor) break;
+        cursor = a.nextNames;
+      }
+    } catch (_) {
+      if (this.exceptTurn !== turn) return;
+      if (was.length) list.rows = was;
+      else if (!list.rows.length) list.state = 'failed';
+    }
+    this.exceptList = list;
+    if (this.sumPage === 'except') this._moveSum(() => this._renderSum());
+    if (list.more && tries < TITLES_TRIES) setTimeout(() => { if (this.exceptTurn === turn) this._readExcept(tries + 1); }, TITLES_AGAIN_MS);
+    else this.exceptTurn = null;
+  }
+
+  _exceptAct(what) {
+    if (what === 'more') {
+      const n = $('searchPage').querySelectorAll('.is-chat').length;
+      this.exceptShown += EXCEPT_SHOWN;
+      this._renderSum();
+      $('searchPage').querySelectorAll('.is-chat')[n]?.focus();
+      return;
+    }
+    if (what === 'retry') this._readExcept();
+    else if (what === 'rest') {
+      const { known } = exceptGroups(this.exceptList.rows);
+      this._setExcept(this._except().filter((k) => known.has(k)));
+      return;
+    }
+    this._renderSum();
+  }
+
+  /** A switch: leave it out, or have it summarised again. */
+  _leaveOut(key) {
+    const list = this._except();
+    this._setExcept(list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+  }
+
+  _setExcept(list) {
+    if (this.prefs.demo) {
+      this.demoExcept = summaryExcept(list);
+      if (!this.fixedSnapshot) this._ingest(this._demoNow(Date.now()));
+      this._renderSearchSetting();
+      this.search.refreshNames();
+      return;
+    }
+    this.sumTurn = (this.sumTurn || 0) + 1;
+    this.prefs.summaryExcept = summaryExcept(list);
+    this._renderSearchSetting();
+    this._saveSum('summaryExcept');
+  }
+
+  /** Cindy's plugin page, where the model is picked (only the title-bar view can open it). */
+  async _openPlugins() {
+    const ok = await openPlugins(this._summaries().plugins, this.bridge);
+    const said = $('modelSaid');
+    if (said) said.textContent = ok ? '' : this.t('model_failed');
+  }
+
+  /** The foot: what else can be searched, how far the summaries are (which moves on with the snapshots). */
+  _renderSearchFoot(view = null) {
+    this._moveSum(() => this._renderSearchSetting());
+    const { foot } = view || searchView(this.search, { t: this.t, lang: this._l(), page: this.mode === 'plugin' && !this.prefs.demo, summaries: this._summaries() });
+    setButtons($('searchFoot'), searchFootHtml(foot, { t: this.t, open: !$('searchSettings').hidden }), 'act');
+    $('searchFoot').hidden = !foot.length;
+  }
+
+  /** The selected row lit and named by the box; `reveal`: scrolled into view (moved with the keyboard). */
+  _markSearch(reveal = false) {
+    const S = this.search;
+    const box = $('searchInput');
+    const rows = [...$('searchList').querySelectorAll('[data-key]')];
+    let on = null;
+    for (const el of rows) {
+      const is = el.dataset.key === S.sel;
+      if (is) on = el;
+      if (el.getAttribute('aria-selected') !== String(is)) el.setAttribute('aria-selected', String(is));
+    }
+    box.setAttribute('aria-expanded', String(rows.length > 0));
+    if (on) box.setAttribute('aria-activedescendant', on.id);
+    else box.removeAttribute('aria-activedescendant');
+    if (!reveal || !on) return;
+    if (on === rows[0]) $('searchBody').scrollTop = 0; // with its heading
+    else on.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The buddies found, as their own little people (the side panel's portrait, the face out of it). */
+  _searchPortraits() {
+    for (const c of $('searchList').querySelectorAll('canvas[data-portrait]')) {
+      const id = `companion:${c.dataset.portrait}`;
+      this.renderer.drawPortrait(c, this.model && this.model.entities.get(id), this.office && this.office.actors.get(id));
+    }
+  }
+
+  /** A row picked (Enter or a click): opened in Cindy, or the next page of messages. */
+  async _searchPick(key) {
+    const S = this.search;
+    if (!S || !key) return;
+    if (key === MORE_ROW) {
+      S.select(key);
+      S.more();
+      return;
+    }
+    const row = S.row(key);
+    if (row && (row.kind === 'group' || row.kind === 'session')) {
+      this._foldSearch(row);
+      return;
+    }
+    if (row && row.kind === 'older') {
+      S.older(row);
+      return;
+    }
+    const was = S.opened.get(key);
+    if (!row || (was && was.state === 'busy')) return;
+    S.select(key);
+    if (this.prefs.demo || !this.bridge) {
+      S.mark(key, { state: 'demo' });
+      $('searchLive').textContent = this.t('demoNoOpen');
+      return;
+    }
+    S.mark(key, { state: 'busy' });
+    const how = await openRow(row, this.bridge);
+    if (this.search !== S) return; // the data was switched meanwhile
+    S.mark(key, how);
+    if (how.state !== 'error' && this.mode === 'plugin') {
+      this._closeSearch();
+      return;
+    }
+    const note = this.searchOpen && $('searchList').querySelector('[aria-selected="true"] .search-note');
+    if (note) $('searchLive').textContent = note.textContent;
   }
 
   _tipButton(id) {
@@ -23377,11 +28160,14 @@ class App {
     if (next === cur) return null;
     st.order = next;
     if (this.prefs.demo || !this.kvFetch || !this.prefsRead) return null;
+    let mine = next; // what this page holds from this save, as long as nothing here changed it
     return updateKv((stored) => {
       const was = validateOrder(stored.order);
       const merged = keepOrder(was, present);
-      // Taken on only when nothing changed it meanwhile (a drag in this page wins).
-      if (!this.prefs.demo && this.prefs.order === next) this.prefs.order = merged;
+      // Taken on only when nothing changed it meanwhile (a drag in this page wins); again when the
+      // title-bar view's write is refused after its lock ran out and this runs a second time
+      // (apphost.js toolLocks), on what is stored by then.
+      if (!this.prefs.demo && this.prefs.order === mine) this.prefs.order = mine = merged;
       return merged === was ? null : { order: merged };
     }, { fetchFn: this.kvFetch, locks: this.kvLocks }).catch(() => { /* kept in the page; saved with the next change */ });
   }
@@ -23518,6 +28304,14 @@ class App {
     setText('spSay', describeEntity(e, { lang: this._l(), now, activityLabel: label }) + (day ? ' ' + day : ''));
     $('spNote').hidden = true; // the board's line only
     const rows = [];
+    // What a task or conversation is about, as written for the search (`recap`; `summary` is what they are doing now, from Cindy).
+    const recap = this._recapOf(e);
+    if (recap) {
+      const when = recap.at ? new Date(recap.at).toLocaleString(this._l() === 'en' ? 'en-US' : 'zh-CN', { dateStyle: 'short', timeStyle: 'short' }) :
+        recap.made ? t('summary_made', { ago: formatAgo(recap.made, now, this._l()) }) : '';
+      const stages = recap.count ? `<button type="button" class="sp-stages" data-stages="true">${this._esc(t('search_viewStages', { n: recap.count }))}</button>` : '';
+      rows.push([t('field_summary'), this._esc(truncateText(recap.text, 400)) + (when ? ` <span class="sp-when">${this._esc(when)}</span>` : '') + stages]);
+    }
     if (e.status === 'running' && e.summary) rows.push([t('field_doing'), this._esc(e.summary)]);
     if (e.status === 'running' && e.phase && e.phaseInferred) rows.push([t('field_doing'), this._esc(t('phase_' + e.phase) + ' ' + t('inferred'))]);
     if (e.status === 'running' && e.startedAt) rows.push([t('field_since'), this._esc(formatDuration(now - e.startedAt, this._l()))]);
@@ -23577,6 +28371,17 @@ class App {
     this.renderer.drawPortrait($('spPortrait'), e, this.office && this.office.actors.get(e.id));
     this._announce(e);
     this._fitSheet(wasHidden);
+  }
+
+  /**
+   * The summary of a task or conversation: { text, made (ms, 0 when not known) }, or null. The demo has
+   * its own, while the choice under More is on.
+   */
+  _recapOf(e) {
+    if (e.kind !== 'task' && e.kind !== 'session') return null;
+    const r = e.recap || (this.prefs.demo && this.prefs.summaries ? demoRecap(e.open && (e.open.taskId || e.open.sessionId), this._l()) : null);
+    const text = r && typeof r.text === 'string' ? r.text.trim() : '';
+    return text ? { text, at: Number.isFinite(r.at) ? r.at : 0, count: Number.isSafeInteger(r.count) ? r.count : 0, made: Number.isFinite(r.made) && r.made > 0 ? r.made : 0 } : null;
   }
 
   /** Narrow layouts: leave room under the office for the sheet and keep the pick above it. */
@@ -23687,6 +28492,23 @@ class App {
     if (byHand || hadFocus) this.canvas.focus();
   }
 
+  /**
+   * "While you were away" from now on only (the clock jumped, or the data was switched): the owner has
+   * just looked, nothing seen finish or fail before counts (with its name, perhaps of data no longer
+   * shown), and the card goes, both the one on show and one about to come up (_cameBack makes it a
+   * moment later from what was noted by then; closing it by hand or its folding away leaves that one).
+   */
+  _awayAfresh(now = Date.now()) {
+    this.presence = new Presence(now);
+    this.lastInputAt = now;
+    this.awayEvents = [];
+    this.seenStatuses = new Map();
+    clearTimeout(this.awayTimer);
+    this.awayTimer = null;
+    this.awayRows = [];
+    this._hideAway(false);
+  }
+
   /** A row of the card: to the first of them, and on each click to the next. */
   _awayJump(key) {
     const row = this.awayRows.find((r) => r.key === key);
@@ -23703,7 +28525,7 @@ class App {
   // which reads the mute switch and lets one page play (the full page and the title-bar view may both
   // be open); a page out of sight asks a little later, so one in sight plays when there is one.
 
-  /** The speaker in the top bar: mute, or sounds back on (kept with the switches in /kv). */
+  /** The speaker under More: mute, or sounds back on (kept with the switches in /kv). */
   _toggleSound() {
     this.prefs.muted = !this.prefs.muted;
     this._savePrefs('muted');
@@ -23799,10 +28621,25 @@ class App {
     const kind = [t('req_' + r.kind)];
     if (r.kind === 'permission' && d && d.tool) kind.push(d.tool);
     if (r.from && r.from.title) kind.push(t('ask_from', { title: truncateText(r.from.title, 24) }));
+    else if (r.maybeFrom) {
+      // The buddy's card: the task or tasks it may be in, as the office can't tell (requestsFor).
+      const n = r.maybeFrom.length;
+      const [a, b] = r.maybeFrom.map((x) => truncateText(x.title || t('untitled'), n > 1 ? 16 : 24));
+      kind.push(n === 1 ? t('ask_from_maybe', { title: a }) : n === 2 ? t('ask_from_either', { a, b }) : t('ask_from_one_of', { n }));
+    }
     let label = `${id}-k ${id}-q`;
     let body = '';
     const open = (key) => `<div class="ask-btns"><button type="button" class="secondary is-small" data-act="open"${at('open')}>${esc(t(key))}</button></div>`;
-    if (r.kind === 'question' && d && d.answerHere) {
+    if (r.alsoAsking) {
+      // On a task's card: another task of the buddy, or the buddy themselves (in their own
+      // conversation or another chat), waits on the same words, so this may not be this task's
+      // request. No answer from here (a click could answer the other one), only Cindy's way.
+      const other = r.alsoAsking[0];
+      const name = truncateText(other.title || t('untitled'), 24);
+      const why = other.id === `companion:${r.companionId}` ? t('ask_also_buddy', { name }) : t('ask_also_asking', { title: name });
+      body = `<p class="ask-q" id="${id}-q">${esc(friendlyRequestTitle(r, this._l()) || t('req_' + r.kind))}</p><p class="ask-hint">${esc(why)}</p>`;
+      body += open(r.kind === 'question' ? 'ask_open_question' : 'ask_open');
+    } else if (r.kind === 'question' && d && d.answerHere) {
       const one = oneClick(d);
       label = `${id}-k ${id}-q0`;
       body = d.questions.map((q, qi) => {
@@ -23857,6 +28694,7 @@ class App {
       this._askOpen(r);
       return;
     }
+    if (r.alsoAsking) return; // may not be this task's (requestsFor): answered in Cindy, not from this card
     if (act === 'allow' || act === 'deny') {
       this._sendAnswer(r, { kind: 'permission', decision: act });
       return;
@@ -24263,7 +29101,7 @@ class App {
     if (this.renderer) this.renderer.setCustomLooks(shown);
     if (this.lookOpen) this._lookLibChanged();
     if (this.galleryOpen) this._renderGallery();
-    this._renderTips(); // the library button's tip counts the looks
+    if (this.menuOpen) this._renderMenu(); // the library's item counts the looks
     this._renderPanel();
     this._paint();
   }
@@ -25223,11 +30061,11 @@ class App {
     return [...dialog.querySelectorAll('button, input, textarea, summary, [tabindex]')].filter((el) => !el.disabled && el.tabIndex >= 0 && !el.closest('[hidden]') && el.getClientRects().length > 0);
   }
 
-  // ── The look library (形象库, top bar) ───────────────────────────────────────────────────────
-  // Every look: the ones that come with the plugin, then the owner's, newest first; each with its
-  // front picture, name, kind and who wears it now. The owner's own can be renamed (in place) and
-  // deleted (asked first, here; refused while anyone wears it, saying who). Nothing is put on from
-  // here: that is done from someone's card, and the window says so.
+  // ── The look library (More → 形象库) ────────────────────────────────────────────────────────
+  // Every look: the ones that come with the plugin, then the owner's, newest first; each with its front picture, name, kind and who wears it now.
+  // The owner's own can be renamed (in place) and deleted (asked first, here; refused while anyone
+  // wears it, saying who). Nothing is put on from here: that is done from someone's card, and the
+  // window says so.
 
   _bindGallery() {
     const layer = $('galleryLayer');
@@ -25305,7 +30143,7 @@ class App {
     list.textContent = '';
     list.__sig = '';
     $('galleryNote').textContent = '';
-    const back = [$('libraryToggle'), this.galleryReturn, this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
+    const back = [$('moreToggle'), this.galleryReturn, this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
     this.galleryReturn = null;
     if (back) back.focus({ preventScroll: true });
   }
@@ -25904,11 +30742,12 @@ class App {
   // ── The year in review (More → 「2026 年度报告」; report.js) ──────────────────────────────────
   // A window over the page like the group photo's: one page at a time (Previous / Next, ← →, Page Up /
   // Down, Home / End), the office's group photo as the last page, taken as the window opens the way
-  // the group photo is. Opening it keeps nothing anywhere: only Save as image puts every page on one
-  // sheet and has it kept as the group photo is (full page: by the logic page, then Cindy's viewer;
-  // title-bar view: through office_view, then Cindy's save dialog; the preview only shows it). The
-  // numbers are read once, as it opens (model.stats), so what is saved is what was read; while this
-  // year's are still being counted the cover says so, and the pages come when they do.
+  // the group photo is (and again before it is saved). Opening it keeps nothing anywhere: only Save as
+  // image puts every page on one sheet and has it kept as the group photo is (full page: by the logic
+  // page, then Cindy's viewer; title-bar view: through office_view, then Cindy's save dialog; the
+  // preview only shows it). The numbers are read once, as it opens (model.stats), so what is saved is
+  // what was read; while this year's are still being counted the cover says so, and the pages come
+  // when they do.
 
   _bindReport() {
     $('reportClose').addEventListener('click', () => this._closeReport());
@@ -25989,8 +30828,10 @@ class App {
    * now (a conversation deleted or hidden since the last read must not end up in a saved report): as
    * the report opens, when its numbers come in, and again right
    * before it is saved. Save as image waits until it is done (R.checking). The pages follow what
-   * comes back. Resolves to true when checked, false when it could not be (the report is then not
-   * saved). With demo data or in the preview there is nothing to check.
+   * comes back, and when that changed them, so does the group photo (it shows task titles too: taken
+   * again from the office as it is now) and nothing made from the pages before is
+   * kept. Resolves to true when checked, false when it could not be (the report is
+   * then not saved). With demo data or in the preview there is nothing to check.
    */
   async _checkReport() {
     const R = this.reportUi;
@@ -26009,8 +30850,10 @@ class App {
     if (R.error === this.t('report_checkFailed')) R.error = '';
     const report = r.report ? cleanReport(r.report) : null;
     if (JSON.stringify(report) !== JSON.stringify(R.report)) {
-      // A titled conversation went, or got a new title: the pages as the list is now.
+      // A titled conversation went, or got a new title: the pages as the list is now, the photo as
+      // the office is now (one still to be taken just after the window opened is taken from it then).
       R.report = report;
+      this._retakeReportPhoto();
       const at = R.at;
       R.pages = reportPages(R.report, { year: R.year, state: R.state, photo: Boolean(R.photo || R.photoPending) });
       R.at = Math.min(at, R.pages.length - 1);
@@ -26096,6 +30939,40 @@ class App {
     const canvas = document.createElement('canvas');
     const size = renderPhoto(canvas, { layout, from: this.renderer, state, date, factor: photoFactor(layout) });
     return { canvas, w: size.w, h: size.h, date };
+  }
+
+  /**
+   * The last page's group photo taken again, from the office as it is now (it shows task titles on
+   * name tags, so the one taken as the window opened may show a
+   * conversation deleted or hidden since): when the check changed the report, and right before the
+   * picture to save is made. What was made from the pages before goes either way. A report with no
+   * photo (none could be taken, or the first is still to come: it is taken from the office as it is
+   * then) stays so; one that cannot be taken now takes its page with it rather than keep the old one.
+   */
+  _retakeReportPhoto() {
+    const R = this.reportUi;
+    this._dropReportImage();
+    if (!R.photo) return;
+    let photo = null;
+    try {
+      photo = this._reportPhoto(R.date);
+    } catch (_) {
+      photo = null;
+    }
+    R.photo = photo;
+    if (!photo) {
+      R.pages = R.pages.filter((p) => p.kind !== 'photo');
+      R.at = Math.min(R.at, R.pages.length - 1);
+    }
+  }
+
+  /**
+   * The picture made from the pages (the sheet's PNG, as base64 and as shown) dropped once the pages
+   * or their photo changed: what is saved is made again from them as they are (_reportFresh), never
+   * one made before the latest check.
+   */
+  _dropReportImage() {
+    Object.assign(this.reportUi, { b64: null, w: 0, h: 0, src: '' });
   }
 
   _closeReport() {
@@ -26250,39 +31127,9 @@ class App {
     const R = this.reportUi;
     if (!R || R.busy || R.saving || R.saved || R.photoPending || R.checking) return;
     const seq = this.reportSeq;
-    // Looked at again right before it is kept: a conversation deleted or hidden meanwhile stays out.
-    // When that changed the pages, they are shown first: the owner saves what they have seen.
-    Object.assign(R, { busy: 'checking', error: '', note: '', changed: false });
-    this._renderReport();
-    const checked = await this._checkReport();
-    if (seq !== this.reportSeq) return;
-    if (!checked || R.changed) {
-      R.busy = null;
-      if (checked) R.note = this.t('report_changed');
-      this._renderReport();
-      this._reportRefocus();
-      return;
-    }
-    Object.assign(R, { busy: 'making', error: '', note: '' });
-    this._renderReport();
-    await afterPaint();
-    if (seq !== this.reportSeq) return;
-    let shot = null;
-    try {
-      shot = await this._reportBytes();
-    } catch (_) {
-      shot = null;
-    }
-    if (seq !== this.reportSeq) return;
+    const shot = await this._reportFresh(seq);
+    if (!shot || seq !== this.reportSeq) return;
     const t = this.t;
-    if (!shot || shot.tooBig) {
-      R.busy = null;
-      R.error = shot && shot.tooBig ? t('report_tooBig', { mb: (PHOTO_MAX_BYTES / 1e6).toFixed(1) }) : t('report_failed');
-      this._renderReport();
-      this._reportRefocus();
-      return;
-    }
-    Object.assign(R, { b64: shot.b64, w: shot.w, h: shot.h, fileName: reportFileName(R.year, this._l()), src: 'data:image/png;base64,' + shot.b64 });
     R.busy = this.mode === 'standalone' ? null : 'saving';
     this._renderReport();
     if (this.mode === 'standalone') {
@@ -26306,6 +31153,53 @@ class App {
     else R.error = t('report_saveFailed', { why: (r && (r.message || r.error)) || '?' });
     this._renderReport();
     this._reportRefocus();
+  }
+
+  /**
+   * The picture to save, made only now: nothing made before the latest check is saved. The titled conversations are looked at again: a conversation deleted or hidden
+   * meanwhile stays out, and when that changed the pages they are shown first (the owner saves what
+   * they have seen) and nothing is made. Then the group photo is taken again from the office as it
+   * is now and every page goes on one sheet, which takes the place of any made before (R.b64, R.src).
+   * Resolves to the sheet (_reportBytes), or null when it stopped (R.error or R.note says why, or
+   * the window closed).
+   */
+  async _reportFresh(seq) {
+    const R = this.reportUi;
+    Object.assign(R, { busy: 'checking', error: '', note: '', changed: false });
+    this._renderReport();
+    const checked = await this._checkReport();
+    if (seq !== this.reportSeq) return null;
+    if (!checked || R.changed) {
+      R.busy = null;
+      if (checked) R.note = this.t('report_changed');
+      this._renderReport();
+      this._reportRefocus();
+      return null;
+    }
+    Object.assign(R, { busy: 'making', error: '', note: '' });
+    this._renderReport();
+    await afterPaint();
+    if (seq !== this.reportSeq) return null;
+    this._retakeReportPhoto();
+    this._renderReport();
+    this._renderReportPage();
+    let shot = null;
+    try {
+      shot = await this._reportBytes();
+    } catch (_) {
+      shot = null;
+    }
+    if (seq !== this.reportSeq) return null;
+    const t = this.t;
+    if (!shot || shot.tooBig) {
+      R.busy = null;
+      R.error = shot && shot.tooBig ? t('report_tooBig', { mb: (PHOTO_MAX_BYTES / 1e6).toFixed(1) }) : t('report_failed');
+      this._renderReport();
+      this._reportRefocus();
+      return null;
+    }
+    Object.assign(R, { b64: shot.b64, w: shot.w, h: shot.h, fileName: reportFileName(R.year, this._l()), src: 'data:image/png;base64,' + shot.b64 });
+    return shot;
   }
 
   /**
@@ -26336,17 +31230,29 @@ class App {
     if (next) next.focus();
   }
 
-  /** Title-bar view: save the picture as a file where the owner says (Cindy's save dialog), as the group photo is. */
+  /**
+   * Title-bar view: save the picture as a file where the owner says (Cindy's save dialog), as the
+   * group photo is. Once kept, the picture kept (no check comes after that). Not kept (Cindy's media
+   * library did not take it), it is made again first, as Save as image makes it (_reportFresh): the
+   * one made then may be older than the latest check, or show a conversation deleted since.
+   */
   async _saveReportFile() {
     const R = this.reportUi;
-    if (!R || R.busy || R.saving || this.mode !== 'app' || !R.b64) return;
+    if (!R || R.busy || R.saving || R.checking || this.mode !== 'app' || !R.b64) return;
     const t = this.t;
+    let data = R.b64;
+    if (!R.saved) {
+      const shot = await this._reportFresh(this.reportSeq);
+      if (!shot || this.reportUi !== R) return;
+      R.busy = null;
+      data = shot.b64;
+    }
     R.saving = true;
     R.note = '';
     this._renderReport();
     let saved = null;
     try {
-      saved = await savePhotoFile(this.host, { link: R.saved && R.saved.link, data: R.b64, fileName: R.fileName });
+      saved = await savePhotoFile(this.host, { link: R.saved && R.saved.link, data, fileName: R.fileName });
     } catch (_) {
       saved = null;
     }
@@ -26426,5 +31332,5 @@ function hostContextChanged() {
 return { CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, detectDark, readTokens, validLogicMessage, pillClass, App, boot, hostContextChanged };
 })();
 
-root.CindyOffice = { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, isWinter, SPRING_FESTIVAL, SPRING_BEFORE, SPRING_AFTER, springFestivalOf, isSpringFestival, springOn, DEMO_TIMES, demoClockOn, realNow, setDemoClock, nextFullMoon, demoTimeAt, TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, createSearch, findPath, PathPlanner, resolveLang, makeT, hasString, LANGS, stringKeys, MAX_ORDER, blockKey, validateOrder, mergeOrder, keepOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome, REQUEST_KINDS, ACTIONS, MAX_QUESTIONS, requestDetail, requestList, answerTarget, checkAnswer, requestOfTask, requestsFor, oneClick, answerErrorKey, SOUND_KINDS, SOUND_GAP_MS, SOUND_REPEAT_MS, HIDDEN_CLAIM_DELAY_MS, SOUND_VOLUME, soundOf, SoundGate, tonesFor, playTones, SoundPlayer, DESK_TIERS, DESK_THINGS, deskTier, buddyIdTime, daysIn, reportYear, cleanReport, statsPart, deskFacts, ARRIVAL_MS, WELCOME_MS, BOX_MS, CLAP_MS, HUNDRED_DAYS, timeOf, anniversaryOf, justMade, isArrival, isNewProject, hasBox, welcomeNames, claps, dayLine, NAME_MAX, STATUSES, STATUS_PRIORITY, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList, friendlyRequestTitle, describeEntity, DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, ME_W, ME_QUEUE_MAX, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, BENCH_AISLE, assignSeats, officeStyle, buildLayout, doorLine, layoutSignature, planHelpers, foldStatus, WAVE_AFTER_MS, CAT_AFTER_MS, STUCK_AFTER_MS, waitedMs, waitedLong, longestWaiter, quietMs, looksStuck, stuckList, MOMENT_MS, momentFor, ERRAND_MAX_MS, DROP_MS, FILE_STAYS_MS, ERRAND_MAX_STEPS, bringsFile, returnsResult, PETS_MAX, dayKey, petsToday, addPets, LUNCH_AT, LUNCH_LEAVE_MIN, LUNCH_BACK_AT, LUNCH_GAP_MS, LUNCH_GAP_SPAN_MS, LUNCH_BACK_SLOTS, LUNCH_BACK_STEP_MS, TEA_AT, TEA_MIN, TEA_DRINK_MS, TEA_DRINK_SPAN_MS, TEA_FETCH_GAP_MS, todayAt, lunchLeaving, lunchBack, lunchOut, lunchGroup, teaTime, teaOver, BOARD_ID, dayStart, daySummary, THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, COMPANION_LOOK_COUNT, companionLook, lookFor, mixHex, greyHex, OWNER_LOOK, ownerQueue, GLASS_TINTS, glassOf, sunTimes, skyAt, overcast, SYNODIC_DAYS, moonPhase, RAIN_CHANCE, FLASH_SLOT_MS, FLASH_CHANCE, FLASH_MS, seasonOf, rainyDay, isNight, weatherAt, lightningAt, nextRainyDay, nextLightning, parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, PARTY_HAT_COUNT, BIRTHDAY_HAT, paintPartyHat, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, paintStuckIcon, LEISURE, paintLeisureIcon, paintPaper, paintBox, paintCake, paintCat, paintTeaBag, paintCatBowl, bufferToCanvas, SPRITE_CACHE_MAX, SpriteCache, PARTY_FROM_HOUR, COUNTDOWN_S, YEAR_FLASH_MS, COUNTDOWN_DAYS, isNewYearsEve, isNewYearsDay, isCountdownDays, isNewYearDays, newYearOn, newYearOf, msToNewYear, fireworksNoteKey, partyTime, countdownSecond, yearFlash, fireworksLevel, FW_RISE, FW_BLOOM, FW_COLOURS, fireworksAt, fireworksStill, paintDigits, SLOTS, SLOT_COUNT, ROW_SIZES, STAND, THREE, KINDS, slotOf, shifted, frameFor, STOOL_FOLD, headDrop, MAX_SIDE, convertPicture, KEY_COLOR, TEMPLATE_GAP, templateSheet, templateFromFrames, PRESET_REF, BUDDY_LOOKS, PRESETS, presetById, TEMPLATE_PRESET, T, BENCH_DROP, paintHeldGuitar, paintWreath, paintLantern, paintFuSign, paintPaperCut, paintCouplet, paintFurniture, FLAT_TYPES, AWAY_MS, AWAY_DEMO_MS, PRESENCE_GRACE_MS, AWAY_CARD_MS, GREET_MS, present, Presence, awaySummary, awayTime, awayCard, TILE, TICK_MS, CAT_HOP_MS, PET_ROLL_MS, PET_STILL_MS, CAT_EAT_MS, TEA_PICK_MS, COURIER_DROP_MS, MOVER_GAP, PUT_DOWN_MS, PAT_MS, ACK_MS, desiredPlace, sameSeats, Office, MAX_BACKING_PX, cameraPose, PLATE_H, PLATE_CHARS, placePlates, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxEllipse, showsSentTag, iconFor, cueOf, loungeKey, blockName, figureNeck, SCARF_NECK, paintCustomLook, Renderer, encodePng, toBase64, PHOTO_FACTOR, photoFactor, photoDate, photoFileName, STAMP_DIGITS, STAMP_INK, STAMP_SCALE, paintStamp, stampPlace, renderPhoto, photoPng, REPORT_PAGE_W, REPORT_PAGE_H, REPORT_SHEET_FACTOR, digitsWidth, countText, prettyModel, yearOver, reportFileName, reportPages, reportWords, wrapText, photoPlace, drawReportPage, renderReportPage, reportScale, reportSheetLayout, reportSheetFactors, renderReportSheet, demoSnapshot, applyDemoAnswers, overlaps, placeCard, TIP_FOR, MORE_ITEMS, chipTip, menuItem, demoTimeItems, statTip, placeTip, KV_LOCK, readKv, updateKv, pageLocks, LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, keepLook, deleteLibraryLook, renameLibraryLook, MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, sniffPicture, pictureSize, pictureProblem, pickPictureFile, LOOK_SCOPES, lookTarget, lookWords, lookMessages, recognisedText, budgetText, lookPrompt, copyKeys, looksBackend, localKvFetch, lookRev, LOOK_NAME_MAX, libraryTiles, lookOwners, ownerNames, inUseText, cindyTarget, cindyMessage, nextLookName, libraryUseText, previewRows, walkLoop, previewTile, VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, ANSWER_TIMEOUT_MS, PHOTO_MAX_BYTES, viewToolData, callViewTool, photoViaTool, savePhotoFile, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, AppBridge, CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, detectDark, readTokens, validLogicMessage, pillClass, App, boot, hostContextChanged };
+root.CindyOffice = { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, isWinter, SPRING_FESTIVAL, SPRING_BEFORE, SPRING_AFTER, springFestivalOf, isSpringFestival, springOn, DEMO_TIMES, demoClockOn, realNow, setDemoClock, nextFullMoon, demoAge, demoTimeAt, TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, AVOID_COST, createSearch, findPath, PathPlanner, resolveLang, makeT, hasString, LANGS, stringKeys, MAX_ORDER, blockKey, validateOrder, mergeOrder, keepOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome, REQUEST_KINDS, ACTIONS, MAX_QUESTIONS, requestDetail, requestList, answerTarget, checkAnswer, requestOfTask, requestsFor, oneClick, answerErrorKey, SOUND_KINDS, SOUND_GAP_MS, SOUND_REPEAT_MS, HIDDEN_CLAIM_DELAY_MS, SOUND_VOLUME, soundOf, SoundGate, tonesFor, playTones, SoundPlayer, DESK_TIERS, DESK_THINGS, deskTier, buddyIdTime, daysIn, reportYear, cleanReport, statsPart, deskFacts, ARRIVAL_MS, WELCOME_MS, BOX_MS, CLAP_MS, HUNDRED_DAYS, timeOf, anniversaryOf, justMade, isArrival, isNewProject, hasBox, welcomeNames, claps, dayLine, NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList, friendlyRequestTitle, describeEntity, DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, ME_W, ME_QUEUE_MAX, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, BENCH_AISLE, assignSeats, officeStyle, buildLayout, doorLine, layoutSignature, planHelpers, foldStatus, WAVE_AFTER_MS, CAT_AFTER_MS, STUCK_AFTER_MS, waitedMs, waitedLong, longestWaiter, quietMs, looksStuck, stuckList, MOMENT_MS, momentFor, ERRAND_MAX_MS, DROP_MS, FILE_STAYS_MS, ERRAND_MAX_STEPS, bringsFile, returnsResult, PETS_MAX, dayKey, petsToday, addPets, LUNCH_AT, LUNCH_LEAVE_MIN, LUNCH_BACK_AT, LUNCH_GAP_MS, LUNCH_GAP_SPAN_MS, LUNCH_BACK_SLOTS, LUNCH_BACK_STEP_MS, TEA_AT, TEA_MIN, TEA_DRINK_MS, TEA_DRINK_SPAN_MS, TEA_FETCH_GAP_MS, todayAt, lunchLeaving, lunchBack, lunchOut, lunchGroup, teaTime, SANTA_TEA_FROM, SANTA_TEA_TO, santaWeek, santaTea, teaOver, BOARD_ID, dayStart, daySummary, THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, COMPANION_LOOK_COUNT, companionLook, lookFor, mixHex, greyHex, OWNER_LOOK, ownerQueue, GLASS_TINTS, glassOf, sunTimes, skyAt, overcast, SYNODIC_DAYS, moonPhase, RAIN_CHANCE, FLASH_SLOT_MS, FLASH_CHANCE, FLASH_MS, seasonOf, rainyDay, isNight, weatherAt, lightningAt, nextRainyDay, nextLightning, parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, PARTY_HAT_COUNT, BIRTHDAY_HAT, paintPartyHat, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, paintStuckIcon, LEISURE, paintLeisureIcon, paintPaper, paintBox, paintCake, paintCat, paintTeaBag, paintCatBowl, bufferToCanvas, SPRITE_CACHE_MAX, SpriteCache, REINDEER_W, REINDEER_H, REINDEER_FOOT_Y, REINDEER_CENTER_X, SLEIGH_W, SLEIGH_H, SLEIGH_FOOT_Y, SLEIGH_CENTER_X, SANTA_SACK_W, SANTA_SACK_H, SANTA_SACK_NECK_Y, paintReindeer, paintSleigh, sleighHand, sleighHead, reindeerHitch, sleighHitch, harnessColour, paintSantaSack, PARTY_FROM_HOUR, COUNTDOWN_S, YEAR_FLASH_MS, COUNTDOWN_DAYS, isNewYearsEve, isNewYearsDay, isCountdownDays, isNewYearDays, newYearOn, newYearOf, msToNewYear, fireworksNoteKey, partyTime, countdownSecond, yearFlash, fireworksLevel, FW_RISE, FW_BLOOM, FW_COLOURS, fireworksAt, fireworksStill, paintDigits, SLOTS, SLOT_COUNT, ROW_SIZES, STAND, THREE, KINDS, slotOf, shifted, frameFor, STOOL_FOLD, headDrop, MAX_SIDE, convertPicture, KEY_COLOR, TEMPLATE_GAP, templateSheet, templateFromFrames, PRESET_REF, BUDDY_LOOKS, PRESETS, presetById, TEMPLATE_PRESET, T, BENCH_DROP, paintHeldGuitar, paintWreath, paintLantern, paintFuSign, paintPaperCut, paintCouplet, paintFurniture, FLAT_TYPES, AWAY_MS, AWAY_DEMO_MS, PRESENCE_GRACE_MS, AWAY_CARD_MS, GREET_MS, present, Presence, awaySummary, awayTime, awayCard, TILE, TICK_MS, CAT_HOP_MS, PET_ROLL_MS, PET_STILL_MS, CAT_EAT_MS, TEA_PICK_MS, COURIER_DROP_MS, COURIER_CALL_MS, TEA_CALL_READ_MS, SLEIGH_BEHIND, MOVER_GAP, PUT_DOWN_MS, PAT_MS, ACK_MS, desiredPlace, sameSeats, Office, MAX_BACKING_PX, cameraPose, PLATE_H, PLATE_CHARS, placePlates, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxLine, pxEllipse, showsSentTag, iconFor, cueOf, loungeKey, blockName, figureNeck, SCARF_NECK, paintCustomLook, Renderer, encodePng, toBase64, PHOTO_FACTOR, photoFactor, photoDate, photoFileName, STAMP_DIGITS, STAMP_INK, STAMP_SCALE, paintStamp, stampPlace, renderPhoto, photoPng, REPORT_PAGE_W, REPORT_PAGE_H, REPORT_SHEET_FACTOR, digitsWidth, countText, prettyModel, yearOver, reportFileName, reportPages, reportWords, wrapText, photoPlace, drawReportPage, renderReportPage, reportScale, reportSheetLayout, reportSheetFactors, renderReportSheet, QUERY_MAX, GROUP_MAX, SNIPPET_CHARS, TITLE_MAX, cleanQuery, fold, queryTerms, matchRanges, titleParts, snippetParts, partsText, messageText, titleRank, searchBuddies, searchSince, searchSessions, searchSummaries, messageRow, sessionKey, RULES_MAX, EXCEPT_MAX, DEFAULT_RULES, summaryRules, summaryExcept, exceptKeys, demoSnapshot, applyDemoAnswers, demoSearch, demoSummaries, demoRecap, overlaps, placeCard, NAMES_AFTER_MS, MESSAGES_AFTER_MS, TITLES_AGAIN_MS, TITLES_TRIES, MORE_ROW, EXCEPT_SHOWN, cleanAnswer, messagesWorth, moveTo, SearchBox, opensSearch, searchKey, searchKeyName, openRow, openErrorText, SUMMARIES_CHOICES, summariesPick, summariesNow, summariesDays, summariesText, summariesDaysText, searchView, searchSaid, partsHtml, searchListHtml, searchLinesHtml, searchFootHtml, summariesHtml, settingRowsHtml, rulesState, rulesPageHtml, exceptGroups, exceptPageHtml, modelPageHtml, keptPageHtml, openPlugins, searchBlankHtml, TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, keepItems, statTip, placeTip, KV_LOCK, readKv, updateKv, pageLocks, LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, keepLook, deleteLibraryLook, renameLibraryLook, MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, sniffPicture, pictureSize, pictureProblem, pickPictureFile, LOOK_SCOPES, lookTarget, lookWords, lookMessages, recognisedText, budgetText, lookPrompt, copyKeys, looksBackend, localKvFetch, lookRev, LOOK_NAME_MAX, libraryTiles, lookOwners, ownerNames, inUseText, cindyTarget, cindyMessage, nextLookName, libraryUseText, previewRows, walkLoop, previewTile, VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, ANSWER_TIMEOUT_MS, SEARCH_TIMEOUT_MS, PHOTO_MAX_BYTES, viewToolData, callViewTool, photoViaTool, savePhotoFile, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, AppBridge, CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, detectDark, readTokens, validLogicMessage, pillClass, App, boot, hostContextChanged };
 })(typeof self !== 'undefined' ? self : globalThis);

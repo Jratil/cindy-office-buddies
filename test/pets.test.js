@@ -454,7 +454,13 @@ test('the page: a press pets it once (the click after it not again), a hold keep
   }
 });
 
-test("the count is kept: added to what is stored under the shared lock (another office's pets too), read back on opening", async () => {
+test("the count is kept: added to what is stored under the shared lock (another office's pets too), read back on opening", async (t) => {
+  // The count goes by the real clock (democlock.js realNow): held at NOW, whatever day this runs.
+  const clock = Date.now;
+  Date.now = () => NOW;
+  t.after(() => {
+    Date.now = clock;
+  });
   const { app: demo } = page();
   const app = new App({ mode: 'plugin' });
   app.model = demo.model;

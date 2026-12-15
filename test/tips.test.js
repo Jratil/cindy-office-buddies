@@ -1,14 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TIP_FOR, MORE_ITEMS, chipTip, menuItem, demoTimeItems, statTip, placeTip } from '../src/tips.js';
+import { TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, statTip, placeTip } from '../src/tips.js';
 import { DEMO_TIMES } from '../src/democlock.js';
 import { makeT, hasString, LANGS } from '../src/i18n.js';
 
 const base = { hideQuiet: false, hidden: 0, xmas: true, demo: false, arranging: false, arranged: false };
 
 test('every top-bar switch, in the bar or in the More menu, has a tip with its name, what it does, how it is set now and what a click does', () => {
-  assert.deepEqual(Object.keys(TIP_FOR), ['libraryToggle', 'quietToggle', 'soundToggle'], 'the bar keeps the look library, the eye and the speaker');
-  assert.deepEqual(MORE_ITEMS, ['arrangeToggle', 'photoShot', 'yearReport', 'styleToggle', 'xmasToggle', 'newYearToggle', 'springToggle', 'demoToggle', 'demoTime', 'langToggle'], 'the rest is under More, the group photo after arranging, the year in review after it, demo time after demo data');
+  assert.deepEqual(Object.keys(TIP_FOR), ['searchToggle'], 'beside More, the bar has only the search');
+  assert.deepEqual(MORE_GROUPS, [
+    ['libraryToggle', 'quietToggle', 'soundToggle'], // the three that had a button of their own
+    ['arrangeToggle', 'photoShot', 'yearReport'],
+    ['styleToggle', 'keepStandalone'],
+    ['xmasToggle', 'newYearToggle', 'springToggle'],
+    ['demoToggle', 'demoTime', 'langToggle'],
+  ], 'everything else is under More, in groups');
+  assert.deepEqual(MORE_ITEMS, MORE_GROUPS.flat());
+  assert.equal(new Set(MORE_ITEMS).size, MORE_ITEMS.length, 'each once');
   for (const lang of LANGS) {
     const t = makeT(lang);
     for (const id of [...Object.keys(TIP_FOR), ...MORE_ITEMS]) {
@@ -17,7 +25,7 @@ test('every top-bar switch, in the bar or in the More menu, has a tip with its n
       for (const part of ['title', 'body', 'now', 'click']) {
         assert.equal(typeof tip[part], 'string', `${lang} ${id} ${part}`);
         assert.ok(tip[part].length > 1, `${lang} ${id} ${part}`);
-        assert.ok(!/^tip_|^arrange|^hideQuiet$/.test(tip[part]), `${lang} ${id} ${part} is a missing string: ${tip[part]}`);
+        assert.ok(!/^tip_|^arrange|^hideQuiet$|^library$/.test(tip[part]), `${lang} ${id} ${part} is a missing string: ${tip[part]}`);
       }
     }
   }
@@ -130,10 +138,12 @@ test('the More menu: each switch says how it is set (on or off, the language); a
       assert.ok(it && it.label && !/^tip_|^menu_/.test(it.label), `${lang} ${it && it.id} label`);
       assert.ok(['menuitem', 'menuitemcheckbox'].includes(it.role), `${lang} ${it.id} role`);
       const tip = chipTip(it.id, base, t);
-      assert.equal(it.title, [tip.body, tip.now, tip.click].join('\n'), `${lang} ${it.id}: the tip, in the title`);
+      // An item with a "?" says it there (the conversation area's keep), not in a title as well.
+      if (it.help) assert.equal(it.title, '', `${lang} ${it.id}: its tip is the "?"`);
+      else assert.equal(it.title, [tip.body, tip.now, tip.click].join('\n'), `${lang} ${it.id}: the tip, in the title`);
     }
     assert.equal(menuItem('nope', base, t), null);
-    assert.equal(menuItem('quietToggle', base, t), null, 'the eye stays in the bar');
+    assert.equal(menuItem('searchToggle', base, t), null, 'the search stays in the bar');
   }
   const zh = makeT('zh-CN');
   const en = makeT('en');
@@ -161,11 +171,21 @@ test('the More menu: each switch says how it is set (on or off, the language); a
   assert.match(menuItem('yearReport', base, zh).label, /^\d{4} 年度报告$/, 'no year in the state: the one offered today');
   assert.match(menuItem('yearReport', base, zh).title, /像素小报[\s\S]*全体合影[\s\S]*只是翻看[\s\S]*存为图片[\s\S]*翻开小报/);
   assert.match(menuItem('yearReport', base, en).title, /newspaper[\s\S]*group photo[\s\S]*only shows it[\s\S]*Save as image/);
-  // The look library button counts the looks (the built-in one too).
+  // The look library counts the looks (the built-in ones too), in its state and in its title.
   assert.match(chipTip('libraryToggle', { looks: 4 }, zh).now, /4 个形象/);
   assert.equal(chipTip('libraryToggle', { looks: 1 }, en).now, 'Now: 1 look');
   assert.equal(chipTip('libraryToggle', { looks: 3 }, en).now, 'Now: 3 looks');
-  for (const k of ['more', 'menu_on', 'menu_off', 'menu_arrangeDone', 'tip_library', 'tip_now_looks', 'tip_now_looks_one', 'tip_click_library']) {
+  assert.deepEqual(on('libraryToggle', { looks: 7 }, zh), ['menuitem', null, '7 个']);
+  assert.deepEqual(on('libraryToggle', { looks: 1 }, en), ['menuitem', null, '1 look']);
+  assert.equal(menuItem('libraryToggle', base, zh).label, '形象库');
+  // Quiet projects: off, on with how many it hides, on with none to hide.
+  assert.deepEqual(on('quietToggle', { hideQuiet: false }, zh), ['menuitemcheckbox', false, '关']);
+  assert.deepEqual(on('quietToggle', { hideQuiet: true, hidden: 3 }, zh), ['menuitemcheckbox', true, '已隐藏 3 个']);
+  assert.deepEqual(on('quietToggle', { hideQuiet: true, hidden: 1 }, en), ['menuitemcheckbox', true, '1 hidden']);
+  assert.deepEqual(on('quietToggle', { hideQuiet: true, hidden: 0 }, en), ['menuitemcheckbox', true, 'On']);
+  assert.deepEqual(on('soundToggle', { muted: false }, zh), ['menuitemcheckbox', true, '开']);
+  assert.deepEqual(on('soundToggle', { muted: true }, en), ['menuitemcheckbox', false, 'Off']);
+  for (const k of ['more', 'menu_on', 'menu_off', 'menu_arrangeDone', 'menu_looks', 'menu_looks_one', 'menu_hidden', 'menu_hidden_one', 'tip_library', 'tip_now_looks', 'tip_now_looks_one', 'tip_click_library']) {
     for (const lang of ['zh-CN', 'en']) assert.ok(hasString(lang, k), `${lang} ${k}`);
   }
 });

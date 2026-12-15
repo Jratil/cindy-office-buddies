@@ -40,6 +40,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'co-shot-'));
 
 const chrome = spawn(CHROME, [
   '--headless=new',
+  '--mute-audio', // the office has sounds: without it they play, and take over the headphones of whoever is at the computer
   `--remote-debugging-port=${port}`,
   `--user-data-dir=${profile}`,
   '--no-first-run',

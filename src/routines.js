@@ -2,7 +2,7 @@
 // (Office.routines), render.js draws the signs, the bag and the cups. The time is read only through Date, so a
 // page that sets the clock (a demo time) moves the office's day with it.
 
-import { hashStr } from './util.js';
+import { hashStr, xmasOn } from './util.js';
 import { dayKey } from './cues.js';
 
 /** Lunch: people set off from noon until half past, a few at a time, and are back from one o'clock. */
@@ -63,6 +63,21 @@ export function lunchGroup(left, seed) {
 export function teaTime(now) {
   const from = todayAt(now, TEA_AT);
   return now >= from && now < from + TEA_MIN * 60000;
+}
+
+/**
+ * Santa brings the afternoon tea, in a sleigh behind his reindeer, in the week before Christmas and on the
+ * day itself: 18 to 25 December by the local date, and only while the Christmas decorations are on (the
+ * 圣诞装饰 switch), like the hats. The rest of December the courier comes, in a Santa hat.
+ */
+export const SANTA_TEA_FROM = 18;
+export const SANTA_TEA_TO = 25;
+/** The days themselves, 18 to 25 December, whatever the switch. */
+export function santaWeek(date = new Date()) {
+  return date.getMonth() === 11 && date.getDate() >= SANTA_TEA_FROM && date.getDate() <= SANTA_TEA_TO;
+}
+export function santaTea(pref, date = new Date()) {
+  return xmasOn(pref, date) && santaWeek(date);
 }
 
 /** When the bag is cleared away (ms), on `now`'s day. */

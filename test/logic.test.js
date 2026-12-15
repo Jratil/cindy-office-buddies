@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LogicPage, parseToolResult, errorCode, CallQueue } from '../src/logic.js';
+import { LogicPage, parseToolResult, errorCode, CallQueue, HOST_TOOLS } from '../src/logic.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const iso = (ms) => new Date(ms).toISOString();
@@ -477,8 +477,9 @@ test('quiet projects are asked rarely, and right away when one of their sessions
   assert.equal(p.discoveryDue(NOW), true);
 });
 
-test('security: only the four read-only history tools reach the host; view messages are checked', async () => {
+test('security: only the five read-only history tools reach the host; view messages are checked', async () => {
   const { host, calls } = fakeHost();
+  assert.deepEqual([...HOST_TOOLS], ['list_history_devices', 'list_sessions', 'get_task_digest', 'get_chat_history', 'search_chat_history']);
   const { p, posts } = page(host);
   for (const tool of ['send_to_session', 'create_task', 'list_tools', 'call_tool', 'delete_session']) {
     await assert.rejects(p.call(tool, {}), (e) => e.code === 'TOOL_NOT_ALLOWED');

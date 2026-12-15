@@ -3,7 +3,7 @@
 // furniture using the shared path planner.
 
 import { hashStr, makeRng } from './util.js';
-import { PathPlanner, TileGrid, TILE_BLOCKED, TILE_FREE } from './path.js';
+import { PathPlanner, TileGrid, TILE_BLOCKED, TILE_FREE, findPath } from './path.js';
 import { CAT_AFTER_MS, MOMENT_MS, ERRAND_MAX_MS, DROP_MS, FILE_STAYS_MS, ERRAND_MAX_STEPS, longestWaiter, momentFor, bringsFile, returnsResult, dayKey } from './cues.js';
 import { lunchLeaving, lunchBack, lunchOut, lunchGroup, teaTime, LUNCH_GAP_MS, LUNCH_GAP_SPAN_MS, TEA_DRINK_MS, TEA_DRINK_SPAN_MS, TEA_FETCH_GAP_MS } from './routines.js';
 import { isArrival, isNewProject, claps, CLAP_MS } from './newcomers.js';
@@ -31,6 +31,27 @@ export const CAT_EAT_MS = 6000;
 /** Taking a cup out of the bag, and the courier putting the bag down (ms). */
 export const TEA_PICK_MS = 1000;
 export const COURIER_DROP_MS = 1200;
+/**
+ * The tea down on the table, whoever brought it stays by it this long, 「下午茶到啦」 over their head (render.js),
+ * before they go; the first one gets up for a cup once that has been read.
+ */
+export const COURIER_CALL_MS = 8000;
+export const TEA_CALL_READ_MS = 1500;
+/**
+ * Santa's sleigh: the reindeer leads the way and the sleigh comes this far behind it along the same way,
+ * middle to middle (px); quicker than walking.
+ */
+export const SLEIGH_BEHIND = 48;
+const SLEIGH_PX_PER_TICK = 9;
+const SLEIGH_HALF = 22; // half the length of the longer one, side on (px)
+/**
+ * In front of the table it stops with its middle this far right of the table's (px), two rows below it:
+ * what Santa says goes over his head (render.js), just right of the tea on the table.
+ */
+const SLEIGH_BERTH_PX = 34;
+/** Rows below the front door it comes from, and goes to: out of the picture, the sleigh behind the reindeer too. */
+const SLEIGH_FROM_ROWS = 3;
+const SLEIGH_TO_ROWS = 5;
 // A new colleague (newcomers.js) sits a moment at their desk once the box is down.
 const UNPACK_MS = 2500;
 // Two movers carrying a new project's desk in (newcomers.js): slower than walking, the second one
@@ -48,6 +69,9 @@ const OWNER_LEG_MS = 45000; // one stretch of the walk taking longer than this: 
 const OWNER_WAIT_MS = 6000; // waiting by someone's desk for them before the note is left there anyway
 const OWNER_STOPS_MAX = 4; // answers in a row visited in turn, at most this many waiting
 const OWNER_RETARGETS = 3; // times the owner turns after someone on the move
+// Someone answered while standing in the line at the owner's door waits there at most this long for
+// the owner to come out to them (_holdAtDoor); the pat ends it sooner.
+const OWNER_HOLD_MS = 12000;
 
 /** Where an entity wants to be, given its status. */
 export function desiredPlace(entity) {
@@ -63,6 +87,11 @@ export function desiredPlace(entity) {
       return 'rest';
   }
 }
+
+/** The middle of tile column or row `n`, world px. */
+const centre = (n) => n * TILE + TILE / 2;
+/** The open floor nearest to where `o` is (the tile it is on where that is open), else the front door. */
+const openNear = (layout, o) => layout.grid.nearestFree(tileOf(o.x), tileOf(o.y), 40) || layout.entrance;
 
 function tileOf(px) {
   return Math.floor(px / TILE);
@@ -141,7 +170,10 @@ export class Office {
     this.teaDay = null; // the day the milk tea came (or would have)
     this.teaNext = 0; // when the next person may go for a cup
     this.tea = null; // the bag on the table: { day, x, y, sides, at }
-    this.courier = null; // bringing it: { x, y, path, phase, facing, table, stand, carry, step }
+    // Bringing it: { x, y, path, phase, facing, table, stand, carry, step, holds }. `sled`: Santa's sleigh
+    // behind his reindeer (which is then what x, y and path are of): { x, y, facing, path }.
+    this.courier = null;
+    this.santa = null; // the page's: () => whether Santa brings it today (app.js, routines.js santaTea)
     this.moves = new Map(); // team id → two movers carrying its desk in (newcomers.js; movers below)
     this.cat = null;
     this._catInit(layout);
@@ -155,7 +187,14 @@ export class Office {
    * their status says.
    */
   setQueue(ids) {
-    this.queueIds = Array.isArray(ids) ? ids.slice() : [];
+    const next = Array.isArray(ids) ? ids.slice() : [];
+    // Someone the owner is coming out to keeps their place until the pat (_holdAtDoor), even when the
+    // answer has them back at work already: nobody steps into it meanwhile.
+    for (const a of this.actors.values()) {
+      if (!a.ownerHold || a.ownerHold.slot < 0 || next.includes(a.id)) continue;
+      next.splice(Math.min(a.ownerHold.slot, next.length), 0, a.id);
+    }
+    this.queueIds = next;
   }
 
   /** Someone's place in the line at the owner's door (0 is at the door), or -1. */
@@ -211,9 +250,11 @@ export class Office {
       if (w.to === id || w.stops.includes(id)) return true;
       if (w.stops.length >= OWNER_STOPS_MAX) return false;
       w.stops.push(id);
+      this._holdAtDoor(this.actors.get(id), now);
       if (w.phase === 'back') this._ownerNext(now); // on the way home: turn round
       return true;
     }
+    this._holdAtDoor(this.actors.get(id), now);
     const seat = L.me.seat;
     this.ownerWalk = {
       id: 'me', x: seat.x * TILE + TILE / 2, y: seat.y * TILE + TILE / 2, path: null, mode: 'waiting', facing: 'down', step: 0,
@@ -244,6 +285,7 @@ export class Office {
    * file or on a break; without a desk, where they are headed or stand.
    */
   _placeOf(a) {
+    if (a.ownerHold) return { x: a.ownerHold.x, y: a.ownerHold.y }; // waiting at the door for the owner
     if (a.target && a.target.kind === 'queue') return { x: a.target.x, y: a.target.y };
     const d = this.layout.desks.get(a.id);
     if (d) return { x: d.seat.x, y: d.seat.y };
@@ -256,6 +298,7 @@ export class Office {
     const w = this.ownerWalk;
     const a = this.actors.get(id);
     if (!w || !a || a.leaving || a.mode === 'gone') return false;
+    if (!turning) this._holdAtDoor(a, now); // still at the door (a later stop): wait there from now on
     const goal = this._placeOf(a);
     if (!turning) {
       w.turns = 0;
@@ -301,6 +344,54 @@ export class Office {
       .filter((p) => grid.isFree(p.x, p.y) && !inMine(p) && !taken(p));
     cands.sort((p, q) => Math.abs(p.x - from.x) + Math.abs(p.y - from.y) - (Math.abs(q.x - from.x) + Math.abs(q.y - from.y)));
     return cands[0] || null;
+  }
+
+  /** Whether someone stands in (or right by) the line at the owner's door: within a tile of one of its places. */
+  _atDoor(a) {
+    const line = (this.layout && this.layout.me && this.layout.me.queue) || [];
+    const x = tileOf(a.x);
+    const y = tileOf(a.y);
+    return line.some((q) => Math.abs(q.x - x) <= 1 && Math.abs(q.y - y) <= 1);
+  }
+
+  /**
+   * Someone answered while they stand in the line at the owner's door waits right there for the owner:
+   * the answer often has them back at work (their status changes) before the owner is out of the
+   * office, and they walked off to their desk, an errand or the lounge with the owner sent after them,
+   * or the owner went to their desk while they still stood at the door. Now they stay where they stand
+   * (keeping their place in the line: setQueue) until patted, at most OWNER_HOLD_MS, then go on with
+   * what their status says. Someone not at the door is met at their desk, as before.
+   */
+  _holdAtDoor(a, now) {
+    if (!a || a.leaving || a.mode === 'gone' || a.mode === 'out' || !this._atDoor(a)) return false;
+    const x = tileOf(a.x);
+    const y = tileOf(a.y);
+    // Their place in the line, or the place they stand on when the line has already moved on without
+    // them (their new status came first): taken back, so the one behind does not step onto them.
+    const line = this.layout.me.queue || [];
+    const on = line.findIndex((q) => q.x === x && q.y === y);
+    const slot = this.queueSlot(a.id) >= 0 ? this.queueSlot(a.id) : a.ownerHold && a.ownerHold.slot >= 0 ? a.ownerHold.slot : on;
+    a.ownerHold = { until: now + OWNER_HOLD_MS, x, y, slot };
+    if (slot >= 0 && this.queueSlot(a.id) !== slot) this.setQueue((this.queueIds || []).filter((q) => q !== a.id));
+    if (a.mode === 'walking' || a.mode === 'waiting') {
+      // Just set off (the answer changed their status): they stop where they are and decide again
+      // after the pat. A path still being looked for is dropped with the target (_goto).
+      this._place(a, x, y);
+      a.path = null;
+      a.mode = 'standing';
+      if (!(a.target && a.target.kind === 'queue')) a.target = null;
+    }
+    return true;
+  }
+
+  /** Still waiting at the door for the owner? Past the time, or with the owner back in the chair: no longer. */
+  _held(a, now) {
+    if (!a.ownerHold) return false;
+    if (now < a.ownerHold.until && this.ownerWalk) return true;
+    a.ownerHold = null;
+    // Back at work or done with the owner: out of the line now (the others step up), not at the next update.
+    if (!(a.entity && a.entity.status === 'awaiting')) this.queueIds = (this.queueIds || []).filter((q) => q !== a.id);
+    return false;
   }
 
   /** Back to the chair: to the floor beside it, then into it. */
@@ -358,6 +449,7 @@ export class Office {
     w.phase = 'pat';
     w.phaseAt = now;
     if (a) a.ack = { at: now, until: now + ACK_MS };
+    if (a && a.ownerHold) a.ownerHold.until = now + PAT_MS; // patted: through the pat, then on with their day
     const d = this.layout.desks.get(w.to);
     const byDesk = d && Math.abs(tileOf(w.x) - d.seat.x) + Math.abs(tileOf(w.y) - d.seat.y) <= 1;
     if (byDesk) this.drops.set(w.to, { kind: 'note', at: now + DROP_MS, until: now + DROP_MS + FILE_STAYS_MS });
@@ -704,7 +796,10 @@ export class Office {
         // (Someone joining the line at the owner's door gets up and walks there, below.)
         // Out for lunch, or on the way out: back in through the front door on foot (routines.js).
         const away = a.mode === 'out' || (a.target && a.target.kind === 'out');
-        if (moment === 'cheer' && a.target && (a.mode === 'sitting' || a.mode === 'activity' || a.mode === 'standing')) {
+        if (this._held(a, now)) {
+          // Answered in the line at the door and waiting there for the owner (_holdAtDoor): the new
+          // status takes them where it says after the pat, not before (not even to their desk at once).
+        } else if (moment === 'cheer' && a.target && (a.mode === 'sitting' || a.mode === 'activity' || a.mode === 'standing')) {
           // The stretch happens where they are; then on to the lounge (or with the result to the
           // buddy who sent the work).
           a.holdUntil = now + MOMENT_MS;
@@ -1049,6 +1144,7 @@ export class Office {
       if (a.moment && now >= a.moment.until) a.moment = null;
       if (a.cup && now >= a.cup.until) a.cup = null;
       if (a.holdUntil > now) continue; // stretching where they are after finishing (cues.js)
+      if (this._held(a, now)) continue; // answered in the line at the door: waiting there for the owner
       if (a.teaRun && a.teaRun.at && now - a.teaRun.at >= TEA_PICK_MS) {
         // A cup out of the bag: back to the lounge with it, drinking there a while.
         a.teaRun = null;
@@ -1646,8 +1742,8 @@ export class Office {
     // someone by its bed is petting it).
     const tea = this.tea;
     if (tea && !petter && c.teaSeen !== tea.at) {
-      c.teaSeen = tea.at;
-      const side = tea.sides.find((p) => this.catPlanner.grid.get(p.x, p.y) === TILE_FREE); // in its own lounge
+      const side = this._teaSides().find((p) => this.catPlanner.grid.get(p.x, p.y) === TILE_FREE); // in its own lounge
+      if (side || !(this.courier && this.courier.holds)) c.teaSeen = tea.at; // (whoever brought it in the way: once they go)
       if (side) {
         this._catGo({ kind: 'tea', facing: side.facing }, side);
         return;
@@ -1732,9 +1828,10 @@ export class Office {
   // every quarter to half a minute until half past; a sign on their desk says so; each group is
   // back at its own time from one o'clock. Work again (running, waiting for the owner, an error)
   // brings someone straight back on foot. Afternoon tea: at three a courier brings a bag of milk
-  // tea in through the front door, puts it on the coffee table in the lounge with the cat and
-  // goes; whoever is free goes for a cup, one after another, and drinks it in the lounge. Busy
-  // people never move for either. Opened (or the clock moved on: a page hidden a while, a demo
+  // tea in through the front door, puts it on the coffee table in the lounge with the cat, says it
+  // is there and goes; whoever is free goes for a cup, one after another, and drinks it in the
+  // lounge. In the week before Christmas Santa brings it in his sleigh. Busy people never move for
+  // either. Opened (or the clock moved on: a page hidden a while, a demo
   // time) in the middle of it, the office is as it would be by then, nobody walking for it.
 
   _routineTick(now) {
@@ -1805,7 +1902,7 @@ export class Office {
       this.tea = null; // cleared away (or not yet come)
       // A courier still on the way when the page was away past half past three is gone too: left
       // there, it would walk on the spot with its bag until the next relayout or the next tea.
-      this.courier = null;
+      this._courierGone();
       return;
     }
     if (this.teaDay !== day) {
@@ -1817,7 +1914,7 @@ export class Office {
       else this._courierIn(table, now);
     }
     this._courierTick(now);
-    if (!this.tea || now < this.teaNext) return;
+    if (!this.tea || now < this.teaNext || !this._teaSides().length) return;
     // Whoever is free goes for a cup, one after another, until everyone has had one.
     const free = [...this.actors.values()].filter((a) => a.teaDay !== day && !a.teaRun && !a.lunch && a.mode !== 'out' && this._offFree(a));
     if (!free.length) return;
@@ -1846,19 +1943,28 @@ export class Office {
     return null;
   }
 
+  /** The tiles beside the table to take a cup from: not where whoever brought it still stands. */
+  _teaSides() {
+    const held = (this.courier && this.courier.holds) || [];
+    return this.tea ? this.tea.sides.filter((p) => !held.some((h) => h.x === p.x && h.y === p.y)) : [];
+  }
+
   /** Where someone stands to take a cup: a tile beside the table (they spread round it). */
   _teaSpot(a) {
     const t = this.tea;
     if (!t || !t.sides.length) return null;
-    const s = t.sides[a.seed % t.sides.length];
+    const open = this._teaSides();
+    const sides = open.length ? open : t.sides;
+    const s = sides[a.seed % sides.length];
     return { kind: 'tea', x: s.x, y: s.y, facing: s.facing };
   }
 
-  /** The courier comes in through the front door with the bag, to the table. */
+  /** The courier comes in through the front door with the bag, to the table; or Santa does, in his sleigh. */
   _courierIn(table, now) {
+    if (this.santa && this.santa() && this._sleighIn(table, now)) return;
     const L = this.layout;
     const stand = table.sides[0];
-    const c = { x: L.entrance.x * TILE + TILE / 2, y: L.entrance.y * TILE + TILE / 2, facing: 'up', path: null, phase: 'plan', table, stand, carry: true, at: now, step: 0 };
+    const c = { x: centre(L.entrance.x), y: centre(L.entrance.y), facing: 'up', path: null, phase: 'plan', table, stand, carry: true, at: now, step: 0, holds: null };
     this.courier = c;
     this._courierGo(c, stand, 'in');
   }
@@ -1870,8 +1976,7 @@ export class Office {
     this.planner.request('courier', { x: tileOf(c.x), y: tileOf(c.y) }, { x: to.x, y: to.y }, (path) => {
       if (this.courier !== c) return;
       if (!path) {
-        if (phase === 'in') this.tea = { day: dayKey(this.now), x: c.table.x, y: c.table.y, sides: c.table.sides, at: this.now };
-        this.courier = null;
+        this._courierGone(phase === 'in');
         return;
       }
       c.path = path;
@@ -1879,22 +1984,164 @@ export class Office {
     });
   }
 
+  /** Gone; `left`: with no way for the courier to bring it, the tea is simply there. */
+  _courierGone(left = false) {
+    const c = this.courier;
+    if (c && left) this._teaDown(c);
+    this.courier = null;
+    this.planner.avoid = null;
+  }
+
+  _teaDown(c) {
+    c.carry = false;
+    this.tea = { day: dayKey(this.now), x: c.table.x, y: c.table.y, sides: c.table.sides, at: this.now };
+  }
+
   _courierTick(now) {
     const c = this.courier;
     if (!c) return;
     c.step++;
     if (c.phase === 'in' || c.phase === 'out') {
-      if (!this._stepAlong(c, SPEED_PX_PER_TICK)) return;
+      if (!(c.sled ? this._sleighGoes(c, SLEIGH_PX_PER_TICK) : this._stepAlong(c, SPEED_PX_PER_TICK))) return;
       if (c.phase === 'out') {
-        this.courier = null; // out of the front door
+        this._courierGone(); // out of the front door
         return;
       }
-      Object.assign(c, { phase: 'drop', at: now, facing: c.stand.facing });
+      Object.assign(c, { phase: 'drop', at: now });
+      this._courierStands(c);
     } else if (c.phase === 'drop' && now - c.at >= COURIER_DROP_MS) {
-      c.carry = false;
-      this.tea = { day: dayKey(now), x: c.table.x, y: c.table.y, sides: c.table.sides, at: now };
-      this._courierGo(c, this.layout.entrance, 'out');
+      this._teaDown(c);
+      this.teaNext = now + TEA_CALL_READ_MS;
+      Object.assign(c, { phase: 'call', at: now });
+      this._courierStands(c);
+    } else if (c.phase === 'call' && now - c.at >= COURIER_CALL_MS) {
+      c.holds = null;
+      this.planner.avoid = null;
+      if (!c.sled) this._courierGo(c, this.layout.entrance, 'out');
+      else if (this._sleighWayOut(c)) c.phase = 'out';
+      else this._courierGone();
     }
+  }
+
+  /**
+   * By the table: facing it to put the tea down, then the room to say it is there. People walk round
+   * them meanwhile (path.js `avoid`), and take their cups from the table's other sides.
+   */
+  _courierStands(c) {
+    if (!c.sled) c.facing = c.phase === 'drop' ? c.stand.facing : 'down';
+    c.holds = c.sled ? this._sleighTiles(c) : [{ x: c.stand.x, y: c.stand.y }];
+    const w = this.layout.grid.w;
+    this.planner.avoid = new Set(c.holds.map((p) => p.y * w + p.x));
+  }
+
+  // ── Santa's sleigh ────────────────────────────────────────────────────────────────────
+  // The courier's job, done by two in a row: the reindeer walks the way (it is the courier's x, y and
+  // path), the sleigh follows along the very tiles it went, so neither ever cuts a corner through a
+  // desk. In from below the front door, parked side on in front of the table, round and out again.
+
+  /** Santa sets off from outside the front door; false when there is no way to the table. */
+  _sleighIn(table, now) {
+    const e = this.layout.entrance;
+    const way = this._sleighWay(table, e);
+    if (!way) return false;
+    const c = { facing: 'up', path: null, phase: 'in', table, stand: table.sides[0], carry: true, at: now, step: 0, holds: null, sled: null, door: e.y };
+    this._sleighPut(c, { x: e.x, y: e.y + SLEIGH_FROM_ROWS }, e);
+    for (let y = e.y + SLEIGH_FROM_ROWS - 1; y >= e.y; y--) c.path.push({ x: e.x, y });
+    c.path.push(...way);
+    this.courier = c;
+    return true;
+  }
+
+  /** The reindeer put down on tile `at`, about to go towards `next`, the sleigh right behind it. */
+  _sleighPut(c, at, next) {
+    const dx = Math.sign(next.x - at.x);
+    const dy = dx ? 0 : Math.sign(next.y - at.y) || -1;
+    const facing = dx > 0 ? 'right' : dx < 0 ? 'left' : dy > 0 ? 'down' : 'up';
+    Object.assign(c, { x: centre(at.x), y: centre(at.y), facing, path: [] });
+    c.sled = { x: c.x - dx * SLEIGH_BEHIND, y: c.y - dy * SLEIGH_BEHIND, facing, path: [{ x: at.x, y: at.y }] };
+  }
+
+  /**
+   * The reindeer's way from tile `from` to where it stands for the tea: along the open row two below the
+   * table, leftwards, until the sleigh is in front of the table. The two are then side on and all there
+   * to see, with the table and what is on it above them (a row nearer they would cover it). Where that
+   * row is not open (a lounge arranged otherwise), to where the courier would stand. Null: no way.
+   */
+  _sleighWay(table, from) {
+    const { grid } = this.layout;
+    const go = (to) => findPath(grid, from.x, from.y, to.x, to.y);
+    const row = table.y + 2;
+    const turn = { x: table.x + 3, y: row };
+    const stop = { x: table.x + (SLEIGH_BERTH_PX - SLEIGH_BEHIND) / TILE, y: row };
+    const last = [];
+    for (let x = turn.x - 1; x > stop.x; x--) last.push({ x, y: row });
+    if ([turn, ...last, { x: Math.floor(stop.x), y: row }].every((p) => grid.isFree(p.x, p.y))) {
+      last.push(stop);
+      const way = go(turn);
+      const before = way && (way.length > 1 ? way[way.length - 2] : from);
+      if (way && !(before.x < turn.x && before.y === row)) return [...way, ...last];
+      // Coming along the row from the left: it would have to turn back on itself. Up into the row
+      // from two below instead.
+      const low = { x: turn.x, y: row + 2 };
+      const up = { x: turn.x, y: row + 1 };
+      const round = grid.isFree(low.x, low.y) && grid.isFree(up.x, up.y) ? go(low) : null;
+      if (round) return [...round, up, turn, ...last];
+    }
+    return go(table.sides[0]);
+  }
+
+  /** Both of them `budget` px on along the reindeer's way; true when it has got there. */
+  _sleighGoes(c, budget) {
+    const { sled } = c;
+    const before = c.path.slice();
+    const there = this._stepAlong(c, budget);
+    sled.path.push(...before.slice(0, before.length - c.path.length));
+    let behind = 0;
+    let from = sled;
+    for (const p of [...sled.path.map((n) => ({ x: centre(n.x), y: centre(n.y) })), c]) {
+      behind += Math.abs(p.x - from.x) + Math.abs(p.y - from.y);
+      from = p;
+    }
+    if (behind > SLEIGH_BEHIND) this._stepAlong(sled, behind - SLEIGH_BEHIND);
+    return there;
+  }
+
+  /** The tiles the two of them stand on, and the one between the sleigh and the table. */
+  _sleighTiles(c) {
+    const { sled, table } = c;
+    const flat = c.facing === 'left' || c.facing === 'right';
+    const px = flat ? SLEIGH_HALF : 8;
+    const py = flat ? 0 : SLEIGH_HALF - TILE / 2;
+    const out = [];
+    for (let y = tileOf(Math.min(c.y, sled.y) - py); y <= tileOf(Math.max(c.y, sled.y) + py); y++) {
+      for (let x = tileOf(Math.min(c.x, sled.x) - px); x <= tileOf(Math.max(c.x, sled.x) + px); x++) out.push({ x, y });
+    }
+    if (out.some((p) => p.x === table.x && p.y === table.y + 2)) out.push({ x: table.x, y: table.y + 1 });
+    return out;
+  }
+
+  /**
+   * On its way out of the front door, from where it is: round, not back through the sleigh behind it
+   * (the tiles that stands on are gone round where they can be). It turns into the very next row, on the
+   * door's side: of the ways out, all as long, the one the sleigh is seen best on (further down the
+   * desks' monitors hide half of it). False: no way.
+   */
+  _sleighWayOut(c) {
+    const { grid, entrance: e } = this.layout;
+    const at = { x: tileOf(c.x), y: tileOf(c.y) };
+    const [bx, by] = { left: [1, 0], right: [-1, 0], up: [0, 1], down: [0, -1] }[c.facing];
+    const avoid = new Set();
+    for (let n = 1; n <= 3; n++) if (grid.inBounds(at.x + bx * n, at.y + by * n)) avoid.add((at.y + by * n) * grid.w + at.x + bx * n);
+    const far = (p) => Math.abs(p.x - e.x) + Math.abs(p.y - e.y);
+    const beside = [1, -1].map((d) => ({ x: at.x + by * d, y: at.y + bx * d })).filter((p) => grid.isFree(p.x, p.y)).sort((p, q) => far(p) - far(q))[0];
+    const go = (from) => findPath(grid, from.x, from.y, e.x, e.y, avoid);
+    const turned = beside && by === 0 ? go(beside) : null;
+    const way = turned ? [beside, ...turned] : go(at);
+    if (!way) return false;
+    c.path = [at, ...way];
+    for (let y = e.y + 1; y <= e.y + SLEIGH_TO_ROWS; y++) c.path.push({ x: e.x, y });
+    c.door = e.y;
+    return true;
   }
 
   /** Move along `o.path` by `budget` px, facing the way it goes; true when it has got there. */
@@ -1923,25 +2170,79 @@ export class Office {
   }
 
   /**
-   * A new floor plan (`full`), or the same one taller: the bag goes on the table where it is now
-   * (or away, with none); the courier on its way finds its way again from where it is, or, on a new
-   * floor plan, has simply been and gone.
+   * A new floor plan (`full`), or the same one taller: the tea goes on the table where it is now (or
+   * away, with none), and whoever brings it carries on from where they are, as everyone does
+   * (setLayout, extendFloor): on to the table or out, or still by the table if they were.
    */
   _routineRelayout(full) {
-    const day = this.tea ? this.tea.day : null;
-    if (this.tea || (full && this.courier && this.courier.carry)) {
-      const t = this._teaTable();
-      this.tea = t ? { day: day || dayKey(this.now), x: t.x, y: t.y, sides: t.sides, at: this.tea ? this.tea.at : this.now } : null;
-    }
     const c = this.courier;
+    const table = this.tea || (c && full) ? this._teaTable() : null;
+    if (this.tea) this.tea = table ? { ...this.tea, x: table.x, y: table.y, sides: table.sides } : null;
     if (!c) return;
     if (full) {
-      this.courier = null;
+      if (!table) {
+        this._courierGone();
+        return;
+      }
+      Object.assign(c, { table, stand: table.sides[0] });
+    }
+    if (c.sled) this._sleighRelayout(c, full);
+    else this._courierRelayout(c, full);
+  }
+
+  _courierRelayout(c, full) {
+    const L = this.layout;
+    const standing = c.phase === 'drop' || c.phase === 'call';
+    if (full) {
+      const at = standing ? c.stand : openNear(L, c);
+      c.x = centre(at.x);
+      c.y = centre(at.y);
+    }
+    if (standing) this._courierStands(c);
+    else if (c.phase === 'in' || c.phase === 'plan') this._courierGo(c, c.stand, 'in');
+    else this._courierGo(c, L.entrance, 'out');
+  }
+
+  _sleighRelayout(c, full) {
+    const L = this.layout;
+    const { grid } = L;
+    const e = L.entrance;
+    if (c.phase === 'drop' || c.phase === 'call') {
+      if (full) {
+        // In front of the table where it is now: as if it had just come the whole way there.
+        const way = this._sleighWay(c.table, e);
+        if (!way || !way.length) {
+          this._courierGone(c.carry);
+          return;
+        }
+        this._sleighPut(c, e, way[0]);
+        c.path = way;
+        this._sleighGoes(c, Infinity);
+      }
+      this._courierStands(c);
       return;
     }
-    // Only the bottom changed (the front door with it): on its way, it asks the way again.
-    if (c.phase === 'in' || c.phase === 'plan') this._courierGo(c, c.stand, 'in');
-    else if (c.phase === 'out' || c.phase === 'leave') this._courierGo(c, this.layout.entrance, 'out');
+    const inside = grid.inBounds(tileOf(c.x), tileOf(c.y)) && tileOf(c.y) <= c.door; // (the door it came by)
+    if (c.phase === 'in') {
+      if (!inside) {
+        // Still outside: in by the front door where it is now.
+        if (!this._sleighIn(c.table, this.now)) this._courierGone(true);
+        return;
+      }
+      if (!full && c.path.every((p) => grid.get(Math.round(p.x), p.y) !== TILE_BLOCKED)) return; // nothing up there changed
+    } else if (!inside) {
+      this._courierGone(); // through the door already
+      return;
+    }
+    const from = openNear(L, c);
+    const way = c.phase === 'in' ? this._sleighWay(c.table, from) : findPath(grid, from.x, from.y, e.x, e.y);
+    if (!way) {
+      this._courierGone(c.phase === 'in');
+      return;
+    }
+    if (full) this._sleighPut(c, from, way[0] || e);
+    if (c.phase === 'in') c.path = way;
+    else this._sleighWayOut(c);
   }
 }
 

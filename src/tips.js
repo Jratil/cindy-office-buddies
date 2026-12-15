@@ -1,23 +1,41 @@
-// Tips for the switches in the top bar, drawn by the page itself: Cindy does not always show native
-// `title` tooltips, and a name alone does not say what a switch does. Each tip says what the switch
-// is, what it does, how it is set now and what a click will do. The switches used less often sit in
-// the "More" menu, where the same words say what each item does. Pure functions (the words, the
-// menu items and where a tip goes) so they can be tested.
+// Tips for the top bar, drawn by the page itself: Cindy does not always show native `title` tooltips,
+// and a name alone does not say what a button does. Each tip says what it is, what it does, how it is
+// set now (the search: its keys) and what a click will do. Only the search has a button of its own
+// beside "More"; every other switch sits in the "More" menu, where the same words say what each item does. Pure functions (the words, the menu
+// items and where a tip goes) so they can be tested.
 
 import { reportYear } from './history.js';
+import { STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId } from './model.js';
 
-/** The buttons left in the top bar that have a tip, with the id of their tip element (aria-describedby). */
+/** The top bar's buttons that have a tip, with the id of their tip element (aria-describedby). */
 export const TIP_FOR = {
-  libraryToggle: 'libraryTip',
-  quietToggle: 'quietTip',
-  soundToggle: 'soundTip',
+  searchToggle: 'searchTip',
 };
 
 /**
- * The switches in the "More" menu, in its order: the group photo after arranging, and the year in
- * review (its last page is the group photo) after it, both actions; demo time after demo data.
+ * The "More" menu in its groups, a thin line between two: the three that used to have a button of their
+ * own; what is done to the office or made of it (arrange, the group photo, the year in review, whose
+ * last page is the group photo); how it looks and how much it keeps (its style, how long the
+ * conversation area keeps its people); the decorations, in their days;
+ * demo data with its time, and the language.
  */
-export const MORE_ITEMS = ['arrangeToggle', 'photoShot', 'yearReport', 'styleToggle', 'xmasToggle', 'newYearToggle', 'springToggle', 'demoToggle', 'demoTime', 'langToggle'];
+export const MORE_GROUPS = [
+  ['libraryToggle', 'quietToggle', 'soundToggle'],
+  ['arrangeToggle', 'photoShot', 'yearReport'],
+  ['styleToggle', 'keepStandalone'],
+  ['xmasToggle', 'newYearToggle', 'springToggle'],
+  ['demoToggle', 'demoTime', 'langToggle'],
+];
+/** Every item of the "More" menu, in its order. */
+export const MORE_ITEMS = MORE_GROUPS.flat();
+
+/** The conversation area's keep in the state (`s.keep`), the default when not set or unknown. */
+function keepOf(s) {
+  return standaloneKeepId(s && s.keep) || STANDALONE_KEEP_DEFAULT;
+}
+
+/** A number in words that know one from many. */
+const many = (t, key, n) => t(n === 1 ? key + '_one' : key, { n });
 
 /** The year the "More" menu's report is of (`s.year`), else the one it offers today (history.js reportYear). */
 function yearOf(s) {
@@ -27,19 +45,15 @@ function yearOf(s) {
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown switch.
  * `s` is the current state: { hideQuiet, hidden, xmas, spring, newYear, demo, demoTime, open, arranging,
- * arranged, looks, muted, year (of the year in review) }.
+ * arranged, looks, muted, year (of the year in review), searchKey (the
+ * second way to open the search, as this computer writes it) }.
  */
 export function chipTip(id, s, t) {
   switch (id) {
-    case 'libraryToggle': {
-      const n = Math.max(0, Number(s.looks) || 0);
-      return {
-        title: t('library'),
-        body: t('tip_library'),
-        now: t(n === 1 ? 'tip_now_looks_one' : 'tip_now_looks', { n }),
-        click: t('tip_click_library'),
-      };
-    }
+    case 'searchToggle':
+      return { title: t('search'), body: t('tip_search'), now: t('tip_now_search', { key: s.searchKey || '⌘K' }), click: t('tip_click_search') };
+    case 'libraryToggle':
+      return { title: t('custom_lib_title'), body: t('tip_library'), now: many(t, 'tip_now_looks', Math.max(0, Number(s.looks) || 0)), click: t('tip_click_library') };
     case 'quietToggle':
       return {
         title: t('hideQuiet'),
@@ -89,6 +103,13 @@ export function chipTip(id, s, t) {
         now: s.demo ? t('tip_now_demo') : t('tip_now_live'),
         click: s.demo ? t('tip_click_live') : t('tip_click_demo'),
       };
+    case 'keepStandalone': // how long the conversation area keeps finished or idle conversations (model.js STANDALONE_KEEP)
+      return {
+        title: t('keep_title'),
+        body: t('tip_keep'),
+        now: t('tip_now_keep', { name: t('keepShort_' + keepOf(s)) }),
+        click: t('tip_click_keep'),
+      };
     case 'demoTime': // demo data only: the moment the office clock is set to (democlock.js)
       return {
         title: t('demoTime'),
@@ -121,10 +142,11 @@ export function chipTip(id, s, t) {
 
 /**
  * One item of the "More" menu: { id, label, role ('menuitemcheckbox' for an on/off switch, else
- * 'menuitem'), checked (for a switch), state (the short word shown at its end: on or off, or the
- * interface language), title (the switch's tip in one text: what it does, how it is set, what a
- * click does) }. Arrange is an action whose label says what a click does (start, or finish). Null
- * for an unknown id. `s` as for chipTip.
+ * 'menuitem'), checked (for a switch), state (the short word shown at its end: on or off, how many
+ * looks there are or projects are hidden, the interface language), title (the switch's tip in one text:
+ * what it does, how it is set, what a click does), help (it has a "?" instead of a title) }. Arrange is
+ * an action whose label says what a click does (start, or finish). Null for an unknown id. `s` as for
+ * chipTip.
  */
 export function menuItem(id, s, t) {
   const tip = chipTip(id, s, t);
@@ -132,6 +154,13 @@ export function menuItem(id, s, t) {
   const title = [tip.body, tip.now, tip.click].filter(Boolean).join('\n');
   const onOff = (on) => ({ role: 'menuitemcheckbox', checked: Boolean(on), state: t(on ? 'menu_on' : 'menu_off') });
   switch (id) {
+    case 'libraryToggle':
+      return { id, label: t('custom_lib_title'), role: 'menuitem', checked: null, state: many(t, 'menu_looks', Math.max(0, Number(s.looks) || 0)), title };
+    case 'quietToggle':
+      // On, it says how many projects it hides (none now: just that it is on).
+      return { id, label: t('hideQuiet'), ...onOff(s.hideQuiet), ...(s.hideQuiet && s.hidden ? { state: many(t, 'menu_hidden', s.hidden) } : {}), title };
+    case 'soundToggle':
+      return { id, label: t('sound'), ...onOff(!s.muted), title };
     case 'arrangeToggle':
       return { id, label: s.arranging ? t('menu_arrangeDone') : t('arrange'), role: 'menuitem', checked: null, state: '', title };
     case 'photoShot':
@@ -150,6 +179,9 @@ export function menuItem(id, s, t) {
       return { id, label: t('demo'), ...onOff(s.demo), title };
     case 'demoTime':
       return { id, label: t('demoTime'), role: 'menuitem', checked: null, state: t('demoTimeShort_' + (s.demoTime || 'now')), title };
+    case 'keepStandalone':
+      // Its tip is the "?" at its end (hover, focus or a tap: app.js), not the item's title.
+      return { id, label: t('keep'), role: 'menuitem', checked: null, state: t('keepShort_' + keepOf(s)), title: '', help: true };
     default:
       return { id, label: t('lang'), role: 'menuitem', checked: null, state: t('langName'), title };
   }
@@ -166,6 +198,22 @@ export function demoTimeItems(ids, current, t) {
     role: 'menuitemradio',
     checked: (current || 'now') === k,
     state: (current || 'now') === k ? t('menu_current') : '',
+    title: '',
+  }));
+}
+
+/**
+ * The second list under More, for how long the conversation area keeps its people: one item per
+ * choice (model.js STANDALONE_KEEP_IDS), the one set checked. Their ids are `keep:<choice>`.
+ */
+export function keepItems(current, t) {
+  const now = standaloneKeepId(current) || STANDALONE_KEEP_DEFAULT;
+  return STANDALONE_KEEP_IDS.map((k) => ({
+    id: 'keep:' + k,
+    label: t('keep_' + k),
+    role: 'menuitemradio',
+    checked: now === k,
+    state: now === k ? t('menu_current') : '',
     title: '',
   }));
 }

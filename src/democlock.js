@@ -22,7 +22,7 @@ class DemoDate extends RealDate {
 }
 
 /** The moments the demo can jump to, in the order the menu lists them. */
-export const DEMO_TIMES = ['now', 'lunch', 'lunchBack', 'tea', 'night', 'xmas', 'nyeDays', 'nyeEvening', 'nye', 'newYear', 'springFestival', 'spring', 'summer', 'storm', 'autumn', 'fullMoon'];
+export const DEMO_TIMES = ['now', 'lunch', 'lunchBack', 'tea', 'night', 'xmasTea', 'xmas', 'nyeDays', 'nyeEvening', 'nye', 'newYear', 'springFestival', 'spring', 'summer', 'storm', 'autumn', 'fullMoon'];
 
 /** Whether the page runs on a moved clock now. */
 export function demoClockOn(g = globalThis) {
@@ -92,6 +92,15 @@ function rainySummerDay(now, rainyDay) {
  * first rainy afternoon (mid-July without them), the storm that day's night eight seconds before its
  * first flash, and the full moon the next one that is not hidden behind a rainy day's clouds.
  */
+/**
+ * How old the demo is (ms) when it starts at a demo time. A minute for afternoon tea: its newcomer (at 16 s)
+ * and new project (at 36 s: another floor plan, everyone moved along) are in already, instead of coming
+ * while the tea is on its way to the table.
+ */
+export function demoAge(id) {
+  return id === 'tea' || id === 'xmasTea' ? 60000 : 0;
+}
+
 export function demoTimeAt(id, now, opts = {}) {
   const springTable = opts && opts.spring;
   const d = new RealDate(now);
@@ -108,9 +117,12 @@ export function demoTimeAt(id, now, opts = {}) {
     case 'lunchBack':
       return today(12, 59, 30); // out for lunch, back from one o'clock (routines.js)
     case 'tea':
-      return today(14, 59, 30);
+      return today(14, 59, 50); // (the demo a minute old by then: demoAge)
     case 'night':
       return today(21);
+    case 'xmasTea':
+      // Christmas Eve just before three, as 'tea': Santa rides in with the tea (routines.js santaTea).
+      return new RealDate(y, 11, 24, 14, 59, 50).getTime();
     case 'xmas':
       return new RealDate(y, 11, 24, 20, 0, 0).getTime();
     case 'nyeDays':

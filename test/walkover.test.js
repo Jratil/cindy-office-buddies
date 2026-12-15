@@ -288,3 +288,101 @@ test('in the demo an answer is kept in the page: the one answered goes back to w
   assert.equal(applyDemoAnswers(demoSnapshot(0, NOW), answered).listed.size, 0);
   assert.strictEqual(applyDemoAnswers(t0, new Map()).snapshot, t0, 'nothing answered: the demo as it is');
 });
+
+// The answer often has them back at work before the owner is out of the office. They wait at the door,
+// keeping their place, until patted: setting off at once, they would have the owner after them across the
+// office, or heading for a desk they are not at yet.
+function flip(office, model, id, status, now) {
+  const ents = new Map(present(model.entities));
+  ents.set(id, { ...ents.get(id), status, interactions: [] });
+  office.setQueue(ownerQueue({ entities: ents }));
+  office.sync(ents, now);
+  return ents;
+}
+
+test('answered in the line and back at work at once: they wait at the door, the owner pats them there, then they go to their desk', () => {
+  // `first`: the new status came before the answer was confirmed (they had already set off), or after.
+  for (const [status, first] of [['running', false], ['error', false], ['done', false], ['running', true]]) {
+    const { office, layout, model, now: start } = setup();
+    let now = start;
+    const line = ownerQueue(model).filter((id) => office.queueSlot(id) >= 0);
+    assert.ok(line.length >= 2, 'two in the line');
+    const [id, next] = line;
+    const spot = layout.me.queue[0];
+    const a = office.actors.get(id);
+    assert.deepEqual(tileOf(a), { x: spot.x, y: spot.y });
+    if (first) {
+      flip(office, model, id, status, now);
+      for (let i = 0; i < 3; i++) office.tick((now += TICK_MS)); // on their way already
+      assert.ok(a.mode === 'walking' || a.mode === 'waiting', 'set off');
+      assert.ok(dist(tileOf(a), spot) <= 1, 'still by the door');
+    }
+    assert.equal(office.ownerVisit(id, now), true);
+    if (!first) flip(office, model, id, status, now); // the answer went through: their status changes before the owner is out
+    let patAt = null;
+    let maxAway = 0;
+    let stepped = false;
+    let acked = false;
+    let backAt = 0;
+    let leftAfterPat = false;
+    for (let i = 0; i < 1200 && office.ownerAway(); i++) {
+      office.tick((now += TICK_MS));
+      if (a.ack && a.ack.until > now) acked = true;
+      const w = office.ownerWalk;
+      if (w && w.phase === 'back' && !backAt) backAt = now;
+      if (backAt && now - backAt > 500 && !a.ownerHold) leftAfterPat = true;
+      if (w && w.phase === 'pat' && !patAt) patAt = tileOf(w);
+      if (!patAt) {
+        maxAway = Math.max(maxAway, dist(tileOf(a), spot));
+        assert.notEqual(a.mode, 'walking', `${status}: they stand and wait, not walking on the spot`);
+        if (w && w.goal) assert.ok(dist(w.goal, spot) <= 1, `${status}: the owner heads for the door, not their desk (${JSON.stringify(w.goal)})`);
+        // Nobody steps onto them while they wait (the one behind keeps their own place). When the line
+        // had already moved on (`first`), the one behind was half a step in: back within a few frames.
+        const n = office.actors.get(next);
+        if (a.ownerHold && (!first || i > 4) && dist(tileOf(n), { x: a.ownerHold.x, y: a.ownerHold.y }) === 0) stepped = true;
+      }
+    }
+    assert.ok(patAt, `${status}: patted`);
+    assert.ok(maxAway <= (first ? 1 : 0), `${status}: they stayed at the door until patted`);
+    assert.equal(dist(patAt, spot), 1, `${status}: patted right beside them at the door`);
+    assert.ok(!stepped, `${status}: nobody stepped into their place meanwhile`);
+    assert.ok(acked, `${status}: a "!" over them`);
+    assert.ok(leftAfterPat, `${status}: they go on right after the pat, not once the owner is back in the chair`);
+    // Then on with their day: away from the door (to their desk, or the lounge when done).
+    for (let i = 0; i < 400; i++) office.tick((now += TICK_MS));
+    assert.ok(dist(tileOf(a), spot) > 2, `${status}: they left the door after the pat`);
+    assert.equal(a.ownerHold, null);
+    assert.equal(office.queueSlot(id), -1, `${status}: out of the line`);
+    if (status === 'running') assert.deepEqual(tileOf(a), layout.desks.get(id).seat, 'back at their desk');
+  }
+});
+
+test('the wait at the door ends with the owner back in the chair, or after a while without them; someone at their desk is not held', () => {
+  const { office, model, now: start } = setup();
+  let now = start;
+  const [id] = ownerQueue(model).filter((x) => office.queueSlot(x) >= 0);
+  const a = office.actors.get(id);
+  office.ownerVisit(id, now);
+  flip(office, model, id, 'running', now);
+  office.ownerWalk = null; // the walk given up (the office rebuilt elsewhere, say)
+  office.tick((now += TICK_MS));
+  assert.equal(a.ownerHold, null, 'no owner on the way: no wait');
+  // Held, and the owner never comes: they go on after the longest wait.
+  const b = setup();
+  let t = b.now;
+  const [id2] = ownerQueue(b.model).filter((x) => b.office.queueSlot(x) >= 0);
+  b.office.ownerVisit(id2, t);
+  flip(b.office, b.model, id2, 'running', t);
+  b.office.ownerWalk.legAt = t; // keep the owner out (the walk itself is not what is tested here)
+  const keep = b.office._ownerTick.bind(b.office);
+  b.office._ownerTick = () => {}; // the owner stands still, never arriving
+  for (let i = 0; i < Math.ceil(11000 / TICK_MS); i++) b.office.tick((t += TICK_MS));
+  assert.ok(b.office.actors.get(id2).ownerHold, 'still waiting after 11 s');
+  for (let i = 0; i < Math.ceil(2000 / TICK_MS); i++) b.office.tick((t += TICK_MS));
+  assert.equal(b.office.actors.get(id2).ownerHold, null, 'not after 13 s');
+  b.office._ownerTick = keep;
+  // Someone at work at their desk is met there, as before: not held.
+  const c = setup();
+  c.office.ownerVisit('task:demo-t1', c.now);
+  assert.equal(c.office.actors.get('task:demo-t1').ownerHold, undefined);
+});

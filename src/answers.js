@@ -160,6 +160,17 @@ export function requestOfTask(req, task) {
   return mine.some((m) => theirs.some((t) => sameText(m, t)));
 }
 
+/**
+ * Whether more of a buddy's requests match the words a task waits on than its digest lists (usually
+ * one): then which of them is the task's can't be told, the others being asked in the buddy's own
+ * conversation or another chat of theirs. Counted for the words this request matches, so a task
+ * waiting on a question and a command keeps its command when only the question is asked twice.
+ */
+function crowded(req, task, requests) {
+  const words = (task.interactions || []).filter((i) => requestOfTask(req, { interactions: [i] }));
+  return requests.filter((r) => requestOfTask(r, { interactions: words })).length > words.length;
+}
+
 /** Tasks a buddy sent out that wait on the owner now (in the buddy's room or in a project). */
 function waitingTasksOf(companionId, entities) {
   const out = [];
@@ -172,35 +183,54 @@ function waitingTasksOf(companionId, entities) {
 
 /**
  * The requests the side panel lists for a person, with what each answer needs:
- * { buddy, loose, items: [{ companionId, ref, kind, title, detail, from }] }.
- *   - a buddy: all of theirs, each with `from` (the task it is in) when one of the tasks they sent
- *     out matches it;
+ * { buddy, loose, items: [{ companionId, ref, kind, title, detail, from, maybeFrom?, alsoAsking? }] }.
+ * Requests are matched to tasks by their words only, so when several tasks a buddy sent out wait on
+ * the same words (a click on one task's card could then answer the other's), or more
+ * of the buddy's requests match a task's words than it waits on (crowded), which request is whose
+ * can't be told, and the card says so instead of guessing:
+ *   - a buddy: all of theirs, each with `from` (the task it is in) when exactly one of the tasks they
+ *     sent out matches it and the count fits; when it is not that sure, `maybeFrom` (the task or
+ *     tasks it may be in) instead: it is still the buddy's request, answered here;
  *   - a task a buddy sent out, waiting: that buddy's requests that match it (no `from`: it is this
- *     task); when none does (the digest may not name it yet, or a tool approval has no title there),
- *     the buddy's requests no other task of theirs matches, with loose: true (the panel then says
- *     they are the buddy's);
+ *     task), those that may be someone else's with `alsoAsking`: the other waiting tasks of theirs
+ *     that match it too, or else the buddy, when the count does not fit. Those are answered in
+ *     Cindy, not from this card. When none matches (the digest may not name it yet, or a tool
+ *     approval has no title there), the buddy's requests no other task of theirs matches, with
+ *     loose: true (the panel then says they are the buddy's);
  *   - anyone else (the owner's own tasks and conversations, helpers): none.
  */
 export function requestsFor(e, entities) {
   const none = { buddy: null, loose: false, items: [] };
   if (!e || !entities) return none;
   const with_ = (buddy, list, from) => list.map((r) => ({ ...r, companionId: buddy.open.companionId, from: from(r) }));
+  const named = (t) => ({ id: t.id, title: t.title || '' });
   if (e.kind === 'companion') {
     const id = e.open && e.open.companionId;
     if (!id || !e.requests || !e.requests.length) return none;
     const tasks = waitingTasksOf(id, entities);
-    const from = (r) => {
-      const t = tasks.find((x) => requestOfTask(r, x));
-      return t ? { id: t.id, title: t.title || '' } : null;
-    };
-    return { buddy: e, loose: false, items: with_(e, e.requests, from) };
+    const items = e.requests.map((r) => {
+      const of = tasks.filter((x) => requestOfTask(r, x));
+      const sure = of.length === 1 && !crowded(r, of[0], e.requests);
+      const item = { ...r, companionId: id, from: sure ? named(of[0]) : null };
+      if (of.length && !sure) item.maybeFrom = of.map(named);
+      return item;
+    });
+    return { buddy: e, loose: false, items };
   }
   if (e.kind === 'worker' || !e.delegatedById || e.status !== 'awaiting') return none;
   const buddy = entities.get(`companion:${e.delegatedById}`);
   if (!buddy || !buddy.requests || !buddy.requests.length || !buddy.open) return none;
-  const mine = buddy.requests.filter((r) => requestOfTask(r, e));
-  if (mine.length) return { buddy, loose: false, items: with_(buddy, mine, () => null) };
   const others = waitingTasksOf(e.delegatedById, entities).filter((x) => x.id !== e.id);
+  const mine = buddy.requests.filter((r) => requestOfTask(r, e));
+  if (mine.length) {
+    const items = with_(buddy, mine, () => null);
+    for (const r of items) {
+      const also = others.filter((x) => requestOfTask(r, x));
+      if (also.length) r.alsoAsking = also.map(named);
+      else if (crowded(r, e, buddy.requests)) r.alsoAsking = [named(buddy)];
+    }
+    return { buddy, loose: false, items };
+  }
   const left = buddy.requests.filter((r) => !others.some((x) => requestOfTask(r, x)));
   return left.length ? { buddy, loose: true, items: with_(buddy, left, () => null) } : none;
 }

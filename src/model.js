@@ -17,8 +17,30 @@ export const STATUSES = ['awaiting', 'error', 'running', 'done', 'idle', 'offlin
 /** Lower = more urgent. Used for sorting and for picking which desks survive a cap. */
 export const STATUS_PRIORITY = { awaiting: 0, error: 1, running: 2, done: 3, idle: 4, offline: 5 };
 
+const HOUR_MS = 3600 * 1000;
+
+/**
+ * How long a finished or idle conversation in the conversation area stays after its last activity:
+ * the choices of the setting under More, kept in /kv as `keepStandalone`. Only that area: buddies'
+ * conversations, other computers' and projects' keep their own rules.
+ */
+export const STANDALONE_KEEP = Object.freeze({ '1h': HOUR_MS, '12h': 12 * HOUR_MS, '24h': 24 * HOUR_MS, '7d': 7 * 24 * HOUR_MS });
+export const STANDALONE_KEEP_IDS = Object.freeze(Object.keys(STANDALONE_KEEP));
+export const STANDALONE_KEEP_DEFAULT = '12h';
+
+/** A saved choice when it is one of them, else null (which means the default). */
+export function standaloneKeepId(v) {
+  return typeof v === 'string' && STANDALONE_KEEP_IDS.includes(v) ? v : null;
+}
+
+/** The choice in ms; an unknown or missing one is the default, 12 hours. */
+export function standaloneKeepMs(v) {
+  return STANDALONE_KEEP[standaloneKeepId(v) || STANDALONE_KEEP_DEFAULT];
+}
+
 export const MODEL_DEFAULTS = {
-  recentIdleMs: 6 * 3600 * 1000, // after this long without activity a task's person goes home
+  recentIdleMs: 6 * 3600 * 1000, // after this long without activity a task's person goes home (a conversation's too: isVisibleSession)
+  standaloneKeepMs: STANDALONE_KEEP[STANDALONE_KEEP_DEFAULT], // the conversation area's, as the owner set it (STANDALONE_KEEP)
   recentDoneMs: 24 * 3600 * 1000, // "hide quiet projects": finished tasks older than this stay off the floor
   recentProjectMs: 7 * 24 * 3600 * 1000, // projects keep their (empty) desks for tasks active this recently
   maxDesksPerTeam: 12,
@@ -48,6 +70,11 @@ export function companionOfWorkspace(path) {
  */
 function signOfLife(v) {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** A conversation's summary (summaries.js, by way of the logic page): { text, made (ms) }, or null for none. */
+function recapFact(v) {
+  return v && typeof v === 'object' && typeof v.text === 'string' && v.text ? { text: v.text, made: signOfLife(v.made), at: signOfLife(v.at), count: Number.isSafeInteger(v.count) && v.count > 0 ? v.count : 0 } : null;
 }
 
 /** Companion status → visual status + unread flag. */
@@ -105,6 +132,19 @@ function isVisibleTask(e, now, opts) {
   const age = now - (e.lastActivityAt || 0);
   if (e.status === 'done') return age <= opts.recentDoneMs;
   return age <= opts.recentIdleMs;
+}
+
+/**
+ * Someone the session list brings in (a standalone conversation, one a buddy started, another
+ * computer's): at work, waiting or failed, always; otherwise, finished or idle, until `keepMs` after
+ * the last activity, and then gone without an empty desk. `keepMs`: in the conversation area, the
+ * owner's setting (opts.standaloneKeepMs, 12 hours unless set); anywhere else 6 hours, like a
+ * project task's person (sessions.js SESSION_KEEP_MS is the same).
+ */
+function isVisibleSession(e, now, keepMs) {
+  if (e.archived) return false;
+  if (e.status === 'awaiting' || e.status === 'error' || e.status === 'running') return true;
+  return now - (e.lastActivityAt || 0) <= keepMs;
 }
 
 /**
@@ -228,6 +268,7 @@ export function buildModel(snapshot, options = {}) {
         phase: status === 'running' ? t.workingPhase || null : null,
         phaseInferred: Boolean(t.workingPhase),
         summary: '',
+        recap: recapFact(t.recap),
         startedAt: d.startedAt || 0,
         lastActivityAt: t.lastActivityAt || 0,
         quietSince: status === 'running' ? signOfLife(t.quietSince) : 0,
@@ -316,6 +357,7 @@ export function buildModel(snapshot, options = {}) {
       unread: false,
       phase: s.workingPhase || null,
       summary: s.summary || '',
+      recap: recapFact(s.recap),
       startedAt: s.startedAt || 0,
       lastActivityAt: s.lastActivityAt || 0,
       quietSince: status === 'running' ? signOfLife(s.quietSince) : 0,
@@ -340,8 +382,11 @@ export function buildModel(snapshot, options = {}) {
       workers.push(e);
       continue;
     }
-    if (!isVisibleTask(e, now, opts) && status !== 'offline') continue;
     const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`companion:${s.companionId}`) : null;
+    // Where they sit decides how long they stay: the conversation area (no buddy's room, not another
+    // computer) as long as the owner set it, everywhere else 6 hours.
+    const standalone = !buddy && !(s.companionId && teamById.has(`companion:${s.companionId}`)) && !(s.deviceId && s.deviceId !== 'local');
+    if (!isVisibleSession(e, now, standalone ? opts.standaloneKeepMs : opts.recentIdleMs) && status !== 'offline') continue;
     if (buddy) {
       // A buddy chatting in an IM group is still that buddy: list the chat on them instead of
       // drawing a second person in their room.

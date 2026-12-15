@@ -4,18 +4,20 @@
 // loop. Rendering itself lives in render.js.
 
 import { truncateText, formatDuration, formatAgo, isDecember, xmasOn, isSpringFestival, springOn, isWinter, SPRING_FESTIVAL } from './util.js';
-import { DEMO_TIMES, demoTimeAt, setDemoClock, realNow } from './democlock.js';
+import { DEMO_TIMES, demoAge, demoTimeAt, setDemoClock, realNow } from './democlock.js';
 import { makeT, resolveLang, hasString } from './i18n.js';
-import { buildModel, attentionList, STATUSES, ME_LOOK } from './model.js';
+import { buildModel, attentionList, STATUSES, ME_LOOK, standaloneKeepId, standaloneKeepMs, STANDALONE_KEEP_DEFAULT } from './model.js';
 import { describeEntity, friendlyRequestTitle } from './oneliner.js';
 import { buildLayout, layoutSignature, officeStyle } from './layout.js';
 import { THEMES, themeWithTokens } from './palette.js';
 import { Office, TICK_MS, TILE, sameSeats } from './behavior.js';
-import { demoSnapshot, applyDemoAnswers } from './demo.js';
+import { demoSnapshot, applyDemoAnswers, demoSearch, demoSummaries, demoRecap } from './demo.js';
 import { Renderer, pickScale, blockName } from './render.js';
 import { placeCard } from './placement.js';
 import { validateOrder, rememberOrder, keepOrder, blockKey, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './arrange.js';
-import { TIP_FOR, MORE_ITEMS, chipTip, menuItem, demoTimeItems, statTip, placeTip } from './tips.js';
+import { SearchBox, MORE_ROW, TITLES_AGAIN_MS, TITLES_TRIES, EXCEPT_SHOWN, cleanAnswer, opensSearch, searchKey, searchKeyName, openRow, openPlugins, searchView, searchSaid, searchListHtml, searchLinesHtml, searchFootHtml, searchBlankHtml, SUMMARIES_CHOICES, summariesPick, summariesNow, summariesHtml, settingRowsHtml, rulesState, rulesPageHtml, exceptGroups, exceptPageHtml, modelPageHtml, keptPageHtml } from './searchui.js';
+import { RULES_MAX, DEFAULT_RULES, summaryRules, summaryExcept } from './sumsettings.js';
+import { TIP_FOR, MORE_GROUPS, chipTip, menuItem, demoTimeItems, keepItems, statTip, placeTip } from './tips.js';
 import { planHelpers } from './helpers.js';
 import { daySummary, BOARD_ID } from './summary.js';
 import { looksStuck, quietMs, petsToday, addPets } from './cues.js';
@@ -33,6 +35,7 @@ import { requestsFor, oneClick, answerErrorKey } from './answers.js';
 import { soundOf, SoundGate, SoundPlayer, HIDDEN_CLAIM_DELAY_MS } from './sounds.js';
 import { AWAY_MS, AWAY_DEMO_MS, AWAY_CARD_MS, present, Presence, awaySummary, awayCard } from './away.js';
 import { ownerQueue } from './myoffice.js';
+import { santaWeek } from './routines.js';
 import { daysIn, cleanReport } from './history.js';
 import { renderPhoto, photoPng, photoFactor, photoDate, photoFileName } from './photo.js';
 import { reportYear } from './history.js';
@@ -66,7 +69,7 @@ const FILL_SETTLE_MS = 800;
 /** A floor plan's signature without the window height it was stretched to (layout.js). */
 const unstretched = (sig) => String(sig || '').replace(/\|h\d+$/, '');
 const PREF_KEYS = ['xmas', 'spring', 'newYear', 'demo', 'hideQuiet'];
-PREF_KEYS.push('muted'); // the top bar's speaker: sounds off (sounds.js); kept in /kv like the switches
+PREF_KEYS.push('muted'); // sounds off (sounds.js); kept in /kv like the switches
 // Whether the owner arranged the blocks by hand (the order itself is kept either way: arrange.js keepOrder).
 PREF_KEYS.push('arranged');
 // The group photo's 「显示名字」 switch: name plates on the photo, as last picked.
@@ -78,6 +81,25 @@ const PET_HOLD_AFTER_MS = 400;
 const PETS_SAVE_MS = 1500;
 // One-time notes, kept by id once shown; only these ids are stored.
 const NEWS_IDS = ['openPlan'];
+// Someone finished says their last line now and then (_rotateDoneBubble) for this long after their
+// last activity, or while a buddy's reply is unread. Conversations stay on the floor for 6 hours
+// now (sessions.js SESSION_KEEP_MS): without this, lines hours old would keep coming back.
+const DONE_TALK_MS = 60 * 60000;
+// The items under More with a "?", each with the id of its tip: shown on hover of the "?", keyboard focus of the item, or a tap of the "?".
+const HELP_TIPS = { keepStandalone: 'keepTip' };
+// How long a search may take (ms): the names are in the logic page's memory; the messages are looked for
+// on every computer, some of them slow to answer (as long as the title-bar view waits: apphost.js).
+const SEARCH_WAIT_MS = { names: 10000, messages: 25000 };
+// A choice of summaries picked here counts before the snapshot says so for this long (ms): the logic
+// page reads the switches again first.
+const SUMMARIES_FRESH_MS = 20000;
+// The conversations there are to leave out of the summaries: as far back as this (days), read in so many
+// pages of the names search at most.
+const EXCEPT_DAYS = 30;
+const EXCEPT_PAGES = 12;
+const ROWS_MOVE = Object.freeze({ duration: 240, easing: 'cubic-bezier(.22,.78,.22,1)' }); // the rows found, when some come or go
+// The summaries' list going from one of its pages to another: all of it in one movement this long.
+const SUM_MOVE = Object.freeze({ duration: 460, easing: 'cubic-bezier(.4,0,.15,1)', fill: 'both' });
 
 function validSeen(x) {
   return Array.isArray(x) ? NEWS_IDS.filter((id) => x.includes(id)) : [];
@@ -110,6 +132,13 @@ export function prefsFromStore(stored, defaults) {
   prefs.style = officeStyle(s.style);
   prefs.styleChosen = s.style === 'open' || s.style === 'rooms';
   prefs.seen = validSeen(s.seen);
+  // How long the conversation area keeps its people: one of the choices, else not set (12 hours).
+  prefs.keepStandalone = standaloneKeepId(s.keepStandalone);
+  // What gets a summary: what was said in the last 3, 7 or 30 days, else nothing (searchui.js).
+  prefs.summaries = summariesPick(s.summaries);
+  // The owner's own rules for them, and what they leave out (sumsettings.js).
+  prefs.summaryRules = summaryRules(s.summaryRules);
+  prefs.summaryExcept = summaryExcept(s.summaryExcept);
   return prefs;
 }
 
@@ -127,6 +156,16 @@ export function prefsToStore(prefs) {
   if (prefs.styleChosen) data.style = officeStyle(prefs.style);
   const seen = validSeen(prefs.seen);
   if (seen.length) data.seen = seen;
+  // Only once picked, like the office style: a later default reaches everyone who never chose.
+  const keep = standaloneKeepId(prefs.keepStandalone);
+  if (keep) data.keepStandalone = keep;
+  // Off is not kept: the field goes. What was written stays.
+  const sum = summariesPick(prefs.summaries);
+  if (sum) data.summaries = sum;
+  const { text, since } = summaryRules(prefs.summaryRules);
+  if (text || since) data.summaryRules = { text, ...(since ? { since } : {}) };
+  const except = summaryExcept(prefs.summaryExcept);
+  if (except.length) data.summaryExcept = except;
   return data;
 }
 
@@ -140,11 +179,19 @@ function atLunch(office, id) {
   return Boolean(a && a.lunch);
 }
 
-/** Icons of the top-bar buttons and of the switches in the More menu (stroked, 16 × 16). */
+/** Icons of the top bar's two buttons and of the items in the More menu, by item (stroked, 16 × 16). */
 const CHIP_ICONS = {
+  // A magnifier, as in the search box.
+  search: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.25 10.25l3.25 3.25"/></svg>',
   // A portrait in a frame: the looks people wear.
-  library: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.5"/><circle cx="8" cy="6.6" r="2"/><path d="M4.6 12.1c.6-1.6 1.9-2.5 3.4-2.5s2.8.9 3.4 2.5"/></svg>',
+  libraryToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.5"/><circle cx="8" cy="6.6" r="2"/><path d="M4.6 12.1c.6-1.6 1.9-2.5 3.4-2.5s2.8.9 3.4 2.5"/></svg>',
   more: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/></svg>',
+  // An eye, struck through while quiet projects are hidden (chipIcon).
+  quietToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg>',
+  quietHidden: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/><path d="M2.5 2.5l11 11"/></svg>',
+  // A speaker with waves, struck out with an x while sounds are muted (chipIcon; on More too).
+  soundToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 6.1h2.6l3.4-2.85v9.5l-3.4-2.85h-2.6z"/><path d="M10.6 5.9c.65.6 1 1.3 1 2.1s-.35 1.5-1 2.1M12.4 4.2c1.2 1.05 1.85 2.35 1.85 3.8s-.65 2.75-1.85 3.8"/></svg>',
+  soundMuted: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 6.1h2.6l3.4-2.85v9.5l-3.4-2.85h-2.6z"/><path d="M10.75 6.25l3.5 3.5M14.25 6.25l-3.5 3.5"/></svg>',
   // A camera: the group photo.
   photoShot: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 5.5c0-.69.56-1.25 1.25-1.25h1.75l1.1-1.5h3.3l1.1 1.5h1.75c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25h-9c-.69 0-1.25-.56-1.25-1.25z"/><circle cx="8" cy="8.5" r="2.25"/></svg>',
   // A folded newspaper: the year in review.
@@ -159,8 +206,23 @@ const CHIP_ICONS = {
   springToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v1.5M6 2.5h4M6 12.5h4M8 12.5V15M4.25 7.5c0-2.76 1.68-5 3.75-5s3.75 2.24 3.75 5-1.68 5-3.75 5-3.75-2.24-3.75-5zM8 2.5c-1.2 1.2-1.7 3-1.7 5s.5 3.8 1.7 5c1.2-1.2 1.7-3 1.7-5s-.5-3.8-1.7-5z"/></svg>',
   demoToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="3.25" width="11.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.75V14M6.75 5.75 9.75 7.5 6.75 9.25z"/></svg>',
   demoTime: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.5"/></svg>',
+  // An hourglass: how long the conversation area keeps its people.
+  keepStandalone: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.25 1.75h7.5M4.25 14.25h7.5M5 1.75v2.1c0 1.2.6 2.3 1.6 3L8 8l1.4-1.15c1-.7 1.6-1.8 1.6-3v-2.1M5 14.25v-2.1c0-1.2.6-2.3 1.6-3L8 8l1.4 1.15c1 .7 1.6 1.8 1.6 3v2.1"/></svg>',
   langToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>',
 };
+
+/** The item of the menu an element is in, when it is one with a "?" (HELP_TIPS); else null. */
+function helpItem(el) {
+  const item = el && el.closest ? el.closest('[data-item]') : null;
+  return item && Object.prototype.hasOwnProperty.call(HELP_TIPS, item.dataset.item) ? item.dataset.item : null;
+}
+
+/** An item's icon under More; the eye and the speaker show how they are set, as their buttons did. */
+function chipIcon(item) {
+  if (item.id === 'quietToggle' && item.checked) return CHIP_ICONS.quietHidden;
+  if (item.id === 'soundToggle' && !item.checked) return CHIP_ICONS.soundMuted;
+  return CHIP_ICONS[item.id] || '';
+}
 
 /** Resolves once the page has had a chance to paint (so a "working…" line shows before a long step). */
 function afterPaint() {
@@ -186,6 +248,29 @@ function setHtml(el, html) {
   el.__html = html;
   el.innerHTML = html;
   return true;
+}
+
+/** The same for buttons made again as things go on: the focus stays on the one it was on (the same in one of the data-`keys`). */
+function setButtons(el, html, ...keys) {
+  const was = el.contains(document.activeElement) ? document.activeElement.dataset : {};
+  const key = keys.find((k) => was[k] !== undefined);
+  const on = was[key];
+  if (!setHtml(el, html)) return false;
+  if (key) [...el.querySelectorAll('button')].find((b) => b.dataset[key] === on && !b.disabled)?.focus({ preventScroll: true });
+  return true;
+}
+
+/** The same for a list of switches: when nothing else changed they are turned where they are, so that they are seen to move. */
+function setSwitches(el, html, key) {
+  const state = / aria-checked="(true|false)"( disabled)?/g;
+  if (typeof el.__html !== 'string' || el.__html.replace(state, '') !== html.replace(state, '')) return setButtons(el, html, key);
+  const states = [...html.matchAll(state)];
+  for (const [i, b] of [...el.querySelectorAll('[role="switch"]')].entries()) {
+    if (b.getAttribute('aria-checked') !== states[i][1]) b.setAttribute('aria-checked', states[i][1]);
+    b.disabled = Boolean(states[i][2]);
+  }
+  el.__html = html;
+  return false;
 }
 
 /**
@@ -351,12 +436,13 @@ export class App {
     // Five switches, the owner's order of blocks (arrange.js), the interface language the owner
     // picked (null: follow Cindy) and the office style (the open plan until the owner picks one);
     // nothing else is saved (prefsToStore).
-    this.prefs = { xmas: true, spring: true, newYear: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
+    this.prefs = { xmas: true, spring: true, newYear: true, demo: this.mode === 'standalone', hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [], keepStandalone: null, summaries: null, summaryRules: summaryRules(null), summaryExcept: [] };
     this.prefs.muted = false; // sounds on until the owner mutes them
     this.prefs.arranged = false; // the blocks arranged by hand (the order is kept either way)
     this.prefs.photoNames = false; // the group photo without name plates until the owner asks for them
     // Demo data's own order of blocks: kept in this page only, so made-up projects never go into storage.
     this.demoOrder = { order: [], arranged: false };
+    this.demoExcept = []; // the same for what the demo's summaries leave out
     // Arrange mode: picked block, the drag in progress and where it would land.
     this.arrange = { on: false, sel: null, drag: null, drop: null };
     this.tipId = null; // the top-bar switch whose tip is showing
@@ -414,6 +500,14 @@ export class App {
     this.awayRows = [];
     this.awayNext = {};
     this.demoAnswered = new Map(); // demo requests answered in this page (demo.js applyDemoAnswers)
+    // The search (searchui.js): what was last typed and found, in this page's memory only, made when the
+    // panel is first opened and kept for the next time it is.
+    this.search = null;
+    this.searchOpen = false;
+    this.searchSaid = ''; // what screen readers were last told of it since it was opened
+    this.searchShown = ''; // the search whose results the list shows (another's start from the top)
+    this.summariesAt = 0; // when a choice of summaries was last picked here (real clock)
+    this.help = { hover: null, tap: null, focus: null }; // whose "?" tip is up in the menu, and why (_helpBy)
   }
 
   async start() {
@@ -512,6 +606,7 @@ export class App {
     if (this.prefs.demo && !this.fixedSnapshot) this._ingest(this._demoNow(now));
     else if (this.snapshot) this._ingest(this.snapshot);
     this._renderChrome();
+    this._renderSearch();
     this._paint();
     this._say(this.t('langChanged', { name: this.t('langName') }));
   }
@@ -607,6 +702,7 @@ export class App {
         this._renderLookResult();
       }
       if (this.galleryOpen) this._renderGallery();
+      if (this.searchOpen) this._searchPortraits(); // the buddies' outlines are the theme's
     }
     // Wallpaper or desktop background: Cindy makes the page transparent; let it show through.
     if (this.mode === 'plugin') {
@@ -665,12 +761,14 @@ export class App {
   }
 
   _bindUi() {
+    if (this.mode === 'app') this._bindHeldEscape(); // before anything else listens for it
     this._bindAway();
     this._bindLook();
     this._bindGallery();
     this._bindPhoto();
     this._bindReport();
     this._bindMenu();
+    this._bindSearch();
     const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
     if (mq && mq.addEventListener) mq.addEventListener('change', () => this._applyTheme());
     // Cindy re-injects its theme CSS without touching the DOM, so a mutation observer would never
@@ -686,6 +784,7 @@ export class App {
       if (this.tipId) this._placeTip();
       if (this.newsOpen) this._placeStyleNews();
       if (this.menuOpen) this._placeMenu();
+      if (this.searchOpen) this._placeSearch();
     });
     if (window.ResizeObserver) new ResizeObserver(() => this._resize()).observe($('stage'));
     document.addEventListener('visibilitychange', () => {
@@ -719,6 +818,12 @@ export class App {
     $('spAsks').addEventListener('click', (ev) => this._onAskClick(ev));
     // The whiteboard's panel lists people: a click goes to them (their card, the office scrolled to them).
     $('spFields').addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-stages]')) {
+        const e = this.model?.entities.get(this.selectedId);
+        const id = e?.open?.taskId || e?.open?.sessionId;
+        if (id) this._openSearch({ id, title: e.title || this.t('untitled') });
+        return;
+      }
       const b = ev.target.closest('[data-pick]');
       if (b && this.model && this.model.entities.get(b.dataset.pick)) this._select(b.dataset.pick, true);
     });
@@ -727,16 +832,7 @@ export class App {
     document.addEventListener('pointerdown', (ev) => {
       if (this.newsOpen && !$('styleNews').contains(ev.target)) this._closeStyleNews();
     }, true);
-    const setHideQuiet = (on) => {
-      this.prefs.hideQuiet = on;
-      this._savePrefs('hideQuiet');
-      if (this.snapshot) this._ingest(this.snapshot);
-      this._renderChrome();
-    };
-    $('quietToggle').addEventListener('click', () => setHideQuiet(!this.prefs.hideQuiet));
-    $('quietShow').addEventListener('click', () => setHideQuiet(false));
-    $('libraryToggle').addEventListener('click', () => this._openGallery());
-    $('soundToggle').addEventListener('click', () => this._toggleSound());
+    $('quietShow').addEventListener('click', () => this._setHideQuiet(false));
     // Browsers may keep sounds quiet until the page is clicked: every click or key wakes the player.
     const unlock = () => this.sounds.unlock();
     document.addEventListener('pointerdown', unlock, true);
@@ -751,19 +847,51 @@ export class App {
     });
   }
 
+  /** Projects with nothing new for a while hidden, or shown again (under More, and 「显示出来」 under the top bar). */
+  _setHideQuiet(on) {
+    this.prefs.hideQuiet = on;
+    this._savePrefs('hideQuiet');
+    if (this.snapshot) this._ingest(this.snapshot);
+    this._renderChrome();
+  }
+
   /** Demo data on or off (not in the standalone preview, where it is all there is). */
   _toggleDemo() {
     if (this.mode === 'standalone') return;
     this.prefs.demo = !this.prefs.demo;
     this._savePrefs('demo');
     if (!this.prefs.demo) this._clockBack(); // real data only on the real clock
-    else this.demoOrder = { order: [], arranged: false };
+    else {
+      this.demoOrder = { order: [], arranged: false };
+      this.demoExcept = [];
+    }
+    this._dataSwitched(); // after the clock is back: the away card counts from the real now
     // Another set of people, not people arriving: start a fresh office so everyone is already
     // at their desk or in the lounge (as on first open), instead of all walking in at the door.
     this._freshOffice();
     if (this.prefs.demo) this._useDemo();
     else this._useLive();
     this._renderChrome();
+  }
+
+  /**
+   * Real data swapped for demo data, or back. Demo data is there to show the office to others (a real
+   * task's name could stay on the "while you were away" card over the demo, or come up on one queued a
+   * moment before the switch), so nothing from the other data may
+   * stay on screen or come up later, either way round: the away card, one about to come up and what was
+   * noted for the next (_awayAfresh); the words last said to screen readers (the card's rows, a block's
+   * name: the person announcer only takes back its own); a group photo or year in review of it (the
+   * menu cannot be reached while one is open, the office behind it being inert, but this does not
+   * count on that); what was last searched and found in it (_dropSearch). The people, their bubbles,
+   * the side panel, the hover card and the cut-name tip go with _freshOffice.
+   */
+  _dataSwitched() {
+    this._awayAfresh();
+    const live = $('srLive');
+    if (live) live.textContent = '';
+    this._closePhoto();
+    this._closeReport();
+    this._dropSearch();
   }
 
   /**
@@ -779,7 +907,7 @@ export class App {
     setDemoClock(target);
     this._clockJumped();
     this._freshOffice();
-    this._useDemo();
+    this._useDemo(demoAge(id));
     this._renderChrome();
     this.renderer.invalidate();
     this._paint();
@@ -799,12 +927,7 @@ export class App {
    * nor as a sound played hours ahead (sounds.js SoundGate), and a card from before the jump goes.
    */
   _clockJumped() {
-    const now = Date.now();
-    this.presence = new Presence(now);
-    this.lastInputAt = now;
-    this.awayEvents = [];
-    this.seenStatuses = new Map();
-    this._hideAway(false);
+    this._awayAfresh();
     this.soundGate = new SoundGate();
   }
 
@@ -844,6 +967,58 @@ export class App {
     this._paint();
   }
 
+  /**
+   * How long the conversation area keeps finished or idle conversations (model.js STANDALONE_KEEP),
+   * picked beside the search field: the office follows at once, the choice is saved with the switches, and then the
+   * logic page reads it again (the full page tells it on the channel; the title-bar view's write goes
+   * through it, which does the same), for how far back it looks and what goes into the snapshot.
+   */
+  async _setKeep(id) {
+    const v = standaloneKeepId(id);
+    if (!v) return;
+    this.prefs.keepStandalone = v;
+    if (this.snapshot) this._ingest(this.snapshot);
+    this._renderChrome();
+    await this._savePrefs('keepStandalone');
+    if (this.mode === 'plugin' && this.bridge) this.bridge.request('prefs', {}, 5000);
+  }
+
+  /**
+   * What gets a summary (searchui.js SUMMARIES_CHOICES), picked beside the search field: saved like the
+   * keep above (with `also` what else changed), and the logic page reads it again and writes what is missing,
+   * or with 'off' stops and shows none. The demo's made-up summaries follow the same choice.
+   */
+  async _setSummaries(id, ...also) {
+    if (!SUMMARIES_CHOICES.includes(id)) return;
+    this.prefs.summaries = summariesPick(id);
+    this.summariesAt = realNow();
+    if (this.searchOpen) {
+      this.search.names.summaries = [];
+      this._renderSearch();
+    }
+    if (this.prefs.demo && !this.fixedSnapshot) this._ingest(this._demoNow(Date.now()));
+    this._renderChrome();
+    await this._saveSum('summaries', ...also);
+  }
+
+  /**
+   * Save some of the summaries' settings and have the logic page read them again (the full page tells it;
+   * what the title-bar view saves goes through it anyway). What the search shows of them follows.
+   */
+  async _saveSum(...keys) {
+    await this._savePrefs(...keys);
+    if (this.mode === 'plugin' && this.bridge) await this.bridge.request('prefs', {}, 5000);
+    if (this.searchOpen) {
+      this.search.refreshNames();
+      this._renderSearch();
+    }
+  }
+
+  /** How the summaries stand (searchui.js summariesNow): as the snapshot says, or as just picked here. */
+  _summaries() {
+    return summariesNow(this.snapshot && this.snapshot.summaries, this.prefs.summaries, realNow() - this.summariesAt < SUMMARIES_FRESH_MS);
+  }
+
   /** Forget who is where (switching between real and demo data): the next snapshot places everyone. */
   _freshOffice() {
     this.office = null;
@@ -855,23 +1030,28 @@ export class App {
     this.primed = false; // no "just finished" bubbles for the whole new cast
     this._select(null);
     this._setHover(null);
+    // A cut area name's full name stays up until the pointer moves, which it need not have done (the
+    // menu works from the keyboard): it named a block of the floor plan that goes.
+    this._hideLabelTip();
   }
 
-  _useDemo() {
-    this.demoStart = Date.now();
+  /** The demo from its start, or as it is `age` ms in. */
+  _useDemo(age = 0) {
+    const now = Date.now();
+    this.demoStart = now - age;
     this.demoAnswered = new Map();
-    this._ingest(demoSnapshot(0, Date.now(), this._l()));
+    this._ingest(this._demoNow(now));
   }
 
   /**
    * The demo now, with what was answered in this page applied (demo.js applyDemoAnswers): the one
    * answered goes back to work; a request the demo no longer lists is forgotten, so its next round
-   * asks again.
+   * asks again. Its summaries follow the choice in Search.
    */
   _demoNow(now) {
     const { snapshot, listed } = applyDemoAnswers(demoSnapshot(now - this.demoStart, now, this._l()), this.demoAnswered);
     for (const ref of [...this.demoAnswered.keys()]) if (!listed.has(ref)) this.demoAnswered.delete(ref);
-    return snapshot;
+    return { ...snapshot, summaries: demoSummaries(this.prefs.summaries || 'off', this.demoExcept) };
   }
 
   _useLive() {
@@ -883,8 +1063,18 @@ export class App {
   }
 
   _onLive(snapshot) {
+    const changed = snapshot.summaryRevision !== this.liveSnapshot?.summaryRevision ||
+      snapshot.summaries?.mode !== this.liveSnapshot?.summaries?.mode || snapshot.summaries?.left !== this.liveSnapshot?.summaries?.left;
     this.liveSnapshot = snapshot;
-    if (!this.prefs.demo) this._ingest(snapshot);
+    if (this.prefs.demo) return;
+    this._ingest(snapshot);
+    if (changed && this.search) {
+      if (snapshot.summaries?.mode === 'off') {
+        this.search.names.summaries = [];
+        this._renderSearch();
+      }
+      if (this.searchOpen) this.search.refreshNames();
+    }
   }
 
   _onBridgeState(state) {
@@ -908,7 +1098,7 @@ export class App {
   _ingest(snapshot) {
     this.snapshot = snapshot;
     const now = Date.now();
-    const model = buildModel(snapshot, { now, hideQuiet: this.prefs.hideQuiet });
+    const model = buildModel(snapshot, { now, hideQuiet: this.prefs.hideQuiet, standaloneKeepMs: standaloneKeepMs(this.prefs.keepStandalone) });
     this.model = model;
     this._pruneAsks(model);
     this._updateSummary(now);
@@ -935,6 +1125,7 @@ export class App {
           this.office = new Office(this.layout, { now, seed: 7 });
           this.office.reduced = this.reducedMotion;
           this.office.routines = true; // lunch at noon, afternoon tea at three (routines.js)
+          this.office.santa = () => this._xmasOn() && santaWeek(new Date()); // who brings the tea that day (santaTea)
         }
         else if (stretched) this.office.extendFloor(this.layout);
         else this.office.setLayout(this.layout);
@@ -968,6 +1159,7 @@ export class App {
     $('empty').hidden = model.entities.size > 0 || !snapshot || (snapshot.companions && snapshot.companions.state === 'loading');
     $('empty').textContent = this.t('noData');
     if (this.reportOpen) this._reportRefresh();
+    if (this.searchOpen) this._renderSearchFoot(); // how far the summaries are
     // A new floor plan resizes the canvas, which blanks it: draw it now, not at the next tick.
     if (relaid || this.blanked) this._paint(now);
   }
@@ -1012,10 +1204,14 @@ export class App {
     return this.lang === 'en' ? 'en' : 'zh';
   }
 
-  /** Every ~10 s, let one finished character say its last line (one at a time, in turn). */
+  /**
+   * Every ~10 s, let one finished character say its last line (one at a time, in turn): someone
+   * who finished within DONE_TALK_MS, or whose reply is still unread.
+   */
   _rotateDoneBubble(now) {
     if (!this.model || [...this.bubbles.values()].some((b) => !b.sticky)) return;
-    const done = [...this.model.entities.values()].filter((e) => e.status === 'done' && !e.quiet && e.reply && e.reply.firstLine && !this.bubbles.has(e.id));
+    const recent = (e) => e.unread || now - (e.lastActivityAt || 0) < DONE_TALK_MS;
+    const done = [...this.model.entities.values()].filter((e) => e.status === 'done' && !e.quiet && e.reply && e.reply.firstLine && !this.bubbles.has(e.id) && recent(e));
     if (!done.length) return;
     done.sort((a, b) => (a.id < b.id ? -1 : 1));
     this.doneCursor = ((this.doneCursor ?? -1) + 1) % done.length;
@@ -1167,6 +1363,7 @@ export class App {
       hoverId: this.hoverId,
       selectedId: this.selectedId,
       xmas: this._xmasOn(),
+      santa: this._xmasOn() && santaWeek(new Date()), // the week before Christmas: Santa brings the tea (routines.js santaTea)
       spring: this._springOn(),
       snow: isWinter(new Date()),
       weather: weatherAt(new Date()), // the season and rain outside the north windows (weather.js)
@@ -1281,12 +1478,12 @@ export class App {
       const aria = `${it.label} ${it.n}`;
       if (b.getAttribute('aria-label') !== aria) b.setAttribute('aria-label', aria);
     }
-    // Top-bar buttons: the look library, hide quiet projects, and More (the switches used less
-    // often). No native `title` on them (Cindy does not always show it, and it would sit on top of
-    // the page's own tip): the library and the eye have a drawn tip (tips.js) that says what they do.
-    const lib = $('libraryToggle');
-    setHtml(lib, `${CHIP_ICONS.library}<span class="chip-label">${this._esc(t('custom_lib_title'))}</span>`);
-    lib.setAttribute('aria-label', t('custom_lib_title'));
+    // Top-bar buttons: the search, and More with every other switch (tips.js). No native `title` on
+    // them (Cindy does not always show it, and it would sit on top of the page's own tip): the search
+    // has a drawn tip that says what it finds and its keys.
+    const find = $('searchToggle');
+    setHtml(find, `${CHIP_ICONS.search}<span class="chip-label">${this._esc(t('search'))}</span>`);
+    find.setAttribute('aria-label', t('search'));
     const bar = $('arrangeBar');
     bar.hidden = !this.arrange.on;
     if (this.arrange.on) {
@@ -1300,12 +1497,6 @@ export class App {
       $('arrangeReset').disabled = !this._order().length;
     }
     // "Hide quiet projects": off by default; when on, say how many projects it hides.
-    const q = $('quietToggle');
-    // An eye (icon-only in the sidebar), struck through while quiet projects are hidden.
-    const eye = `<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/>${this.prefs.hideQuiet ? '<path d="M2.5 2.5l11 11"/>' : ''}</svg>`;
-    setHtml(q, `${eye}<span class="chip-label">${this._esc(t('hideQuiet'))}</span>`);
-    q.setAttribute('aria-pressed', String(this.prefs.hideQuiet));
-    q.setAttribute('aria-label', t('hideQuiet'));
     const hidden = this.prefs.hideQuiet && this.model ? this.model.hiddenTeams : 0;
     const note = $('quietNote');
     note.hidden = !hidden;
@@ -1314,33 +1505,33 @@ export class App {
       if ($('quietNoteText').textContent !== txt) $('quietNoteText').textContent = txt;
       if ($('quietShow').textContent !== t('showQuiet')) $('quietShow').textContent = t('showQuiet');
     }
-    // Sounds: a speaker with waves, or struck out with an x while muted (icon-only in the sidebar).
-    const snd = $('soundToggle');
-    const speaker = `<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 6.1h2.6l3.4-2.85v9.5l-3.4-2.85h-2.6z"/>${this.prefs.muted ? '<path d="M10.75 6.25l3.5 3.5M14.25 6.25l-3.5 3.5"/>' : '<path d="M10.6 5.9c.65.6 1 1.3 1 2.1s-.35 1.5-1 2.1M12.4 4.2c1.2 1.05 1.85 2.35 1.85 3.8s-.65 2.75-1.85 3.8"/>'}</svg>`;
-    setHtml(snd, `${speaker}<span class="chip-label">${this._esc(t('sound'))}</span>`);
-    snd.setAttribute('aria-pressed', String(!this.prefs.muted));
-    snd.setAttribute('aria-label', t('sound'));
+    // Muted sounds can be seen without opening the menu, as they could when the speaker was in the bar.
     const more = $('moreToggle');
-    setHtml(more, `${CHIP_ICONS.more}<span class="chip-label">${this._esc(t('more'))}</span>`);
-    more.setAttribute('aria-label', t('more'));
+    const muted = this.prefs.muted;
+    setHtml(more, `${CHIP_ICONS.more}<span class="chip-label">${this._esc(t('more'))}</span>${muted ? `<span class="chip-muted">${CHIP_ICONS.soundMuted}</span>` : ''}`);
+    more.setAttribute('aria-label', muted ? `${t('more')} · ${t('said_muted')}` : t('more'));
     if (this.menuOpen) this._renderMenu();
     this._renderTips(hidden);
     this._fitTopbar();
   }
 
   /**
-   * When the counters and the switches do not fit on one line, the counters get a line of their
-   * own under the title and the switches (instead of the switches wrapping alone to the right).
-   * Narrow windows (sidebar) always use that layout, from the stylesheet.
+   * When the title, the counters and the two buttons do not fit on one line, the buttons' labels go;
+   * when that is not enough, the counters get a line of their own under the title and the buttons
+   * (which then have room for their labels again), instead of the buttons wrapping alone to the right.
+   * Narrow windows (sidebar) always use that layout, icons only, from the stylesheet.
    */
   _fitTopbar() {
     const tb = $('topbar');
     const brand = tb && tb.querySelector('.brand');
     if (!brand) return;
-    tb.classList.remove('is-split');
-    // In Cindy's right sidebar the title is not shown; the counters and switches share a row there.
+    tb.classList.remove('is-split', 'is-tight');
+    // In Cindy's right sidebar the title is not shown; the counters and the buttons share a row there.
     if (window.innerWidth <= 640 || !brand.getClientRects().length) return;
-    if ($('tools').getBoundingClientRect().top > brand.getBoundingClientRect().top + 8) tb.classList.add('is-split');
+    const wraps = () => $('tools').getBoundingClientRect().top > brand.getBoundingClientRect().top + 8;
+    if (!wraps()) return;
+    tb.classList.add('is-tight');
+    if (wraps()) tb.classList.replace('is-tight', 'is-split');
   }
 
   // ── Tips for the top bar (switches and counters) ───────────────────────────────────────────
@@ -1356,12 +1547,14 @@ export class App {
       newYear: this.prefs.newYear,
       demo: this.prefs.demo,
       demoTime: this.demoTime || 'now',
+      keep: standaloneKeepId(this.prefs.keepStandalone) || STANDALONE_KEEP_DEFAULT,
       open: this.prefs.style === 'open',
       arranging: this.arrange.on,
       muted: this.prefs.muted,
       arranged: Boolean(this._orderState().arranged),
       looks: PRESETS.length + Object.keys(this.lookLibrary || {}).length,
       year: reportYear(new Date()), // the year in review offered today (January: last year's)
+      searchKey: searchKeyName(typeof navigator !== 'undefined' ? navigator.platform : ''),
     };
   }
 
@@ -1504,11 +1697,13 @@ export class App {
     $('moreToggle').classList.remove('is-news');
   }
 
-  // ── More: the switches used less often ─────────────────────────────────────────────────────
-  // A menu button (Enter, Space or the down arrow opens it on the first item, the up arrow on the
-  // last); arrows, Home and End move, Enter or Space picks, Esc closes (focus back on More), Tab
-  // closes and moves on, a click elsewhere closes. Each item says how its switch is set (on or off,
-  // the language); its title holds the switch's tip.
+  // ── More: every switch but the search ──────────────────────────────────────────────────────
+  // Switches that are not used all the time, so they leave the bar to the search. A menu button (Enter,
+  // Space or the down arrow opens it on the first item, the up arrow on the last); arrows, Home and
+  // End move (the list follows when it is taller than the window), Enter or Space picks, Esc closes
+  // (focus back on More), Tab closes and moves on, a click elsewhere closes. The items come in groups
+  // (tips.js MORE_GROUPS) with a thin line between two. Each says how its switch is set (on or off,
+  // how many, the language); its title holds the switch's tip.
 
   _bindMenu() {
     const btn = $('moreToggle');
@@ -1521,8 +1716,36 @@ export class App {
     });
     menu.addEventListener('click', (ev) => {
       const item = ev.target.closest('[data-item]');
-      if (item) this._menuPick(item.dataset.item);
+      if (!item) return;
+      const id = item.dataset.item;
+      // The "?" says what its item does (a tap or a click shows it, another hides it); it opens nothing.
+      if (ev.target.closest('.menu-help')) {
+        const on = this.help.tap !== id;
+        this._helpBy('tap', on ? id : null);
+        if (!on) this._helpBy('focus', null);
+        return;
+      }
+      this._menuPick(id);
     });
+    // Hovering the "?" (a mouse or a pen) and keyboard focus on its item show the tip too.
+    menu.addEventListener('pointerover', (ev) => {
+      if (ev.pointerType !== 'touch' && ev.target.closest('.menu-help')) this._helpBy('hover', helpItem(ev.target));
+    });
+    menu.addEventListener('pointerout', (ev) => {
+      const h = ev.target.closest('.menu-help');
+      if (h && !(ev.relatedTarget && h.contains(ev.relatedTarget))) this._helpBy('hover', null);
+    });
+    menu.addEventListener('focusin', (ev) => this._helpBy('focus', helpItem(ev.target)));
+    menu.addEventListener('focusout', (ev) => {
+      if (!helpItem(ev.target) || helpItem(ev.target) === helpItem(ev.relatedTarget)) return;
+      this._helpBy('focus', null);
+      this._helpBy('tap', null);
+    });
+    // Scrolled (by hand, or by the focus moving in a short window): the pointer's tip goes, the focused item's follows it.
+    menu.addEventListener('scroll', () => {
+      this.help.hover = this.help.tap = null;
+      this._syncHelp();
+    }, { passive: true });
     menu.addEventListener('keydown', (ev) => this._menuKey(ev));
     document.addEventListener('pointerdown', (ev) => {
       if (this.menuOpen && !menu.contains(ev.target) && !btn.contains(ev.target)) this._closeMenu(false);
@@ -1537,8 +1760,9 @@ export class App {
   }
 
   /**
-   * Open the menu with focus on its first (or last) item; `list` 'time' is demo time's list of moments
-   * in the same place, with focus on the one the clock is set to.
+   * Open the menu with focus on its first (or last) item; `list` 'time' and 'keep' are the
+   * lists of choices of demo time, the conversation area's keep, in the same place,
+   * with focus on the one set.
    */
   _openMenu(where, list = 'main') {
     if (this.menuOpen) return;
@@ -1559,6 +1783,7 @@ export class App {
   _closeMenu(refocus) {
     if (!this.menuOpen) return;
     this.menuOpen = false;
+    this._helpClear();
     $('moreMenu').hidden = true;
     $('moreToggle').setAttribute('aria-expanded', 'false');
     if (refocus) $('moreToggle').focus();
@@ -1577,19 +1802,36 @@ export class App {
     return true;
   }
 
+  /**
+   * What the menu lists now: the choices of one item, or every item the menu has here, with a line
+   * ({ role: 'separator' }) between two groups that have any.
+   */
+  _menuContent(st) {
+    if (this.menuList === 'time' && this.prefs.demo) return demoTimeItems(DEMO_TIMES, this.demoTime, this.t);
+    if (this.menuList === 'keep') return keepItems(this.prefs.keepStandalone, this.t);
+    const groups = MORE_GROUPS.map((ids) => ids.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean)).filter((g) => g.length);
+    return groups.flatMap((g, i) => (i ? [{ role: 'separator' }, ...g] : g));
+  }
+
   /** The items, each with how its switch is set; made again only when that changes (focus stays). */
   _renderMenu() {
     const menu = $('moreMenu');
     const st = this._tipState();
-    const items = this.menuList === 'time' && this.prefs.demo
-      ? demoTimeItems(DEMO_TIMES, this.demoTime, this.t)
-      : MORE_ITEMS.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean);
+    const items = this._menuContent(st);
+    for (const it of items) if (it.help) this._fillHelpTip(it.id, st);
     const sig = JSON.stringify(items);
-    if (menu.__sig === sig) return;
+    if (menu.__sig === sig) return this._syncHelp();
     const had = document.activeElement && menu.contains(document.activeElement) ? document.activeElement.dataset.item : null;
     menu.__sig = sig;
     menu.textContent = '';
     for (const it of items) {
+      if (it.role === 'separator') {
+        const line = document.createElement('div');
+        line.className = 'menu-sep';
+        line.setAttribute('role', 'separator');
+        menu.append(line);
+        continue;
+      }
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'menu-item' + (it.id === 'langToggle' ? ' is-lang' : '');
@@ -1597,14 +1839,71 @@ export class App {
       if (it.role === 'menuitemcheckbox' || it.role === 'menuitemradio') b.setAttribute('aria-checked', String(it.checked));
       b.tabIndex = -1;
       b.dataset.item = it.id;
-      b.title = it.title;
-      // An on/off switch says so with aria-checked; the language is part of the item's name.
-      const state = it.state ? `<span class="menu-state"${it.role === 'menuitemcheckbox' || it.role === 'menuitemradio' ? ' aria-hidden="true"' : ''}>${this._esc(it.state)}</span>` : '';
-      b.innerHTML = `${CHIP_ICONS[it.id] || ''}<span class="menu-label">${this._esc(it.label)}</span>${state}`;
+      if (it.title) b.title = it.title;
+      // An item with a "?" is described by that tip (screen readers too).
+      if (it.help) b.setAttribute('aria-describedby', HELP_TIPS[it.id]);
+      // A switch or a choice says with aria-checked what "on", "off" and "current" show; anything else
+      // (how many projects are hidden, how many looks, the language) is part of the item's name.
+      const said = (it.role === 'menuitemcheckbox' || it.role === 'menuitemradio') && ['menu_on', 'menu_off', 'menu_current'].some((k) => this.t(k) === it.state);
+      const state = it.state ? `<span class="menu-state"${said ? ' aria-hidden="true"' : ''}>${this._esc(it.state)}</span>` : '';
+      const help = it.help ? '<span class="menu-help" aria-hidden="true">?</span>' : '';
+      b.innerHTML = `${chipIcon(it)}<span class="menu-label">${this._esc(it.label)}</span>${state}${help}`;
       menu.append(b);
     }
     const back = had && this._menuItems().find((b) => b.dataset.item === had);
     if (back) back.focus();
+    this._syncHelp();
+  }
+
+  /**
+   * The tip of an item's "?" (role tooltip, above the menu), made on first use: what the setting does and
+   * whom it is for, in two short lines; how it is set is on the item.
+   */
+  _fillHelpTip(id, st = this._tipState()) {
+    let el = $(HELP_TIPS[id]);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'tip tip-help';
+      el.id = HELP_TIPS[id];
+      el.setAttribute('role', 'tooltip');
+      el.hidden = true;
+      $('app').appendChild(el);
+    }
+    const tip = chipTip(id, st, this.t);
+    setHtml(el, this._tipHtml({ title: tip.title, body: tip.body })); // only when it changed
+    return el;
+  }
+
+  /** Whose "?" tip is up and why: 'hover' (over the "?"), 'tap' (the "?" pressed), 'focus' (its item focused); null: not for that. */
+  _helpBy(why, id) {
+    this.help[why] = id;
+    this._syncHelp();
+  }
+
+  _helpClear() {
+    this.help = { hover: null, tap: null, focus: null };
+    this._syncHelp();
+  }
+
+  /** Show that tip under its "?" (above when there is no room, kept inside the window), and only that one. */
+  _syncHelp() {
+    const menu = $('moreMenu');
+    const id = this.menuOpen ? this.help.hover || this.help.tap || this.help.focus : null;
+    const anchor = id ? menu.querySelector(`[data-item="${id}"] .menu-help`) : null;
+    const a = anchor && anchor.getBoundingClientRect();
+    const box = menu.getBoundingClientRect();
+    // Not for a "?" scrolled out of the menu.
+    const shown = a && (!box.height || (a.top >= box.top && a.bottom <= box.bottom)) ? id : null;
+    for (const [other, tipId] of Object.entries(HELP_TIPS)) if (other !== shown && $(tipId)) $(tipId).hidden = true;
+    if (!shown) return;
+    const el = this._fillHelpTip(shown);
+    el.hidden = false;
+    const view = { w: document.documentElement.clientWidth || window.innerWidth, h: window.innerHeight };
+    const place = placeTip({ anchor: { x: a.left, y: a.top, w: a.width, h: a.height }, tip: { w: el.offsetWidth, h: el.offsetHeight }, view });
+    el.dataset.side = place.side;
+    el.style.setProperty('--tip-arrow', place.arrow + 'px');
+    el.style.left = place.x + 'px';
+    el.style.top = place.y + 'px';
   }
 
   _menuItems() {
@@ -1639,17 +1938,23 @@ export class App {
   }
 
   /**
-   * An item picked: the menu closes (focus back on More) and its switch switches. Demo time opens its
-   * list of moments in the same place; a moment sets the clock.
+   * An item picked: the menu closes (focus back on More) and its switch switches. Demo time, the
+   * conversation area's keep open their list of choices in the same place; a choice
+   * there sets it.
    */
   _menuPick(id) {
-    if (id === 'demoTime') {
+    const list = { demoTime: 'time', keepStandalone: 'keep' }[id];
+    if (list) {
       this._closeMenu(false);
-      this._openMenu('first', 'time');
+      this._openMenu('first', list);
       return;
     }
     this._closeMenu(true);
     if (id.startsWith('time:')) this._setDemoTime(id.slice(5));
+    else if (id.startsWith('keep:')) this._setKeep(id.slice(5));
+    else if (id === 'libraryToggle') this._openGallery();
+    else if (id === 'quietToggle') this._setHideQuiet(!this.prefs.hideQuiet);
+    else if (id === 'soundToggle') this._toggleSound();
     else if (id === 'arrangeToggle') this._setArrange(!this.arrange.on);
     else if (id === 'photoShot') this._openPhoto();
     else if (id === 'yearReport') this._openReport();
@@ -1659,6 +1964,818 @@ export class App {
     else if (id === 'newYearToggle') this._toggleNewYear();
     else if (id === 'demoToggle') this._toggleDemo();
     else if (id === 'langToggle') this._setLang(this.lang === 'en' ? 'zh-CN' : 'en');
+  }
+
+  // ── Search (top bar, `/`; searchui.js) ─────────────────────────────────────────────────────
+  // A window like the look library's, near the top of the page (in the sidebar as wide as it, under the top
+  // bar). Focus stays in its box, which points at the selected row (aria-activedescendant): the arrows, Home
+  // and End move it, Enter or a click opens it, Esc (⌘K), the close button or a click beside the window
+  // closes. The logic page answers (searchui.js SearchBox asks it), the demo by itself (demo.js demoSearch).
+  // A row opens in Cindy (openRow): a message at the message itself from the title-bar view, where the window
+  // stays open for the next one; from the full page the conversation, which takes the office's place, so the
+  // window closes. What was typed and found is there when it is opened again, kept in this page's memory
+  // only.
+
+  _bindSearch() {
+    const layer = $('searchLayer');
+    const box = $('searchInput');
+    const list = $('searchList');
+    $('searchToggle').addEventListener('click', () => this._openSearch());
+    $('searchClose').addEventListener('click', () => this._closeSearch());
+    // What is typed; a word being put together with a Chinese input method counts once it is done.
+    box.addEventListener('input', (ev) => {
+      if (!ev.isComposing && this.search) this.search.type(box.value);
+    });
+    box.addEventListener('compositionend', () => {
+      if (this.search) this.search.type(box.value);
+    });
+    const rowOf = (ev) => ev.target.closest('[data-key]');
+    list.addEventListener('mousedown', (ev) => {
+      if (rowOf(ev)) ev.preventDefault(); // the box keeps the focus
+    });
+    list.addEventListener('pointermove', (ev) => {
+      const row = rowOf(ev);
+      if (!row || !this.search || this.search.sel === row.dataset.key) return;
+      list.classList.remove('is-keyboard');
+      this.search.select(row.dataset.key);
+      this._markSearch();
+    });
+    list.addEventListener('click', (ev) => {
+      const row = rowOf(ev);
+      if (row) this._searchPick(row.dataset.key);
+    });
+    $('searchClear').addEventListener('click', () => {
+      box.value = '';
+      this.search.type('');
+      box.focus();
+    });
+    const change = (timeline, range) => {
+      this._searchSettings(false);
+      if (!timeline) this.searchScope = null;
+      this.search.filter(timeline, range);
+      $('searchBody').scrollTop = 0;
+      if (!this.reducedMotion) list.animate?.([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 230, easing: 'ease-out' });
+      box.focus();
+    };
+    $('searchScope').addEventListener('click', () => {
+      this.searchScope = null;
+      change(true);
+    });
+    $('searchByProject').addEventListener('click', () => change(false));
+    $('searchByTime').addEventListener('click', () => change(true));
+    $('searchFold').addEventListener('click', () => {
+      box.focus();
+      this._foldSearch(null);
+    });
+    $('searchRange').addEventListener('click', () => this._searchSettings(false, $('searchDates').hidden));
+    $('searchDates').addEventListener('click', (ev) => {
+      const choice = ev.target.closest('[data-days]');
+      if (choice) change(this.search.timeline, Number(choice.dataset.days));
+    });
+    $('searchBody').addEventListener('pointerdown', () => {
+      this._searchSettings(false);
+      box.focus({ preventScroll: true });
+    });
+    $('searchSummaries').addEventListener('click', () => this._searchSettings($('searchSettings').hidden));
+    $('searchModes').addEventListener('click', (ev) => {
+      const choice = ev.target.closest('[data-mode]');
+      if (choice && choice.dataset.mode !== this._summaries().mode) this._moveSum(() => { this._setSummaries(choice.dataset.mode); });
+    });
+    this._bindSum();
+    box.addEventListener('focus', () => this._searchSettings(false));
+    // Try again, look further or resume summaries.
+    $('searchDialog').addEventListener('click', (ev) => {
+      const act = ev.target.closest('[data-act]');
+      if (!act || !this.search) return;
+      const what = act.dataset.act;
+      const choices = $('searchSettings');
+      const open = !choices.hidden;
+      const foot = choices.classList.contains('is-foot');
+      box.focus(); // the button may be gone with its line; and this closes the choices
+      if (what === 'enable') this._searchSettings(true);
+      else if (what === 'summaries') this._searchSettings(!open, false, true);
+      else if (what === 'resume') {
+        if (choices.contains(act)) this._searchSettings(true, false, foot); // what comes of it is said there
+        if (this.bridge) this.bridge.request('retry', {}, 30000);
+      } else if (['retry', 'again', 'more', 'moreNames'].includes(what)) this.search[what]();
+    });
+    // A click beside the window closes it (one that began in it, selecting what was typed, does not).
+    let beside = false;
+    layer.addEventListener('pointerdown', (ev) => { beside = ev.target === layer; });
+    layer.addEventListener('click', (ev) => {
+      if (beside && ev.target === layer) this._closeSearch();
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && (ev.repeat || ev.isComposing || ev.keyCode === 229)) return; // once a press, and not the input method's
+      this._searchKeydown(ev);
+    }, true);
+    document.addEventListener('focusin', (ev) => {
+      if (this.searchOpen && !layer.contains(ev.target)) box.focus();
+    });
+  }
+
+  /**
+   * Cindy keeps Escape for itself where this page is in its window (it leaves full screen with it): a short press
+   * never gets here, neither its keydown nor its keyup. Held, the key repeats, and that does get here: the first
+   * repeat then stands for the press, for whatever in the office listens for it. The search also closes with the
+   * keys that open it (_searchKeydown).
+   */
+  _bindHeldEscape() {
+    let seen = false; // this press
+    window.addEventListener('keyup', (ev) => {
+      if (ev.key === 'Escape') seen = false;
+    }, true);
+    window.addEventListener('blur', () => { seen = false; });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape' || seen) return;
+      seen = true;
+      if (!ev.repeat || ev.isComposing || ev.keyCode === 229) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      ev.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    }, true);
+  }
+
+  /** The key that closes the search, as it is called: Escape, or where that never gets here the one that opens it. */
+  _searchCloseKey() {
+    return this.mode === 'app' ? searchKeyName(navigator.platform) : 'Esc';
+  }
+
+  _searchEscape(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if ($('searchSettings').hidden && $('searchDates').hidden) this._closeSearch();
+    else if (this.sumPage) this._openSum(null); // back to the choices first
+    else {
+      this._searchSettings(false);
+      $('searchInput').focus();
+    }
+  }
+
+  /** The keys that open the search from anywhere in the office, and those of the open window (Tab goes round inside it). */
+  _searchKeydown(ev) {
+    const box = $('searchInput');
+    if (opensSearch(ev)) {
+      if (this.searchOpen && ev.key !== '/' && ev.key !== '／') return this._searchEscape(ev); // the same keys again: back, and out
+      if (!this.searchOpen && !this._openSearch()) return; // another window is open: the key is its own
+      ev.preventDefault();
+      ev.stopPropagation();
+      box.focus();
+      box.select();
+      return;
+    }
+    if (!this.searchOpen) return;
+    if (ev.key === 'Escape') return this._searchEscape(ev);
+    if (ev.key === 'Tab') {
+      this._lookTrap(ev, $('searchDialog'));
+      return;
+    }
+    const what = searchKey(ev);
+    if (!what || ev.target !== box) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (what === 'open') this._searchPick(this.search.enter());
+    else {
+      $('searchList').classList.add('is-keyboard');
+      this.search.move(what);
+      this._markSearch(true);
+    }
+  }
+
+  /** Open the search, with what was searched last still in it (and looked for again); false when another window is open. */
+  _openSearch(scope = null) {
+    if (this.searchOpen || this.lookOpen || this.galleryOpen || this.photoOpen || this.reportOpen) return false;
+    this._hideTip();
+    this._hideLabelTip();
+    this._closeStyleNews();
+    this._closeMenu(false);
+    this._setHover(null);
+    this.searchReturn = document.activeElement;
+    if (scope || this.searchScope) {
+      this.search?.stop();
+      this.search = null;
+      $('searchInput').value = '';
+    }
+    this.searchScope = scope;
+    this.searchOpen = true;
+    this.searchSaid = '';
+    if (!this.search) this.search = new SearchBox({ ask: (...asked) => this._searchAsk(...asked), changed: (came) => (came ? this._glideRows(() => this._renderSearch()) : this._renderSearch()), pick: (key) => this._searchPick(key) });
+    if (scope) {
+      this.search.timeline = true;
+      this.search.range = 0;
+    }
+    $('searchLayer').hidden = false;
+    $('app').inert = true;
+    this._placeSearch();
+    $('searchBody').scrollTop = 0;
+    $('searchList').classList.remove('is-keyboard');
+    this.search.again();
+    const box = $('searchInput');
+    box.focus();
+    box.select();
+    return true;
+  }
+
+  /**
+   * Close it; focus goes back to where it was. Not when the page no longer has the focus: a conversation
+   * just opened from here has it now, in Cindy, and what is typed next belongs there.
+   */
+  _closeSearch() {
+    if (!this.searchOpen) return;
+    this.searchOpen = false;
+    this.search.stop();
+    this._searchSettings(false);
+    $('searchLayer').hidden = true;
+    $('app').inert = false;
+    $('searchLive').textContent = '';
+    const back = [this.searchReturn, $('searchToggle'), this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
+    this.searchReturn = null;
+    if (back && document.hasFocus()) back.focus({ preventScroll: true });
+  }
+
+  /** Forget what was searched and found (real data swapped for demo data, or back): nothing of it may come up again. */
+  _dropSearch() {
+    this._closeSearch();
+    this.search = null;
+    this.searchScope = null;
+    this.exceptList = null;
+    setHtml($('searchPage'), '');
+    $('searchScope').textContent = '';
+    $('searchStats').textContent = '';
+    $('searchInput').value = '';
+    for (const id of ['searchList', 'searchLines', 'searchFoot', 'searchBlank']) setHtml($(id), '');
+    $('searchLive').textContent = '';
+  }
+
+  /** Keep the hint short enough to leave the summary control in sight. */
+  _placeSearch() {
+    $('searchInput').setAttribute('placeholder', this.t(window.innerWidth < 390 ? 'search_compact' : this.search?.timeline ? 'search_timeHint' : 'search_box'));
+  }
+
+  /** One question of the search to the logic page; the demo, or the preview without Cindy, answers from its own made-up data. */
+  async _searchAsk(scope, q, cursor, refused, { days = 0, timeline = false, chats = [], chat = '' } = {}) {
+    const stageSession = timeline ? this.searchScope?.id : null;
+    if (this.prefs.demo || !this.bridge) return demoSearch(q, scope, this._l(), { age: Date.now() - this.demoStart, cursor, days, timeline, stageSession, chat, summaries: this._summaries().mode, except: this.demoExcept });
+    // Refused before: the logic page asks Cindy again only once it hears that the owner wants to try.
+    if (refused) await this.bridge.request('retry', {}, 30000);
+    const payload = { q, scope };
+    if (cursor) payload.cursor = cursor;
+    if (!q || days) payload.days = days;
+    if (timeline) payload.timeline = true;
+    if (stageSession) payload.stageSession = stageSession;
+    if (chats.length) payload.chats = chats;
+    if (chat) payload.chat = chat;
+    const answer = await this.bridge.request('search', payload, SEARCH_WAIT_MS[scope]);
+    if (scope === 'names' && answer?.ok && this._summaries().mode === 'off') return { ...answer, summaries: [] };
+    return answer;
+  }
+
+  /** The window as the search stands now; what it found is made again only when it changed. */
+  _renderSearch() {
+    const S = this.search;
+    if (!S || !this.searchOpen) return;
+    const t = this.t;
+    const lang = this._l();
+    const text = (id, s) => {
+      if ($(id).textContent !== s) $(id).textContent = s;
+    };
+    text('searchTitle', t('search'));
+    $('searchClose').setAttribute('aria-label', t('a11y_close'));
+    $('searchClose').title = t(this.mode === 'app' ? 'search_closeHeld' : 'search_closeBy', { key: this._searchCloseKey() });
+    const box = $('searchInput');
+    box.setAttribute('aria-label', t('search_box'));
+    this._placeSearch();
+    $('searchClear').hidden = !box.value;
+    $('searchClear').setAttribute('aria-label', t('search_clear'));
+    $('searchScope').hidden = !this.searchScope;
+    text('searchScope', this.searchScope?.title || '');
+    $('searchScope').title = t('search_removeScope');
+    text('searchProjectLabel', t('search_by_project'));
+    text('searchTimeLabel', t('search_by_time'));
+    $('searchTabs').classList.toggle('is-time', S.timeline);
+    $('searchByProject').setAttribute('aria-pressed', String(!S.timeline));
+    $('searchByTime').setAttribute('aria-pressed', String(S.timeline));
+    const period = (days) => days === 0 ? t('search_all') : days === 1 ? t('search_today') : t('search_days', { n: days });
+    text('searchRangeLabel', period(S.days()));
+    setHtml($('searchDates'), [1, 3, 7, 30, 0].map((days) =>
+      `<button type="button" data-days="${days}" aria-pressed="${S.days() === days}">${this._esc(period(days))}</button>`).join(''));
+    const view = searchView(S, { t, lang, page: this.mode === 'plugin' && !this.prefs.demo, summaries: this._summaries(), closeKey: this._searchCloseKey() });
+    const fold = $('searchFold');
+    fold.hidden = S.timeline || !view.groups.length;
+    const open = view.groups.some((g) => g.rows[0]?.expanded);
+    fold.classList.toggle('is-closed', !open);
+    fold.title = t(open ? 'search_collapse' : 'search_unfold');
+    fold.setAttribute('aria-label', fold.title);
+    const groups = view.groups.filter((g) => g.kind !== 'buddies');
+    const n = groups.reduce((total, g) => total + g.total, 0);
+    const buddies = S.names.buddies.length;
+    text('searchStats', n ? t(S.timeline ? 'search_stageTotal' : 'search_totals', { n, groups: groups.length }) :
+      buddies ? t(buddies === 1 ? 'search_n_buddies_one' : 'search_n_buddies', { n: buddies }) : '');
+    setHtml($('searchBlank'), searchBlankHtml(view.blank));
+    $('searchBlank').hidden = !view.blank;
+    const list = $('searchList');
+    list.setAttribute('aria-label', t('search_list'));
+    const portrait = (id) => Boolean(this.model && this.model.entities.has(`companion:${id}`));
+    if (setHtml(list, searchListHtml(view, { t, lang, now: Date.now(), portrait }))) this._searchPortraits();
+    list.hidden = !view.groups.length;
+    setHtml($('searchLines'), searchLinesHtml(view.lines));
+    $('searchLines').hidden = !view.lines.length;
+    this._renderSearchFoot(view);
+    // Another search's results: from the top.
+    if (this.searchShown !== S.names.q) $('searchBody').scrollTop = 0;
+    this.searchShown = S.names.q;
+    this._markSearch(this.searchOnMore && S.sel !== MORE_ROW);
+    this.searchOnMore = S.sel === MORE_ROW;
+    // For screen readers, once everything is in (and again only when it says something else).
+    const said = searchSaid(S, view, { t, lang });
+    if (said && said !== this.searchSaid) $('searchLive').textContent = said;
+    if (said || !S.q) this.searchSaid = said;
+  }
+
+  /** Animate only the changed rows. The search field keeps focus and selection through layout. */
+  _foldSearch(row) {
+    const list = $('searchList');
+    const rows = () => [...list.querySelectorAll('[data-key]')];
+    const motion = this._glideRows(() => {
+      if (row) this.search.toggle(row);
+      else this.search.toggleAll();
+      this._markSearch(true);
+    });
+    if (row && !row.expanded) {
+      const body = $('searchBody');
+      const current = rows().find((el) => el.dataset.key === row.key);
+      if (current && body.scrollBy) {
+        const bounds = body.getBoundingClientRect();
+        const rect = current.getBoundingClientRect();
+        const dy = Math.min(rect.top - bounds.top - 6, rect.bottom + 165 - bounds.bottom);
+        if (dy > 0) body.scrollBy({ top: dy, behavior: motion ? 'smooth' : 'instant' });
+      }
+    }
+    if (!motion || !row) return;
+    const arrow = rows().find((x) => x.dataset.key === row.key)?.querySelector(row.kind === 'group' ? '.chip-svg:last-child' : '.search-ico svg');
+    arrow?.animate([{ transform: row.expanded ? 'rotate(90deg)' : 'rotate(0)' }, { transform: row.expanded ? 'rotate(0)' : 'rotate(90deg)' }], ROWS_MOVE);
+  }
+
+  /** Change the rows, and let those that are still there glide to their new places and the new ones appear; returns whether they do. */
+  _glideRows(change) {
+    const list = $('searchList');
+    const motion = !this.reducedMotion && typeof list.animate === 'function';
+    const rows = () => [...list.querySelectorAll('[data-key]')];
+    const before = motion && new Map(rows().map((el) => [el.dataset.key, el.getBoundingClientRect().top]));
+    change();
+    for (const el of motion ? rows() : []) {
+      const y = before.get(el.dataset.key);
+      const dy = y - el.getBoundingClientRect().top;
+      if (y === undefined) el.animate([{ opacity: 0, transform: 'translateY(-5px)' }, { opacity: 1, transform: 'none' }], ROWS_MOVE);
+      else if (dy) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], ROWS_MOVE);
+    }
+    return motion;
+  }
+
+  /** Open or close the two lists: the summaries' choices (`foot`: opened from the foot, so they stand there) and the dates. */
+  _searchSettings(open, dates = false, foot = false) {
+    if ($('searchSettings').hidden === open) {
+      this._showSum(null); // always from the choices; rules not saved yet are kept (rulesDraft)
+      if (open) this._readSum();
+      // What can be left out is read ahead, so that its page opens at the size it has.
+      if (!open) this.exceptTurn = null;
+      else if (this._summaries().mode !== 'off') this._readExcept();
+    }
+    $('searchSettings').hidden = !open;
+    $('searchSettings').classList.toggle('is-foot', foot);
+    $('searchDates').hidden = !dates;
+    $('searchSummaries').setAttribute('aria-expanded', String(open));
+    const far = $('searchFoot').querySelector('[data-act="summaries"]');
+    if (far) far.setAttribute('aria-expanded', String(open));
+    $('searchSettings').style.bottom = foot && far ? far.closest('.search-footer').offsetHeight + 5 + 'px' : '';
+    $('searchRange').setAttribute('aria-expanded', String(dates));
+    if (open || dates) $(open ? 'searchModes' : 'searchDates').querySelector('[aria-pressed="true"]')?.focus();
+  }
+
+  /**
+   * The current choice is visible with the query. Its list: how far the summaries are, the choices, and
+   * what they cost and where they are kept; off, that comes first.
+   */
+  _renderSearchSetting() {
+    const t = this.t;
+    const sum = this._summaries();
+    const { mode } = sum;
+    const toggle = $('searchSummaries');
+    const value = mode === 'off' ? t('menu_off') : t('summariesShort_' + mode);
+    toggle.classList.toggle('is-on', mode !== 'off');
+    setHtml(toggle, '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5zM12 1v4m-2-2h4m-2 8v3m-1.5-1.5h3"/></svg>' + this._esc(t('search_ai')) + ' <span>' + this._esc(value) + '</span>');
+    toggle.setAttribute('aria-label', t('search_ai') + ' ' + value);
+    const far = summariesHtml(sum, { t, lang: this._l() });
+    setButtons($('searchProgress'), far, 'act');
+    $('searchProgress').hidden = !far;
+    $('searchSettings').classList.toggle('is-on', mode !== 'off');
+    $('searchPrivacy').textContent = t('summaries_note');
+    const modes = $('searchModes');
+    modes.setAttribute('aria-label', t('search_ai'));
+    setHtml(modes, SUMMARIES_CHOICES.map((m) =>
+      `<button type="button" data-mode="${m}" aria-label="${this._esc(t('summaries_' + m))}">${this._esc(t('summariesShort_' + m))}</button>`).join(''));
+    for (const [i, b] of modes.querySelectorAll('[data-mode]').entries()) {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+      modes.classList.toggle('at-' + i, b.dataset.mode === mode);
+    }
+    const rules = this._rules();
+    const rows = settingRowsHtml({ off: mode === 'off', rules: this.prefs.summaryRules.text, draft: rules.changed || rules.again, except: this._except(), model: sum.model, kept: sum.kept }, { t });
+    $('searchRows').hidden = !rows;
+    setButtons($('searchRows'), rows, 'page');
+    this._renderSum();
+  }
+
+  // ── What the owner sets about the summaries ───────────────────────────────────────────────
+  // Three rows under the choices open a page each in the same list: the rules (a draft until saved), what
+  // is left out (each switch counts at once) and the model, which is picked on Cindy's plugin page. The
+  // logic page reads the first two from /kv; the demo's own list of what is left out is never stored. A
+  // fourth, also while they are off, is for the summaries there are: how long they stay, and deleting them.
+
+  _bindSum() {
+    const el = $('searchSettings');
+    el.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button');
+      if (!b || b.disabled) return;
+      const { page, rules, except, list, model, kept } = b.dataset;
+      if (page) this._openSum(page === 'main' ? null : page);
+      else if (rules) this._rulesAct(rules);
+      else if (except) this._leaveOut(except);
+      else if (list) this._exceptAct(list);
+      else if (model) this._openPlugins();
+      else if (kept) this._keptAct(kept);
+    });
+    el.addEventListener('input', (ev) => {
+      if (ev.target.id === 'rulesText') this._rulesTyped();
+    });
+    el.addEventListener('change', (ev) => {
+      if (ev.target.id === 'rulesAgain') this._rulesTyped($('rulesAgain').checked);
+    });
+  }
+
+  /** The rules and what is left out as they are stored now: another page of the office may have changed them. */
+  async _readSum() {
+    if (!this.kvFetch) return;
+    const turn = this.sumTurn;
+    let kv;
+    try {
+      kv = await readKv(this.kvFetch);
+    } catch (_) {
+      return;
+    }
+    if (turn !== this.sumTurn) return; // changed here meanwhile
+    this.prefs.summaryRules = summaryRules(kv.summaryRules);
+    this.prefs.summaryExcept = summaryExcept(kv.summaryExcept);
+    if (this.searchOpen) this._renderSearchSetting();
+  }
+
+  /** Show a page in the list ('rules', 'except', 'model' or 'kept'), or the choices (null). */
+  _showSum(page) {
+    this.sumMove?.();
+    this.sumPage = page;
+    this.keptSure = false;
+    $('searchSettings').classList.toggle('is-page', Boolean(page));
+    $('sumMain').hidden = Boolean(page);
+    $('searchPage').hidden = !page;
+  }
+
+  /** The same from a click or Escape: with its content, and the focus on the way back or on the row it was opened from. */
+  _openSum(page) {
+    const from = this.sumPage;
+    this._moveSum(() => {
+      this._showSum(page);
+      this.rulesFrom = null;
+      if (page === 'except') {
+        this.exceptShown = EXCEPT_SHOWN;
+        if (!this.exceptTurn) this._readExcept();
+      }
+      this._renderSearchSetting();
+      const scroll = $('searchPage').querySelector('.sum-scroll');
+      if (page && scroll) scroll.scrollTop = 0;
+      const on = page ? $('searchPage').querySelector('.sum-back') :
+        $('searchRows').querySelector(`[data-page="${from}"]`) || $('searchModes').querySelector('[aria-pressed="true"]');
+      on?.focus({ preventScroll: true });
+    }, true);
+  }
+
+  /**
+   * Change what the list shows as one movement: the page slides in over the choices, or off them again, while the
+   * list grows or shrinks from the size it has, all of it at the same pace. `turn`: from the choices to a page or
+   * back; else it is the same one with more or less in it. Changed again on the way, it goes on from where it is.
+   */
+  _moveSum(change, turn = false) {
+    const el = $('searchSettings');
+    if (this.reducedMotion || el.hidden || typeof el.animate !== 'function') {
+      change();
+      return;
+    }
+    const main = $('sumMain');
+    const page = $('searchPage');
+    const shown = () => (main.hidden ? page : main);
+    const size = () => ({ width: el.offsetWidth + 'px', height: el.offsetHeight + 'px' });
+    // The list keeps one corner: it opens down from the box, or up from the foot.
+    const foot = el.classList.contains('is-foot');
+    const place = () => {
+      const v = shown();
+      const top = v.offsetTop - el.scrollTop;
+      return { v, at: { width: v.offsetWidth, height: v.offsetHeight, right: el.clientWidth - v.offsetLeft - v.offsetWidth, ...(foot ? { bottom: el.clientHeight - top - v.offsetHeight } : { top }) } };
+    };
+    // The parts of the choices, each with how far it is from that corner as it is seen now.
+    const parts = () => new Map(turn || main.hidden ? [] : [...main.children].filter((b) => !b.hidden).map((b) => [b, b.getBoundingClientRect().top - el.getBoundingClientRect()[foot ? 'bottom' : 'top']]));
+    const half = this.sumMove ? new Map([main, page].map((v) => [v, { transform: getComputedStyle(v).transform }])) : null;
+    const from = size();
+    const stood = parts();
+    let old = null;
+    if (half && !turn) {
+      const was = shown().textContent;
+      change();
+      if (shown().textContent === was) return; // nothing new after all: it goes on as it was
+      this.sumMove();
+    } else {
+      this.sumMove?.();
+      old = place();
+      change();
+    }
+    const now = place();
+    const to = size();
+    if (!turn && !half && to.width === from.width && to.height === from.height) return;
+
+    const stands = parts();
+    el.classList.add('is-moving');
+    for (const { v, at } of turn ? [old, now] : [now]) for (const [k, n] of Object.entries(at)) v.style[k] = n + 'px';
+    const how = half ? { ...SUM_MOVE, easing: 'cubic-bezier(.15,.6,.2,1)' } : SUM_MOVE; // moving already: not from a standstill
+    const here = { transform: 'none' };
+    const moves = [el.animate([from, to], how)];
+    if (turn) {
+      old.v.classList.add('is-leaving');
+      old.v.inert = true;
+      const off = new Map([[main, { transform: 'translateX(-30%)' }], [page, { transform: 'translateX(100%)' }]]);
+      moves.push(old.v.animate([half?.get(old.v) || here, off.get(old.v)], how), now.v.animate([half?.get(now.v) || off.get(now.v), here], how));
+    } else if (half) moves.push(now.v.animate([half.get(now.v), here], how));
+    // A part goes to its new place; one that is new, or would cross the choice of days, appears there.
+    const modes = $('searchModes');
+    for (const [b, y] of stands) {
+      const was = stood.get(b);
+      if (was === undefined || (was < stood.get(modes)) !== (y < stands.get(modes))) moves.push(b.animate([{ opacity: 0 }, { opacity: 1 }], how));
+      else if (was !== y) moves.push(b.animate([{ transform: `translateY(${was - y}px)` }, here], how));
+    }
+    const done = () => {
+      if (this.sumMove !== done) return;
+      this.sumMove = null;
+      for (const m of moves) m.cancel();
+      for (const v of [main, page]) {
+        for (const k of ['width', 'height', 'right', 'top', 'bottom']) v.style[k] = '';
+        v.classList.remove('is-leaving');
+        v.inert = false;
+      }
+      el.classList.remove('is-moving');
+    };
+    this.sumMove = done;
+    Promise.all(moves.map((m) => m.finished)).then(done, () => {});
+  }
+
+  /** The open page as things stand. What is being typed and where the focus is stay. */
+  _renderSum() {
+    const el = $('searchPage');
+    const t = this.t;
+    if (this.sumPage === 'rules') {
+      if (setHtml(el, rulesPageHtml({ t }))) this.rulesFrom = null;
+      const text = this.rulesDraft ? this.rulesDraft.text : this._rulesKept();
+      // Written only when it is not what stands there or was put there last: the cursor stays where it is.
+      if (this.rulesFrom !== text && $('rulesText').value !== text) $('rulesText').value = text;
+      this.rulesFrom = text;
+      this._markRules();
+    } else if (this.sumPage === 'except') {
+      const inside = el.contains(document.activeElement);
+      const top = $('exceptList')?.scrollTop || 0;
+      if (!setSwitches(el, exceptPageHtml(this.exceptList || { state: 'loading', rows: [] }, this._except(), { t, lang: this._l(), now: Date.now(), shown: this.exceptShown }), 'except')) return;
+      $('exceptList').scrollTop = top;
+      if (inside && !el.contains(document.activeElement)) el.querySelector('.sum-back').focus({ preventScroll: true }); // what had it is gone
+    } else if (this.sumPage === 'model') {
+      const { model, plugins } = this._summaries();
+      const open = Boolean(plugins && this.bridge && typeof this.bridge.openLink === 'function');
+      setButtons(el, modelPageHtml({ model, open }, { t }), 'page', 'model');
+    } else if (this.sumPage === 'kept') {
+      const { kept = 0, mode } = this._summaries();
+      setButtons(el, keptPageHtml({ n: kept, sure: this.keptSure, off: mode === 'off' }, { t }), 'page', 'kept');
+    }
+  }
+
+  /** On the page of the summaries there are: asked to delete them ('ask'), called off ('no'), or really ('yes'). */
+  _keptAct(what) {
+    if (what === 'yes') {
+      // Stopped as well, or they would all be written again at once; in one go, so that none is in between.
+      this.sumTurn = (this.sumTurn || 0) + 1;
+      this.prefs.summaryRules = summaryRules({ text: this.prefs.summaryRules.text, since: this._sumAnew() });
+      this._setSummaries('off', 'summaryRules');
+      this._openSum(null);
+      $('searchModes').querySelector('[data-mode="off"]').focus();
+      return;
+    }
+    this._moveSum(() => {
+      this.keptSure = what === 'ask';
+      this._renderSum();
+      $('searchPage').querySelector('[data-kept]').focus({ preventScroll: true }); // the harmless one of the two
+    });
+  }
+
+  /** The moment all summaries so far are to go (sumsettings.js `since`): later than the last time, whatever the clock says. */
+  _sumAnew() {
+    return Math.max(realNow(), this.prefs.summaryRules.since + 1);
+  }
+
+  /** The rules in force: the owner's, else the office's own. */
+  _rulesKept() {
+    return this.prefs.summaryRules.text || DEFAULT_RULES;
+  }
+
+  /** The rules in the box (searchui.js rulesState), or as they would be in it. */
+  _rules() {
+    return rulesState(this.rulesDraft || { text: this._rulesKept() }, this.prefs.summaryRules);
+  }
+
+  /** Typed in the box, or `again` ticked or not: kept until it is saved or called off, also when the list is closed meanwhile. */
+  _rulesTyped(again = Boolean(this.rulesDraft?.again)) {
+    const text = $('rulesText').value;
+    this.rulesDraft = !again && text === this._rulesKept() ? null : { text, again };
+    this._markRules();
+  }
+
+  /** What follows the typing: how long they are, whether they are the office's own, what the buttons do. */
+  _markRules() {
+    const s = this._rules();
+    $('rulesCount').textContent = `${s.count} / ${RULES_MAX}`;
+    $('rulesCount').classList.toggle('is-over', s.over);
+    $('rulesWhich').textContent = this.t(summaryRules({ text: s.text }).text ? 'rules_isOwn' : 'rules_isDefault');
+    $('rulesReset').disabled = s.text.trim() === DEFAULT_RULES;
+    $('rulesAgain').checked = s.again;
+    $('rulesSave').disabled = !s.save;
+  }
+
+  _rulesAct(what) {
+    if (what === 'reset') {
+      $('rulesText').value = DEFAULT_RULES;
+      this._rulesTyped();
+      $('rulesText').focus();
+      return;
+    }
+    const s = this._rules();
+    this.rulesDraft = null;
+    this._openSum(null);
+    if (what !== 'save') return;
+    this.sumTurn = (this.sumTurn || 0) + 1;
+    this.prefs.summaryRules = summaryRules({ text: s.text, since: s.again ? this._sumAnew() : this.prefs.summaryRules.since });
+    this._renderSearchSetting();
+    this._saveSum('summaryRules');
+  }
+
+  /** What the summaries leave out (sumsettings.js exceptKeys): the owner's list, or the demo's. */
+  _except() {
+    return this.prefs.demo ? this.demoExcept : this.prefs.summaryExcept;
+  }
+
+  /** This computer's conversations of late, from the names the search has, page after page; what was read before stays until then. */
+  async _readExcept(tries = 0) {
+    const turn = this.exceptTurn = {};
+    const list = { state: 'ok', rows: [], more: false };
+    const was = this.exceptList?.rows || [];
+    this.exceptList = { state: 'loading', rows: was, more: false };
+    let cursor = null;
+    try {
+      for (let i = 0; i < EXCEPT_PAGES; i++) {
+        const a = cleanAnswer('names', await this._searchAsk('names', '', cursor, false, { days: EXCEPT_DAYS }));
+        if (this.exceptTurn !== turn) return;
+        if (!a.ok) throw new Error(a.error);
+        list.rows.push(...a.sessions);
+        if (a.titles === 'loading') list.more = true;
+        if (!a.nextNames || a.nextNames === cursor) break;
+        cursor = a.nextNames;
+      }
+    } catch (_) {
+      if (this.exceptTurn !== turn) return;
+      if (was.length) list.rows = was;
+      else if (!list.rows.length) list.state = 'failed';
+    }
+    this.exceptList = list;
+    if (this.sumPage === 'except') this._moveSum(() => this._renderSum());
+    if (list.more && tries < TITLES_TRIES) setTimeout(() => { if (this.exceptTurn === turn) this._readExcept(tries + 1); }, TITLES_AGAIN_MS);
+    else this.exceptTurn = null;
+  }
+
+  _exceptAct(what) {
+    if (what === 'more') {
+      const n = $('searchPage').querySelectorAll('.is-chat').length;
+      this.exceptShown += EXCEPT_SHOWN;
+      this._renderSum();
+      $('searchPage').querySelectorAll('.is-chat')[n]?.focus();
+      return;
+    }
+    if (what === 'retry') this._readExcept();
+    else if (what === 'rest') {
+      const { known } = exceptGroups(this.exceptList.rows);
+      this._setExcept(this._except().filter((k) => known.has(k)));
+      return;
+    }
+    this._renderSum();
+  }
+
+  /** A switch: leave it out, or have it summarised again. */
+  _leaveOut(key) {
+    const list = this._except();
+    this._setExcept(list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+  }
+
+  _setExcept(list) {
+    if (this.prefs.demo) {
+      this.demoExcept = summaryExcept(list);
+      if (!this.fixedSnapshot) this._ingest(this._demoNow(Date.now()));
+      this._renderSearchSetting();
+      this.search.refreshNames();
+      return;
+    }
+    this.sumTurn = (this.sumTurn || 0) + 1;
+    this.prefs.summaryExcept = summaryExcept(list);
+    this._renderSearchSetting();
+    this._saveSum('summaryExcept');
+  }
+
+  /** Cindy's plugin page, where the model is picked (only the title-bar view can open it). */
+  async _openPlugins() {
+    const ok = await openPlugins(this._summaries().plugins, this.bridge);
+    const said = $('modelSaid');
+    if (said) said.textContent = ok ? '' : this.t('model_failed');
+  }
+
+  /** The foot: what else can be searched, how far the summaries are (which moves on with the snapshots). */
+  _renderSearchFoot(view = null) {
+    this._moveSum(() => this._renderSearchSetting());
+    const { foot } = view || searchView(this.search, { t: this.t, lang: this._l(), page: this.mode === 'plugin' && !this.prefs.demo, summaries: this._summaries() });
+    setButtons($('searchFoot'), searchFootHtml(foot, { t: this.t, open: !$('searchSettings').hidden }), 'act');
+    $('searchFoot').hidden = !foot.length;
+  }
+
+  /** The selected row lit and named by the box; `reveal`: scrolled into view (moved with the keyboard). */
+  _markSearch(reveal = false) {
+    const S = this.search;
+    const box = $('searchInput');
+    const rows = [...$('searchList').querySelectorAll('[data-key]')];
+    let on = null;
+    for (const el of rows) {
+      const is = el.dataset.key === S.sel;
+      if (is) on = el;
+      if (el.getAttribute('aria-selected') !== String(is)) el.setAttribute('aria-selected', String(is));
+    }
+    box.setAttribute('aria-expanded', String(rows.length > 0));
+    if (on) box.setAttribute('aria-activedescendant', on.id);
+    else box.removeAttribute('aria-activedescendant');
+    if (!reveal || !on) return;
+    if (on === rows[0]) $('searchBody').scrollTop = 0; // with its heading
+    else on.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The buddies found, as their own little people (the side panel's portrait, the face out of it). */
+  _searchPortraits() {
+    for (const c of $('searchList').querySelectorAll('canvas[data-portrait]')) {
+      const id = `companion:${c.dataset.portrait}`;
+      this.renderer.drawPortrait(c, this.model && this.model.entities.get(id), this.office && this.office.actors.get(id));
+    }
+  }
+
+  /** A row picked (Enter or a click): opened in Cindy, or the next page of messages. */
+  async _searchPick(key) {
+    const S = this.search;
+    if (!S || !key) return;
+    if (key === MORE_ROW) {
+      S.select(key);
+      S.more();
+      return;
+    }
+    const row = S.row(key);
+    if (row && (row.kind === 'group' || row.kind === 'session')) {
+      this._foldSearch(row);
+      return;
+    }
+    if (row && row.kind === 'older') {
+      S.older(row);
+      return;
+    }
+    const was = S.opened.get(key);
+    if (!row || (was && was.state === 'busy')) return;
+    S.select(key);
+    if (this.prefs.demo || !this.bridge) {
+      S.mark(key, { state: 'demo' });
+      $('searchLive').textContent = this.t('demoNoOpen');
+      return;
+    }
+    S.mark(key, { state: 'busy' });
+    const how = await openRow(row, this.bridge);
+    if (this.search !== S) return; // the data was switched meanwhile
+    S.mark(key, how);
+    if (how.state !== 'error' && this.mode === 'plugin') {
+      this._closeSearch();
+      return;
+    }
+    const note = this.searchOpen && $('searchList').querySelector('[aria-selected="true"] .search-note');
+    if (note) $('searchLive').textContent = note.textContent;
   }
 
   _tipButton(id) {
@@ -2447,11 +3564,14 @@ export class App {
     if (next === cur) return null;
     st.order = next;
     if (this.prefs.demo || !this.kvFetch || !this.prefsRead) return null;
+    let mine = next; // what this page holds from this save, as long as nothing here changed it
     return updateKv((stored) => {
       const was = validateOrder(stored.order);
       const merged = keepOrder(was, present);
-      // Taken on only when nothing changed it meanwhile (a drag in this page wins).
-      if (!this.prefs.demo && this.prefs.order === next) this.prefs.order = merged;
+      // Taken on only when nothing changed it meanwhile (a drag in this page wins); again when the
+      // title-bar view's write is refused after its lock ran out and this runs a second time
+      // (apphost.js toolLocks), on what is stored by then.
+      if (!this.prefs.demo && this.prefs.order === mine) this.prefs.order = mine = merged;
       return merged === was ? null : { order: merged };
     }, { fetchFn: this.kvFetch, locks: this.kvLocks }).catch(() => { /* kept in the page; saved with the next change */ });
   }
@@ -2588,6 +3708,14 @@ export class App {
     setText('spSay', describeEntity(e, { lang: this._l(), now, activityLabel: label }) + (day ? ' ' + day : ''));
     $('spNote').hidden = true; // the board's line only
     const rows = [];
+    // What a task or conversation is about, as written for the search (`recap`; `summary` is what they are doing now, from Cindy).
+    const recap = this._recapOf(e);
+    if (recap) {
+      const when = recap.at ? new Date(recap.at).toLocaleString(this._l() === 'en' ? 'en-US' : 'zh-CN', { dateStyle: 'short', timeStyle: 'short' }) :
+        recap.made ? t('summary_made', { ago: formatAgo(recap.made, now, this._l()) }) : '';
+      const stages = recap.count ? `<button type="button" class="sp-stages" data-stages="true">${this._esc(t('search_viewStages', { n: recap.count }))}</button>` : '';
+      rows.push([t('field_summary'), this._esc(truncateText(recap.text, 400)) + (when ? ` <span class="sp-when">${this._esc(when)}</span>` : '') + stages]);
+    }
     if (e.status === 'running' && e.summary) rows.push([t('field_doing'), this._esc(e.summary)]);
     if (e.status === 'running' && e.phase && e.phaseInferred) rows.push([t('field_doing'), this._esc(t('phase_' + e.phase) + ' ' + t('inferred'))]);
     if (e.status === 'running' && e.startedAt) rows.push([t('field_since'), this._esc(formatDuration(now - e.startedAt, this._l()))]);
@@ -2647,6 +3775,17 @@ export class App {
     this.renderer.drawPortrait($('spPortrait'), e, this.office && this.office.actors.get(e.id));
     this._announce(e);
     this._fitSheet(wasHidden);
+  }
+
+  /**
+   * The summary of a task or conversation: { text, made (ms, 0 when not known) }, or null. The demo has
+   * its own, while the choice under More is on.
+   */
+  _recapOf(e) {
+    if (e.kind !== 'task' && e.kind !== 'session') return null;
+    const r = e.recap || (this.prefs.demo && this.prefs.summaries ? demoRecap(e.open && (e.open.taskId || e.open.sessionId), this._l()) : null);
+    const text = r && typeof r.text === 'string' ? r.text.trim() : '';
+    return text ? { text, at: Number.isFinite(r.at) ? r.at : 0, count: Number.isSafeInteger(r.count) ? r.count : 0, made: Number.isFinite(r.made) && r.made > 0 ? r.made : 0 } : null;
   }
 
   /** Narrow layouts: leave room under the office for the sheet and keep the pick above it. */
@@ -2757,6 +3896,23 @@ export class App {
     if (byHand || hadFocus) this.canvas.focus();
   }
 
+  /**
+   * "While you were away" from now on only (the clock jumped, or the data was switched): the owner has
+   * just looked, nothing seen finish or fail before counts (with its name, perhaps of data no longer
+   * shown), and the card goes, both the one on show and one about to come up (_cameBack makes it a
+   * moment later from what was noted by then; closing it by hand or its folding away leaves that one).
+   */
+  _awayAfresh(now = Date.now()) {
+    this.presence = new Presence(now);
+    this.lastInputAt = now;
+    this.awayEvents = [];
+    this.seenStatuses = new Map();
+    clearTimeout(this.awayTimer);
+    this.awayTimer = null;
+    this.awayRows = [];
+    this._hideAway(false);
+  }
+
   /** A row of the card: to the first of them, and on each click to the next. */
   _awayJump(key) {
     const row = this.awayRows.find((r) => r.key === key);
@@ -2773,7 +3929,7 @@ export class App {
   // which reads the mute switch and lets one page play (the full page and the title-bar view may both
   // be open); a page out of sight asks a little later, so one in sight plays when there is one.
 
-  /** The speaker in the top bar: mute, or sounds back on (kept with the switches in /kv). */
+  /** The speaker under More: mute, or sounds back on (kept with the switches in /kv). */
   _toggleSound() {
     this.prefs.muted = !this.prefs.muted;
     this._savePrefs('muted');
@@ -2869,10 +4025,25 @@ export class App {
     const kind = [t('req_' + r.kind)];
     if (r.kind === 'permission' && d && d.tool) kind.push(d.tool);
     if (r.from && r.from.title) kind.push(t('ask_from', { title: truncateText(r.from.title, 24) }));
+    else if (r.maybeFrom) {
+      // The buddy's card: the task or tasks it may be in, as the office can't tell (requestsFor).
+      const n = r.maybeFrom.length;
+      const [a, b] = r.maybeFrom.map((x) => truncateText(x.title || t('untitled'), n > 1 ? 16 : 24));
+      kind.push(n === 1 ? t('ask_from_maybe', { title: a }) : n === 2 ? t('ask_from_either', { a, b }) : t('ask_from_one_of', { n }));
+    }
     let label = `${id}-k ${id}-q`;
     let body = '';
     const open = (key) => `<div class="ask-btns"><button type="button" class="secondary is-small" data-act="open"${at('open')}>${esc(t(key))}</button></div>`;
-    if (r.kind === 'question' && d && d.answerHere) {
+    if (r.alsoAsking) {
+      // On a task's card: another task of the buddy, or the buddy themselves (in their own
+      // conversation or another chat), waits on the same words, so this may not be this task's
+      // request. No answer from here (a click could answer the other one), only Cindy's way.
+      const other = r.alsoAsking[0];
+      const name = truncateText(other.title || t('untitled'), 24);
+      const why = other.id === `companion:${r.companionId}` ? t('ask_also_buddy', { name }) : t('ask_also_asking', { title: name });
+      body = `<p class="ask-q" id="${id}-q">${esc(friendlyRequestTitle(r, this._l()) || t('req_' + r.kind))}</p><p class="ask-hint">${esc(why)}</p>`;
+      body += open(r.kind === 'question' ? 'ask_open_question' : 'ask_open');
+    } else if (r.kind === 'question' && d && d.answerHere) {
       const one = oneClick(d);
       label = `${id}-k ${id}-q0`;
       body = d.questions.map((q, qi) => {
@@ -2927,6 +4098,7 @@ export class App {
       this._askOpen(r);
       return;
     }
+    if (r.alsoAsking) return; // may not be this task's (requestsFor): answered in Cindy, not from this card
     if (act === 'allow' || act === 'deny') {
       this._sendAnswer(r, { kind: 'permission', decision: act });
       return;
@@ -3333,7 +4505,7 @@ export class App {
     if (this.renderer) this.renderer.setCustomLooks(shown);
     if (this.lookOpen) this._lookLibChanged();
     if (this.galleryOpen) this._renderGallery();
-    this._renderTips(); // the library button's tip counts the looks
+    if (this.menuOpen) this._renderMenu(); // the library's item counts the looks
     this._renderPanel();
     this._paint();
   }
@@ -4293,11 +5465,11 @@ export class App {
     return [...dialog.querySelectorAll('button, input, textarea, summary, [tabindex]')].filter((el) => !el.disabled && el.tabIndex >= 0 && !el.closest('[hidden]') && el.getClientRects().length > 0);
   }
 
-  // ── The look library (形象库, top bar) ───────────────────────────────────────────────────────
-  // Every look: the ones that come with the plugin, then the owner's, newest first; each with its
-  // front picture, name, kind and who wears it now. The owner's own can be renamed (in place) and
-  // deleted (asked first, here; refused while anyone wears it, saying who). Nothing is put on from
-  // here: that is done from someone's card, and the window says so.
+  // ── The look library (More → 形象库) ────────────────────────────────────────────────────────
+  // Every look: the ones that come with the plugin, then the owner's, newest first; each with its front picture, name, kind and who wears it now.
+  // The owner's own can be renamed (in place) and deleted (asked first, here; refused while anyone
+  // wears it, saying who). Nothing is put on from here: that is done from someone's card, and the
+  // window says so.
 
   _bindGallery() {
     const layer = $('galleryLayer');
@@ -4375,7 +5547,7 @@ export class App {
     list.textContent = '';
     list.__sig = '';
     $('galleryNote').textContent = '';
-    const back = [$('libraryToggle'), this.galleryReturn, this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
+    const back = [$('moreToggle'), this.galleryReturn, this.canvas].find((el) => el && el.isConnected && !el.disabled && el !== document.body && el.getClientRects().length);
     this.galleryReturn = null;
     if (back) back.focus({ preventScroll: true });
   }
@@ -4974,11 +6146,12 @@ export class App {
   // ── The year in review (More → 「2026 年度报告」; report.js) ──────────────────────────────────
   // A window over the page like the group photo's: one page at a time (Previous / Next, ← →, Page Up /
   // Down, Home / End), the office's group photo as the last page, taken as the window opens the way
-  // the group photo is. Opening it keeps nothing anywhere: only Save as image puts every page on one
-  // sheet and has it kept as the group photo is (full page: by the logic page, then Cindy's viewer;
-  // title-bar view: through office_view, then Cindy's save dialog; the preview only shows it). The
-  // numbers are read once, as it opens (model.stats), so what is saved is what was read; while this
-  // year's are still being counted the cover says so, and the pages come when they do.
+  // the group photo is (and again before it is saved). Opening it keeps nothing anywhere: only Save as
+  // image puts every page on one sheet and has it kept as the group photo is (full page: by the logic
+  // page, then Cindy's viewer; title-bar view: through office_view, then Cindy's save dialog; the
+  // preview only shows it). The numbers are read once, as it opens (model.stats), so what is saved is
+  // what was read; while this year's are still being counted the cover says so, and the pages come
+  // when they do.
 
   _bindReport() {
     $('reportClose').addEventListener('click', () => this._closeReport());
@@ -5059,8 +6232,10 @@ export class App {
    * now (a conversation deleted or hidden since the last read must not end up in a saved report): as
    * the report opens, when its numbers come in, and again right
    * before it is saved. Save as image waits until it is done (R.checking). The pages follow what
-   * comes back. Resolves to true when checked, false when it could not be (the report is then not
-   * saved). With demo data or in the preview there is nothing to check.
+   * comes back, and when that changed them, so does the group photo (it shows task titles too: taken
+   * again from the office as it is now) and nothing made from the pages before is
+   * kept. Resolves to true when checked, false when it could not be (the report is
+   * then not saved). With demo data or in the preview there is nothing to check.
    */
   async _checkReport() {
     const R = this.reportUi;
@@ -5079,8 +6254,10 @@ export class App {
     if (R.error === this.t('report_checkFailed')) R.error = '';
     const report = r.report ? cleanReport(r.report) : null;
     if (JSON.stringify(report) !== JSON.stringify(R.report)) {
-      // A titled conversation went, or got a new title: the pages as the list is now.
+      // A titled conversation went, or got a new title: the pages as the list is now, the photo as
+      // the office is now (one still to be taken just after the window opened is taken from it then).
       R.report = report;
+      this._retakeReportPhoto();
       const at = R.at;
       R.pages = reportPages(R.report, { year: R.year, state: R.state, photo: Boolean(R.photo || R.photoPending) });
       R.at = Math.min(at, R.pages.length - 1);
@@ -5166,6 +6343,40 @@ export class App {
     const canvas = document.createElement('canvas');
     const size = renderPhoto(canvas, { layout, from: this.renderer, state, date, factor: photoFactor(layout) });
     return { canvas, w: size.w, h: size.h, date };
+  }
+
+  /**
+   * The last page's group photo taken again, from the office as it is now (it shows task titles on
+   * name tags, so the one taken as the window opened may show a
+   * conversation deleted or hidden since): when the check changed the report, and right before the
+   * picture to save is made. What was made from the pages before goes either way. A report with no
+   * photo (none could be taken, or the first is still to come: it is taken from the office as it is
+   * then) stays so; one that cannot be taken now takes its page with it rather than keep the old one.
+   */
+  _retakeReportPhoto() {
+    const R = this.reportUi;
+    this._dropReportImage();
+    if (!R.photo) return;
+    let photo = null;
+    try {
+      photo = this._reportPhoto(R.date);
+    } catch (_) {
+      photo = null;
+    }
+    R.photo = photo;
+    if (!photo) {
+      R.pages = R.pages.filter((p) => p.kind !== 'photo');
+      R.at = Math.min(R.at, R.pages.length - 1);
+    }
+  }
+
+  /**
+   * The picture made from the pages (the sheet's PNG, as base64 and as shown) dropped once the pages
+   * or their photo changed: what is saved is made again from them as they are (_reportFresh), never
+   * one made before the latest check.
+   */
+  _dropReportImage() {
+    Object.assign(this.reportUi, { b64: null, w: 0, h: 0, src: '' });
   }
 
   _closeReport() {
@@ -5320,39 +6531,9 @@ export class App {
     const R = this.reportUi;
     if (!R || R.busy || R.saving || R.saved || R.photoPending || R.checking) return;
     const seq = this.reportSeq;
-    // Looked at again right before it is kept: a conversation deleted or hidden meanwhile stays out.
-    // When that changed the pages, they are shown first: the owner saves what they have seen.
-    Object.assign(R, { busy: 'checking', error: '', note: '', changed: false });
-    this._renderReport();
-    const checked = await this._checkReport();
-    if (seq !== this.reportSeq) return;
-    if (!checked || R.changed) {
-      R.busy = null;
-      if (checked) R.note = this.t('report_changed');
-      this._renderReport();
-      this._reportRefocus();
-      return;
-    }
-    Object.assign(R, { busy: 'making', error: '', note: '' });
-    this._renderReport();
-    await afterPaint();
-    if (seq !== this.reportSeq) return;
-    let shot = null;
-    try {
-      shot = await this._reportBytes();
-    } catch (_) {
-      shot = null;
-    }
-    if (seq !== this.reportSeq) return;
+    const shot = await this._reportFresh(seq);
+    if (!shot || seq !== this.reportSeq) return;
     const t = this.t;
-    if (!shot || shot.tooBig) {
-      R.busy = null;
-      R.error = shot && shot.tooBig ? t('report_tooBig', { mb: (PHOTO_MAX_BYTES / 1e6).toFixed(1) }) : t('report_failed');
-      this._renderReport();
-      this._reportRefocus();
-      return;
-    }
-    Object.assign(R, { b64: shot.b64, w: shot.w, h: shot.h, fileName: reportFileName(R.year, this._l()), src: 'data:image/png;base64,' + shot.b64 });
     R.busy = this.mode === 'standalone' ? null : 'saving';
     this._renderReport();
     if (this.mode === 'standalone') {
@@ -5376,6 +6557,53 @@ export class App {
     else R.error = t('report_saveFailed', { why: (r && (r.message || r.error)) || '?' });
     this._renderReport();
     this._reportRefocus();
+  }
+
+  /**
+   * The picture to save, made only now: nothing made before the latest check is saved. The titled conversations are looked at again: a conversation deleted or hidden
+   * meanwhile stays out, and when that changed the pages they are shown first (the owner saves what
+   * they have seen) and nothing is made. Then the group photo is taken again from the office as it
+   * is now and every page goes on one sheet, which takes the place of any made before (R.b64, R.src).
+   * Resolves to the sheet (_reportBytes), or null when it stopped (R.error or R.note says why, or
+   * the window closed).
+   */
+  async _reportFresh(seq) {
+    const R = this.reportUi;
+    Object.assign(R, { busy: 'checking', error: '', note: '', changed: false });
+    this._renderReport();
+    const checked = await this._checkReport();
+    if (seq !== this.reportSeq) return null;
+    if (!checked || R.changed) {
+      R.busy = null;
+      if (checked) R.note = this.t('report_changed');
+      this._renderReport();
+      this._reportRefocus();
+      return null;
+    }
+    Object.assign(R, { busy: 'making', error: '', note: '' });
+    this._renderReport();
+    await afterPaint();
+    if (seq !== this.reportSeq) return null;
+    this._retakeReportPhoto();
+    this._renderReport();
+    this._renderReportPage();
+    let shot = null;
+    try {
+      shot = await this._reportBytes();
+    } catch (_) {
+      shot = null;
+    }
+    if (seq !== this.reportSeq) return null;
+    const t = this.t;
+    if (!shot || shot.tooBig) {
+      R.busy = null;
+      R.error = shot && shot.tooBig ? t('report_tooBig', { mb: (PHOTO_MAX_BYTES / 1e6).toFixed(1) }) : t('report_failed');
+      this._renderReport();
+      this._reportRefocus();
+      return null;
+    }
+    Object.assign(R, { b64: shot.b64, w: shot.w, h: shot.h, fileName: reportFileName(R.year, this._l()), src: 'data:image/png;base64,' + shot.b64 });
+    return shot;
   }
 
   /**
@@ -5406,17 +6634,29 @@ export class App {
     if (next) next.focus();
   }
 
-  /** Title-bar view: save the picture as a file where the owner says (Cindy's save dialog), as the group photo is. */
+  /**
+   * Title-bar view: save the picture as a file where the owner says (Cindy's save dialog), as the
+   * group photo is. Once kept, the picture kept (no check comes after that). Not kept (Cindy's media
+   * library did not take it), it is made again first, as Save as image makes it (_reportFresh): the
+   * one made then may be older than the latest check, or show a conversation deleted since.
+   */
   async _saveReportFile() {
     const R = this.reportUi;
-    if (!R || R.busy || R.saving || this.mode !== 'app' || !R.b64) return;
+    if (!R || R.busy || R.saving || R.checking || this.mode !== 'app' || !R.b64) return;
     const t = this.t;
+    let data = R.b64;
+    if (!R.saved) {
+      const shot = await this._reportFresh(this.reportSeq);
+      if (!shot || this.reportUi !== R) return;
+      R.busy = null;
+      data = shot.b64;
+    }
     R.saving = true;
     R.note = '';
     this._renderReport();
     let saved = null;
     try {
-      saved = await savePhotoFile(this.host, { link: R.saved && R.saved.link, data: R.b64, fileName: R.fileName });
+      saved = await savePhotoFile(this.host, { link: R.saved && R.saved.link, data, fileName: R.fileName });
     } catch (_) {
       saved = null;
     }

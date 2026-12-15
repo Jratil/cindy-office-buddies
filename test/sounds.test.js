@@ -8,7 +8,7 @@ import { SOUND_KINDS, SOUND_GAP_MS, SOUND_REPEAT_MS, SOUND_VOLUME, HIDDEN_CLAIM_
 import { LogicPage } from '../src/logic.js';
 import { viewToolArgs, runViewTool, VIEW_TOOL } from '../src/viewtool.js';
 import { AppBridge } from '../src/apphost.js';
-import { chipTip, TIP_FOR } from '../src/tips.js';
+import { chipTip, menuItem, MORE_ITEMS } from '../src/tips.js';
 import { makeT } from '../src/i18n.js';
 import { buildModel } from '../src/model.js';
 import { demoSnapshot } from '../src/demo.js';
@@ -238,13 +238,13 @@ test('the page asks the logic page before playing (one in sight at once, one out
   assert.ok(m.entities.size);
 });
 
-test('the speaker in the top bar: kept with the switches, sounds on by default; its tip says how it is set and what a click does', () => {
+test('the speaker (under More): kept with the switches, sounds on by default; it says how it is set and what a click does', () => {
   const defaults = { xmas: true, spring: true, demo: false, hideQuiet: false, muted: false };
   assert.equal(prefsFromStore({}, defaults).muted, false, 'on until muted');
   assert.equal(prefsFromStore({ muted: true }, defaults).muted, true);
   assert.equal(prefsFromStore({ muted: 'yes' }, defaults).muted, false, 'only a real true');
   assert.equal(prefsToStore({ ...defaults, muted: true, order: [], seen: [] }).muted, true);
-  assert.equal(TIP_FOR.soundToggle, 'soundTip');
+  assert.ok(MORE_ITEMS.includes('soundToggle'), 'in the menu');
   for (const [lang, on, off] of [['zh-CN', /有声音/, /已静音/], ['en', /on/, /muted/]]) {
     const t = makeT(lang);
     const tipOn = chipTip('soundToggle', { muted: false }, t);
@@ -253,5 +253,9 @@ test('the speaker in the top bar: kept with the switches, sounds on by default; 
     assert.match(tipOff.now, off);
     assert.match(tipOn.body, lang === 'en' ? /ding/ : /叮/);
     assert.notEqual(tipOn.click, tipOff.click);
+    const item = (muted) => menuItem('soundToggle', { muted }, t);
+    assert.deepEqual([item(false).role, item(false).checked, item(false).state], ['menuitemcheckbox', true, t('menu_on')]);
+    assert.deepEqual([item(true).checked, item(true).state], [false, t('menu_off')]);
+    assert.ok(item(true).title.includes(tipOff.body) && item(true).title.includes(tipOff.now), 'the same words in its title');
   }
 });

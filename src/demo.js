@@ -2,6 +2,8 @@
 // fixed schedule so screenshots and tests are reproducible. Same snapshot shape as live data.
 
 import { reportYear } from './history.js';
+import { cleanQuery, queryTerms, matchRanges, searchBuddies, searchSessions, searchSummaries, messageRow, sessionKey, searchSince } from './search.js';
+import { exceptKeys } from './sumsettings.js';
 
 const MIN = 60000;
 const DAY = 24 * 60 * MIN;
@@ -170,7 +172,110 @@ const EN = {
   赶在上线前修好登录页: 'Fix the login page before launch',
   重写像素小人的寻路: 'Rewrite the pixel people pathfinding',
   '新年第一件事：清理收件箱': "New Year's first job: clear the inbox",
+  // What the search finds (PAST, SAID and SUMMED below).
+  周五下午茶点什么: 'What to order for Friday tea',
+  周末去植物园: 'A day at the botanic garden',
+  挑一台咖啡机: 'Pick a coffee machine',
+  给小猫起名字: 'Name the kitten',
+  阳台种什么菜: 'What to grow on the balcony',
+  学做生日蛋糕: 'Learn to bake a birthday cake',
+  '开头改好了：窗外下着雪，像素小人端着热茶，慢慢走回自己的工位。': 'New opening: snow outside, and a pixel person walking slowly back to their desk with a cup of hot tea.',
+  '照片库备份好了，1.2 万张照片，用了 38 分钟。': 'The photo library is backed up: 12,000 photos in 38 minutes.',
+  '周六中午 12 点在老地方吃饭，天气预报说有雨，记得带伞。': 'Lunch on Saturday is at noon, at the usual place. Rain is forecast, so bring an umbrella.',
+  '橙色降了一档，晚上看不刺眼了，和背景的对比度也够。': 'The orange is one step darker now: easy on the eyes at night, and still clear against the background.',
+  '设计规范里的间距统一成了 8 的倍数，图标大小只留三档。': 'Spacing in the design guide now goes in steps of 8, and icons come in three sizes only.',
+  '博客开头写得轻松一点，就从下雪天办公室里的下午茶写起。': 'Make the opening of the blog post lighter: start with afternoon tea in the office on a snowy day.',
+  '一共 3200 张照片，按月分好了；重复的 41 张单独放着，等你看过再说。': '3,200 photos in all, sorted by month; the 41 duplicates are set aside until you have had a look.',
+  '把相机里的照片按拍摄日期放进文件夹，重复的先别删，挑出来给我看。': 'Sort the photos from the camera into folders by the day they were taken. Keep the duplicates aside for me to look at.',
+  '暗色下的橙色太亮了，晚上看有点刺眼，压一压。': 'The orange is too bright in the dark theme and hurts my eyes at night. Tone it down a little.',
+  '点好了：四杯奶茶、两杯柠檬茶，再加一盒小蛋糕，三点送到。': 'Ordered: four milk teas, two lemon teas and a box of little cakes, here at three.',
+  '周五下午茶帮大家点一下，有两个人不喝奶。': 'Please order tea for everyone on Friday afternoon. Two of us do not drink milk.',
+  '周六多云，22 度，正适合去植物园。带上水、帽子、防晒霜和野餐垫，走累了门口有茶室。': 'Saturday is cloudy and 22 degrees, just right for the botanic garden. Bring water, hats, sunscreen and a picnic rug; there is a tea house by the gate.',
+  '周末想带孩子去植物园，看看天气，再列一张要带的东西。': 'I want to take the kids to the botanic garden at the weekend. Check the weather and list what to bring.',
+  '三台里第二台最好清洗，水箱和奶管都能拆下来冲；想省钱就选第一台。': 'Of the three, the second is the easiest to clean: the tank and the milk tube both come out. The first costs less.',
+  '想买一台家用咖啡机，好清洗最重要。': 'I am looking for a coffee machine for home. Easy to clean matters most.',
+  '就叫奶茶吧！再帮它排一张喂食的时间表。': 'Milk Tea it is! Now draw up a feeding schedule for her.',
+  '给小猫想了五个名字：年糕、汤圆、奶茶、芝麻、团子。': 'Five names for the kitten: Mochi, Dumpling, Milk Tea, Sesame and Bun.',
+  '阳台朝南，冬天种菠菜和小葱正好，番茄等春天再种。': 'The balcony faces south: spinach and spring onions do well in winter; leave the tomatoes for spring.',
+  '蛋糕先烤 35 分钟，放凉再抹奶油；草莓和茶冻放在最上面，好看又清爽。': 'Bake the cake for 35 minutes and let it cool before the cream. Strawberries and tea jelly on top look lovely.',
+  '给像素小人画走路的每一帧，还差往左走的一步。': 'Draws every frame of the pixel people walking; one step to the left is still missing.',
+  '给暗色主题挑状态用的颜色，橙色压低了一档，等你选最后一套。': 'Picks the status colours for the dark theme; the orange is toned down, and you choose the final set.',
+  '读天气预报的数据，卡在一个缺少的字段上。': 'Reads the weather forecast data; stuck on a missing field.',
+  '把设计规范里的间距和图标大小统一起来，旧写法列成了一张对照表。': 'Evens out the spacing and icon sizes in the design guide, with a table of the old ways beside the new.',
+  '写一篇讲像素小人怎么走路的博客，开头从下午茶写起，配三张动图。': 'A blog post on how the pixel people walk, opening with afternoon tea, with three GIFs.',
+  '把产品说明翻成英文，用词统一了，留了两处等你定。': 'Translates the product notes into English with the same words throughout; two spots are left for you to decide.',
+  '把三本书的读书笔记按主题整理成一页。': 'Puts the notes on three books onto one page, by theme.',
+  '把相机里的照片按拍摄日期归档，重复的单独放着等你看。': 'Files the photos from the camera by the day they were taken; the duplicates wait for you to look at.',
+  '周五下午茶点了奶茶、柠檬茶和小蛋糕，照顾到不喝奶的人。': 'Friday tea: milk tea, lemon tea and little cakes, with those who do not drink milk in mind.',
+  '定了周六去植物园，列好了天气和要带的东西。': 'Saturday at the botanic garden it is, with the weather and what to bring listed.',
+  '比了三台家用咖啡机，推荐最好清洗的那一台。': 'Compares three coffee machines for home and suggests the easiest one to clean.',
+  '给小猫起名叫奶茶，还排好了喂食的时间。': 'Names the kitten Milk Tea and sets her feeding times.',
+  动画: 'animation', 配色: 'Colours', 天气: 'weather', 图标: 'icons', 博客: 'blog', 英文: 'English', 读书: 'reading', 相册: 'album', 点心: 'snacks', 野餐: 'picnic', 家电: 'appliances', 宠物: 'pets',
 };
+
+// ── What the search finds in the demo ─────────────────────────────────────────────────────────
+// Besides who and what is on the floor: older conversations no longer there (as the real search goes
+// through the whole history), a few messages in all of them, and summaries of some (searchui.js). All
+// made up, everyday things.
+
+/** Older conversations: [id, title, days ago, the buddy they were with]. */
+const PAST = [
+  ['demo-p1', '周五下午茶点什么', 3, 'demo-buddy-doudou'],
+  ['demo-p2', '周末去植物园', 5, 'demo-buddy-doudou'],
+  ['demo-p3', '挑一台咖啡机', 12, null],
+  ['demo-p4', '给小猫起名字', 26, null],
+  ['demo-p5', '阳台种什么菜', 41, 'demo-buddy-doudou'],
+  ['demo-p6', '学做生日蛋糕', 73, null],
+];
+
+/** What was said: [conversation (search.js sessionKey), who, minutes ago, the words], the latest first. */
+const SAID = [
+  ['demo-s1', 'assistant', 2, '开头改好了：窗外下着雪，像素小人端着热茶，慢慢走回自己的工位。'],
+  ['demo-dev2::s6', 'assistant', 6, '照片库备份好了，1.2 万张照片，用了 38 分钟。'],
+  ['demo-s7', 'assistant', 8, '周六中午 12 点在老地方吃饭，天气预报说有雨，记得带伞。'],
+  ['demo-t3', 'assistant', 14, '橙色降了一档，晚上看不刺眼了，和背景的对比度也够。'],
+  ['demo-t11', 'assistant', 25, '设计规范里的间距统一成了 8 的倍数，图标大小只留三档。'],
+  ['demo-s1', 'user', 28, '博客开头写得轻松一点，就从下雪天办公室里的下午茶写起。'],
+  ['demo-s4', 'assistant', 34, '一共 3200 张照片，按月分好了；重复的 41 张单独放着，等你看过再说。'],
+  ['demo-s4', 'user', 52, '把相机里的照片按拍摄日期放进文件夹，重复的先别删，挑出来给我看。'],
+  ['demo-t3', 'user', 70, '暗色下的橙色太亮了，晚上看有点刺眼，压一压。'],
+  ['demo-p1', 'assistant', 3 * 1440, '点好了：四杯奶茶、两杯柠檬茶，再加一盒小蛋糕，三点送到。'],
+  ['demo-p1', 'user', 3 * 1440 + 6, '周五下午茶帮大家点一下，有两个人不喝奶。'],
+  ['demo-p2', 'assistant', 5 * 1440, '周六多云，22 度，正适合去植物园。带上水、帽子、防晒霜和野餐垫，走累了门口有茶室。'],
+  ['demo-p2', 'user', 5 * 1440 + 3, '周末想带孩子去植物园，看看天气，再列一张要带的东西。'],
+  ['demo-p3', 'assistant', 12 * 1440, '三台里第二台最好清洗，水箱和奶管都能拆下来冲；想省钱就选第一台。'],
+  ['demo-p3', 'user', 12 * 1440 + 9, '想买一台家用咖啡机，好清洗最重要。'],
+  ['demo-p4', 'user', 26 * 1440, '就叫奶茶吧！再帮它排一张喂食的时间表。'],
+  ['demo-p4', 'assistant', 26 * 1440 + 4, '给小猫想了五个名字：年糕、汤圆、奶茶、芝麻、团子。'],
+  ['demo-p5', 'assistant', 41 * 1440, '阳台朝南，冬天种菠菜和小葱正好，番茄等春天再种。'],
+  ['demo-p6', 'assistant', 73 * 1440, '蛋糕先烤 35 分钟，放凉再抹奶油；草莓和茶冻放在最上面，好看又清爽。'],
+];
+/** So many messages at a time, so that 「再看一些消息」 shows in the demo too. */
+const SAID_PAGE = 5;
+
+/** Summaries: [conversation, the summary, its keywords]. */
+const SUMMED = [
+  ['demo-t1', '给像素小人画走路的每一帧，还差往左走的一步。', ['动画']],
+  ['demo-t3', '给暗色主题挑状态用的颜色，橙色压低了一档，等你选最后一套。', ['配色']],
+  ['demo-t6', '读天气预报的数据，卡在一个缺少的字段上。', ['天气']],
+  ['demo-t11', '把设计规范里的间距和图标大小统一起来，旧写法列成了一张对照表。', ['图标']],
+  ['demo-s1', '写一篇讲像素小人怎么走路的博客，开头从下午茶写起，配三张动图。', ['博客']],
+  ['demo-s2', '把产品说明翻成英文，用词统一了，留了两处等你定。', ['英文']],
+  ['demo-s3', '把三本书的读书笔记按主题整理成一页。', ['读书']],
+  ['demo-s4', '把相机里的照片按拍摄日期归档，重复的单独放着等你看。', ['相册']],
+  ['demo-p1', '周五下午茶点了奶茶、柠檬茶和小蛋糕，照顾到不喝奶的人。', ['点心']],
+  ['demo-p2', '定了周六去植物园，列好了天气和要带的东西。', ['野餐']],
+  ['demo-p3', '比了三台家用咖啡机，推荐最好清洗的那一台。', ['家电']],
+  ['demo-p4', '给小猫起名叫奶茶，还排好了喂食的时间。', ['宠物']],
+];
+/** How far back each choice of summaries goes (searchui.js SUMMARIES_CHOICES); anything else, all of them. */
+const SUMMED_DAYS = { off: -1, '3d': 3, '7d': 7, '30d': 30 };
+
+/** The summaries a choice covers: those of conversations on the floor are all of the last days. */
+function summedFor(mode) {
+  const days = Object.prototype.hasOwnProperty.call(SUMMED_DAYS, mode) ? SUMMED_DAYS[mode] : Infinity;
+  return SUMMED.filter(([id]) => ((PAST.find((p) => p[0] === id) || [])[2] || 0) <= days);
+}
 
 // What the demo's desks have earned and its year (history.js): every tier is on some desk (阿杏 and
 // design-tokens have everything, 老周 only the pothos, docs-site nothing yet). [tasks done, days in
@@ -313,8 +418,12 @@ function flip(t, period, offset = 0) {
  * 'en'). The first ~40 s show every state; later the office keeps changing gently.
  */
 export function demoSnapshot(t, now, lang = 'zh') {
-  const tr = (text) => (lang === 'en' && text != null && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text);
-  return translate(rawSnapshot(t, now), tr);
+  return translate(rawSnapshot(t, now), wordsIn(lang));
+}
+
+/** The demo's words in a language: each text as it is, or its English (EN). */
+function wordsIn(lang) {
+  return (text) => (lang === 'en' && text != null && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text);
 }
 
 /** Every user-facing text field of a snapshot through `tr` (names, titles, replies, questions). */
@@ -502,4 +611,83 @@ export function applyDemoAnswers(snap, answered) {
     snapshot: { ...snap, companions: { ...snap.companions, items: companions }, sessions: { ...snap.sessions, items: sessions } },
     listed,
   };
+}
+
+/** Everyone and everything the demo's search goes through, `age` ms into the demo: { buddies, sessions } as search.js takes them. */
+function searchable(age, now, lang) {
+  const tr = wordsIn(lang);
+  const snap = demoSnapshot(age, now, lang);
+  const nameOf = new Map(snap.companions.items.map((c) => [c.id, c.name]));
+  const buddies = snap.companions.items.map((c) => ({ id: c.id, name: c.name, description: c.description, deviceName: c.home.isSelf ? '' : c.home.deviceName }));
+  const sessions = snap.projects.items.flatMap((p) => p.tasks.map((x) => ({ id: x.id, title: x.title, at: x.lastActivityAt, place: { project: p.name } })));
+  for (const s of snap.sessions.items) {
+    if (s.role === 'worker') continue; // specialists are not conversations of the owner's
+    const place = s.deviceId ? { device: s.deviceName } : s.companionId ? { buddy: nameOf.get(s.companionId) } : undefined;
+    sessions.push({ id: s.sessionId || s.id, deviceId: s.deviceId, title: s.title, at: s.lastActivityAt, place, buddyId: s.companionId });
+  }
+  for (const [id, title, days, buddy] of PAST) sessions.push({ id, title: tr(title), at: now - days * DAY, place: buddy ? { buddy: nameOf.get(buddy) } : undefined, buddyId: buddy || undefined });
+  return { buddies, sessions };
+}
+
+/**
+ * A search over the demo, answered as the logic page answers one over the real office: `scope` 'names'
+ * (buddies, conversations by title, summaries) or 'messages', a few at a time (`cursor`: the last
+ * answer's next). The old laptop is off in the demo, so what was said on it is not searched. `lang`:
+ * 'zh' or 'en'. opts: now; age, how long the demo has run (who has come by then); cursor; summaries,
+ * the choice beside the search field (all of them when not given); except, what they leave out (sumsettings.js);
+ * chat, the one conversation to look for messages in: the latest first.
+ */
+export function demoSearch(q, scope, lang = 'zh', { now = Date.now(), age = 0, cursor = null, summaries = 'all', except = [], days = 0, timeline = false, stageSession = null, chat = '' } = {}) {
+  const query = cleanQuery(q);
+  const tr = wordsIn(lang);
+  const { buddies, sessions } = searchable(age, now, lang);
+  const byKey = new Map(sessions.map((s) => [sessionKey(s), s]));
+  const since = searchSince(days, now);
+  if (scope === 'names') {
+    const summed = summedFor(summaries).map(([id, text, keywords], i) => {
+      const chat = byKey.get(id);
+      const asked = SAID.find(([key, role]) => key === id && role === 'user')?.[2];
+      // From what was asked (else a while before) to the last of the conversation.
+      const at = asked ? now - asked * MIN : id === 'demo-t1' ? now - 6 * MIN : chat.at - 25 * MIN;
+      return { ...chat, stageTitle: chat.title, summary: tr(text), keywords: keywords.map(tr), anchor: { id: 'stage-' + i, at, role: 'user' }, until: chat.at };
+    });
+    // One conversation with several pieces of work, each from when it was asked for until it was done:
+    // [minutes ago, for so many minutes, title and summary in both languages, words]. The first took several steps.
+    if (summaries !== 'off') for (const [ago, went, zh, en, words] of [
+      [96, 52, ['让圣诞老人坐雪橇送下午茶', '给雪橇加上驯鹿，拐弯和停靠试了三遍，送到后会停下来打招呼。最后录了一段，大家看过都说好。'], ['Deliver afternoon tea by sleigh', 'Adds reindeer, tries the turns and the stops three times, has them pause to say hello, and records a clip that everyone liked.'], ['送东西', '餐车']],
+      [1520, 18, ['解决测试时耳机被占用的问题', '浏览器启动时静音，补上启动参数检查。'], ['Keep tests from interrupting music', 'Mute the test browser and check the launch arguments.'], ['声音', '音频']],
+      [4230, 75, ['缩短办公桌', '桌子改窄，量过尺寸后重新排了一遍，宽窗口里可以并排摆放更多项目。'], ['Shorten office desks', 'Makes the desks narrower and lays them out again, so more projects fit in each row of a wide window.'], ['布局', '桌子']],
+    ]) {
+      const [stageTitle, summary] = lang === 'en' ? en : zh;
+      summed.push({ ...byKey.get('demo-t1'), stageTitle, summary, keywords: lang === 'en' ? [] : words,
+        anchor: { id: 'stage-' + ago, at: now - ago * MIN, role: 'user' }, until: now - (ago - went) * MIN });
+    }
+    const opt = { since, browse: !query, timeline };
+    return { ok: true, q: query, buddies: timeline ? [] : searchBuddies(buddies, query), sessions: timeline ? [] : searchSessions(sessions, query, 100, opt), summaries: searchSummaries(summed.filter((s) => summarised(s, except) && (!stageSession || s.id === stageSession)), query, 100, opt), titles: 'ok' };
+  }
+  if (scope !== 'messages') return { ok: false, error: 'INVALID_ARGS' };
+  const terms = queryTerms(query);
+  const found = SAID.map(([id, role, ago, text], i) => ({ m: { id: `demo-m${i + 1}`, role, at: now - ago * MIN, text: tr(text) }, s: byKey.get(id) })).filter((x) => x.s && (!chat || sessionKey(x.s) === chat) && x.m.at >= since && terms.length && matchRanges(x.m.text, terms));
+  if (chat) found.sort((a, b) => b.m.at - a.m.at);
+  const from = Number(cursor) || 0;
+  return { ok: true, q: query, messages: found.slice(from, from + SAID_PAGE).map((x) => messageRow(x.m, x.s, query)), next: found.length > from + SAID_PAGE ? String(from + SAID_PAGE) : null, offline: [tr('旧笔记本')], history: 'ok' };
+}
+
+/** Whether the owner has a conversation of the demo summarised: none of its keys is among what is left out. */
+const summarised = (s, except) => !exceptKeys(s).some((k) => except.includes(k));
+
+/** How the demo's summaries stand for a choice beside the search field, as the snapshot says it of the real ones: all written, but for what is left out. */
+export function demoSummaries(mode, except = []) {
+  if (mode === 'off') return { mode, state: 'off', done: 0, left: 0 };
+  const chats = except.length ? new Map(searchable(0, Date.now(), 'zh').sessions.map((s) => [s.id, s])) : null;
+  const done = summedFor(mode).filter(([id]) => !chats || summarised(chats.get(id), except)).length;
+  return { mode, state: 'idle', done, left: 0, days: '1'.repeat(SUMMED_DAYS[mode]), model: 'openai/gpt-5-mini' };
+}
+
+/** The demo's summary of a task or conversation on the floor (its id in Cindy), as the office has a real one: { text, made }; null for none. */
+export function demoRecap(id, lang = 'zh', now = Date.now()) {
+  const s = SUMMED.find((x) => x[0] === id);
+  if (!s) return null;
+  const ago = SAID.find(([key, role]) => key === id && role === 'user')?.[2];
+  return { text: wordsIn(lang)(s[1]), made: now - 6 * MIN, at: now - (ago || 6) * MIN, count: id === 'demo-t1' ? 4 : 1 };
 }

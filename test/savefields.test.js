@@ -79,6 +79,36 @@ test('a drag made while the kept order is being saved is not undone', async () =
   assert.deepEqual(app.prefs.order, [kC, kB, kA], 'the drag stays');
 });
 
+// The title-bar view's write is refused once its lock ran out, and
+// the whole read-merge-write runs again under a fresh lock (apphost.js toolLocks).
+test('the kept order run a second time (a refused write retried) takes on what is stored by then', async () => {
+  const team = (path) => ({ id: 'project:' + path, kind: 'project', title: path, members: ['task:' + path], path });
+  const [A, B, C, D] = ['/Users/someone/a', '/Users/someone/b', '/Users/someone/c', '/Users/someone/d'].map(team);
+  const [kA, kB, kC, kD] = [A, B, C, D].map(blockKey);
+  const box = kv({ order: [kA, kB] });
+  const app = new App({ mode: 'app' });
+  app.prefs.demo = false;
+  app.prefsRead = true;
+  app.prefs.order = [kA, kB];
+  app.kvFetch = box.fetch;
+  // The first run's write is refused; meanwhile the full page kept D: the second run sees it.
+  app.kvLocks = {
+    request: async (name, fn) => {
+      const real = box.fetch;
+      box.fetch = async (url, init) => (init ? { ok: false, status: 409 } : real(url, init));
+      app.kvFetch = box.fetch;
+      await fn().catch(() => null);
+      box.fetch = real;
+      app.kvFetch = real;
+      box.stored = { order: [kA, kD, kB] };
+      return fn();
+    },
+  };
+  await app._keepOrder([A, B, C]);
+  assert.deepEqual(box.stored.order, [kA, kD, kB, kC]);
+  assert.deepEqual(app.prefs.order, [kA, kD, kB, kC], 'the page holds what was written, not its first try');
+});
+
 test('live cat pets are stored under the real day even if a demo time is picked before they are saved', async () => {
   const box = kv({});
   const app = new App({ mode: 'plugin' });

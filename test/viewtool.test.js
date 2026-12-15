@@ -1,16 +1,28 @@
 // office_view: the view in Cindy's sidebar (an MCP Apps view on an origin of its own) talks to the
 // logic page through this one app-only tool, since it cannot hear the BroadcastChannel, reach /kv or
 // take Web Locks. These check the arguments, each op as the logic page runs it, the answers' shape,
-// the /kv lock held for the view, and that the pages on the channel are served as before.
+// the /kv lock held for the view, a view's write taken only while its lock is still held (and the
+// view writing again when it was not), and that the pages on the channel are served as before.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIEW_TOOL, viewToolArgs, runViewTool, ViewLocks } from '../src/viewtool.js';
 import { KV_LOCK, updateKv } from '../src/kvstore.js';
 import { LogicPage } from '../src/logic.js';
+import { toolKvFetch, toolLocks } from '../src/apphost.js';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 /** Let every promise chain that is ready run to its end. */
 const settle = () => new Promise((r) => setImmediate(r));
+/** A few turns of that. */
+const turns = async (n = 5) => {
+  for (let i = 0; i < n; i++) await settle();
+};
+/** A promise to settle by hand. */
+function deferred() {
+  let resolve = null;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+}
 
 /**
  * What p has come to once whatever is ready has run (up to `rounds` turns), or 'pending': a call
@@ -187,6 +199,10 @@ test('the arguments are checked before anything happens', () => {
   assert.equal(fits.length, 60000);
   assert.equal(good({ op: 'kv-put', body: fits }).body, fits);
   bad({ op: 'kv-put', body: JSON.stringify({ pad: 'x'.repeat(60000 - 9) }) }, 'a body of 60001 characters');
+  // …with the token of the lock taken for it, passed on; none at all is for runOp to refuse (LOCK_LOST).
+  assert.deepEqual(good({ op: 'kv-put', body: '{}', token: 't'.repeat(80), viewId: 'left out' }), { op: 'kv-put', body: '{}', token: 't'.repeat(80) });
+  assert.deepEqual(good({ op: 'kv-put', body: '{}' }), { op: 'kv-put', body: '{}' });
+  for (const token of ['', 5, null, {}, ['t'], 'x'.repeat(81)]) bad({ op: 'kv-put', body: '{}', token }, `token ${JSON.stringify(token)}`);
   // lock: only the pages' /kv lock; unlock: a token as lock gives them.
   bad({ op: 'lock' }, 'no lock name');
   bad({ op: 'lock', name: 'some-other-lock' }, 'another lock');
@@ -429,9 +445,13 @@ test('kv-get and kv-put: /kv through the logic page\'s own fetch; a fetch that t
   const { call, answeredOnce } = setup({ fetch: fetchFn });
   assert.deepEqual(data(await call({ op: 'kv-get' })), { status: 200, value: { xmas: true, order: ['c:1'] } });
   assert.deepEqual(seen.at(-1), ['/kv', undefined, undefined], 'a plain GET');
+  // A write only with the token of a lock held for it (no Web Locks here: known all the same).
+  const { token } = data(await call({ op: 'lock', name: KV_LOCK }));
   const body = JSON.stringify({ xmas: false, order: ['c:1'], looks: {} });
-  assert.deepEqual(data(await call({ op: 'kv-put', body })), { status: 204 });
-  assert.deepEqual(seen.at(-1), ['/kv', 'PUT', body], 'the text as the view gave it');
+  assert.deepEqual(data(await call({ op: 'kv-put', body, token })), { status: 204 });
+  assert.deepEqual(seen.filter(([, m]) => m === 'PUT').at(-1), ['/kv', 'PUT', body], 'the text as the view gave it');
+  // Then the logic page reads the switches again for what it uses of them (the conversation area's keep).
+  assert.deepEqual(seen.at(-1), ['/kv', undefined, undefined], 'read again after the write');
   assert.deepEqual(stored, { xmas: false, order: ['c:1'], looks: {} });
   // Refused, or not one object: the status, and no value.
   mode = 'refused';
@@ -441,10 +461,10 @@ test('kv-get and kv-put: /kv through the logic page\'s own fetch; a fetch that t
   mode = 'text';
   assert.deepEqual(data(await call({ op: 'kv-get' })), { status: 200, value: null });
   mode = 'big';
-  assert.deepEqual(data(await call({ op: 'kv-put', body })), { status: 413 }, 'the host\'s refusal is passed on');
+  assert.deepEqual(data(await call({ op: 'kv-put', body, token })), { status: 413 }, 'the host\'s refusal is passed on');
   // The fetch itself fails.
   mode = 'throw';
-  for (const args of [{ op: 'kv-get' }, { op: 'kv-put', body }]) {
+  for (const args of [{ op: 'kv-get' }, { op: 'kv-put', body, token }]) {
     const r = await call(args);
     assert.equal(r.ok, false);
     assert.equal(r.errorCode, 'KV_FAILED');
@@ -452,8 +472,9 @@ test('kv-get and kv-put: /kv through the logic page\'s own fetch; a fetch that t
   }
   // A body that is not one object never reaches /kv.
   const before = seen.length;
-  assert.equal((await call({ op: 'kv-put', body: '[]' })).errorCode, 'INVALID_ARGS');
+  assert.equal((await call({ op: 'kv-put', body: '[]', token })).errorCode, 'INVALID_ARGS');
   assert.equal(seen.length, before);
+  await call({ op: 'unlock', token });
   answeredOnce();
   // No fetch at all where it runs.
   const none = setup({ fetch: null });
@@ -584,4 +605,310 @@ test('the pages on the channel are served as before', async () => {
   p.onMessage({ type: 'bye', viewId: 'page' });
   assert.deepEqual([...p.views.keys()], ['side']);
   assert.equal(p.running, true, 'the sidebar\'s view still keeps it going');
+});
+
+// ── A view's write only while its lock is still held ─────────────────────────────────────────
+
+/**
+ * The view's MCP Apps App over this logic page, as Cindy carries office_view: a failed call comes
+ * back as isError with only the message as its text (a host may leave errorCode out of it). Each
+ * call's arguments are kept. While holdReads is set, the answer of a kv-get is held back (the view
+ * paused right after its read: throttled timers, the machine asleep) until its entry in held is called.
+ */
+function viewApp(start) {
+  const app = {
+    calls: [],
+    held: [],
+    holdReads: false,
+    ops: () => app.calls.map((a) => a.op),
+    async callServerTool(params) {
+      assert.equal(params.name, VIEW_TOOL);
+      const args = params.arguments;
+      app.calls.push(args);
+      const m = await start(args);
+      if (args.op === 'kv-get' && app.holdReads) await new Promise((r) => app.held.push(r));
+      return m.ok ? m.result : { isError: true, content: [{ type: 'text', text: m.message }] };
+    },
+  };
+  return app;
+}
+
+/** Count the logic page's kvChanged (it reads the switches again after a view's write). */
+function countChanges(p) {
+  const n = { changed: 0 };
+  p.prefsChanged = async () => {
+    n.changed++;
+  };
+  return n;
+}
+
+test('kv-put is written only while the view still holds its lock: refused (LOCK_LOST) once the 15 s ran out, after unlock, with no token or another one; nothing written, kvChanged not called', async () => {
+  const locks = fakeLocks();
+  const kv = kvServer({ xmas: true });
+  const { p, call, clock, answeredOnce } = setup({ locks, fetch: kv.fetch });
+  const n = countChanges(p);
+  const put = (obj, token) => call(token === undefined ? { op: 'kv-put', body: JSON.stringify(obj) } : { op: 'kv-put', body: JSON.stringify(obj), token });
+  const refused = (r, what) => {
+    assert.equal(r.ok, false, what);
+    assert.equal(r.errorCode, 'LOCK_LOST', what);
+    assert.match(r.message, /^LOCK_LOST: /, 'the code leads the message too');
+  };
+  // Within the 15 s after the grant: written, and the logic page reads the switches again.
+  const { token } = data(await call({ op: 'lock', name: KV_LOCK }));
+  await clock.advance(14999);
+  assert.deepEqual(data(await put({ xmas: false }, token)), { status: 204 });
+  assert.deepEqual(kv.obj, { xmas: false });
+  assert.equal(n.changed, 1);
+  // The view paused past the 15 s: the lock went by itself, and a write with its token is not taken.
+  await clock.advance(1);
+  assert.equal(locks.s.held, null, 'let go by itself');
+  refused(await put({ xmas: true, stale: 1 }, token), 'after the 15 s');
+  // Unlocked: the same.
+  const second = data(await call({ op: 'lock', name: KV_LOCK })).token;
+  await call({ op: 'unlock', token: second });
+  refused(await put({ stale: 2 }, second), 'after unlock');
+  // With the lock held for a view now: no token, one never given out, or an old one are refused all the same.
+  const third = data(await call({ op: 'lock', name: KV_LOCK })).token;
+  refused(await put({ stale: 3 }), 'no token');
+  refused(await put({ stale: 4 }, 'f'.repeat(32)), 'a token never given out');
+  refused(await put({ stale: 5 }, token), 'an old token');
+  // A token not even of the right shape is a wrong argument.
+  assert.equal((await call({ op: 'kv-put', body: '{}', token: 7 })).errorCode, 'INVALID_ARGS');
+  assert.deepEqual(kv.obj, { xmas: false }, 'nothing written');
+  assert.equal(kv.puts, 1);
+  assert.equal(n.changed, 1, 'kvChanged only for the write that was taken');
+  // The token of the lock held now: written.
+  assert.deepEqual(data(await put({ xmas: false, lang: 'en' }, third)), { status: 204 });
+  assert.deepEqual(kv.obj, { xmas: false, lang: 'en' });
+  assert.equal(n.changed, 2);
+  await call({ op: 'unlock', token: third });
+  assert.equal(locks.s.held, null);
+  assert.equal(p.viewLocks.held.size, 0);
+  assert.equal(clock.pending(), 0, 'no timer left behind');
+  answeredOnce();
+});
+
+test('without Web Locks the token holds nothing, but it is known and runs out the same way: a write is checked alike', async () => {
+  const kv = kvServer({ xmas: true });
+  const { p, call, clock, answeredOnce } = setup({ locks: null, fetch: kv.fetch });
+  const n = countChanges(p);
+  const put = (obj, token) => call(token === undefined ? { op: 'kv-put', body: JSON.stringify(obj) } : { op: 'kv-put', body: JSON.stringify(obj), token });
+  const { token } = data(await call({ op: 'lock', name: KV_LOCK }));
+  assert.equal(p.viewLocks.locks, null, 'no Web Locks here');
+  assert.equal(p.viewLocks.held.size, 1, 'the token is known');
+  assert.equal(clock.pending(), 1, 'and runs out');
+  await clock.advance(14999);
+  assert.deepEqual(data(await put({ xmas: false }, token)), { status: 204 });
+  await clock.advance(1);
+  assert.equal(p.viewLocks.held.size, 0);
+  assert.equal((await put({ stale: 1 }, token)).errorCode, 'LOCK_LOST', 'ran out');
+  const second = data(await call({ op: 'lock', name: KV_LOCK })).token;
+  assert.equal((await put({ stale: 2 })).errorCode, 'LOCK_LOST', 'no token');
+  assert.equal((await put({ stale: 3 }, 'never-given-out')).errorCode, 'LOCK_LOST', 'a token never given out');
+  await call({ op: 'unlock', token: second });
+  assert.equal((await put({ stale: 4 }, second)).errorCode, 'LOCK_LOST', 'unlocked');
+  assert.deepEqual(kv.obj, { xmas: false }, 'nothing written');
+  assert.equal(kv.puts, 1);
+  assert.equal(n.changed, 1);
+  assert.equal(clock.pending(), 0, 'no timer left behind');
+  answeredOnce();
+});
+
+test('a write under way keeps the lock until it has landed, past the 15 s or an unlock: no other page reads before it does', async () => {
+  const locks = fakeLocks();
+  const kv = kvServer({ xmas: true });
+  let gate = null; // a PUT waits on it while set
+  const fetchFn = async (url, init) => {
+    if (init && init.method === 'PUT' && gate) await gate.promise;
+    return kv.fetch(url, init);
+  };
+  const { p, start, call, clock, answeredOnce } = setup({ locks, fetch: fetchFn });
+  const n = countChanges(p);
+  const open = () => {
+    const g = gate;
+    gate = null;
+    g.resolve();
+  };
+  // Taken just before the 15 s ran out, its write still under way when they do.
+  const { token } = data(await call({ op: 'lock', name: KV_LOCK }));
+  await clock.advance(14000);
+  gate = deferred();
+  const put = start({ op: 'kv-put', body: JSON.stringify({ xmas: true, muted: true }), token });
+  let wrote = false;
+  const other = updateKv({ hideQuiet: true }, { fetchFn: kv.fetch, locks }).then(() => { wrote = true; });
+  await clock.advance(2000);
+  assert.equal(p.viewLocks.held.has(token), false, 'no write is taken with it any more');
+  assert.equal((await call({ op: 'kv-put', body: '{}', token })).errorCode, 'LOCK_LOST');
+  assert.ok(locks.s.held, 'but the lock stays while the write it took is under way');
+  assert.equal(wrote, false);
+  open();
+  assert.deepEqual(data(await soon(put)), { status: 204 });
+  await soon(other, 5);
+  assert.equal(wrote, true, 'then the other page writes');
+  assert.deepEqual(kv.obj, { xmas: true, muted: true, hideQuiet: true }, 'having read what the view wrote');
+  // The view unlocking while its write is under way (its call gave up waiting first): the same.
+  const second = data(await call({ op: 'lock', name: KV_LOCK })).token;
+  gate = deferred();
+  const put2 = start({ op: 'kv-put', body: JSON.stringify({ ...kv.obj, lang: 'en' }), token: second });
+  await settle();
+  assert.deepEqual(data(await call({ op: 'unlock', token: second })), {});
+  wrote = false;
+  const other2 = updateKv({ xmas: false }, { fetchFn: kv.fetch, locks }).then(() => { wrote = true; });
+  await settle();
+  assert.ok(locks.s.held, 'kept until the write lands');
+  assert.equal(wrote, false);
+  open();
+  assert.deepEqual(data(await soon(put2)), { status: 204 });
+  await soon(other2, 5);
+  assert.deepEqual(kv.obj, { xmas: false, muted: true, hideQuiet: true, lang: 'en' });
+  assert.equal(n.changed, 2);
+  assert.equal(locks.s.held, null);
+  assert.equal(clock.pending(), 0);
+  answeredOnce();
+});
+
+test('with the Web Locks Node has (where it has them): a write under way keeps the lock past the 15 s, let go once it lands', { skip: typeof navigator === 'undefined' || !navigator.locks ? 'no Web Locks in this Node' : false }, async () => {
+  const clock = fakeClock();
+  const vl = new ViewLocks({ locks: navigator.locks, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout });
+  const held = async () => (await navigator.locks.query()).held.filter((l) => l.name === KV_LOCK).length;
+  let ran = 0;
+  const write = async () => {
+    ran++;
+    return 'written';
+  };
+  const token = await soon(vl.take(KV_LOCK), 20);
+  assert.equal(await vl.whileHeld(token, write), 'written');
+  const gate = deferred();
+  const writing = vl.whileHeld(token, () => gate.promise.then(() => 'landed'));
+  await clock.advance(15000);
+  await assert.rejects(vl.whileHeld(token, write), (e) => e.code === 'LOCK_LOST');
+  assert.equal(await held(), 1, 'kept while the write is under way');
+  gate.resolve();
+  assert.equal(await soon(writing, 5), 'landed');
+  for (let i = 0; i < 20 && (await held()); i++) await settle();
+  assert.equal(await held(), 0, 'let go once it landed');
+  for (const t of [token, undefined, 'never-given-out']) await assert.rejects(vl.whileHeld(t, write), (e) => e.code === 'LOCK_LOST');
+  assert.equal(ran, 1, 'a refused write never runs');
+  assert.equal(clock.pending(), 0);
+});
+
+test('the view writing through the tool: under the lock, its token on the write; outside the lock nothing lands', async () => {
+  const locks = fakeLocks();
+  const kv = kvServer({ xmas: true });
+  const { p, start, clock, answeredOnce } = setup({ locks, fetch: kv.fetch });
+  const n = countChanges(p);
+  const app = viewApp(start);
+  const fetchFn = toolKvFetch(app);
+  // As the view saves a switch (app.js): read, merge and write inside the lock, with its token.
+  assert.deepEqual(await soon(updateKv({ hideQuiet: true }, { fetchFn, locks: toolLocks(app) }), 5), { xmas: true, hideQuiet: true });
+  assert.deepEqual(app.ops(), ['lock', 'kv-get', 'kv-put', 'unlock']);
+  const [, , put, unlock] = app.calls;
+  assert.ok(put.token && put.token === unlock.token, 'the write carries the token of the lock it was taken in');
+  assert.deepEqual(kv.obj, { xmas: true, hideQuiet: true });
+  assert.equal(n.changed, 1);
+  // A write outside the lock (no request running) carries no token and is refused: nothing written.
+  const body = JSON.stringify({ xmas: false });
+  await assert.rejects(fetchFn('/kv', { method: 'PUT', body }), (e) => e.code === 'LOCK_LOST');
+  assert.deepEqual(app.calls.at(-1), { op: 'kv-put', body }, 'no token, not even the last one');
+  await assert.rejects(updateKv({ xmas: false }, { fetchFn }), (e) => e.code === 'LOCK_LOST', 'updateKv without the lock');
+  assert.deepEqual(kv.obj, { xmas: true, hideQuiet: true });
+  assert.equal(kv.puts, 1);
+  assert.equal(n.changed, 1);
+  assert.equal(locks.s.held, null);
+  assert.equal(clock.pending(), 0);
+  answeredOnce();
+});
+
+test('the view paused past its lock\'s 15 s: its write is refused and done again under a fresh lock, merged into what the full page saved meanwhile', async () => {
+  const locks = fakeLocks();
+  const kv = kvServer({ xmas: true, order: ['c:1'] });
+  const { p, start, clock, answeredOnce } = setup({ locks, fetch: kv.fetch });
+  const n = countChanges(p);
+  const app = viewApp(start);
+  const view = { fetchFn: toolKvFetch(app), locks: toolLocks(app) };
+  // The owner mutes the sounds in the sidebar; the view is paused right after its read.
+  app.holdReads = true;
+  const saving = updateKv({ muted: true }, view);
+  await turns();
+  assert.deepEqual(app.ops(), ['lock', 'kv-get']);
+  assert.equal(app.held.length, 1);
+  app.holdReads = false;
+  // Its lock goes after 15 s, and the full page arranges the office (its own Web Lock and fetch).
+  await clock.advance(15000);
+  assert.equal(locks.s.held, null);
+  assert.deepEqual(await soon(updateKv({ order: ['p:2', 'c:1'] }, { fetchFn: kv.fetch, locks }), 5), { xmas: true, order: ['p:2', 'c:1'] });
+  // The view goes on.
+  app.held.shift()();
+  assert.deepEqual(await soon(saving, 20), { xmas: true, order: ['p:2', 'c:1'], muted: true });
+  assert.deepEqual(kv.obj, { xmas: true, order: ['p:2', 'c:1'], muted: true }, 'both changes kept');
+  assert.equal(kv.puts, 2, 'the full page\'s write and the view\'s second one: its first never landed');
+  assert.deepEqual(app.ops(), ['lock', 'kv-get', 'kv-put', 'unlock', 'lock', 'kv-get', 'kv-put', 'unlock'], 'read, merged and written once more');
+  const puts = app.calls.filter((a) => a.op === 'kv-put');
+  const unlocks = app.calls.filter((a) => a.op === 'unlock');
+  assert.deepEqual(JSON.parse(puts[0].body), { xmas: true, order: ['c:1'], muted: true }, 'what it would have put back');
+  assert.equal(puts[0].token, unlocks[0].token);
+  assert.equal(puts[1].token, unlocks[1].token);
+  assert.notEqual(puts[1].token, puts[0].token, 'under a fresh lock');
+  assert.equal(n.changed, 1, 'kvChanged for the write that landed only');
+  assert.equal(locks.s.held, null);
+  assert.equal(p.viewLocks.held.size, 0);
+  assert.equal(clock.pending(), 0);
+  answeredOnce();
+});
+
+test('refused once more (paused past the 15 s again), the view gives up as any failed save does: nothing written', async () => {
+  const locks = fakeLocks();
+  const kv = kvServer({ xmas: true });
+  const { p, start, clock, answeredOnce } = setup({ locks, fetch: kv.fetch });
+  const n = countChanges(p);
+  const app = viewApp(start);
+  app.holdReads = true;
+  const saving = updateKv({ muted: true }, { fetchFn: toolKvFetch(app), locks: toolLocks(app) }).then(() => 'saved', (e) => e.code);
+  for (let i = 1; i <= 2; i++) {
+    await turns();
+    assert.equal(app.held.length, 1, `read ${i} answered, the view paused`);
+    await clock.advance(15000);
+    app.held.shift()();
+  }
+  assert.equal(await soon(saving, 20), 'LOCK_LOST', 'it fails, as a write that fails does');
+  assert.deepEqual(app.ops(), ['lock', 'kv-get', 'kv-put', 'unlock', 'lock', 'kv-get', 'kv-put', 'unlock'], 'once more, not again');
+  assert.deepEqual(kv.obj, { xmas: true });
+  assert.equal(kv.puts, 0);
+  assert.equal(n.changed, 0);
+  assert.equal(locks.s.held, null);
+  assert.equal(clock.pending(), 0);
+  answeredOnce();
+});
+
+test('the view\'s saves take turns, as Web Locks grant them: one paused past its lock never writes with the token of a lock taken since', async () => {
+  const locks = fakeLocks();
+  const kv = kvServer({ xmas: true });
+  const { p, start, clock, answeredOnce } = setup({ locks, fetch: kv.fetch });
+  countChanges(p);
+  const app = viewApp(start);
+  const view = { fetchFn: toolKvFetch(app), locks: toolLocks(app) };
+  // A: the owner mutes the sounds; the view is paused right after its read, and its lock runs out.
+  app.holdReads = true;
+  const a = updateKv({ muted: true }, view);
+  await turns();
+  assert.equal(app.held.length, 1);
+  await clock.advance(15000);
+  // The full page arranges the office meanwhile.
+  assert.deepEqual(await soon(updateKv({ order: ['p:1'] }, { fetchFn: kv.fetch, locks }), 5), { xmas: true, order: ['p:1'] });
+  // B: another save of the view comes now. It waits for A, without asking for the lock (were it to
+  // take one and pause after its read, A going on would find B's token lent, and put back its old read).
+  const b = updateKv({ hideQuiet: true }, view);
+  await turns();
+  assert.deepEqual(app.ops(), ['lock', 'kv-get'], 'B waits its turn');
+  app.holdReads = false;
+  app.held.shift()();
+  await turns();
+  while (app.held.length) app.held.shift()();
+  await soon(Promise.all([a, b]), 20);
+  assert.deepEqual(kv.obj, { xmas: true, order: ['p:1'], muted: true, hideQuiet: true }, 'nothing lost');
+  assert.deepEqual(app.ops(), ['lock', 'kv-get', 'kv-put', 'unlock', 'lock', 'kv-get', 'kv-put', 'unlock', 'lock', 'kv-get', 'kv-put', 'unlock'], 'A, A again, then B');
+  assert.equal(kv.puts, 3);
+  assert.equal(locks.s.held, null);
+  assert.equal(clock.pending(), 0);
+  answeredOnce();
 });

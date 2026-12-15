@@ -36,6 +36,7 @@ export const VIEW_MODULES = [
   'sky',
   'weather',
   'sprites',
+  'santa',
   'newyear',
   'custom',
   'lookpresets',
@@ -46,8 +47,11 @@ export const VIEW_MODULES = [
   'png',
   'photo',
   'report',
+  'search',
+  'sumsettings',
   'demo',
   'placement',
+  'searchui',
   'tips',
   'kvstore',
   'customstore',
@@ -55,7 +59,7 @@ export const VIEW_MODULES = [
   'apphost',
   'app',
 ];
-export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'answers', 'sounds', 'history', 'newcomers', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'sessions', 'stats', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'viewtool', 'logic'];
+export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'answers', 'sounds', 'history', 'newcomers', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'sessions', 'stats', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'search', 'viewtool', 'chatsearch', 'sumsettings', 'summaries', 'logic'];
 
 function transform(name, MODULES) {
   const file = path.join(src, `${name}.js`);

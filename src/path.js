@@ -95,13 +95,16 @@ class NodeHeap {
 }
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** What a step onto a tile to keep off (`avoid`) costs: a way round up to this many tiles longer is taken instead. */
+export const AVOID_COST = 40;
 
 /**
  * Create a resumable A* search from (sx, sy) to (tx, ty).
  * Call step(budget) repeatedly; it returns 'running', 'found' or 'failed'. When found, `path`
  * holds the tiles from the first step after the start to the goal (empty if start === goal).
+ * `avoid`: tile indices (y * w + x) to go round where there is a way round (never a reason to fail).
  */
-export function createSearch(grid, sx, sy, tx, ty) {
+export function createSearch(grid, sx, sy, tx, ty, avoid = null) {
   const w = grid.w;
   const n = grid.w * grid.h;
   const search = {
@@ -163,7 +166,7 @@ export function createSearch(grid, sx, sy, tx, ty) {
         // Small turn penalty keeps routes in tidy straight corridors.
         const prev = came[cur];
         const turning = prev >= 0 && (prev % w === cx) !== (dx === 0);
-        const ng = g[cur] + 1 + (turning ? 0.05 : 0);
+        const ng = g[cur] + 1 + (turning ? 0.05 : 0) + (avoid && avoid.has(ni) ? AVOID_COST : 0);
         if (ng < g[ni]) {
           g[ni] = ng;
           came[ni] = cur;
@@ -178,8 +181,8 @@ export function createSearch(grid, sx, sy, tx, ty) {
 }
 
 /** Convenience: run a search to completion. Returns the path array or null. */
-export function findPath(grid, sx, sy, tx, ty) {
-  const s = createSearch(grid, sx, sy, tx, ty);
+export function findPath(grid, sx, sy, tx, ty, avoid = null) {
+  const s = createSearch(grid, sx, sy, tx, ty, avoid);
   s.step(Infinity);
   return s.state === 'found' ? s.path : null;
 }
@@ -194,10 +197,12 @@ export class PathPlanner {
     this.budget = budgetPerTick;
     this.queue = [];
     this.current = null;
+    this.avoid = null; // tiles to go round for now (createSearch), of this grid
   }
   /** New floor plan: pending searches are dropped without a callback; callers re-plan. */
   setGrid(grid) {
     this.grid = grid;
+    this.avoid = null;
     this.queue = [];
     this.current = null;
   }
@@ -220,7 +225,7 @@ export class PathPlanner {
         this.current = this.queue.shift() || null;
         if (!this.current) break;
         const { from, to } = this.current;
-        this.current.search = createSearch(this.grid, from.x, from.y, to.x, to.y);
+        this.current.search = createSearch(this.grid, from.x, from.y, to.x, to.y, this.avoid);
       }
       const req = this.current;
       const before = req.search.expanded;

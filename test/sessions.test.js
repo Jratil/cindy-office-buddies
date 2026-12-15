@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { projectRootOf, deriveProjectRoots, sessionGone, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool, sessionsQuery } from '../src/sessions.js';
+import { projectRootOf, deriveProjectRoots, sessionGone, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool, sessionsQuery, SESSION_KEEP_MS } from '../src/sessions.js';
+import { STANDALONE_KEEP } from '../src/model.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const iso = (ms) => new Date(ms).toISOString();
@@ -69,7 +70,9 @@ test('digest maps to status pieces', () => {
   assert.equal(d.startedAt, NOW - 3 * 60000);
   const q = digestToSession({ phase: 'waiting-answer', pending_question: '要不要继续？' }, NOW);
   assert.deepEqual(q.interactions, [{ ref: null, kind: 'question', title: '要不要继续？' }]);
-  assert.equal(digestToSession({ phase: 'finished', idle_minutes: 45 }, NOW).phase, 'idle');
+  // However long ago it finished: how long it is drawn is not decided by when the digest is read.
+  assert.equal(digestToSession({ phase: 'finished', idle_minutes: 45 }, NOW).phase, 'finished');
+  assert.equal(digestToSession({ phase: 'finished', idle_minutes: 400, last_assistant_line: '早就好了' }, NOW).replyText, '早就好了');
   assert.equal(digestToSession({ phase: 'finished', idle_minutes: 5, last_assistant_line: '好了' }, NOW).replyText, '好了');
 });
 
@@ -127,18 +130,71 @@ test('tracker waits for the project list before placing local tasks; failed orig
   assert.deepEqual(tr.originCandidates(['t'], 5, NOW + 20 * 60000), [], 'gives up after three tries');
 });
 
-test('tracker hides idle sessions and keeps remote ids', () => {
+test('tracker keeps idle and finished sessions for their area\'s time after their last activity, and keeps remote ids', () => {
+  const HOUR = 3600 * 1000;
   const tr = new SessionTracker();
   tr.ingest([
-    { id: 'a', status: 'active', workspaceKind: 'dialogue', messageCount: 1, lastActivityAt: iso(NOW) },
+    { id: 'a', status: 'active', workspaceKind: 'dialogue', messageCount: 1, lastActivityAt: iso(NOW - 2 * HOUR) },
+    { id: 'old', status: 'active', workspaceKind: 'dialogue', messageCount: 1, lastActivityAt: iso(NOW - 7 * HOUR) },
+    { id: 'chat', status: 'active', workspaceKind: 'dialogue', companion: { id: 'bot1', role: 'side' }, messageCount: 1, lastActivityAt: iso(NOW - 7 * HOUR) },
     { id: 'd2::b', deviceId: 'd2', deviceName: 'Studio', status: 'active', workspaceKind: 'dialogue', messageCount: 1, lastActivityAt: iso(NOW) },
+    { id: 'd2::c', deviceId: 'd2', deviceName: 'Studio', status: 'active', workspaceKind: 'dialogue', messageCount: 1, lastActivityAt: iso(NOW - 7 * HOUR) },
   ], { projectPaths: new Set() }, NOW);
   tr.setDigest('a', { phase: 'idle' }, NOW);
+  tr.setDigest('old', { phase: 'finished' }, NOW);
+  tr.setDigest('chat', { phase: 'finished' }, NOW);
   tr.setDigest('d2::b', { phase: 'running' }, NOW);
+  tr.setDigest('d2::c', { phase: 'finished' }, NOW);
   const items = tr.visibleItems(NOW);
-  assert.deepEqual(items.map((i) => i.id), ['d2::b']);
-  assert.equal(items[0].sessionId, 'b');
-  assert.equal(items[0].deviceId, 'd2');
+  // The conversation area keeps them 12 hours unless set; a buddy's chat and another computer's, 6.
+  assert.deepEqual(items.map((i) => i.id), ['a', 'old', 'd2::b']);
+  assert.equal(items[2].sessionId, 'b');
+  assert.equal(items[2].deviceId, 'd2');
+  assert.deepEqual(tr.visibleItems(NOW + 5 * HOUR).map((i) => i.id), ['a', 'old', 'd2::b'], 'finished 12 hours ago: still there');
+  assert.deepEqual(tr.visibleItems(NOW + 5 * HOUR + 1).map((i) => i.id), ['a', 'd2::b'], 'a moment later: gone');
+  assert.deepEqual(tr.visibleItems(NOW + 10 * HOUR + 1).map((i) => i.id), ['d2::b'], 'idle 12 hours: gone');
+  tr.standaloneKeepMs = STANDALONE_KEEP['1h'];
+  assert.deepEqual(tr.visibleItems(NOW).map((i) => i.id), ['a', 'd2::b'], 'set to 1 hour: 6 hours\' worth still sent (the page keeps 1; a buddy\'s may come to its room)');
+});
+
+// Counted from when the office first read it, a conversation would stay for as long as the office
+// happened to be open: it is counted from its last activity. The conversation area keeps them 12 hours
+// unless set otherwise under More.
+test('a finished conversation stays its area\'s time from its last activity, whenever the office first read it', () => {
+  const HOUR = 3600 * 1000;
+  assert.equal(SESSION_KEEP_MS, 6 * HOUR);
+  const KEEP = STANDALONE_KEEP['12h'];
+  const ended = NOW - 10 * 60000; // its last reply
+  const row = { id: 's', status: 'active', workspaceKind: 'dialogue', source: 'desktop', messageCount: 12, lastActivityAt: iso(ended), title: '对话' };
+  const digest = (at) => digestToSession({ phase: 'finished', idle_minutes: Math.floor((at - ended) / 60000), last_assistant_line: '好了' }, at);
+  // The office open all along: read right after it finished.
+  const early = new SessionTracker();
+  early.ingest([row], { projectPaths: new Set() }, NOW);
+  early.setDigest('s', digest(NOW), NOW);
+  // The office opened three hours later: first read then.
+  const late = new SessionTracker();
+  const opened = NOW + 3 * HOUR;
+  late.ingest([row], { projectPaths: new Set() }, opened);
+  late.setDigest('s', digest(opened), opened);
+  for (const [name, tr] of [['open all along', early], ['opened later', late]]) {
+    const [item] = tr.visibleItems(opened + 60000);
+    assert.ok(item, `${name}: there 3 hours after it finished`);
+    assert.equal(item.phase, 'finished');
+    assert.equal(item.replyText, '好了');
+    assert.equal(tr.visibleItems(ended + KEEP).length, 1, `${name}: still there at 12 hours`);
+    assert.equal(tr.visibleItems(ended + KEEP + 1).length, 0, `${name}: gone after 12 hours`);
+  }
+});
+
+test('at work, waiting or failed stays however long since the last activity; no last activity, nothing to keep', () => {
+  const HOUR = 3600 * 1000;
+  const tr = new SessionTracker();
+  const phases = ['running', 'provisioning', 'waiting-permission', 'waiting-answer', 'errored', 'usage-limit', 'finished', 'idle'];
+  const rows = phases.map((p, i) => ({ id: p, status: 'active', workspaceKind: 'dialogue', messageCount: i, lastActivityAt: iso(NOW - 13 * HOUR) }));
+  rows.push({ id: 'never', status: 'active', workspaceKind: 'dialogue', messageCount: 1 });
+  tr.ingest(rows, { projectPaths: new Set() }, NOW);
+  for (const r of rows) tr.setDigest(r.id, { phase: r.id === 'never' ? 'finished' : r.id }, NOW);
+  assert.deepEqual(tr.visibleItems(NOW).map((i) => i.id), ['running', 'provisioning', 'waiting-permission', 'waiting-answer', 'errored', 'usage-limit']);
 });
 
 // Every task the office may draw is checked, also one the owner has typed in: a buddy can have started
@@ -213,4 +269,6 @@ test('sessions query asks for recent activity first', () => {
   assert.equal(q.order, 'desc');
   assert.equal(q.device, 'local');
   assert.ok(Date.parse(q.from) < NOW);
+  // Deleted rows too, marked: gone at once like archived ones.
+  assert.equal(q.include_deleted, true);
 });

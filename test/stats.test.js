@@ -72,8 +72,8 @@ test('a row counts unless deleted or hidden; archived ones count; worktrees fold
   assert.equal(r.n, 42);
   assert.equal(r.title, '修好 登录页');
   assert.equal(r.auto, false);
-  // What the counts keep: no folder of a conversation, no link, no other field.
-  assert.deepEqual(Object.keys(r).sort(), ['at', 'auto', 'buddy', 'id', 'model', 'n', 'parent', 'root', 'task', 'title']);
+  // What the counts and the search keep: no folder of a conversation, no link, no other field.
+  assert.deepEqual(Object.keys(r).sort(), ['at', 'auto', 'buddy', 'id', 'last', 'model', 'n', 'opens', 'parent', 'root', 'task', 'title']);
   const chat = historyRecord(row({}));
   assert.equal(chat.task, false);
   assert.equal(chat.root, '');

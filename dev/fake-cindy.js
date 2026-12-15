@@ -33,8 +33,8 @@
     { id: 'task-b', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/alpha/.cindy-worktrees/fix', messageCount: 8, lastActivityAt: iso(t0 - 3000), title: '委派：补测试' },
     { id: 'task-c', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/beta', userSendAt: iso(t0), messageCount: 5, lastActivityAt: iso(t0 - 9000), title: '整理文档' },
     { id: 'dlg-1', status: 'active', workspaceKind: 'dialogue', source: 'desktop', messageCount: 3 + Math.floor((Date.now() - t0) / 5000), lastActivityAt: iso(t0 - 4000), title: '帮我写博客草稿' },
-    { id: 'im-1', status: 'active', companion: { id: 'cindy-default', role: 'channel', channel: 'feishu' }, workspaceKind: 'dialogue', messageCount: 2, lastActivityAt: iso(t0 - 600000), title: '飞书群聊' },
-  ];
+    { id: 'im-1', status: 'active', companion: { id: 'cindy-default', role: 'channel', channel: 'feishu' }, workspaceKind: 'dialogue', messageCount: 4, lastActivityAt: iso(t0 - 589 * 60000), title: '飞书群聊' },
+  ].map((s) => ({ createdAt: iso(t0 - 2 * 86400000), ...s }));
   const tasks = {
     '/Users/demo/Code/alpha': () => [
       { id: 'task-a', title: '重构登录页', agentKind: 'cc', archived: false, status: 'running', lastActivityAt: t0 - 2000 },
@@ -45,12 +45,52 @@
     ],
   };
   const err = (code) => Object.assign(new Error(code), { code });
+  // What was said in some of them, for the search in what was said and for the summaries.
+  const SAID = [
+    ['task-a', 'user', '登录页改成可以扫码登录，原来的密码登录保留', 190],
+    ['task-a', 'assistant', '改好了：登录页现在默认显示二维码，下面可以切回密码登录。扫码过期会自动刷新。', 180],
+    ['task-b', 'user', '给登录页补上测试，扫码过期的情况也要有', 95],
+    ['task-c', 'user', '把安装说明整理成一页，截图放到最后', 70],
+    ['task-c', 'assistant', '整理时出错了：有两张截图找不到，登录那一节先空着。', 60],
+    ['dlg-1', 'user', '帮我写一篇博客草稿，讲讲像素办公室里的下午茶', 40],
+    ['dlg-1', 'assistant', '草稿写好了，开头讲餐车，中间讲圣诞老人送下午茶，最后附三张截图。', 30],
+    ['im-1', 'user', '下午茶还有谁没拿？', 600],
+    ['im-1', 'assistant', '还有两份。', 599],
+    ['im-1', 'user', '再帮我记下明天的读书会。', 590],
+    ['im-1', 'assistant', '已经记下了。', 589],
+  ].map(([sessionId, role, text, min], i) => ({ id: `m-${i + 1}`, clientId: `fake-message-${i + 1}`, sessionId, role, content: { text }, createdAt: iso(t0 - min * 60000) }));
+  const FAR = [{ id: 'far-1', sessionId: 'far-a', role: 'user', content: '旧笔记本上的扫码登录还能用吗？', createdAt: iso(t0 - 26 * 3600000) }];
+  const searched = (list, query, id) => {
+    const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
+    const textOf = (m) => (typeof m.content === 'string' ? m.content : m.content.text);
+    return list.filter((m) => words.every((w) => textOf(m).toLowerCase().includes(w))).map((m, i) => ({ messageId: m.id, sessionId: id(m.sessionId), role: m.role, createdAt: m.createdAt, score: 1 / (61 + i), snippet: textOf(m), context: [{ id: m.id, sessionId: id(m.sessionId), role: m.role, content: m.content, createdAt: m.createdAt, isHit: true }] }));
+  };
+  // The plugin's own data folder, in this page only.
+  const files = new Map();
   window.cindy = {
     onHostMessage(fn) { listeners.push(fn); },
-    // What the logic page asks the host itself: only keeping a picture (the group photo, a look's
-    // template) is answered, with the sha256 Cindy names it by; nothing is kept.
+    // What the logic page asks the host itself: keeping a picture (the group photo, a look's template),
+    // answered with the sha256 Cindy names it by (nothing is kept); a summary; the file with them.
     send: async (m) => {
-      calls.push(['send', m.type, m.kind]);
+      calls.push(['send', m.type, m.kind || m.op]);
+      if (m.type === 'fs-request') {
+        if (m.op === 'write') files.set(m.path, m.content);
+        else if (!files.has(m.path)) return { ok: false, errorCode: 'NOT_FOUND', message: '文件不存在' };
+        const content = files.get(m.path);
+        if (m.op === 'delete') files.delete(m.path);
+        return m.op === 'read' ? { ok: true, content } : { ok: true };
+      }
+      // The quick model, for the summaries: window.__fakeNoModel is an owner who has set none.
+      if (m.kind === 'oneshot_text') {
+        if (window.__fakeNoModel) return { ok: false, errorCode: 'NO_CANDIDATE', message: 'no model' };
+        await new Promise((r) => setTimeout(r, 1500));
+        const title = (/=== \w+ title ===\n(.*)/.exec(m.prompt) || [])[1] || '';
+        if (m.prompt.includes('"stages"')) return { ok: true, model: 'fake/quick-1', text: JSON.stringify({ stages: [
+          { start: 1, summary: '下午茶还有两份。', keywords: ['演示'] },
+          { start: 2, summary: '记下了明天的读书会。', keywords: ['演示'] },
+        ] }) };
+        return { ok: true, model: 'fake/quick-1', text: JSON.stringify({ summary: `（假的总结）${title}：说了要什么，也做完了。`, keywords: ['演示', title] }) };
+      }
       if (m.type !== 'cindy-request' || m.kind !== 'deposit_media') return { ok: true };
       const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
       const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -86,12 +126,29 @@
       projectTasks: async ({ project }) => { if (!tasks[project]) throw err('TARGET_UNAVAILABLE'); return { tasks: tasks[project]() }; },
       openTask: async (a) => { calls.push(['observe.openTask', a]); return { opened: true }; },
       openSession: async (a) => { calls.push(['observe.openSession', a]); return { opened: true }; },
+      sessionStatus: async ({ sessionIds }) => ({ sessions: sessionIds.map((id) => ({ id, status: 'idle' })) }),
     },
     host: {
       call: async (server, name, args) => {
         calls.push(['host.call', name]);
-        if (name === 'list_sessions') return tool({ ok: true, sessions: sessions(), hasMore: false });
+        if (name === 'list_sessions' && args.device === 'old-laptop') return tool({ ok: true, sessions: [{ id: 'far-a', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/old-site', messageCount: 4, createdAt: iso(t0 - 3 * 86400000), lastActivityAt: iso(t0 - 26 * 3600000), title: '旧登录页' }], hasMore: false });
+        if (name === 'list_sessions') return tool({ ok: true, sessions: sessions().map((x) => ({ ...x, sessionUrl: `cindy://session/${x.id}?device=fake-mac` })), hasMore: false });
         if (name === 'get_task_digest') return tool({ ok: true, phase: args.session_id === 'dlg-1' ? 'running' : 'finished', elapsed_minutes: 3, idle_minutes: 1, last_assistant_line: '博客草稿写好了' });
+        if (name === 'list_history_devices') return tool({ ok: true, devices: [{ deviceId: 'local', local: true, available: true }, { deviceId: 'old-laptop', deviceName: '旧笔记本', local: false, available: true }] });
+        if (name === 'search_chat_history') {
+          await new Promise((r) => setTimeout(r, args.device === 'local' ? 300 : 900));
+          if (args.device === 'local') {
+            const hits = searched(SAID, args.query, (id) => id);
+            return tool({ ok: true, hits, sessions: Object.fromEntries(hits.map((h) => [h.sessionId, { title: (sessions().find((s) => s.id === h.sessionId) || {}).title, source: 'desktop' }])), nextCursor: null, hasMore: false });
+          }
+          const hits = searched(FAR, args.query, (id) => `${args.device}::${id}`);
+          return tool({ ok: true, groups: [{ deviceId: args.device, deviceName: '旧笔记本', local: false, available: true, ok: true, hits, sessions: Object.fromEntries(hits.map((h) => [h.sessionId, { title: '旧登录页', workingDir: '/Users/demo/Code/old-site', source: 'desktop' }])), nextCursor: null, hasMore: false }], partial: false, hasMore: false });
+        }
+        // One millisecond's messages (the link to a found one), or a conversation for its summary.
+        if (name === 'get_chat_history' && (args.from || (args.roles && args.roles.length === 2))) {
+          const list = SAID.filter((m) => m.sessionId === args.session_ids[0] && (!args.from || m.createdAt >= args.from) && (!args.to || m.createdAt < args.to));
+          return tool({ ok: true, messages: args.order === 'desc' ? list.slice().reverse() : list, hasMore: false });
+        }
         if (name === 'get_chat_history') {
           if (args.roles && args.roles[0] === 'user') return tool({ ok: true, messages: [{ agentMeta: args.session_ids[0] === 'task-b' ? { origin: { senderBotId: 'cindy-default' } } : {} }] });
           return tool({ ok: true, messages: [{ role: 'tool_use', toolUseId: 'u-' + args.session_ids[0], createdAt: iso(Date.now() - 2000), content: { toolName: 'Agent', input: { description: '查接口文档', subagent_type: 'Explore' } } }] });

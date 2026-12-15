@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel, normalizeCompanionStatus, sessionStatus, attentionList } from '../src/model.js';
+import { buildModel, normalizeCompanionStatus, sessionStatus, attentionList, STANDALONE_KEEP } from '../src/model.js';
 import * as MODEL from '../src/model.js';
 
 const NOW = 1_800_000_000_000;
@@ -144,6 +144,53 @@ test('sessions: delegated tasks join the companion room, remote and standalone g
   assert.ok(!m.entities.has('session:w2'));
   assert.deepEqual(m.teams.map((t) => t.kind), ['companion', 'project', 'standalone', 'remote']);
   assert.deepEqual(m.teams[0].members, ['companion:big', 'session:s1']);
+});
+
+// The conversation area keeps them as long as the setting under More says (12 hours unless set), the
+// others 6 hours.
+test('sessions not at work stay their area\'s time after their last activity, finished or idle, then go without an empty desk', () => {
+  const H = 3600 * 1000;
+  const build = (items, o = {}) => buildModel({ observedAt: NOW, companions: { state: 'ok', items: [comp('big', 'idle')] }, sessions: { state: 'ok', items } }, o);
+  const items = [
+    { id: 'done5', title: '做完 5 小时', phase: 'finished', lastActivityAt: NOW - 5 * H },
+    { id: 'done7', title: '做完 7 小时', phase: 'finished', lastActivityAt: NOW - 7 * H },
+    { id: 'done12', title: '做完正好 12 小时', phase: 'finished', lastActivityAt: NOW - 12 * H },
+    { id: 'done13', title: '做完 13 小时', phase: 'finished', lastActivityAt: NOW - 13 * H },
+    { id: 'idle7', title: '空闲 7 小时', phase: 'idle', lastActivityAt: NOW - 7 * H },
+    { id: 'idle13', title: '空闲 13 小时', phase: 'idle', lastActivityAt: NOW - 13 * H },
+    { id: 'run30', title: '一条长命令', phase: 'running', lastActivityAt: NOW - 30 * H },
+    { id: 'wait30', title: '等你 30 小时', phase: 'waiting-answer', lastActivityAt: NOW - 30 * H },
+    { id: 'err30', title: '出错 30 小时', phase: 'errored', lastActivityAt: NOW - 30 * H },
+    // One a buddy started, and another computer's: 6 hours, whatever the setting.
+    { id: 'sent5', title: '伙伴派的', kind: 'dialogue', phase: 'finished', companionId: 'big', lastActivityAt: NOW - 5 * H },
+    { id: 'sent7', title: '伙伴派的，早了', kind: 'dialogue', phase: 'finished', companionId: 'big', lastActivityAt: NOW - 7 * H },
+    { id: 'dev2::r5', sessionId: 'r5', title: '远程', phase: 'finished', deviceId: 'dev2', deviceName: 'Studio', lastActivityAt: NOW - 5 * H },
+    { id: 'dev2::r7', sessionId: 'r7', title: '远程，早了', phase: 'finished', deviceId: 'dev2', deviceName: 'Studio', lastActivityAt: NOW - 7 * H },
+  ];
+  const m = build(items);
+  const standalone = m.teams.find((t) => t.kind === 'standalone');
+  const always = ['session:err30', 'session:run30', 'session:wait30'];
+  assert.deepEqual(standalone.members.slice().sort(), ['session:done12', 'session:done5', 'session:done7', ...always, 'session:idle7'].sort(), '12 hours unless set');
+  assert.equal(m.entities.get('session:done7').status, 'done');
+  assert.ok(!standalone.members.some((id) => m.entities.get(id).quiet), 'nobody is an empty desk');
+  assert.deepEqual(m.teams.find((t) => t.kind === 'companion').members, ['companion:big', 'session:sent5']);
+  assert.deepEqual(m.teams.find((t) => t.kind === 'remote').members, ['session:dev2::r5']);
+  // Each choice of the setting, for the conversation area only.
+  const area = (keep) => {
+    const x = build(items, { standaloneKeepMs: STANDALONE_KEEP[keep] });
+    const t = x.teams.find((y) => y.kind === 'standalone');
+    assert.deepEqual(x.teams.find((y) => y.kind === 'remote').members, ['session:dev2::r5'], `${keep}: another computer's keep 6 hours`);
+    assert.deepEqual(x.teams.find((y) => y.kind === 'companion').members, ['companion:big', 'session:sent5'], `${keep}: a buddy's keep 6 hours`);
+    return t.members.filter((id) => !always.includes(id)).sort();
+  };
+  assert.deepEqual(area('1h'), []);
+  assert.deepEqual(area('12h'), ['session:done12', 'session:done5', 'session:done7', 'session:idle7']);
+  assert.deepEqual(area('24h'), ['session:done12', 'session:done13', 'session:done5', 'session:done7', 'session:idle13', 'session:idle7']);
+  assert.deepEqual(area('7d'), area('24h'));
+  // Nothing within the setting: no conversation area at all (no empty desks kept for it).
+  const empty = build([{ id: 'done13', title: '做完 13 小时', phase: 'finished', lastActivityAt: NOW - 13 * H }]);
+  assert.ok(!empty.teams.some((t) => t.kind === 'standalone'));
+  assert.ok(!empty.entities.has('session:done13'));
 });
 
 test('problems are surfaced but do not break the model', () => {

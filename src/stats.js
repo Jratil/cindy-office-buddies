@@ -7,7 +7,8 @@
 // The logic page reads the whole list of this computer a page at a time (HistoryScan), letting the
 // office's own calls go first between pages, once when it starts and again every few hours, with a small read of what
 // moved in between; it keeps the sessions in memory only (nothing of this goes to /kv) and sends
-// the views the counts alone (history.js has their shape).
+// the views the counts alone (history.js has their shape). The search finds this computer's sessions by
+// title in the same list (logic.js searchNames), so a record also has its last activity and who opens it.
 //
 // What counts (docs/ACCEPTANCE.md §32): a project's tasks are the sessions in its folder or one of
 // its worktrees, whoever started them. A buddy's are its own conversations (main chat, IM chats,
@@ -24,11 +25,25 @@ const TITLE_CHARS = 80;
 const TOP = 3;
 
 /**
+ * How the office can open a session found in Cindy's history: 'self', by its id; 'buddy', one of a
+ * buddy's own conversations, which opens through that buddy; '' not at all: Cindy's openSession refuses a
+ * team worker's, a review's and one left behind by a buddy that is gone (maker-ipc/
+ * pluginSessionNavigation.ts). `row`: a session of list_sessions, or of a search's answer (which says
+ * nothing of a team's roles, nor of deleted and hidden ones).
+ */
+export function opensBy(row) {
+  if (row.companion && typeof row.companion === 'object' && typeof row.companion.id === 'string' && row.companion.id) return 'buddy';
+  const worker = row.orcaRemoteLead || (row.orcaRole && row.orcaRole !== 'lead' && row.orcaRole !== 'main');
+  return worker || row.source === 'review' || row.source === 'bot' ? '' : 'self';
+}
+
+/**
  * One session row as the counts need it, or null for one that does not count (deleted, hidden by
- * Cindy, or without a creation time): { id, at (opened, ms), task (a project task), root (its
- * project folder, worktrees folded in), buddy (whose own it is: its conversations and its
- * workspace's tasks), parent, model, title (one line, cut), n (messages), auto (opened by a schedule
- * or a buddy's routine, not by someone) }.
+ * Cindy, or without a creation time): { id, at (opened, ms), last (its last activity, ms), task (a
+ * project task), root (its project folder, worktrees folded in), buddy (whose own it is: its
+ * conversations and its workspace's tasks), parent, model, title (one line, cut), n (messages), auto
+ * (opened by a schedule or a buddy's routine, not by someone), opens (opensBy) }. The counts use
+ * neither `last` nor `opens`: those are the search's.
  */
 export function historyRecord(row) {
   if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !row.id || row.id.length > 200) return null;
@@ -39,9 +54,11 @@ export function historyRecord(row) {
   const c = row.companion && typeof row.companion === 'object' ? row.companion : null;
   const root = task ? projectRootOf(row.workingDir) : '';
   const buddy = c && typeof c.id === 'string' && c.id ? c.id : (root && companionOfWorkspace(root)) || '';
+  const last = Date.parse(row.lastActivityAt || row.updatedAt);
   return {
     id: row.id,
     at,
+    last: Number.isFinite(last) ? last : at,
     task,
     root,
     buddy: buddy.slice(0, 120),
@@ -50,6 +67,7 @@ export function historyRecord(row) {
     title: typeof row.title === 'string' ? truncateText(row.title.replace(/\s+/g, ' ').trim(), TITLE_CHARS) : '',
     n: Number.isSafeInteger(row.messageCount) && row.messageCount > 0 ? row.messageCount : 0,
     auto: row.source === 'scheduler' || Boolean(c && c.role === 'routine'),
+    opens: opensBy(row),
   };
 }
 
@@ -337,6 +355,15 @@ export class HistoryScan {
     }
     this.recentAt = read.started;
     if (this.reading === read) this.reading = null;
+  }
+
+  /**
+   * The sessions known so far, for the search by title: the records, or before the first whole read is
+   * done, what it has read until now.
+   */
+  soFar() {
+    if (this.fullAt || !this.reading) return [...this.records.values()];
+    return [...this.reading.rows.values()].map(historyRecord).filter(Boolean);
   }
 
   /**
