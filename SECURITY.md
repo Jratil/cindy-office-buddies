@@ -16,12 +16,15 @@ Updated for the fixes after the review of 2026-12-12 (2026-12-15): items 2 and 5
 
 Updated for the search and the summaries of conversations (2026-12-15): "What the plugin does", items 2, 3, 5 and 6 and the new item 11 cover what a search asks Cindy (`search_chat_history`, the fifth of the history tools) and that nothing of it is kept, the summaries Cindy's quick model writes once the owner turns them on, the text that goes to it and the one file they are kept in; the notes the two permissions they need (`cindy.text: ["oneshot"]`, `fs`).
 
+Updated after 0.1.8 for tasks that run in a folder below a project's own (2026-12-16): "What the plugin does" covers asking how they stand, by id, with `observe.sessionStatus` (until then used for the search only).
+
 ## English
 
 ### What the plugin does
 
-- Reads: buddy list and status (`cindy.companions`), project tasks (`cindy.observe.projectTasks`),
-  and five read-only history tools (below).
+- Reads: buddy list and status (`cindy.companions`), project tasks (`cindy.observe.projectTasks`; the
+  state of those that run in a folder below a project's own, which that list leaves out, by their id
+  with `observe.sessionStatus`), and five read-only history tools (below).
 - Shows the office in two places: a full page from the left navigation (`mainView`), and a page in
   Cindy's right sidebar opened from an icon at the top right of the window, on every page
   (`mcpApps`: a `window.titlebar` button and the view it opens, `app-view.html`). That page is the
@@ -155,8 +158,8 @@ data from your Cindy in reports.
 
 ### 插件做什么
 
-- 读取：伙伴名单和状态（`cindy.companions`）、项目任务（`cindy.observe.projectTasks`），以及下面
-  五个只读的历史工具。
+- 读取：伙伴名单和状态（`cindy.companions`）、项目任务（`cindy.observe.projectTasks`；在项目子文件夹里干活的任务
+  不在这份列表里，用编号经 `observe.sessionStatus` 问状态），以及下面五个只读的历史工具。
 - 办公室显示在两个地方：左侧导航进的整页（`mainView`），以及从窗口右上角的图标打开、显示在 Cindy 右侧栏里的页面，
   任何页面上都有这个图标（`mcpApps`：一个 `window.titlebar` 按钮和它打开的视图，文件是 `app-view.html`）。
   这个页面就是同一个办公室，运行在 Cindy 给插件页面的沙箱里，所以办公室的数据、设置和形象只能通过第四个工具
@@ -219,6 +222,8 @@ data from your Cindy in reports.
 2026-12-12 代码检查之后的修复（2026-12-15）：第 2、5 项写明标题栏页面只在锁还替它拿着时才能写 `/kv`（`kv-put` 带锁的令牌，否则 `LOCK_LOST`）；第 3 项写明变化轮询也读已删除的会话，删掉的对话马上离开办公室。
 
 搜索和会话总结更新（2026-12-15）：「插件做什么」、第 2、3、5、6 项和新加的第 11 项写明搜索会向 Cindy 问什么（`search_chat_history`，第五个历史工具）、搜索的内容什么都不留，主人打开以后 Cindy 的快捷模型写的会话总结、发给它的文字，以及存总结的那一个文件；「说明」写明总结要的两项权限（`cindy.text: ["oneshot"]`、`fs`）。
+
+0.1.8 之后「在项目子文件夹里干活的任务归到项目里」更新（2026-12-16）：「插件做什么」写明它们的状态用编号经 `observe.sessionStatus` 问（之前只给搜索用）。
 
 合影加名字更新（2026-12-11）：第 2 项写明 `office_view` 的 `photo` 多了 `replaces`，第 6、9 项写明存在 `/kv` 的「显示名字」开关（`photoNames`），以及翻开关时同一张合影在媒体库里换成另一张。
 

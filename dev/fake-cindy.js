@@ -32,9 +32,11 @@
     { id: 'task-a', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/alpha', userSendAt: iso(t0), messageCount: 40, lastActivityAt: iso(t0 - 2000), title: '重构登录页' },
     { id: 'task-b', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/alpha/.cindy-worktrees/fix', messageCount: 8, lastActivityAt: iso(t0 - 3000), title: '委派：补测试' },
     { id: 'task-c', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/beta', userSendAt: iso(t0), messageCount: 5, lastActivityAt: iso(t0 - 9000), title: '整理文档' },
+    { id: 'task-d', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/alpha/outputs/release-notes', messageCount: 12, lastActivityAt: iso(t0 - 6000), title: '写发布说明' },
     { id: 'dlg-1', status: 'active', workspaceKind: 'dialogue', source: 'desktop', messageCount: 3 + Math.floor((Date.now() - t0) / 5000), lastActivityAt: iso(t0 - 4000), title: '帮我写博客草稿' },
     { id: 'im-1', status: 'active', companion: { id: 'cindy-default', role: 'channel', channel: 'feishu' }, workspaceKind: 'dialogue', messageCount: 4, lastActivityAt: iso(t0 - 589 * 60000), title: '飞书群聊' },
   ].map((s) => ({ createdAt: iso(t0 - 2 * 86400000), ...s }));
+  // As the real one, by the folder alone: task-d, in a folder of alpha below its own, is in no list.
   const tasks = {
     '/Users/demo/Code/alpha': () => [
       { id: 'task-a', title: '重构登录页', agentKind: 'cc', archived: false, status: 'running', lastActivityAt: t0 - 2000 },
@@ -50,6 +52,7 @@
     ['task-a', 'user', '登录页改成可以扫码登录，原来的密码登录保留', 190],
     ['task-a', 'assistant', '改好了：登录页现在默认显示二维码，下面可以切回密码登录。扫码过期会自动刷新。', 180],
     ['task-b', 'user', '给登录页补上测试，扫码过期的情况也要有', 95],
+    ['task-d', 'user', '写一份发布说明，登录页的改动放最前面', 50],
     ['task-c', 'user', '把安装说明整理成一页，截图放到最后', 70],
     ['task-c', 'assistant', '整理时出错了：有两张截图找不到，登录那一节先空着。', 60],
     ['dlg-1', 'user', '帮我写一篇博客草稿，讲讲像素办公室里的下午茶', 40],
@@ -124,9 +127,9 @@
     },
     observe: {
       projectTasks: async ({ project }) => { if (!tasks[project]) throw err('TARGET_UNAVAILABLE'); return { tasks: tasks[project]() }; },
-      openTask: async (a) => { calls.push(['observe.openTask', a]); return { opened: true }; },
+      openTask: async (a) => { calls.push(['observe.openTask', a]); if (!Object.values(tasks).some((list) => list().some((t) => t.id === a.taskId))) throw err('TARGET_UNAVAILABLE'); return { opened: true }; },
       openSession: async (a) => { calls.push(['observe.openSession', a]); return { opened: true }; },
-      sessionStatus: async ({ sessionIds }) => ({ sessions: sessionIds.map((id) => ({ id, status: 'idle' })) }),
+      sessionStatus: async ({ sessionIds }) => ({ sessions: sessionIds.map((id) => ({ id, status: id === 'task-d' && phase() ? 'done' : id === 'task-d' ? 'running' : 'idle' })) }),
     },
     host: {
       call: async (server, name, args) => {

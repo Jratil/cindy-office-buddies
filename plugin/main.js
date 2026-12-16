@@ -6451,8 +6451,91 @@ class OriginStore {
 return { ORIGIN_MAX, ORIGIN_MAX_AGE_DAYS, originKey, OriginStore };
 })();
 
+// ---- folders.js ----
+const { projectRootOf, foldersUp, ProjectFolders } = (function () {
+// Which project a conversation belongs to, from the folder its agent works in. Cindy keeps the two apart
+// (a task may run in any folder of its project) and its sidebar goes by the project, but a plugin is told
+// the folder only: the session list names no project, and observe.projectTasks leaves out what runs in a
+// project's folders below its own. So it is worked out here the way Cindy does it for a task that comes with
+// a folder alone (nearestVisibleProject): a worktree counts as its repository, and from there upwards the
+// first folder that is a registered project is the one. Pure, so it can be tested.
+
+/** A worktree, or a folder in one, by the folders Cindy and the agents keep them in (maker-shared worktreePaths.ts). */
+const WORKTREE = /^(.+?)[\\/]+(?:\.(?:cindy-|xdt-)?worktrees|\.claude[\\/]+worktrees)[\\/]+[^\\/]/;
+
+/** The folder a session's project is looked for from: its working folder, a worktree as its repository. */
+function projectRootOf(workingDir) {
+  if (typeof workingDir !== 'string' || !workingDir) return '';
+  const m = WORKTREE.exec(workingDir);
+  return (m ? m[1] : workingDir).replace(/[\\/]+$/, '');
+}
+
+/** A folder and the ones above it, the nearest first, without the top itself (/, C:\). */
+function foldersUp(folder) {
+  const out = [];
+  let f = typeof folder === 'string' ? folder.replace(/[\\/]+$/, '') : '';
+  while (f && !/^[A-Za-z]:$/.test(f)) {
+    out.push(f);
+    f = f.slice(0, Math.max(0, f.lastIndexOf('/'), f.lastIndexOf('\\'))).replace(/[\\/]+$/, '');
+  }
+  return out;
+}
+
+/** What Cindy said of folders so far: whether each is a registered project. */
+class ProjectFolders {
+  constructor() {
+    this.known = new Map(); // folder → true or false
+  }
+
+  /** Keep what Cindy said of a folder. Returns whether that is news. */
+  learn(folder, is) {
+    if (this.known.get(folder) === is) return false;
+    this.known.set(folder, is);
+    return true;
+  }
+
+  /** The project a folder is in: itself or the nearest one above it, '' for none, null while that is not known. */
+  projectOf(folder) {
+    for (const f of foldersUp(folder)) {
+      const is = this.known.get(f);
+      if (is) return f;
+      if (is === undefined) return null;
+    }
+    return '';
+  }
+
+  /** The same as far as is known, '' for none: a folder not asked about yet may turn out to be a nearer one. */
+  nearest(folder) {
+    return foldersUp(folder).find((f) => this.known.get(f)) || '';
+  }
+
+  /** The folder to ask about next to know which project `folder` is in, or '' when it is known. */
+  unknown(folder) {
+    const up = foldersUp(folder);
+    const i = up.findIndex((f) => this.known.get(f) !== false);
+    return i >= 0 && !this.known.has(up[i]) ? up[i] : '';
+  }
+
+  /**
+   * Of the folders old conversations ran in, the ones to ask about: one inside another of them, or inside a
+   * known project, may be a project of its own or just a folder there, and so may the ones it is inside.
+   */
+  unsure(folders) {
+    const all = new Set(folders);
+    const out = new Set();
+    for (const folder of all) {
+      const above = foldersUp(folder).slice(1).filter((f) => all.has(f) || this.known.get(f));
+      if (above.length) for (const f of [folder, ...above]) if (!this.known.has(f)) out.add(f);
+    }
+    return out;
+  }
+}
+
+return { projectRootOf, foldersUp, ProjectFolders };
+})();
+
 // ---- sessions.js ----
-const { SESSION_KEEP_MS, STANDALONE_KINDS, sessionsQuery, projectRootOf, sessionGone, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool } = (function () {
+const { SESSION_KEEP_MS, STANDALONE_KINDS, sessionsQuery, sessionGone, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool } = (function () {
 // Sessions the observe API cannot see, from the history host tools (list_sessions + per-session
 // get_task_digest). list_sessions has no live status, so we watch cheap motion signals
 // (messageCount / lastActivityAt changes) and only spend digest calls on sessions that moved.
@@ -6462,7 +6545,7 @@ const { SESSION_KEEP_MS, STANDALONE_KINDS, sessionsQuery, projectRootOf, session
 
 
 
-const WORKTREE_SUFFIX = /[\\/]\.(?:cindy-)?worktrees[\\/][^\\/]+[\\/]?$/;
+
 const SESSION_WINDOW_MS = 48 * 3600 * 1000;
 /**
  * A conversation that is not at work (finished, or idle) stays on the floor this long after its
@@ -6504,12 +6587,6 @@ const ORIGIN_MAX_TRIES = 3;
  */
 function sessionsQuery(now, device = 'local', limit = 60) {
   return { device, time_field: 'activity', order: 'desc', from: new Date(now - SESSION_WINDOW_MS).toISOString(), limit, include_deleted: true };
-}
-
-/** Project root for a working dir: strip Cindy/git worktree suffixes. */
-function projectRootOf(workingDir) {
-  if (typeof workingDir !== 'string' || !workingDir) return '';
-  return workingDir.replace(WORKTREE_SUFFIX, '').replace(/[\\/]+$/, '');
 }
 
 /**
@@ -7025,7 +7102,7 @@ function phaseForTool(name) {
   return 'processing';
 }
 
-return { SESSION_KEEP_MS, STANDALONE_KINDS, sessionsQuery, projectRootOf, sessionGone, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool };
+return { SESSION_KEEP_MS, STANDALONE_KINDS, sessionsQuery, sessionGone, deriveProjectRoots, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool };
 })();
 
 // ---- stats.js ----
@@ -7046,6 +7123,7 @@ const { LATE_WRAP_HOUR, opensBy, historyRecord, buddyOf, deskCounts, lateness, y
 // its worktrees, whoever started them. A buddy's are its own conversations (main chat, IM chats,
 // group chats, routine runs), the tasks in its own workspace, and the tasks it sent out (the
 // session they came from is one of its own, or the office learned who sent them: origins.js).
+
 
 
 
@@ -10766,6 +10844,7 @@ const { LOGIC_CHANNEL, HOST_TOOLS, errorCode, stateFor, parseToolResult, CallQue
 
 
 
+
 const LOGIC_CHANNEL = 'office-buddies-v1';
 
 /**
@@ -10862,6 +10941,10 @@ const REMOTE_DOWN = new Set(['REMOTE_UNAVAILABLE', 'REMOTE_DEVICE_OFFLINE', 'REM
 const backoff = (table, n) => table[Math.min(table.length - 1, Math.max(0, n - 1))];
 const coded = (code) => Object.assign(new Error(code), { code });
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+/** What stands for a project's folder in what the pages get and in /kv: never the path. */
+const folderKey = (folder) => hashStr(folder).toString(36);
+/** A folder to ask Cindy about: 'unknown', then 'ok' (a project), 'notProject' or 'error'. `since`: newcomers.js. */
+const newProject = (folder, since) => ({ path: folder, name: baseName(folder), state: 'unknown', tasks: [], at: 0, nextAt: 0, fails: 0, ...(since ? { since } : {}) });
 
 function errorCode(e) {
   if (!e) return 'UNKNOWN';
@@ -11061,7 +11144,12 @@ class LogicPage {
     this.companions = { state: 'loading', items: [] };
     this.replies = new Map();
     this.avatars = new Map();
-    this.projects = new Map(); // path → { path, name, state, tasks, at, nextAt, fails }
+    this.projects = new Map(); // path → { path, name, state, tasks, at, nextAt, fails } (newProject)
+    // Which project a conversation belongs to, by the folder it ran in (folders.js).
+    this.folders = new ProjectFolders(); // what Cindy said of folders so far
+    this.folderRows = new Map(); // session id → the week's conversations of this computer that ran in a folder (noteRows)
+    this.unsureFolders = new Set(); // folders of old conversations still to be asked about (countHistory)
+    this.placesMoved = false; // something was learned of a folder since the history was last counted
     this.discovery = { state: 'loading', at: 0, fails: 0, retryAt: 0, paths: [] };
     this.observeState = 'ok'; // 'ok' | 'denied' — kept apart from discovery so it survives it
     this.sessions = { state: this.hasHostCall() ? 'loading' : 'off', items: [] };
@@ -11732,8 +11820,9 @@ class LogicPage {
       const data = await this.call('list_sessions', sessionsQuery(now));
       const rows = sessionRows(data);
       this.pluginsLink = this.pluginsLink || pluginsLinkIn(rows);
+      this.noteRows(rows);
       this.noteProjectActivity(rows, now);
-      const ctx = { projectPaths: this.registeredPaths(), discoveryReady: Boolean(this.discovery.at) };
+      const ctx = { projectPaths: this.projectFolders(rows.concat(this.weekRows || [])), discoveryReady: Boolean(this.discovery.at) };
       this.tracker.ingest(rows, ctx, now);
       if (this.weekRows) {
         this.tracker.ingestWide(this.weekRows, ctx, now);
@@ -11767,11 +11856,56 @@ class LogicPage {
     return this.tracker.visibleItems(this.now(), (id) => this.deviceOnline(id)).concat(this.specialistItems());
   }
 
-  /** Project roots treated as observed: verified ones plus candidates still being checked. */
-  registeredPaths() {
+  /**
+   * The folders of these sessions that are in a project, or may be (still being asked about): what ran there is
+   * the project's, not a conversation on its own. Where this Cindy cannot say how it stands with what ran below a
+   * project's own folder (tasksInside), that stays a conversation.
+   */
+  projectFolders(rows) {
+    const below = Boolean(this.host && this.host.observe && typeof this.host.observe.sessionStatus === 'function');
     const out = new Set();
-    for (const p of this.projects.values()) if (p.state !== 'notProject') out.add(p.path);
+    for (const root of new Set(rows.map((r) => projectRootOf(r && r.workingDir)))) {
+      const at = this.folders.projectOf(root);
+      if (at === null ? this.projects.has(this.folders.unknown(root)) : at && (below || at === root)) out.add(root);
+    }
     return out;
+  }
+
+  /** Take in a session list of this computer: the conversations that ran in a folder, for the ones in a project's folders (tasksInside). */
+  noteRows(rows) {
+    for (const r of rows) {
+      if (!r || !r.id || (r.deviceId && r.deviceId !== 'local')) continue;
+      const id = String(r.id);
+      const root = r.workspaceKind === 'project' && !sessionGone(r) && opensBy(r) === 'self' ? projectRootOf(r.workingDir) : '';
+      if (!root) this.folderRows.delete(id);
+      else this.folderRows.set(id, { id, title: typeof r.title === 'string' ? truncateText(r.title, 120) : '', agentKind: r.agentKind, root, lastActivityAt: Date.parse(r.lastActivityAt || r.updatedAt || '') || 0 });
+    }
+  }
+
+  /**
+   * The folders from this one up to the first that is a project, or may be one: each an entry of the projects, the
+   * new ones asked about at the next round. So a project is found by what runs in its folders alone, too.
+   */
+  wayUp(folder) {
+    const out = [];
+    for (const f of foldersUp(folder)) {
+      if (!this.projects.has(f)) this.projects.set(f, newProject(f));
+      out.push(this.projects.get(f));
+      if (this.projects.get(f).state !== 'notProject') break;
+    }
+    return out;
+  }
+
+  /**
+   * What Cindy said of a folder: whether it is a project. When that is news, what ran in it, or in a folder below, is
+   * another project's from now on: that project is asked again, with it, and the history is counted again.
+   */
+  learn(folder, is) {
+    if (!this.folders.learn(folder, is)) return;
+    for (const p of this.projects.values()) p.tasks = p.tasks.filter((t) => !t.inside || this.folders.projectOf(t.inside) === p.path);
+    const above = this.projects.get(this.folders.projectOf(folder));
+    if (above && above.path !== folder) above.nextAt = 0;
+    this.placesMoved = true;
   }
 
   /**
@@ -11793,11 +11927,10 @@ class LogicPage {
     const roots = deriveProjectRoots(rows)
       .filter((r) => !r.last || now - r.last <= PROJECT_WINDOW_MS)
       .slice(0, MAX_PROJECTS);
-    const keep = new Set(roots.map((r) => r.path));
+    const keep = new Set();
     for (const r of roots) {
-      if (this.projects.has(r.path)) continue;
-      const since = await this.projectSince(r, now);
-      this.projects.set(r.path, { path: r.path, name: baseName(r.path), state: 'unknown', tasks: [], at: 0, nextAt: 0, fails: 0, ...(since ? { since } : {}) });
+      if (!this.projects.has(r.path)) this.projects.set(r.path, newProject(r.path, await this.projectSince(r, now)));
+      for (const p of this.wayUp(r.path)) keep.add(p.path);
     }
     for (const k of [...this.projects.keys()]) if (!keep.has(k)) this.projects.delete(k);
     this.discovery = { state: 'ok', at: now, fails: 0, retryAt: 0, paths: roots.map((r) => r.path) };
@@ -11806,6 +11939,8 @@ class LogicPage {
     // in right after this round's change poll (pollSessions), which knows the ones it has.
     await this.loadKeep();
     this.weekRows = rows;
+    this.folderRows.clear();
+    this.noteRows(rows);
   }
 
   /**
@@ -11900,8 +12035,8 @@ class LogicPage {
    * This computer's conversations for the summaries: the whole list (stats.js) with what the polls know
    * since, each as the search has it, with when it was opened (born), its messages (n) and whether its agent is at work now (busy).
    * What a schedule or a buddy's routine opened is left alone (n 0): the same thing every day, at the
-   * owner's cost. What the owner left out is marked (skip). [] until the list was read: that says nothing
-   * about what is gone.
+   * owner's cost. What the owner left out is marked (skip); while it is not known which project a folder is in,
+   * any of those above it may be the one left out. [] until the list was read: that says nothing about what is gone.
    */
   summarySessions() {
     const now = this.now();
@@ -11920,9 +12055,10 @@ class LogicPage {
     for (const p of this.projects.values()) for (const t of p.tasks || []) note(t.id, t.status);
     for (const s of this.sessions.items || []) if (!s.deviceId || s.deviceId === 'local') note(s.sessionId || s.id, s.status);
     const list = [];
+    const keysOf = (s, r) => (s.projectKey && !this.folders.nearest(r.root) ? foldersUp(r.root).flatMap((f) => [`p:${folderKey(f)}`, `b:${companionOfWorkspace(f)}`]) : exceptKeys(s));
     for (const r of records.values()) {
       const s = this.offered(r, names);
-      if (s) list.push({ ...s, born: r.at, n: r.auto ? 0 : r.n, busy: atWork.has(r.id), ...(exceptKeys(s).some((k) => this.summaryOut.has(k)) ? { skip: true } : {}) });
+      if (s) list.push({ ...s, born: r.at, n: r.auto ? 0 : r.n, busy: atWork.has(r.id), ...(keysOf(s, r).some((k) => this.summaryOut.has(k)) ? { skip: true } : {}) });
     }
     this.summaryList = { at: now, list };
     return list;
@@ -12208,7 +12344,8 @@ class LogicPage {
   /**
    * The change poll sees every session that moved (newest activity first). A project whose
    * session moved is asked right away, so quiet projects can be polled rarely and still wake up
-   * within one round; a project root we have not discovered yet brings discovery forward.
+   * within one round; a project root we have not discovered yet brings discovery forward, unless it is
+   * in a project known already: then it is asked about at once.
    */
   noteProjectActivity(rows, now) {
     let unknownRoot = false;
@@ -12219,9 +12356,11 @@ class LogicPage {
       const root = projectRootOf(r.workingDir);
       if (!root) continue;
       const la = Date.parse(r.lastActivityAt || r.updatedAt || '') || 0;
-      const p = this.projects.get(root);
+      const p = this.projects.get(this.folders.projectOf(root) || root);
       if (!p) {
-        if (la && now - la < PROJECT_WINDOW_MS && !(this.discovery.paths || []).includes(root)) unknownRoot = true;
+        if (!la || now - la >= PROJECT_WINDOW_MS || (this.discovery.paths || []).includes(root)) continue;
+        if (this.folders.nearest(root)) this.wayUp(root);
+        else unknownRoot = true;
         continue;
       }
       if (la > (p.seenActivity || 0)) {
@@ -12243,16 +12382,51 @@ class LogicPage {
       const now = this.now();
       this.cycle++;
       // Projects that are due, most overdue first, a few per round (each call makes the host
-      // look through all tasks). Unchecked projects come in discovery order: newest first.
-      const due = [...this.projects.values()].filter((p) => now >= (p.nextAt || 0));
-      due.sort((a, b) => (a.nextAt || 0) - (b.nextAt || 0));
-      const budget = due.some((p) => p.state === 'unknown') ? TASKS_PER_CYCLE * 2 : TASKS_PER_CYCLE;
-      for (const p of due.slice(0, budget)) {
+      // look through all tasks). Unchecked projects come in discovery order: newest first. A folder
+      // that is none brings the one above it (wayUp), asked about in the same round.
+      const asked = new Set();
+      const due = () => [...this.projects.values()].filter((p) => now >= (p.nextAt || 0) && !asked.has(p)).sort((a, b) => (a.nextAt || 0) - (b.nextAt || 0));
+      const budget = due().some((p) => p.state === 'unknown') ? TASKS_PER_CYCLE * 2 : TASKS_PER_CYCLE;
+      for (let [p] = due(); p && asked.size < budget; [p] = due()) {
+        asked.add(p);
         if ((await this.refreshProject(p)) === 'denied') break;
       }
+      if (this.placesMoved && this.historyCounts) this.countHistory();
+      if (asked.size < budget && this.observeState !== 'denied') await this.askUnsure();
     } finally {
       this.busy.tasks = false;
       this.broadcastSoon();
+    }
+  }
+
+  /**
+   * What ran in a folder of this project below its own: Cindy's list of the project's tasks (`listed`: the ids in
+   * it) goes by the folder and leaves it out, while its sidebar has it with the project. Taken from the session
+   * list, each with the state the sidebar shows (observe.sessionStatus, which names no hidden, deleted or review
+   * session). Null when Cindy did not say.
+   */
+  async tasksInside(p, listed) {
+    const rows = [...this.folderRows.values()].filter((r) => r.root !== p.path && !listed.has(r.id) && this.folders.projectOf(r.root) === p.path).slice(0, 200);
+    if (!rows.length) return [];
+    try {
+      const r = await this.timed('observe', () => this.host.observe.sessionStatus({ sessionIds: rows.map((row) => row.id) }));
+      const status = new Map(r.sessions.map((s) => [String(s.id), s.status]));
+      return rows.filter((row) => status.has(row.id)).map(({ root, ...t }) => ({ ...t, status: status.get(t.id), inside: root }));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** One of the folders old conversations ran in (countHistory): is it a project? Only yes or no is kept. */
+  async askUnsure() {
+    const [folder] = this.unsureFolders;
+    if (!folder) return;
+    this.unsureFolders.delete(folder);
+    try {
+      await this.timed('observe', () => this.host.observe.projectTasks({ project: folder }));
+      this.learn(folder, true);
+    } catch (e) {
+      if (errorCode(e) === 'TARGET_UNAVAILABLE') this.learn(folder, false); // anything else: asked again after the next count
     }
   }
 
@@ -12264,11 +12438,11 @@ class LogicPage {
     try {
       const r = await this.timed('observe', () => this.host.observe.projectTasks({ project: p.path }));
       const tasks = Array.isArray(r && r.tasks) ? r.tasks : [];
+      this.learn(p.path, true);
+      const inside = await this.tasksInside(p, new Set(tasks.map((t) => t && String(t.id))));
       const gone = this.tracker.goneIds();
       p.tasks = tasks
-        // Archived tasks are never drawn (their titles stay here), nor ones the session list
-        // already reports archived, hidden or deleted.
-        .filter((t) => t && !t.archived && !gone.has(String(t.id)))
+        .filter((t) => t && !t.archived) // archived tasks are never drawn (their titles stay here)
         .slice(0, 200)
         .map((t) => ({
           id: String(t.id),
@@ -12276,12 +12450,16 @@ class LogicPage {
           agentKind: t.agentKind,
           status: t.status,
           lastActivityAt: t.lastActivityAt || 0,
-        }));
+        }))
+        // When Cindy did not say how those stand: as they were, and the project is asked again sooner.
+        .concat(inside || p.tasks.filter((t) => t.inside))
+        .filter((t) => !gone.has(t.id)); // nor ones the session list already reports archived, hidden or deleted
       for (const t of p.tasks) this.decorateTask(t);
       p.state = 'ok';
       p.at = this.now();
       p.fails = 0;
-      p.nextAt = p.at + this.projectInterval(p, p.at);
+      p.missed = inside ? 0 : (p.missed || 0) + 1;
+      p.nextAt = p.at + Math.min(this.projectInterval(p, p.at), inside ? Infinity : backoff(PROJECT_RETRY_MS, p.missed));
       delete p.message;
       return 'ok';
     } catch (e) {
@@ -12296,6 +12474,8 @@ class LogicPage {
         p.state = 'notProject';
         p.tasks = [];
         p.nextAt = p.at + NOT_PROJECT_RETRY_MS;
+        this.learn(p.path, false);
+        this.wayUp(p.path); // perhaps a folder of one
       } else {
         p.state = 'error';
         p.fails = (p.fails || 0) + 1;
@@ -12382,11 +12562,14 @@ class LogicPage {
         return { ok: true };
       }
       if (target.kind === 'task' && h.observe && typeof h.observe.openTask === 'function') {
-        if (await this.taskGone(String(target.taskId))) {
+        const id = String(target.taskId);
+        if (await this.taskGone(id)) {
           this.broadcastSoon(); // the office lets it go too
           return { ok: false, error: 'ARCHIVED' };
         }
-        await h.observe.openTask({ taskId: String(target.taskId) });
+        // openTask takes only what Cindy lists as the project's; what ran in a folder below opens as a conversation.
+        const inside = [...this.projects.values()].some((p) => p.tasks.some((t) => t.id === id && t.inside));
+        await (inside ? h.observe.openSession({ sessionId: id }) : h.observe.openTask({ taskId: id }));
         return { ok: true };
       }
       if (target.kind === 'session') {
@@ -12518,11 +12701,18 @@ class LogicPage {
     return { sessions, names };
   }
 
+  /** A record of stats.js with the project its folder is in, as far as that is known (folders.js); its own folder otherwise. */
+  placed(r) {
+    const root = r.task && r.root ? this.folders.nearest(r.root) : '';
+    return root && root !== r.root ? { ...r, root, buddy: r.buddy || companionOfWorkspace(root) || '' } : r;
+  }
+
   /**
    * A session as search.js has it ({ id, deviceId?, title, at, place?, buddyId? }), from a record of
    * stats.js; null when the office could not open it. `names`: the buddies there are, id → name.
    */
   offered(r, names, deviceId = '') {
+    if (!deviceId) r = this.placed(r);
     // A buddy's own conversation; or one a buddy started, or a task in the buddy's own folder: both sit in that
     // buddy's room and fall back to the buddy there too (model.js), while a task in a project stays the project's.
     const own = r.opens === 'buddy';
@@ -12535,7 +12725,7 @@ class LogicPage {
     if (names.get(buddy)) place.buddy = names.get(buddy);
     const s = { id: ownId(r.id, deviceId), title: r.title, at: r.last };
     // Separate projects whose folders have the same name without sending their paths to the view.
-    if (place.project) s.projectKey = hashStr(r.root).toString(36);
+    if (place.project) s.projectKey = folderKey(r.root);
     if (deviceId) s.deviceId = deviceId;
     if (Object.keys(place).length) s.place = place;
     if (there) s.buddyId = buddy;
@@ -12956,6 +13146,15 @@ class LogicPage {
    * the office learned (origins.js); a buddy's name, from the buddies as they are now.
    */
   countHistory() {
+    this.placesMoved = false;
+    const records = new Map();
+    const folders = [];
+    for (const [id, r] of this.history.records) {
+      records.set(id, this.placed(r));
+      if (r.task && r.root) folders.push(r.root);
+    }
+    // The projects are asked about for what was active this week (discoverProjects); these, once, for the rest.
+    this.unsureFolders = new Set([...this.folders.unsure(folders)].filter((f) => !this.projects.has(f)));
     const originOf = (id) => this.tracker.originOf(id);
     const names = new Map((this.companions.items || []).map((c) => [c.id, c.name]));
     const nameOf = (id) => names.get(id) || '';
@@ -12964,11 +13163,11 @@ class LogicPage {
     this.historyPicks = new Map();
     for (const y of [year, year - 1]) {
       const picks = [];
-      const r = yearReport(this.history.records, y, { originOf, nameOf, picks });
+      const r = yearReport(records, y, { originOf, nameOf, picks });
       if (r) reports[y] = r;
       this.historyPicks.set(y, picks);
     }
-    this.historyCounts = { at: this.now(), desks: deskCounts(this.history.records, originOf), reports };
+    this.historyCounts = { at: this.now(), desks: deskCounts(records, originOf), reports };
   }
 
   /**
@@ -13056,7 +13255,7 @@ class LogicPage {
         message: ps.message,
         items: this.shownProjects()
           // Who sent a task is looked up separately and may arrive after the task list: added here.
-          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, ...(p.since ? { since: p.since } : {}), tasks: p.tasks.filter(drawn).map((t) => ({ ...t, companionId: this.tracker.originOf(t.id) || undefined, quietSince: t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined, recap: this.recapOf(t.id) })) })),
+          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, ...(p.since ? { since: p.since } : {}), tasks: p.tasks.filter(drawn).map(({ inside, ...t }) => ({ ...t, companionId: this.tracker.originOf(t.id) || undefined, quietSince: t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined, recap: this.recapOf(t.id) })) })),
       },
       sessions: { state: this.sessions.state, message: this.sessions.message, items: (this.sessions.items || []).map((s) => (!s.deviceId || s.deviceId === 'local' ? { ...s, recap: this.recapOf(s.sessionId || s.id) } : s)) },
       stats: this.statsPart(),

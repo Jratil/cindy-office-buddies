@@ -59,7 +59,7 @@ export const VIEW_MODULES = [
   'apphost',
   'app',
 ];
-export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'answers', 'sounds', 'history', 'newcomers', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'sessions', 'stats', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'search', 'viewtool', 'chatsearch', 'sumsettings', 'summaries', 'logic'];
+export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'answers', 'sounds', 'history', 'newcomers', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'folders', 'sessions', 'stats', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'search', 'viewtool', 'chatsearch', 'sumsettings', 'summaries', 'logic'];
 
 function transform(name, MODULES) {
   const file = path.join(src, `${name}.js`);

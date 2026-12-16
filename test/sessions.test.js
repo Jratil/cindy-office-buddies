@@ -1,15 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { projectRootOf, deriveProjectRoots, sessionGone, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool, sessionsQuery, SESSION_KEEP_MS } from '../src/sessions.js';
+import { deriveProjectRoots, sessionGone, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool, sessionsQuery, SESSION_KEEP_MS } from '../src/sessions.js';
 import { STANDALONE_KEEP } from '../src/model.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const iso = (ms) => new Date(ms).toISOString();
 
-test('project roots strip worktree suffixes and dedupe', () => {
-  assert.equal(projectRootOf('/a/proj/.cindy-worktrees/feat-x'), '/a/proj');
-  assert.equal(projectRootOf('/a/proj/.worktrees/w1/'), '/a/proj');
-  assert.equal(projectRootOf('/a/proj/'), '/a/proj');
+test('project roots: a worktree counts as its repository, each once, the latest active first', () => {
   const roots = deriveProjectRoots([
     { workspaceKind: 'project', workingDir: '/a/proj', lastActivityAt: iso(NOW - 1000) },
     { workspaceKind: 'project', workingDir: '/a/proj/.cindy-worktrees/x', lastActivityAt: iso(NOW) },
@@ -22,7 +19,7 @@ test('project roots strip worktree suffixes and dedupe', () => {
 test('archived, hidden and deleted sessions keep no project in the office, and the tracker knows them as gone', () => {
   assert.equal(sessionGone({ status: 'active' }), false);
   for (const s of [{ status: 'archived' }, { status: 'deleted' }, { status: 'active', hiddenAt: 'x' }]) assert.equal(sessionGone(s), true);
-  // The owner's case: a project whose only recent session was archived (the old path of this plugin).
+  // A project whose only recent session is archived.
   const roots = deriveProjectRoots([
     { workspaceKind: 'project', workingDir: '/old/office', status: 'archived', lastActivityAt: iso(NOW) },
     { workspaceKind: 'project', workingDir: '/a/proj', status: 'active', lastActivityAt: iso(NOW - 1000) },

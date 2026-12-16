@@ -25,7 +25,8 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   an error, a green **✓** with a speech bubble shows the first line of their latest reply.
 - **Projects** are teams: every task from the last 7 days gets a desk; the monitor and the desk
   lamp show its status. A task with no activity for over 6 hours keeps an empty desk with a dimmed
-  name tag. **Hide quiet projects** (under **More**) leaves those out.
+  name tag. **Hide quiet projects** (under **More**) leaves those out. A task that runs in one of a
+  project's folders sits with the project, as in Cindy's sidebar.
 - **Conversations** projects don't cover (finished or idle, a standalone chat stays as long as you
   pick under **More** — 1 hour, 12 hours by default, 24 hours or 7 days — and the others 6 hours,
   counted from the last activity whenever the office was opened, with no empty desk left): standalone chats get hot desks, tasks on other computers
@@ -206,7 +207,7 @@ Then install the `plugin/` folder with Cindy's plugin tools, or open
 | `agent.companions` | Buddy list, status, working phase, pending requests (their titles, and what a question or tool approval asks, read only to answer it in the office), latest reply, avatar; opening a buddy's conversation |
 | `agent.tasks` | Cindy requires it, together with `agent.targets`, before a plugin may pass your answers on to a buddy (`cindy.companions.answer`). Cindy lists it as "Can create and manage its own Cindy tasks"; the plugin creates and manages no tasks (no code calls `cindy.tasks`; a test checks). Cindy lists it on its own when you update, for you to approve |
 | `agent.targets` | The other half of answering a buddy; Cindy lists it as "Can send messages to projects, existing tasks and companions". Used only when you click in the office, to answer a buddy's (or a buddy-sent task's) question with one of its options, deny a tool approval, or allow one, which Cindy then confirms once more in its own box. The plugin never sends a message, creates a task or calls `cindy.targets` (a test checks) |
-| `agent.observe` | Read-only task list per project; opening a task or session; whether a conversation the search found can still be opened |
+| `agent.observe` | Read-only task list per project, and how a task that runs in one of a project's folders stands; opening a task or session; whether a conversation the search found can still be opened |
 | `agent.hostTools: ["history"]` | Only `list_history_devices`, `list_sessions`, `get_task_digest`, `get_chat_history`, `search_chat_history` (hard-coded, all read-only): finding projects from recent sessions, standalone chats, other computers, task status and last line, who delegated a task, specialists; finding what was said when you search; and, with summaries on, reading the conversations to summarise |
 | `cindy.text: ["oneshot"]` | Asking Cindy's quick model (the one that writes titles) for the summaries, only while you have them on. Cindy lists it as "Can ask Cindy's fast lane a question and receive a text answer". New since 0.1.7: Cindy asks you to approve it when you update |
 | `fs` | One file, `summaries.json`, in the plugin's own data folder: the summaries, each kept for 30 days. Cindy lists it as "Can manage its private files", which also lets a plugin look into a task's folder while an agent calls one of its tools; this one never does (a test checks). New since 0.1.7, approved together with the one above |
@@ -236,6 +237,8 @@ they go when the plugin is uninstalled. See [SECURITY.md](SECURITY.md).
 - Specialists (sub-agents) are inferred from the parent task's tool calls (tested with Claude Code).
 - Projects are found from sessions of the last 7 days (up to 60 projects); hidden and archived
   sessions and SSH remote tasks are not shown.
+- Cindy tells a plugin the folder a task runs in, not its project: a task you put under a project but
+  run somewhere outside its folder shows by that folder.
 - Up to 12 desks per team; more show as "+N".
 - The whole office is drawn on one canvas; very large offices lower the resolution to save memory.
 - No phone view yet.
@@ -300,7 +303,8 @@ uses none of its code or art, and is not an official project of it. See
 - **伙伴**坐在北窗下的木桌后（旧样式里每位一间房）。工作中的伙伴会显示正在做什么（思考、写回复、读文件、搜索、跑测试……）；
   头顶琥珀色 **?** 表示在等你处理，红色 **!** 表示出错了，绿色 **✓** 加气泡说出最近一条回复的首句。
 - **项目**是团队：最近 7 天的每个任务一张工位，显示器和桌灯显示状态。超过 6 小时没动静的任务留一张
-  空工位，名牌变暗。「更多」里的「隐藏安静的项目」可以把它们收起来。
+  空工位，名牌变暗。「更多」里的「隐藏安静的项目」可以把它们收起来。在项目的子文件夹里干活的任务也坐在
+  这个项目里，和 Cindy 侧栏一致。
 - 项目覆盖不到的**会话**（做完或空闲的，独立对话留多久在「更多」里选：1 小时、12 小时（默认）、24 小时或 7 天，
   其他的留 6 小时；都从最后动静算起，不管办公室什么时候打开，之后不留空工位）：
   独立对话坐自由工位，其他电脑上的任务按电脑分组，伙伴开的没有项目的对话坐在
@@ -410,7 +414,7 @@ npm test        # 单元测试
 | `agent.companions` | 伙伴名单、状态、工作阶段、待处理请求（标题，以及提问和工具确认的具体内容，只为在办公室里答复时用）、最后一条回复、头像；打开伙伴对话 |
 | `agent.tasks` | Cindy 要求和 `agent.targets` 一起声明，插件才能把你的答复交给伙伴（`cindy.companions.answer`）。插件详情里显示为「可创建和管理本插件的 Cindy 任务」；插件不建也不管任何任务（代码里没有调用 `cindy.tasks`，有测试检查）。更新时 Cindy 会单独列出来请你批准 |
 | `agent.targets` | 答复伙伴的另一半，插件详情里显示为「可向项目、已有任务和伙伴投递消息」。只在你在办公室里点了以后使用：用提问自己的选项回答伙伴（或伙伴派出去的任务）、拒绝工具确认，或者允许，允许时 Cindy 还会在自己的确认框里再问你一次。插件从不发消息、不建任务，也不调用 `cindy.targets`（有测试检查） |
-| `agent.observe` | 按项目只读列任务；打开任务或会话；搜到的会话还能不能打开 |
+| `agent.observe` | 按项目只读列任务，以及在项目子文件夹里干活的任务是什么状态；打开任务或会话；搜到的会话还能不能打开 |
 | `agent.hostTools: ["history"]` | 只调用 `list_history_devices`、`list_sessions`、`get_task_digest`、`get_chat_history`、`search_chat_history`（代码里写死，都是只读）：从最近的会话推出项目、独立对话、其他电脑、任务状态和最后一句、委派来源、专家；你搜索时找会话里说过的话；打开会话总结后读要总结的会话 |
 | `cindy.text: ["oneshot"]` | 请 Cindy 的快捷模型（平时给会话起标题的那个）写总结，只在你打开会话总结时用。插件详情里显示为「可向 Cindy 的快速通道提问并获得文字回答」。0.1.7 之后新加的，更新时 Cindy 会请你批准 |
 | `fs` | 插件自己的数据目录里的一个文件 `summaries.json`：存总结，每段保留 30 天。插件详情里显示为「可管理自己的私有文件」，这项权限还允许插件在 agent 调用它的工具时看任务的工作目录；本插件从不这样做（有测试检查）。0.1.7 之后新加的，和上一项一起批准 |
@@ -430,6 +434,7 @@ npm test        # 单元测试
 - 任务和会话没有「已读」状态，所以做完后 30 分钟内显示 ✓。
 - 专家（子 agent）是根据父任务的工具调用推断的（在 Claude Code 上验证过）。
 - 项目从最近 7 天的会话里推出来（最多 60 个）；隐藏、归档的会话和 SSH 远程任务看不到。
+- Cindy 只告诉插件任务在哪个文件夹里干活，不说它属于哪个项目：挂在某个项目下、却在项目文件夹外面干活的任务，按它所在的文件夹显示。
 - 每个团队最多 12 张工位，多出的显示「+N」。
 - 整间办公室画在一张画布上；特别大的办公室会自动降低清晰度来省内存。
 - 暂时没有手机版。

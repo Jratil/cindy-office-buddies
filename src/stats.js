@@ -17,7 +17,8 @@
 
 import { truncateText, baseName } from './util.js';
 import { companionOfWorkspace } from './model.js';
-import { projectRootOf, sessionRows } from './sessions.js';
+import { projectRootOf } from './folders.js';
+import { sessionRows } from './sessions.js';
 
 /** A start before this hour counts as the night before (02:30 is a later start than 23:00). */
 export const LATE_WRAP_HOUR = 5;

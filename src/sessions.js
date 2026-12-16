@@ -6,8 +6,8 @@
 
 import { MODEL_DEFAULTS, STANDALONE_KEEP, STANDALONE_KEEP_DEFAULT } from './model.js';
 import { OriginStore } from './origins.js';
+import { projectRootOf } from './folders.js';
 
-const WORKTREE_SUFFIX = /[\\/]\.(?:cindy-)?worktrees[\\/][^\\/]+[\\/]?$/;
 const SESSION_WINDOW_MS = 48 * 3600 * 1000;
 /**
  * A conversation that is not at work (finished, or idle) stays on the floor this long after its
@@ -49,12 +49,6 @@ const ORIGIN_MAX_TRIES = 3;
  */
 export function sessionsQuery(now, device = 'local', limit = 60) {
   return { device, time_field: 'activity', order: 'desc', from: new Date(now - SESSION_WINDOW_MS).toISOString(), limit, include_deleted: true };
-}
-
-/** Project root for a working dir: strip Cindy/git worktree suffixes. */
-export function projectRootOf(workingDir) {
-  if (typeof workingDir !== 'string' || !workingDir) return '';
-  return workingDir.replace(WORKTREE_SUFFIX, '').replace(/[\\/]+$/, '');
 }
 
 /**
