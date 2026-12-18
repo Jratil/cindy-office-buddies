@@ -2,7 +2,7 @@
 // left exactly as it was.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLayout, officeStyle, NORTH_WALL_OPEN, OUTER_WALL, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, SHARED_PLACE_W } from '../src/layout.js';
+import { buildLayout, officeStyle, NORTH_WALL_OPEN, OUTER_WALL, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, SHARED_PLACE_W, UNIT_H, gridColumns, gridPlaces } from '../src/layout.js';
 import { skyAt, glassOf, GLASS_TINTS } from '../src/sky.js';
 import { buildModel } from '../src/model.js';
 import { demoSnapshot } from '../src/demo.js';
@@ -30,7 +30,7 @@ function sampleTeams() {
 }
 
 const open = (teams, width, extra = {}) => buildLayout(teams, width, new Map(), { style: 'open', ...extra });
-const USABLE = new Set(['waterCooler', 'vending', 'coffeeBar', 'arcade']);
+const MACHINES = new Set(['vending', 'coffeeBar', 'arcade']);
 
 test('the rooms style stays exactly as it was (what buildLayout draws when no style is given)', () => {
   for (const width of [18, 40, 64]) {
@@ -191,7 +191,7 @@ test('open plan: no wall behind the lounges; each lies on a rug of its own kind 
 test('open plan: project areas line up (same width, fixed columns) and their desks start under the name', () => {
   for (const width of [40, 64, 96]) {
     const L = open(sampleTeams(), width);
-    const areas = L.zones.filter((z) => z.tier === 'teams');
+    const areas = L.zones.filter((z) => z.tier === 'teams' && !z.band);
     const w = areas[0].w;
     assert.ok(areas.every((z) => z.w === w), `width ${width}: all project areas as wide`);
     const x0 = Math.min(...areas.map((z) => z.x));
@@ -241,9 +241,9 @@ test('open plan: each row of a project is one shared desk for three, places side
   assert.deepEqual(p1.map((d) => d.mask), ['111', '110']);
 });
 
-test('open plan: rows of projects one tile apart, and each name right above its desks', () => {
-  let wrapped = 0;
-  for (const width of [18, 26, 30, 40]) {
+test('open plan: the areas stand in columns, one tile between two in a column, each name right above its desks, every desk row on the same lines', () => {
+  let stacked = 0;
+  for (const width of [18, 26, 30, 40, 64]) {
     const L = open(sampleTeams(), width);
     const areas = L.zones.filter((z) => z.tier === 'teams');
     for (const z of areas) {
@@ -251,25 +251,35 @@ test('open plan: rows of projects one tile apart, and each name right above its 
       // A free row under the name chip (the markers over the first heads), the name-tag lane, the desks.
       assert.equal(Math.min(...ys), z.y + 2, `width ${width}, ${z.teamId}: first desks two rows under the top`);
     }
-    const tops = [...new Set(areas.map((z) => z.y))].sort((p, q) => p - q);
-    for (let i = 1; i < tops.length; i++) {
-      const bottom = Math.max(...areas.filter((z) => z.y === tops[i - 1]).map((z) => z.y + z.h));
-      assert.equal(tops[i] - bottom, 1, `width ${width}: one row between two rows of projects`);
-      wrapped++;
+    for (const x of new Set(areas.map((z) => z.x))) {
+      const column = areas.filter((z) => z.x === x).sort((p, q) => p.y - q.y);
+      for (let i = 1; i < column.length; i++) {
+        assert.equal(column[i].y - (column[i - 1].y + column[i - 1].h), 1, `width ${width}: one row between two areas in a column, for the name`);
+        stacked++;
+      }
     }
+    // Every desk of every area, and of the conversations' row, on one of the grid's lines (the desks of
+    // conversations a buddy started stand in front of that buddy, on the buddies' own lines).
+    const top = Math.min(...areas.map((z) => z.y));
+    const ours = new Set(areas.map((z) => z.teamId));
+    for (const d of L.furniture.filter((f) => f.type === 'sharedDesk' && ours.has(f.teamId))) assert.equal((d.y - top - 2) % UNIT_H, 0, `width ${width}: a desk off the lines at row ${d.y}`);
   }
-  assert.ok(wrapped > 0, 'some width wraps the projects into two rows');
+  assert.ok(stacked > 0, 'some width puts one area under another');
 });
 
-test('open plan: a wider window fits more projects in a row', () => {
-  const perRow = (width) => {
-    const areas = open(sampleTeams(), width).zones.filter((z) => z.tier === 'teams');
-    const top = Math.min(...areas.map((z) => z.y));
-    return areas.filter((z) => z.y === top).length;
+test('open plan: a wider window never makes the grid taller; it takes the fewest columns that keep it as short as it can be', () => {
+  const span = (width) => {
+    const areas = open(sampleTeams(), width).zones.filter((z) => z.tier === 'teams' && !z.band);
+    return Math.max(...areas.map((z) => z.y + z.h)) - Math.min(...areas.map((z) => z.y));
   };
-  assert.equal(perRow(64), 5, 'all five areas side by side');
-  assert.ok(perRow(40) >= 3 && perRow(40) < 5);
-  assert.equal(perRow(18), 2);
+  for (let width = OPEN_MIN_W + 2; width <= 96; width += 2) assert.ok(span(width) <= span(width - 2), `width ${width}: no taller than at ${width - 2}`);
+  // The five areas of three tasks each: five across when they fit; four fit, then three and two, not four and one.
+  assert.equal(gridColumns([1, 1, 1, 1, 1], 5), 5);
+  assert.equal(gridColumns([1, 1, 1, 1, 1], 4), 3);
+  assert.equal(gridColumns([1, 1, 1, 1, 1, 1, 1], 4), 4);
+  // A two-row area: a one-row one goes under the other one-row one rather than beside it alone.
+  assert.equal(gridColumns([1, 2, 1], 3), 2);
+  assert.deepEqual(gridPlaces([1, 2, 1], 2).places, [{ col: 0, unit: 0 }, { col: 1, unit: 0 }, { col: 0, unit: 1 }]);
 });
 
 const withAreas = (n) => [
@@ -398,30 +408,35 @@ test("open plan, packed tight: nothing stands at a desk's end, the last place ke
   }
 });
 
-test("open plan: a thing or two in each project's own space, never a crowd, the same every time", () => {
+test("open plan: at most one small thing by a project's desks, a plant or a water cooler, never a machine; the same every time", () => {
   const a = open(sampleTeams(), 64);
   const b = open(sampleTeams(), 64);
   const things = (L) => L.furniture.filter((f) => f.amenity).map((f) => ({ type: f.type, x: f.x, y: f.y, teamId: f.teamId }));
   assert.deepEqual(things(a), things(b), 'seeded: stays where it is');
-  assert.ok(things(a).length >= 2, 'there is something');
+  assert.ok(things(a).length >= 1, 'there is something');
   assert.ok(!a.furniture.some((f) => f.pantry), 'no pantry strip at the bottom');
   const areas = new Map(a.zones.filter((z) => z.tier === 'teams').map((z) => [z.teamId, z]));
   const per = new Map();
   for (const f of a.furniture.filter((x) => x.amenity)) {
     per.set(f.teamId, (per.get(f.teamId) || 0) + 1);
     const z = areas.get(f.teamId);
-    assert.ok(z, `${f.type} belongs to a project area`);
-    assert.ok(f.x >= z.x && f.x + f.w <= z.x + z.w, `${f.type} stays within its project's column`);
-    if (USABLE.has(f.type)) {
-      const spots = a.restSpots.filter((s) => s.id.startsWith(`rest:amenity:${f.teamId}:`) && s.y === f.y + 1 && s.x >= f.x && s.x < f.x + f.w);
-      assert.ok(spots.length >= 1, `${f.type}: somewhere to stand`);
-      for (const s of spots) {
-        assert.equal(a.grid.get(s.x, s.y), TILE_GOAL_ONLY);
-        assert.ok(![...a.desks.values()].some((d) => d.stools.some((t) => t.x === s.x && t.y === s.y)), `${f.type}: not where a specialist's stool goes`);
-      }
+    assert.ok(z && !z.band, `${f.type} belongs to a project area`);
+    assert.ok(['plant', 'plantTall', 'waterCooler'].includes(f.type), `${f.type}: no machines among the desks`);
+    assert.equal(f.x, z.x + z.w - 1, `${f.type}: at the end of a desk, on the area's last tile`);
+    assert.ok(a.furniture.some((d) => d.type === 'sharedDesk' && d.teamId === f.teamId && d.y === f.y), `${f.type}: beside one of its desks`);
+    if (f.type === 'waterCooler') {
+      const spots = a.restSpots.filter((s) => s.id.startsWith(`rest:amenity:${f.teamId}:`) && s.y === f.y + 1 && s.x === f.x);
+      assert.equal(spots.length, 1, 'somewhere to stand');
+      assert.equal(a.grid.get(spots[0].x, spots[0].y), TILE_GOAL_ONLY);
+      assert.ok(![...a.desks.values()].some((d) => d.stools.some((t) => t.x === spots[0].x && t.y === spots[0].y)), "not where a specialist's stool goes");
     }
   }
-  for (const [id, n] of per) assert.ok(n <= 2, `${id}: at most one at a desk's end and one below`);
+  for (const [id, n] of per) assert.equal(n, 1, `${id}: one at most`);
+  // At every width: no machine anywhere among the project desks.
+  for (const width of [18, 26, 34, 40, 64, 96]) {
+    const L = open(sampleTeams(), width);
+    assert.ok(!L.furniture.some((f) => f.amenity && MACHINES.has(f.type)), `width ${width}`);
+  }
 });
 
 test('open plan on the demo office, every width: builds, and people can reach their desks', () => {
@@ -501,7 +516,7 @@ test('the office style is saved only once the owner picks one with the switch, s
     assert.equal(p.styleChosen, false, String(odd));
     assert.equal(p.xmas, false);
   }
-  for (const junk of [null, undefined, 'x', 7]) assert.deepEqual(prefsFromStore(junk, defaults), { ...defaults, order: [], seen: [], arranged: false, keepStandalone: null, summaries: null, summaryRules: { text: '', since: 0 }, summaryExcept: [] });
+  for (const junk of [null, undefined, 'x', 7]) assert.deepEqual(prefsFromStore(junk, defaults), { ...defaults, order: [], seen: [], arranged: false, keepStandalone: null, standaloneAt: null, summaries: null, summaryRules: { text: '', since: 0 }, summaryExcept: [] });
 });
 
 test('the new style is announced once, in Cindy only: the note counts as seen once shown, and is kept with the switches', () => {

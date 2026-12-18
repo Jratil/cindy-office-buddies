@@ -134,8 +134,9 @@ test('layout follows the saved order within each tier, and the signature changes
   const teams = sampleTeams();
   const auto = buildLayout(teams, 64, new Map());
   const keys = auto.order;
-  assert.equal(keys.length, teams.length);
-  assert.ok(!keys.includes('lounge'));
+  // The conversations' row is not in it either: its place is a setting of its own (opts.standaloneAt).
+  assert.equal(keys.length, teams.length - 1);
+  assert.ok(!keys.includes('lounge') && !keys.includes('standalone'));
   const reversed = keys.slice().reverse();
   const L = buildLayout(teams, 64, new Map(), { order: reversed });
   // The order the page walks and saves is the drawn one: rooms first, then the rest, each in the
@@ -143,7 +144,7 @@ test('layout follows the saved order within each tier, and the signature changes
   assert.deepEqual(L.order, reversed.filter((k) => tierOfKey(k) === 'rooms').concat(reversed.filter((k) => tierOfKey(k) === 'teams')));
   assert.notEqual(L.signature, auto.signature);
   // Drawn in that order within each tier: reading the zones row by row, left to right.
-  const drawn = (tier) => L.zones.filter((z) => z.key && z.tier === tier).sort((p, q) => p.y - q.y || p.x - q.x).map((z) => z.key);
+  const drawn = (tier) => L.zones.filter((z) => z.key && !z.fixed && z.tier === tier).sort((p, q) => p.y - q.y || p.x - q.x).map((z) => z.key);
   assert.deepEqual(drawn('rooms'), reversed.filter((k) => tierOfKey(k) === 'rooms'));
   assert.deepEqual(drawn('teams'), reversed.filter((k) => tierOfKey(k) === 'teams'));
   // Rooms stay above the lounge and project areas below it, whatever the order says.
@@ -211,8 +212,9 @@ test('a hidden block keeps its place in the saved order and returns there', () =
   const without = teams.filter((_, i) => i !== 3);
   const L = buildLayout(without, 64, new Map(), { order: saved });
   assert.ok(!L.order.includes(keyOf(3)));
-  const moved = rememberOrder(moveInTier(L.order, 'standalone', -1), saved);
-  assert.notDeepEqual(moveInTier(L.order, 'standalone', -1), L.order, 'something really moved');
+  const remote = blockKey(teams[5]);
+  const moved = rememberOrder(moveInTier(L.order, remote, -1), saved);
+  assert.notDeepEqual(moveInTier(L.order, remote, -1), L.order, 'something really moved');
   assert.equal(moved.find((k) => tierOfKey(k) === 'teams'), keyOf(3));
   // Back on the floor: first among the project areas again.
   assert.equal(firstTeam(buildLayout(teams, 64, new Map(), { order: moved })), keyOf(3));

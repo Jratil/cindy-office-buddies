@@ -92,7 +92,7 @@ test('wide enough, the buddies\' desks, a walk, the board and the office stand t
   const m = demo();
   const board = (L) => L.furniture.find((f) => f.type === 'summaryBoard');
   const rooms = (L) => L.zones.filter((z) => z.kind === 'room');
-  for (const w of [36, 40, 50, 60, 70, 80, 90]) {
+  for (const w of [34, 36, 40, 50, 60, 70, 80, 90]) {
     const a = buildLayout(m.teams, w, new Map(), { entities: m.entities, style: 'open' });
     const b = buildLayout(m.teams, w, new Map(), { entities: m.entities, style: 'open', me: true });
     const top = rooms(b).filter((z) => z.y === b.me.y);
@@ -141,7 +141,7 @@ test('wide enough, the buddies\' desks, a walk, the board and the office stand t
   }
   // In between, the office shares the buddies' row and the board stays in the lounge, rather than the
   // office leaving the row and taking everyone else down with it.
-  for (const w of [30, 32, 34]) {
+  for (const w of [30, 31, 32, 33]) {
     const b = buildLayout(m.teams, w, new Map(), { entities: m.entities, style: 'open', me: true });
     assert.equal(rooms(b)[0].y, b.me.y, `open ${w}: in the buddies' row`);
     const bd = board(b);

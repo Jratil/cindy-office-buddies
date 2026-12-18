@@ -417,6 +417,20 @@ function drawWith(mod, o, theme, state, looks) {
   return { canvas, r };
 }
 
+/**
+ * Drawn with nobody's area lit by the pointer, as before the area of whoever it rests on was outlined
+ * (render.js hoverArea; what lights it has tests of its own: hoverarea.test.js).
+ */
+function unlit(fn) {
+  const area = Renderer.prototype.hoverArea;
+  Renderer.prototype.hoverArea = () => null;
+  try {
+    return fn();
+  } finally {
+    Renderer.prototype.hoverArea = area;
+  }
+}
+
 /** The office clock stands still (the window's sky follows it). */
 function atFixedTime(fn) {
   const RealDate = Date;
@@ -699,7 +713,7 @@ test('the whole office draws exactly as before custom looks when nobody has one,
       assert.ok(before.length > 1000 && old.r.hits.length > 10, 'the office was drawn');
       // No looks, or looks only for a buddy and areas that are not here.
       for (const looks of [null, new Map(), new Map(['nobody-here', 'area:p:0', 'area:c:0', 'area:r:0'].map((k) => [k, { rev: '1', ...three() }]))]) {
-        const now = atFixedTime(() => drawWith({ Renderer }, o, theme, state(), looks));
+        const now = atFixedTime(() => unlit(() => drawWith({ Renderer }, o, theme, state(), looks)));
         const after = now.canvas.ops;
         assert.equal(after.length, before.length, `${style} ${theme.name} xmas ${xmas}`);
         const i = after.findIndex((op, k) => op !== before[k]);

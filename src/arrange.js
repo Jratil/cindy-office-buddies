@@ -185,14 +185,15 @@ export function moveNextTo(order, key, target, after) {
  * the nearest block when the point is in a corridor; the left or right half of that block decides
  * before / after. Whether that puts it in the same row is up to the floor plan (blocks share a row
  * when they fit); the page works that out and says so. Null over the dragged block itself.
- * Over a block of the other tier, or over the lounge, nothing can land: { blocked, tier } says
- * which tier the point is in, so the page can say why. Returns { key, after }.
+ * Over a block of the other tier, over the lounge, or over the conversations' row (`fixed`: its place
+ * is a setting of its own), nothing can land: { blocked, tier } says which tier the point is in, or
+ * 'fixed', so the page can say why. Returns { key, after }.
  */
 export function dropTarget(zones, tx, ty, dragKey) {
   const tier = tierOfKey(dragKey);
   const all = (zones || []).filter((z) => z.key || z.kind === 'lounge');
   if (!all.length) return null;
-  const tierOfZone = (z) => (z.key ? tierOfKey(z.key) : 'lounge');
+  const tierOfZone = (z) => (z.fixed ? 'fixed' : z.key ? tierOfKey(z.key) : 'lounge');
   const inside = all.find((b) => tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.h);
   if (inside && tierOfZone(inside) !== tier) return { blocked: true, tier: tierOfZone(inside) };
   if (!inside) {

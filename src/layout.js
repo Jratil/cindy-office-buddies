@@ -28,6 +28,12 @@ const MIN_W = 16; // the narrowest plan otherwise (the rooms style, an open plan
 // chip, where the markers over the first row's heads reach, then the lane for their name tags.
 // Rooms style: three (a carpet edge as well).
 const SHARED_TOP = 2;
+// Open plan: the project areas stand in a grid of columns, an area in one column, and every desk row
+// in it is UNIT_H tiles below the one above, in the same area or in the next area down the column
+// (where the two rows between are the next area's name chip and the row under it). So desk rows line
+// up across the columns whatever the areas' sizes, and a short area leaves no gap beside a taller
+// one: the next area fits in under it.
+export const UNIT_H = DESK_CELL_H + SHARED_TOP;
 export const WALL_FACE = 2; // visible height of a room's north wall, in tiles (plaque, the buddy's head and marker)
 // The building's outer north wall: no windows any more, so it is a thin strip (the wall's top edge,
 // and the garland in December) and everything moves up.
@@ -266,7 +272,9 @@ function deskTeamBlock(team, slots, maxInnerW, open = false) {
     // tight: buildLayout).
     const perRow = Math.max(1, Math.min(3, Math.floor((maxInnerW - 2) / SHARED_PLACE_W)));
     const rows = Math.ceil(n / perRow);
-    return { team, slots, perRow, rows, w: perRow * SHARED_PLACE_W + AREA_FREE, h: SHARED_TOP - 1 + rows * DESK_CELL_H, contentH: SHARED_TOP - 1 + rows * DESK_CELL_H };
+    // Desk rows UNIT_H apart, the area ending with the last one's aisle row: rows of the grid's units.
+    const h = SHARED_TOP - 1 + DESK_CELL_H + (rows - 1) * UNIT_H;
+    return { team, slots, perRow, rows, pitch: UNIT_H, w: perRow * SHARED_PLACE_W + AREA_FREE, h, contentH: h };
   }
   const fit = Math.max(1, Math.min(4, Math.floor((maxInnerW - 2) / DESK_CELL_W)));
   const perRow = Math.max(1, Math.min(fit, n));
@@ -296,6 +304,46 @@ function companionRoomBlock(team, slots, maxInnerW, compact, open = false) {
   const innerH = (compact ? 3 : 4) + rows * DESK_CELL_H;
   // Room rectangle includes walls: 1 left, 1 right, WALL_FACE top, 1 bottom.
   return { team, slots, perRow, rows, innerW, innerH, compact, w: innerW + 2, h: innerH + WALL_FACE + 1 };
+}
+
+/**
+ * Open plan: where the project areas go in a grid of `cols` columns, `heights` their desk rows (units)
+ * in order. Each takes the first place, unit row by unit row and left to right, where it has that many
+ * units free in one column: an area that fits under a shorter one goes there, so nothing is left
+ * between two areas. Returns { places: [{ col, unit }], units (the grid's height) }.
+ */
+export function gridPlaces(heights, cols) {
+  const taken = Array.from({ length: Math.max(1, cols) }, () => []);
+  const places = [];
+  let units = 0;
+  for (const k of heights) {
+    let at = null;
+    for (let u = 0; !at; u++) {
+      for (let c = 0; c < taken.length && !at; c++) {
+        let free = true;
+        for (let j = 0; j < k && free; j++) if (taken[c][u + j]) free = false;
+        if (free) at = { col: c, unit: u };
+      }
+    }
+    for (let j = 0; j < k; j++) taken[at.col][at.unit + j] = true;
+    places.push(at);
+    units = Math.max(units, at.unit + k);
+  }
+  return { places, units };
+}
+
+/**
+ * Open plan: how many columns the grid of project areas takes, at most `fit`: the fewest that keep it
+ * as short as it can be, so the areas stand close together and the last unit row is not left with one
+ * area while the rows above have room to share (five areas in three columns, not four and one).
+ */
+export function gridColumns(heights, fit) {
+  if (!heights.length) return 0;
+  const max = Math.max(1, Math.min(fit, heights.length));
+  const units = [];
+  for (let c = 1; c <= max; c++) units.push(gridPlaces(heights, c).units);
+  const best = Math.min(...units);
+  return units.indexOf(best) + 1;
 }
 
 /**
@@ -350,6 +398,12 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   blocks.sort((a, b) => (rank.get(a.key) ?? 1e9) - (rank.get(b.key) ?? 1e9));
   const roomBlocks = blocks.filter((b) => b.kind === 'room');
   const teamBlocks = blocks.filter((b) => b.kind !== 'room');
+  // The standalone conversations are no project: a row of their own under the project areas, or above
+  // them (opts.standaloneAt), never among them. Its place is that setting's, not the order's (fixed).
+  const standaloneAt = opts.standaloneAt === 'above' ? 'above' : 'below';
+  const loose = teamBlocks.find((b) => b.team.kind === 'standalone') || null;
+  const areaBlocks = teamBlocks.filter((b) => b !== loose);
+  if (loose) loose.fixed = true;
 
   // Shelf-pack each tier into rows, left to right, in order: a block goes into the current row
   // when it fits there, else it starts the next row.
@@ -415,7 +469,7 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   // Project rows avoid a lonely last row: pull the previous row's last block down while it fits
   // and evens out.
   const packTeams = () => {
-    const out = pack(teamBlocks, teamCap);
+    const out = pack(areaBlocks, teamCap);
     while (out.length >= 2) {
       const last = out[out.length - 1];
       const prev = out[out.length - 2];
@@ -427,21 +481,51 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     }
     return out;
   };
-  let teamRows = packTeams();
-  // Open plan: the project areas close up to the narrowest room between them (AREA_FREE_TIGHT)
-  // when that keeps an area from wrapping onto another row; otherwise they keep their room.
-  if (open && teamRows.length >= 2) {
-    const less = AREA_FREE - AREA_FREE_TIGHT;
-    for (const b of teamBlocks) b.w -= less;
-    const tight = packTeams();
-    if (tight.length < teamRows.length) teamRows = tight;
-    else for (const b of teamBlocks) b.w += less;
+  let teamRows = open ? [] : packTeams();
+  // Open plan: the project areas in a grid of columns (gridPlaces), all as wide, the conversations'
+  // row on the same columns. They close up to the narrowest room between them (AREA_FREE_TIGHT) when
+  // that makes the grid shorter; otherwise they keep their room.
+  let areaGrid = null;
+  if (open && teamBlocks.length) {
+    const heights = areaBlocks.map((b) => b.rows);
+    const plan = (w) => {
+      const fit = Math.max(1, Math.floor((teamCap + 1) / (w + 1)));
+      const cols = gridColumns(heights, fit);
+      return { w, fit, cols, ...gridPlaces(heights, cols) };
+    };
+    areaGrid = plan(teamBlocks[0].w);
+    if (areaBlocks.length) {
+      const tight = plan(areaGrid.w - (AREA_FREE - AREA_FREE_TIGHT));
+      if (tight.units < areaGrid.units) areaGrid = tight;
+    }
+    for (const b of teamBlocks) b.w = areaGrid.w;
+    if (loose) {
+      // As many columns as its desks need, as many as fit; then another row of them.
+      const cells = Math.ceil(Math.max(1, loose.slots.length) / loose.perRow);
+      loose.band = true;
+      loose.cols = Math.max(1, Math.min(areaGrid.fit, cells));
+      loose.rows = Math.ceil(cells / loose.cols);
+      loose.colW = areaGrid.w + 1;
+      loose.w = loose.cols * loose.colW - 1;
+      loose.h = SHARED_TOP - 1 + DESK_CELL_H + (loose.rows - 1) * UNIT_H;
+    }
+    // One set of columns for both, centred in the building (lattice): the grid and the row each in the
+    // middle of it, on its columns.
+    areaGrid.lattice = Math.max(areaGrid.cols, loose ? loose.cols : 0);
+    const width = (cols) => cols * (areaGrid.w + 1) - 1;
+    const gridRow = areaBlocks.length ? { items: areaBlocks, grid: true, used: width(areaGrid.cols), width: width(areaGrid.cols), h: areaGrid.units * UNIT_H - 1 } : null;
+    const looseRow = loose ? { items: [loose], band: true, used: loose.w, width: loose.w, h: loose.h } : null;
+    teamRows = (standaloneAt === 'above' ? [looseRow, gridRow] : [gridRow, looseRow]).filter(Boolean);
+  } else if (loose) {
+    // Rooms style: the conversations' area alone in a row, below the projects or above them.
+    const row = { items: [loose], used: 0, h: 0 };
+    teamRows = standaloneAt === 'above' ? [row, ...teamRows] : [...teamRows, row];
   }
   // Spare width, row by row: roomier rooms (all rooms of a row or none, so a row reads as one
   // style), and a corridor along the outer walls when every row still fits with it. None of this
   // changes which block is in which row. The lounge always takes the whole width inside.
   const roomCost = (b) => (open ? 0 : Math.max(0, ROOMY_INNER - b.innerW)); // open plan: desks stay compact
-  const wantOf = (r) => widthOf(r.items, packW, open && r.items[0].kind === 'room', r.close) + r.items.reduce((n, b) => n + (b.kind === 'room' ? roomCost(b) : 0), 0);
+  const wantOf = (r) => (r.width !== undefined ? r.width : widthOf(r.items, packW, open && r.items[0].kind === 'room', r.close) + r.items.reduce((n, b) => n + (b.kind === 'room' ? roomCost(b) : 0), 0));
   const margin = !narrow && roomRows.concat(teamRows).every((r) => wantOf(r) <= W - 4) ? 1 : 0;
   const innerMax = W - 2 - 2 * margin; // inside outer walls
   // Rooms style: the owner's room keeps its place in the first row of rooms when it fits there
@@ -468,6 +552,7 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   blocks.push(...loungeBlocks);
   const rows = [...roomRows, { items: loungeBlocks, used: 0, h: loungeH, lounge: true }, ...teamRows];
   for (const r of rows) {
+    if (r.width !== undefined) continue; // the open plan's grid and conversations' row: worked out above
     r.used = widthOf(r.items, innerMax, open && !r.lounge && r.items[0].kind === 'room', r.close);
     r.h = Math.max(...r.items.map((b) => b.h));
   }
@@ -504,11 +589,11 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   // would otherwise sit on the outer wall.
   const chipRoom = rows.length && rows[0].items.some((b) => (b.kind !== 'room' && b.kind !== 'me') || open) ? 1 : 0; // open plan: buddies have a name chip too
   // Open plan: project areas (all the same width) sit on fixed columns, centred as one grid, so
-  // the areas and their desks line up from row to row.
-  const teamW = open && teamBlocks.length ? Math.max(...teamBlocks.map((b) => Math.min(b.w, innerMax))) : 0;
-  const gridCols = teamW ? Math.max(1, ...teamRows.map((r) => r.items.length)) : 0; // as many columns as the fullest row
+  // the areas and their desks line up from row to row, and the conversations' row with them.
+  const teamW = areaGrid ? areaGrid.w : 0;
   // An odd tile over goes to the left: the right has the last area's free tiles anyway (teamCap).
-  const gridX0 = teamW ? 1 + margin + Math.ceil((innerMax - (gridCols * teamW + gridCols - 1)) / 2) : 0;
+  const gridX0 = areaGrid ? 1 + margin + Math.ceil((innerMax - (areaGrid.lattice * teamW + areaGrid.lattice - 1)) / 2) : 0;
+  const colX = (col) => gridX0 + col * (teamW + 1);
   const northWall = open ? NORTH_WALL_OPEN : OUTER_WALL;
   // Open plan: the buddies' desks stand right under the windows: the free top row of their areas is
   // all the room they need above them (their names are on the desks), so no corridor along the
@@ -554,10 +639,18 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
       x = x0 + (tight ? BENCH_END : 0);
       meAt = x0 + group - me.w;
     }
-    const onGrid = teamW && !r.lounge && r.items[0].kind !== 'room';
     const deskEnds = tight ? buddyBenchBreaks(r.items.length) : new Set();
     for (const [i, b] of r.items.entries()) {
-      if (onGrid) x = gridX0 + i * (teamW + 1);
+      if (r.grid || r.band) {
+        // Open plan: each area on its column and unit row, in the middle of the columns' lattice; the
+        // conversations' row likewise. Nothing under an area: the next one in its column is right there.
+        const at = r.grid ? areaGrid.places[i] : { col: 0, unit: 0 };
+        const off = Math.floor((areaGrid.lattice - (r.grid ? areaGrid.cols : b.cols)) / 2);
+        b.x = colX(off + at.col);
+        b.y = y + at.unit * UNIT_H;
+        b.slack = 0;
+        continue;
+      }
       b.x = x;
       b.y = y;
       x += Math.min(b.w, innerMax) + 1 + extraGap + (i === midGap ? 1 : 0) + (deskEnds.has(i) ? (r.close ? 0 : 2 * BENCH_END) + BENCH_AISLE - 1 : 0);
@@ -780,7 +873,9 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
 
   function placeDeskTeam(b) {
     const { team, x, y, w, h } = b;
-    zones.push({ kind: team.kind === 'project' ? 'team' : team.kind, key: b.key, tier: 'teams', teamId: team.id, team, x, y, w, h, overflow: team.overflow || 0 });
+    // The conversations' area stays where the setting puts it (opts.standaloneAt): fixed, it is not
+    // moved with the others in arrange mode.
+    zones.push({ kind: team.kind === 'project' ? 'team' : team.kind, key: b.key, tier: 'teams', teamId: team.id, team, x, y, w, h, overflow: team.overflow || 0, ...(b.fixed ? { fixed: true } : {}), ...(b.band ? { band: true } : {}) });
     if (!open) furniture.push({ type: 'carpet', x, y, w, h, walkable: true, teamId: team.id, variant: team.kind === 'project' ? (team.seed % 5) : team.kind === 'remote' ? 5 : 6 });
     // Two potted trees in the top corners of every work area, small ones too. The top row is free
     // (the desks' name tags float over the rows below it); the trees are short enough to stay under
@@ -788,7 +883,7 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     if (!open) for (const tx of [x, x + w - 1]) block({ type: 'pottedTree', x: tx, y, w: 1, h: 1, teamId: team.id, variant: team.seed + tx, corner: true });
     if (open) {
       placeSharedDesks(b);
-      placeAmenities(b);
+      if (!b.band) placeAmenities(b);
       return;
     }
     b.slots.forEach((id, i) => {
@@ -804,21 +899,27 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   /**
    * Open plan: each row of a project is one shared desk for three, places side by side (two tiles
    * each), flush left under the project's name, two free tiles after it (one when packed tight,
-   * AREA_FREE_TIGHT). Places with a task (or kept for one) get a monitor; every place has a chair,
-   * empty where nobody works yet; a helper sits on a stool between two chairs.
+   * AREA_FREE_TIGHT), the rows UNIT_H apart. Places with a task (or kept for one) get a monitor; every
+   * place has a chair, empty where nobody works yet; a helper sits on a stool between two chairs. The
+   * conversations' row (b.cols) has one such desk on each of its columns, filled left to right, then
+   * the next row of them.
    */
   function placeSharedDesks(b) {
     const { team, x, y } = b;
     const deskW = b.perRow * SHARED_PLACE_W;
+    const cols = b.cols || 1;
+    const desksN = cols > 1 ? Math.ceil(Math.max(1, b.slots.length) / b.perRow) : b.rows;
+    const at = (k) => ({ x: x + (k % cols) * (b.colW || 0), y: y + SHARED_TOP + Math.floor(k / cols) * (b.pitch || DESK_CELL_H) });
     // The desks first: drawn before the screens and lights of the places on them.
-    for (let rr = 0; rr < b.rows; rr++) {
+    for (let k = 0; k < desksN; k++) {
       let mask = '';
-      for (let col = 0; col < b.perRow; col++) mask += rr * b.perRow + col < b.slots.length ? '1' : '0';
-      block({ type: 'sharedDesk', x, y: y + SHARED_TOP + rr * DESK_CELL_H, w: deskW, h: 1, teamId: team.id, seats: b.perRow, mask, variant: hashStr(`sharedDesk:${team.id}:${rr}`) || 1 });
+      for (let col = 0; col < b.perRow; col++) mask += k * b.perRow + col < b.slots.length ? '1' : '0';
+      block({ type: 'sharedDesk', ...at(k), w: deskW, h: 1, teamId: team.id, seats: b.perRow, mask, variant: hashStr(`sharedDesk:${team.id}:${k}`) || 1 });
     }
-    for (let i = 0; i < b.rows * b.perRow; i++) {
-      const dx = x + (i % b.perRow) * SHARED_PLACE_W;
-      const dy = y + SHARED_TOP + Math.floor(i / b.perRow) * DESK_CELL_H;
+    for (let i = 0; i < desksN * b.perRow; i++) {
+      const d = at(Math.floor(i / b.perRow));
+      const dx = d.x + (i % b.perRow) * SHARED_PLACE_W;
+      const dy = d.y;
       const id = b.slots[i];
       if (id) addDesk(id, team.id, dx, dy, { facing: 'up', shared: true });
       else block({ type: 'chair', x: dx, y: dy + 1, w: 1, h: 1, facing: 'up', owner: null, teamId: team.id, shared: true });
@@ -826,23 +927,19 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   }
 
   /**
-   * Open plan: a thing or two in a project's own empty space, never a crowd: usually one at the end
-   * of one of its shared desks, and maybe one on the floor under an area shorter than its row.
-   * Plants, a water cooler, a snack machine, the coffee bar or an arcade; the last four are rest
-   * spots too, so people on a break use them (never where a specialist's stool goes). Seeded by the
-   * project, so things stay where they are.
+   * Open plan: most of the time one small thing at the end of one of a project's shared desks, on the
+   * area's own last tile: a plant, or a water cooler, which is a rest spot too, so people on a break
+   * use it (never where a specialist's stool goes). Nothing bigger and no machines: those are in the
+   * lounges, and the desk rows stay rows. Seeded by the project, so things stay where they are.
    */
   function placeAmenities(b) {
-    const { team, x, y, w, h } = b;
+    const { team, x, y, w } = b;
     const ar = makeRng(hashStr(`amenity:${team.id}`));
     const KINDS = [
       { type: 'plant', w: 1 },
       { type: 'plantTall', w: 1 },
       { type: 'plant', w: 1 },
       { type: 'waterCooler', w: 1, activity: 'tea' },
-      { type: 'vending', w: 1, activity: 'snack' },
-      { type: 'coffeeBar', w: 3, activity: 'coffee' },
-      { type: 'arcade', w: 1, activity: 'arcade' },
     ];
     // Not what the last two areas got: neighbours differ (a run of water coolers looks set out).
     const pick = (list = KINDS) => {
@@ -870,15 +967,11 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     // reaches into their one free tile).
     const deskW = b.perRow * SHARED_PLACE_W;
     if (w - deskW >= 2 && ar() < 0.8) {
-      const ey = y + SHARED_TOP + Math.floor(ar() * b.rows) * DESK_CELL_H;
+      const ey = y + SHARED_TOP + Math.floor(ar() * b.rows) * (b.pitch || DESK_CELL_H);
       const ex = x + w - 1;
-      const kind = pick(KINDS.filter((q) => q.w === 1));
-      // A machine needs a free tile in front of it: else a plant.
-      if (!place(kind, ex, ey)) place(pick(KINDS.filter((q) => !q.activity)), ex, ey);
-    }
-    if ((b.slack || 0) >= 3 && ar() < 0.6) {
       const kind = pick();
-      place(kind, x + Math.floor(ar() * Math.max(1, w - kind.w)), y + h + 1);
+      // A water cooler needs a free tile in front of it: else a plant.
+      if (!place(kind, ex, ey)) place(pick(KINDS.filter((q) => !q.activity)), ex, ey);
     }
   }
 
@@ -1112,10 +1205,10 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     narrow,
     // With the owner's office, and a stretched building changing with the window's height (that
     // mark last: app.js strips it to tell a new height from a new office).
-    signature: layoutSignature(teams, W, order) + (open ? '|open' : '') + (meOffice ? '|me' : '') + (catBowl ? '|bowl' : '') + (H > baseH ? `|h${H}` : ''),
+    signature: layoutSignature(teams, W, order) + (open ? '|open' : '') + (loose && standaloneAt === 'above' ? '|above' : '') + (meOffice ? '|me' : '') + (catBowl ? '|bowl' : '') + (H > baseH ? `|h${H}` : ''),
     style: open ? 'open' : 'rooms',
     me: meOffice, // the owner's office and the line at its door (placeMe), or null without opts.me
-    order: roomBlocks.concat(teamBlocks).map((b) => b.key), // block keys as drawn (arrange.js): rooms, then project areas
+    order: roomBlocks.concat(areaBlocks).map((b) => b.key), // block keys as drawn (arrange.js): rooms, then project areas (not the conversations' fixed row)
     rowCount: rows.length,
     catHome, // the cat's bed in the lounge
     catBowl, // its bowl, a tile by the bed (null without opts.bowl)

@@ -623,6 +623,8 @@ export class Renderer {
     this.customLooks = new Map(); // look key (model.js lookKey) → custom look (setCustomLooks)
     this.portraitImages = new Map();
     this.hits = [];
+    // The area the pointer is in (lightArea), outlined as soon as the pointer is on it.
+    this.lit = { zone: null };
   }
 
   setTheme(theme) {
@@ -2077,6 +2079,8 @@ export class Renderer {
     // The group photo: everyone facing the camera (cameraPose), names on plates when asked.
     this.camera = Boolean(state.camera);
     this.platePeople = this.camera && state.names ? [] : null;
+    // The area of whoever the pointer rests on: outlined under its desks and its people.
+    this.lightArea(state);
     const { office, model, xmas } = state;
     const tick = state.reduced ? 0 : state.tick;
     const ctx = this.ctx;
@@ -2229,6 +2233,16 @@ export class Renderer {
       if (!e || (a.benched && !a.target)) continue; // a helper with no stool is not drawn anywhere
       const pos = this.actorPos(a);
       items.push({ z: pos.z, draw: () => this.drawActor(a, pos, state) });
+    }
+    // The lit area's outline and wash go on the floor, before the furniture and the people: whoever
+    // stands on the line or sits by it is drawn over it, so it never crosses a face, the wash tints
+    // the floor and not them, and the markers over heads, the name chips and the bubbles come later
+    // still. The line runs just outside the area, where its own furniture does not reach, so it
+    // stays in sight.
+    if (this.lit.zone) {
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.drawLitArea();
+      ctx.setTransform(k, 0, 0, k, 0, 0);
     }
     items.sort((p, q) => p.z - q.z);
     for (const it of items) it.draw();
@@ -4807,6 +4821,68 @@ export class Renderer {
     return lines.length ? lines : [''];
   }
 
+  // ── The area the pointer is in ─────────────────────────────────────────────────────────
+  /**
+   * The area of whoever the pointer rests on (state.hoverId), so its desks can be told apart from
+   * the next area's: the zone of their team (their project, the conversations, their computer, their
+   * buddy) while they sit at their desk or on a stool there, or are anywhere in that area; an empty
+   * desk's (nobody there, out for lunch, or away in the lounge: the page says the pointer is on the
+   * desk, state.hoverDesk, hitTest's `desk`); for a "+N" badge, the area of the desk it is by. Null
+   * for anything else: the whiteboard; someone away from their area (in the lounge, in the line at
+   * the owner's door, on their way somewhere: the pointer is on them there, not on their area); the
+   * lounge and the owner's own office, which are no team's; arrange mode, which outlines every block
+   * itself; the group photo, which has no pointer.
+   */
+  hoverArea(state) {
+    const id = state.hoverId;
+    if (!id || this.camera || (state.arrange && state.arrange.on) || !state.model) return null;
+    const fold = typeof id === 'string' && id.startsWith('fold:') ? id.slice(5) : null;
+    const e = state.model.entities.get(fold || id);
+    const z = e && e.teamId ? this.layout.zones.find((q) => q.teamId === e.teamId) : null;
+    if (!z || fold) return z || null;
+    const a = state.office && state.office.actors.get(id);
+    // Seated is at a desk or on a stool of their own area, even a stool just outside its block (a
+    // helper beside a buddy's place in the open plan).
+    if (!a || a.mode === 'out' || a.mode === 'sitting' || state.hoverDesk) return z;
+    const inside = a.x >= z.x * TILE && a.x < (z.x + z.w) * TILE && a.y >= z.y * TILE && a.y < (z.y + z.h) * TILE;
+    return inside ? z : null;
+  }
+
+  /**
+   * Which area is lit this frame (this.lit, for drawLitArea): the pointer's (hoverArea), outlined in
+   * full at once rather than faded in, so it is there as the pointer arrives (the page draws a frame
+   * right away when the pointer moves onto someone: app.js _onHover); none when it is on no one's area.
+   */
+  lightArea(state) {
+    this.lit.zone = this.hoverArea(state);
+  }
+
+  /**
+   * The lit area's outline: a thin line of the theme's blue, faint, round the block as arrange mode
+   * frames it (blockRect: the area and the name chip above it) with its rounded corners, and the
+   * lightest wash of the same blue inside; the name chip keeps its own look. Canvas CSS px (called
+   * with the CSS transform set); the line stays inside the canvas when an area is at its edge.
+   */
+  drawLitArea() {
+    const { zone } = this.lit;
+    if (!zone) return;
+    const ctx = this.ctx;
+    const th = this.theme;
+    const L = this.layout;
+    const r = this.blockRect(zone);
+    const x0 = Math.max(1, r.x + 1);
+    const y0 = Math.max(1, r.y + 1);
+    const x1 = Math.min(L.w * TILE * this.scale - 1, r.x + r.w - 1);
+    const y1 = Math.min(L.h * TILE * this.scale - 1, r.y + r.h - 1);
+    const blue = th.status.running;
+    roundRect(ctx, x0, y0, x1 - x0, y1 - y0, 8);
+    ctx.fillStyle = withAlpha(blue, th.night ? 0.06 : 0.05);
+    ctx.fill();
+    ctx.strokeStyle = withAlpha(blue, th.night ? 0.45 : 0.4);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
   // ── Arrange mode ───────────────────────────────────────────────────────────────────────
   /** A block's outline (canvas CSS px): the room, or the open area with its name chip above. */
   blockRect(z) {
@@ -4815,12 +4891,12 @@ export class Renderer {
     return { x: z.x * T - 3, y: top - 3, w: z.w * T + 6, h: (z.y + z.h) * T - top + 6 };
   }
 
-  /** The key of the block under a point (canvas CSS px), or null in a corridor. */
+  /** The key of the block under a point (canvas CSS px), or null in a corridor (or on the conversations' fixed row). */
   blockAt(cssX, cssY) {
     const L = this.layout;
     if (!L) return null;
     for (const z of L.zones) {
-      if (!z.key) continue;
+      if (!z.key || z.fixed) continue;
       const r = this.blockRect(z);
       if (cssX >= r.x && cssX < r.x + r.w && cssY >= r.y && cssY < r.y + r.h) return z.key;
     }
@@ -4877,7 +4953,7 @@ export class Renderer {
     const drag = A.drag && A.drag.moved ? A.drag : null;
     ctx.save();
     for (const z of L.zones) {
-      if (!z.key) continue;
+      if (!z.key || z.fixed) continue; // the conversations' row stays where its setting puts it
       const r = this.blockRect(z);
       const lifted = Boolean(drag && z.key === drag.key);
       const picked = z.key === A.sel;
@@ -4902,7 +4978,7 @@ export class Renderer {
       const tier = tierOfKey(drag.key);
       ctx.fillStyle = th.night ? 'rgba(24,24,24,0.55)' : 'rgba(242,242,237,0.6)';
       for (const z of L.zones) {
-        if (z.key ? tierOfKey(z.key) === tier : z.kind !== 'lounge') continue;
+        if (!z.fixed && (z.key ? tierOfKey(z.key) === tier : z.kind !== 'lounge')) continue;
         const r = z.key ? this.blockRect(z) : { x: z.x * TILE * this.scale - 3, y: z.y * TILE * this.scale - 29, w: z.w * TILE * this.scale + 6, h: (z.h * TILE) * this.scale + 32 };
         roundRect(ctx, r.x, r.y, r.w, r.h, 8);
         ctx.fill();

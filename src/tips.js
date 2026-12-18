@@ -5,7 +5,7 @@
 // items and where a tip goes) so they can be tested.
 
 import { reportYear } from './history.js';
-import { STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId } from './model.js';
+import { STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, STANDALONE_AT_IDS, STANDALONE_AT_DEFAULT, standaloneAtId } from './model.js';
 
 /** The top bar's buttons that have a tip, with the id of their tip element (aria-describedby). */
 export const TIP_FOR = {
@@ -16,13 +16,13 @@ export const TIP_FOR = {
  * The "More" menu in its groups, a thin line between two: the three that used to have a button of their
  * own; what is done to the office or made of it (arrange, the group photo, the year in review, whose
  * last page is the group photo); how it looks and how much it keeps (its style, how long the
- * conversation area keeps its people); the decorations, in their days;
+ * conversation area keeps its people and where that area's row goes); the decorations, in their days;
  * demo data with its time, and the language.
  */
 export const MORE_GROUPS = [
   ['libraryToggle', 'quietToggle', 'soundToggle'],
   ['arrangeToggle', 'photoShot', 'yearReport'],
-  ['styleToggle', 'keepStandalone'],
+  ['styleToggle', 'keepStandalone', 'standaloneAt'],
   ['xmasToggle', 'newYearToggle', 'springToggle'],
   ['demoToggle', 'demoTime', 'langToggle'],
 ];
@@ -32,6 +32,11 @@ export const MORE_ITEMS = MORE_GROUPS.flat();
 /** The conversation area's keep in the state (`s.keep`), the default when not set or unknown. */
 function keepOf(s) {
   return standaloneKeepId(s && s.keep) || STANDALONE_KEEP_DEFAULT;
+}
+
+/** Where the conversation area's row goes in the state (`s.standaloneAt`), below when not set or unknown. */
+function atOf(s) {
+  return standaloneAtId(s && s.standaloneAt) || STANDALONE_AT_DEFAULT;
 }
 
 /** A number in words that know one from many. */
@@ -44,8 +49,8 @@ function yearOf(s) {
 
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown switch.
- * `s` is the current state: { hideQuiet, hidden, xmas, spring, newYear, demo, demoTime, open, arranging,
- * arranged, looks, muted, year (of the year in review), searchKey (the
+ * `s` is the current state: { hideQuiet, hidden, xmas, spring, newYear, demo, demoTime, keep, standaloneAt,
+ * open, arranging, arranged, looks, muted, year (of the year in review), searchKey (the
  * second way to open the search, as this computer writes it) }.
  */
 export function chipTip(id, s, t) {
@@ -109,6 +114,13 @@ export function chipTip(id, s, t) {
         body: t('tip_keep'),
         now: t('tip_now_keep', { name: t('keepShort_' + keepOf(s)) }),
         click: t('tip_click_keep'),
+      };
+    case 'standaloneAt': // where the conversation area's row goes: below every project area or above them (model.js STANDALONE_AT_IDS)
+      return {
+        title: t('at_title'),
+        body: t('tip_at'),
+        now: t('tip_now_at', { name: t('atShort_' + atOf(s)) }),
+        click: t('tip_click_at'),
       };
     case 'demoTime': // demo data only: the moment the office clock is set to (democlock.js)
       return {
@@ -182,6 +194,9 @@ export function menuItem(id, s, t) {
     case 'keepStandalone':
       // Its tip is the "?" at its end (hover, focus or a tap: app.js), not the item's title.
       return { id, label: t('keep'), role: 'menuitem', checked: null, state: t('keepShort_' + keepOf(s)), title: '', help: true };
+    case 'standaloneAt':
+      // Like the keep: the place it is set to at its end, its tip under the "?".
+      return { id, label: t('at'), role: 'menuitem', checked: null, state: t('atShort_' + atOf(s)), title: '', help: true };
     default:
       return { id, label: t('lang'), role: 'menuitem', checked: null, state: t('langName'), title };
   }
@@ -211,6 +226,22 @@ export function keepItems(current, t) {
   return STANDALONE_KEEP_IDS.map((k) => ({
     id: 'keep:' + k,
     label: t('keep_' + k),
+    role: 'menuitemradio',
+    checked: now === k,
+    state: now === k ? t('menu_current') : '',
+    title: '',
+  }));
+}
+
+/**
+ * The second list under More, for where the conversation area's row goes: below the projects (the
+ * default) or above them (model.js STANDALONE_AT_IDS), the one set checked. Their ids are `at:<place>`.
+ */
+export function standaloneAtItems(current, t) {
+  const now = standaloneAtId(current) || STANDALONE_AT_DEFAULT;
+  return STANDALONE_AT_IDS.map((k) => ({
+    id: 'at:' + k,
+    label: t('at_' + k),
     role: 'menuitemradio',
     checked: now === k,
     state: now === k ? t('menu_current') : '',

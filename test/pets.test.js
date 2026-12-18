@@ -199,7 +199,7 @@ test('food in the bowl: the cat runs over, eats a while and leaves it empty; a f
   assert.equal(b.full, true, 'eating');
   now = run(office, now, Math.floor(CAT_EAT_MS / TICK_MS) - 1);
   assert.equal(b.full, true);
-  now = run(office, now, 2);
+  now = run(office, now, 2, () => b.full); // the tick it finishes: someone by its bed may call it the next
   assert.deepEqual([b.full, c.mode], [false, 'sit'], 'all gone');
   now = run(office, now, 200);
   assert.notEqual(c.mode, 'eat', 'an empty bowl does not keep it');
@@ -324,7 +324,8 @@ test('drawn: on its back when petted, its head in its bowl while it eats, sittin
 });
 
 test('red hearts off its belly after a click, one at a time with purring strokes while held; none with reduced motion', () => {
-  const { c } = setup();
+  const { office, c } = setup();
+  far(office); // sitting, not being petted by its bed (its own pink hearts then)
   const r = new Renderer(new FakeCanvas());
   r.setTheme(THEMES.light);
   r.catRect = { x: 100, y: 100, w: 16, h: 11 };

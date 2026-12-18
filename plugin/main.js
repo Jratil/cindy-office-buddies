@@ -373,14 +373,15 @@ function moveNextTo(order, key, target, after) {
  * the nearest block when the point is in a corridor; the left or right half of that block decides
  * before / after. Whether that puts it in the same row is up to the floor plan (blocks share a row
  * when they fit); the page works that out and says so. Null over the dragged block itself.
- * Over a block of the other tier, or over the lounge, nothing can land: { blocked, tier } says
- * which tier the point is in, so the page can say why. Returns { key, after }.
+ * Over a block of the other tier, over the lounge, or over the conversations' row (`fixed`: its place
+ * is a setting of its own), nothing can land: { blocked, tier } says which tier the point is in, or
+ * 'fixed', so the page can say why. Returns { key, after }.
  */
 function dropTarget(zones, tx, ty, dragKey) {
   const tier = tierOfKey(dragKey);
   const all = (zones || []).filter((z) => z.key || z.kind === 'lounge');
   if (!all.length) return null;
-  const tierOfZone = (z) => (z.key ? tierOfKey(z.key) : 'lounge');
+  const tierOfZone = (z) => (z.fixed ? 'fixed' : z.key ? tierOfKey(z.key) : 'lounge');
   const inside = all.find((b) => tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.h);
   if (inside && tierOfZone(inside) !== tier) return { blocked: true, tier: tierOfZone(inside) };
   if (!inside) {
@@ -546,6 +547,17 @@ const STRINGS = {
     keepShort_12h: '12 小时',
     keepShort_24h: '24 小时',
     keepShort_7d: '7 天',
+    // Where the conversation area's row goes (model.js STANDALONE_AT_IDS): the item under More, its
+    // list, and its "?".
+    at: '独立对话位置',
+    at_title: '独立对话放在哪',
+    tip_at: '独立对话单独一整排，放在所有项目的下面或上面。',
+    tip_now_at: '现在：{name}',
+    tip_click_at: '点开选一个位置',
+    at_below: '项目区下面（默认）',
+    at_above: '项目区上面',
+    atShort_below: '下面',
+    atShort_above: '上面',
     // Summaries of the conversations, for the search to find them by (searchui.js): the note beside
     // the choices, the choices, how far they are, and the field in the side panel.
     summaries: '会话总结',
@@ -691,6 +703,8 @@ const STRINGS = {
     arrangeMoved: '{name}现在是{tier}里第 {pos} 个，共 {n} 个',
     arrangeBlocked_rooms: '伙伴只能在上面这一段里调整',
     arrangeBlocked_teams: '项目区只能在下面这一段里调整',
+    arrangeBlocked_fixed: '独立对话放在哪，在「更多」里设',
+    arrangeBlocked_lounge: '休息区固定在中间',
     tier_rooms: '伙伴',
     tier_teams: '项目区',
     arrangeResetDone: '已恢复自动排列',
@@ -1429,6 +1443,15 @@ const STRINGS = {
     keepShort_12h: '12 hours',
     keepShort_24h: '24 hours',
     keepShort_7d: '7 days',
+    at: 'Conversations row',
+    at_title: 'Where the Conversations row goes',
+    tip_at: 'The Conversations get a row of their own, below or above all the projects.',
+    tip_now_at: 'Now: {name}',
+    tip_click_at: 'Click to pick where',
+    at_below: 'Below the projects (default)',
+    at_above: 'Above the projects',
+    atShort_below: 'Below',
+    atShort_above: 'Above',
     // Summaries of the conversations, for the search to find them by (searchui.js).
     summaries: 'Summaries',
     summaries_note: 'What was said in these days is sent to a model to be summarised and takes some of your quota. Summaries stay on this computer for 30 days, also after “Off”; turned on again, only what is missing is written.',
@@ -1571,6 +1594,8 @@ const STRINGS = {
     arrangeMoved: '{name} is now {pos} of {n} {tier}',
     arrangeBlocked_rooms: 'Buddies stay in the top band',
     arrangeBlocked_teams: 'Project areas stay in the bottom band',
+    arrangeBlocked_fixed: 'Where the Conversations go is set under More',
+    arrangeBlocked_lounge: 'The lounge stays in the middle',
     tier_rooms: 'buddies',
     tier_teams: 'project areas',
     arrangeResetDone: 'Back to the automatic order',
@@ -2882,7 +2907,7 @@ return { ARRIVAL_MS, WELCOME_MS, BOX_MS, CLAP_MS, HUNDRED_DAYS, timeOf, annivers
 })();
 
 // ---- model.js ----
-const { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
+const { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, STANDALONE_AT_IDS, STANDALONE_AT_DEFAULT, standaloneAtId, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
 // Snapshot → office model. A snapshot is what the logic page (or the demo generator) sends:
 // raw host fields with light pre-processing. The model groups characters into teams (companion
 // rooms, project teams, conversations, other computers), normalizes status, and counts the
@@ -2921,6 +2946,20 @@ function standaloneKeepId(v) {
 /** The choice in ms; an unknown or missing one is the default, 12 hours. */
 function standaloneKeepMs(v) {
   return STANDALONE_KEEP[standaloneKeepId(v) || STANDALONE_KEEP_DEFAULT];
+}
+
+/**
+ * Where the conversation area's row goes on the floor, across the whole project area: below every
+ * project area or above them. The choices of the setting under More, kept in /kv as `standaloneAt`;
+ * the floor plan reads it as buildLayout's opts.standaloneAt (layout.js), where anything but 'above'
+ * is below.
+ */
+const STANDALONE_AT_IDS = Object.freeze(['below', 'above']);
+const STANDALONE_AT_DEFAULT = 'below';
+
+/** A saved place when it is one of them, else null (which means the default, below). */
+function standaloneAtId(v) {
+  return typeof v === 'string' && STANDALONE_AT_IDS.includes(v) ? v : null;
 }
 
 const MODEL_DEFAULTS = {
@@ -3465,7 +3504,7 @@ function attentionList(model) {
   return [...model.entities.values()].filter((e) => needsOwner(e, model.entities)).sort(byUrgency);
 }
 
-return { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList };
+return { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, STANDALONE_AT_IDS, STANDALONE_AT_DEFAULT, standaloneAtId, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList };
 })();
 
 // ---- palette.js ----

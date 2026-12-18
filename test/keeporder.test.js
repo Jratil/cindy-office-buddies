@@ -47,7 +47,7 @@ test('the automatic order keeps a quiet project above the conversations and the 
   assert.equal(m.teams[1].quietOnly, true);
 });
 
-test('the floor plan follows the kept order: the conversation area that came last stays after the projects', () => {
+test('the floor plan follows the kept order; the conversation area is a row of its own after the projects, whatever the order', () => {
   const team = (id, kind, members, extra = {}) => ({ id, kind, title: id, members, seed: id.length * 7, ...extra });
   const p1 = team('project:/Users/someone/p1', 'project', ['task:1'], { path: '/Users/someone/p1' });
   const p2 = team('project:/Users/someone/p2', 'project', ['task:2'], { path: '/Users/someone/p2' });
@@ -56,7 +56,9 @@ test('the floor plan follows the kept order: the conversation area that came las
   // The automatic order now puts the conversation area between them (p2 went quiet, say).
   const order = keepOrder(kept, [p1, chat, p2].map(blockKey));
   const L = buildLayout([p1, chat, p2], 60, new Map(), { order, style: 'open' });
-  assert.deepEqual(L.order.filter((k) => k !== 'lounge'), [blockKey(p1), blockKey(p2), 'standalone']);
+  assert.deepEqual(L.order, [blockKey(p1), blockKey(p2)]);
+  const zone = (key) => L.zones.find((z) => z.key === key);
+  assert.ok(zone('standalone').y > Math.max(zone(blockKey(p1)).y + zone(blockKey(p1)).h, zone(blockKey(p2)).y + zone(blockKey(p2)).h), 'under both');
 });
 
 test("arranged: an order saved before the order was kept by itself was the owner's own; saved with the switches", () => {

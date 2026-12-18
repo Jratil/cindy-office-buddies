@@ -38,6 +38,20 @@ export function standaloneKeepMs(v) {
   return STANDALONE_KEEP[standaloneKeepId(v) || STANDALONE_KEEP_DEFAULT];
 }
 
+/**
+ * Where the conversation area's row goes on the floor, across the whole project area: below every
+ * project area or above them. The choices of the setting under More, kept in /kv as `standaloneAt`;
+ * the floor plan reads it as buildLayout's opts.standaloneAt (layout.js), where anything but 'above'
+ * is below.
+ */
+export const STANDALONE_AT_IDS = Object.freeze(['below', 'above']);
+export const STANDALONE_AT_DEFAULT = 'below';
+
+/** A saved place when it is one of them, else null (which means the default, below). */
+export function standaloneAtId(v) {
+  return typeof v === 'string' && STANDALONE_AT_IDS.includes(v) ? v : null;
+}
+
 export const MODEL_DEFAULTS = {
   recentIdleMs: 6 * 3600 * 1000, // after this long without activity a task's person goes home (a conversation's too: isVisibleSession)
   standaloneKeepMs: STANDALONE_KEEP[STANDALONE_KEEP_DEFAULT], // the conversation area's, as the owner set it (STANDALONE_KEEP)

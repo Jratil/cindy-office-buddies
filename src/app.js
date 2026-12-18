@@ -6,7 +6,7 @@
 import { truncateText, formatDuration, formatAgo, isDecember, xmasOn, isSpringFestival, springOn, isWinter, SPRING_FESTIVAL } from './util.js';
 import { DEMO_TIMES, demoAge, demoTimeAt, setDemoClock, realNow } from './democlock.js';
 import { makeT, resolveLang, hasString } from './i18n.js';
-import { buildModel, attentionList, STATUSES, ME_LOOK, standaloneKeepId, standaloneKeepMs, STANDALONE_KEEP_DEFAULT } from './model.js';
+import { buildModel, attentionList, STATUSES, ME_LOOK, standaloneKeepId, standaloneKeepMs, STANDALONE_KEEP_DEFAULT, standaloneAtId, STANDALONE_AT_DEFAULT } from './model.js';
 import { describeEntity, friendlyRequestTitle } from './oneliner.js';
 import { buildLayout, layoutSignature, officeStyle } from './layout.js';
 import { THEMES, themeWithTokens } from './palette.js';
@@ -17,7 +17,7 @@ import { placeCard } from './placement.js';
 import { validateOrder, rememberOrder, keepOrder, blockKey, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './arrange.js';
 import { SearchBox, MORE_ROW, TITLES_AGAIN_MS, TITLES_TRIES, EXCEPT_SHOWN, cleanAnswer, opensSearch, searchKey, searchKeyName, openRow, openPlugins, searchView, searchSaid, searchListHtml, searchLinesHtml, searchFootHtml, searchBlankHtml, SUMMARIES_CHOICES, summariesPick, summariesNow, summariesHtml, settingRowsHtml, rulesState, rulesPageHtml, exceptGroups, exceptPageHtml, modelPageHtml, keptPageHtml } from './searchui.js';
 import { RULES_MAX, DEFAULT_RULES, summaryRules, summaryExcept } from './sumsettings.js';
-import { TIP_FOR, MORE_GROUPS, chipTip, menuItem, demoTimeItems, keepItems, statTip, placeTip } from './tips.js';
+import { TIP_FOR, MORE_GROUPS, chipTip, menuItem, demoTimeItems, keepItems, standaloneAtItems, statTip, placeTip } from './tips.js';
 import { planHelpers } from './helpers.js';
 import { daySummary, BOARD_ID } from './summary.js';
 import { looksStuck, quietMs, petsToday, addPets } from './cues.js';
@@ -86,7 +86,7 @@ const NEWS_IDS = ['openPlan'];
 // now (sessions.js SESSION_KEEP_MS): without this, lines hours old would keep coming back.
 const DONE_TALK_MS = 60 * 60000;
 // The items under More with a "?", each with the id of its tip: shown on hover of the "?", keyboard focus of the item, or a tap of the "?".
-const HELP_TIPS = { keepStandalone: 'keepTip' };
+const HELP_TIPS = { keepStandalone: 'keepTip', standaloneAt: 'atTip' };
 // How long a search may take (ms): the names are in the logic page's memory; the messages are looked for
 // on every computer, some of them slow to answer (as long as the title-bar view waits: apphost.js).
 const SEARCH_WAIT_MS = { names: 10000, messages: 25000 };
@@ -134,6 +134,8 @@ export function prefsFromStore(stored, defaults) {
   prefs.seen = validSeen(s.seen);
   // How long the conversation area keeps its people: one of the choices, else not set (12 hours).
   prefs.keepStandalone = standaloneKeepId(s.keepStandalone);
+  // Where its row goes: below or above the projects, else not set (below).
+  prefs.standaloneAt = standaloneAtId(s.standaloneAt);
   // What gets a summary: what was said in the last 3, 7 or 30 days, else nothing (searchui.js).
   prefs.summaries = summariesPick(s.summaries);
   // The owner's own rules for them, and what they leave out (sumsettings.js).
@@ -159,6 +161,8 @@ export function prefsToStore(prefs) {
   // Only once picked, like the office style: a later default reaches everyone who never chose.
   const keep = standaloneKeepId(prefs.keepStandalone);
   if (keep) data.keepStandalone = keep;
+  const at = standaloneAtId(prefs.standaloneAt);
+  if (at) data.standaloneAt = at;
   // Off is not kept: the field goes. What was written stays.
   const sum = summariesPick(prefs.summaries);
   if (sum) data.summaries = sum;
@@ -208,6 +212,8 @@ const CHIP_ICONS = {
   demoTime: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.5"/></svg>',
   // An hourglass: how long the conversation area keeps its people.
   keepStandalone: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.25 1.75h7.5M4.25 14.25h7.5M5 1.75v2.1c0 1.2.6 2.3 1.6 3L8 8l1.4-1.15c1-.7 1.6-1.8 1.6-3v-2.1M5 14.25v-2.1c0-1.2.6-2.3 1.6-3L8 8l1.4 1.15c1 .7 1.6 1.8 1.6 3v2.1"/></svg>',
+  // Rows with an arrow up and down: where the conversation area's row goes.
+  standaloneAt: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 4h6M2.25 8h6M2.25 12h6M12.5 2.75v10.5M10.5 4.75l2-2 2 2M10.5 11.25l2 2 2-2"/></svg>',
   langToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>',
 };
 
@@ -440,6 +446,7 @@ export class App {
     this.prefs.muted = false; // sounds on until the owner mutes them
     this.prefs.arranged = false; // the blocks arranged by hand (the order is kept either way)
     this.prefs.photoNames = false; // the group photo without name plates until the owner asks for them
+    this.prefs.standaloneAt = null; // the conversation area's row below the projects until the owner picks a place
     // Demo data's own order of blocks: kept in this page only, so made-up projects never go into storage.
     this.demoOrder = { order: [], arranged: false };
     this.demoExcept = []; // the same for what the demo's summaries leave out
@@ -461,6 +468,7 @@ export class App {
     this.demoStart = Date.now();
     this.selectedId = null;
     this.hoverId = null;
+    this.hoverDesk = false; // the pointer is on that one's desk (hitTest's `desk`), not on them: their area lights up (render.js hoverArea)
     this.bubbles = new Map(); // entity id → { text, until, kind }
     this.lastStatus = new Map();
     this.primed = false;
@@ -794,7 +802,7 @@ export class App {
     const c = this.canvas;
     c.addEventListener('mousemove', (ev) => this._onHover(ev));
     c.addEventListener('mouseleave', () => {
-      this._setHover(null);
+      this._pointTo(null);
       this._hideLabelTip();
     });
     $('scroller').addEventListener('scroll', () => this._hideLabelTip(), { passive: true });
@@ -984,6 +992,26 @@ export class App {
   }
 
   /**
+   * Where the conversation area's row goes: below every project area (the default) or above them
+   * (model.js STANDALONE_AT_IDS, layout.js opts.standaloneAt), saved with the switches. The project
+   * areas all move with it, so the office starts afresh as with the style switch instead of everyone
+   * walking across, and a new floor plan is built whatever its signature says; the place it already
+   * has, picked again, moves nothing. Only the floor plan reads it: the logic page is not told.
+   */
+  async _setStandaloneAt(id) {
+    const v = standaloneAtId(id);
+    if (!v) return;
+    const moved = v !== (standaloneAtId(this.prefs.standaloneAt) || STANDALONE_AT_DEFAULT);
+    this.prefs.standaloneAt = v;
+    if (moved) {
+      this._freshOffice();
+      if (this.snapshot) this._ingest(this.snapshot);
+    }
+    this._renderChrome();
+    await this._savePrefs('standaloneAt');
+  }
+
+  /**
    * What gets a summary (searchui.js SUMMARIES_CHOICES), picked beside the search field: saved like the
    * keep above (with `also` what else changed), and the logic page reads it again and writes what is missing,
    * or with 'off' stops and shows none. The demo's made-up summaries follow the same choice.
@@ -1103,18 +1131,19 @@ export class App {
     this._pruneAsks(model);
     this._updateSummary(now);
     this._resize(true);
-    // Rebuild the floor plan only when the teams, the window or the owner's order changed. The
-    // building reaches at least the bottom of the window: shorter, it is stretched with open floor.
+    // Rebuild the floor plan only when the teams, the window, the owner's order, the style or the
+    // place of the conversation area's row changed. The building reaches at least the bottom of the
+    // window: shorter, it is stretched with open floor.
     const v = this.viewport;
     this._keepOrder(model.teams);
-    const teamsSig = layoutSignature(model.teams, 0, this._order()) + '|' + this.prefs.style;
+    const teamsSig = layoutSignature(model.teams, 0, this._order()) + '|' + this.prefs.style + '|' + (standaloneAtId(this.prefs.standaloneAt) || STANDALONE_AT_DEFAULT);
     const viewKey = `${v.cw}x${this.fillCh}@${v.dpr}`;
     let relaid = false;
     if (!this.layout || teamsSig !== this.teamsSig || viewKey !== this.viewKey) {
       this.teamsSig = teamsSig;
       this.viewKey = viewKey;
       const pick = this._chooseScale();
-      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this._order(), style: this.prefs.style, me: true, bowl: true, minHeight: this._heightTiles(pick.scale) });
+      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this._order(), style: this.prefs.style, standaloneAt: this.prefs.standaloneAt, me: true, bowl: true, minHeight: this._heightTiles(pick.scale) });
       if (!this.layout || next.signature !== this.layout.signature || pick.scale !== this.scale) {
         // Only stretched to another window height: the same office, everyone carries on.
         const stretched = Boolean(this.layout) && pick.scale === this.scale && next.w === this.layout.w && next.baseH === this.layout.baseH && unstretched(next.signature) === unstretched(this.layout.signature);
@@ -1361,6 +1390,7 @@ export class App {
       now,
       bubbles: this.bubbles,
       hoverId: this.hoverId,
+      hoverDesk: this.hoverDesk,
       selectedId: this.selectedId,
       xmas: this._xmasOn(),
       santa: this._xmasOn() && santaWeek(new Date()), // the week before Christmas: Santa brings the tea (routines.js santaTea)
@@ -1548,6 +1578,7 @@ export class App {
       demo: this.prefs.demo,
       demoTime: this.demoTime || 'now',
       keep: standaloneKeepId(this.prefs.keepStandalone) || STANDALONE_KEEP_DEFAULT,
+      standaloneAt: standaloneAtId(this.prefs.standaloneAt) || STANDALONE_AT_DEFAULT,
       open: this.prefs.style === 'open',
       arranging: this.arrange.on,
       muted: this.prefs.muted,
@@ -1760,9 +1791,9 @@ export class App {
   }
 
   /**
-   * Open the menu with focus on its first (or last) item; `list` 'time' and 'keep' are the
-   * lists of choices of demo time, the conversation area's keep, in the same place,
-   * with focus on the one set.
+   * Open the menu with focus on its first (or last) item; `list` 'time', 'keep' and 'at' are the
+   * lists of choices of demo time, the conversation area's keep and where its row goes, in the same
+   * place, with focus on the one set.
    */
   _openMenu(where, list = 'main') {
     if (this.menuOpen) return;
@@ -1809,6 +1840,7 @@ export class App {
   _menuContent(st) {
     if (this.menuList === 'time' && this.prefs.demo) return demoTimeItems(DEMO_TIMES, this.demoTime, this.t);
     if (this.menuList === 'keep') return keepItems(this.prefs.keepStandalone, this.t);
+    if (this.menuList === 'at') return standaloneAtItems(this.prefs.standaloneAt, this.t);
     const groups = MORE_GROUPS.map((ids) => ids.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean)).filter((g) => g.length);
     return groups.flatMap((g, i) => (i ? [{ role: 'separator' }, ...g] : g));
   }
@@ -1939,11 +1971,11 @@ export class App {
 
   /**
    * An item picked: the menu closes (focus back on More) and its switch switches. Demo time, the
-   * conversation area's keep open their list of choices in the same place; a choice
-   * there sets it.
+   * conversation area's keep and where its row goes open their list of choices in the same place; a
+   * choice there sets it.
    */
   _menuPick(id) {
-    const list = { demoTime: 'time', keepStandalone: 'keep' }[id];
+    const list = { demoTime: 'time', keepStandalone: 'keep', standaloneAt: 'at' }[id];
     if (list) {
       this._closeMenu(false);
       this._openMenu('first', list);
@@ -1952,6 +1984,7 @@ export class App {
     this._closeMenu(true);
     if (id.startsWith('time:')) this._setDemoTime(id.slice(5));
     else if (id.startsWith('keep:')) this._setKeep(id.slice(5));
+    else if (id.startsWith('at:')) this._setStandaloneAt(id.slice(3));
     else if (id === 'libraryToggle') this._openGallery();
     else if (id === 'quietToggle') this._setHideQuiet(!this.prefs.hideQuiet);
     else if (id === 'soundToggle') this._toggleSound();
@@ -2921,7 +2954,7 @@ export class App {
     this._labelHover(p);
     if (this.arrange.on) return; // arrange mode: no cards; the pointer handlers set the cursor
     const hit = this.renderer.hitTest(p.x, p.y, this.office);
-    this._setHover(hit ? hit.id : null);
+    this._pointTo(hit ? hit.id : null, Boolean(hit && hit.desk));
     // The cat can be petted, and an empty bowl filled (no card: neither is someone at work).
     const cat = !hit && this.office && this.office.cat;
     const wx = p.x / this.scale;
@@ -2958,7 +2991,19 @@ export class App {
     return parts.join(t('desk_join'));
   }
 
-  _setHover(id) {
+  /**
+   * The pointer moved onto someone else, their desk, or off everyone: the hover as _setHover, and a
+   * frame drawn at once rather than with the next tick, so the outline round the area pointed at
+   * (render.js lightArea) comes and goes with the pointer.
+   */
+  _pointTo(id, desk = false) {
+    const was = `${this.hoverId}|${this.hoverDesk}`;
+    this._setHover(id, desk);
+    if (`${this.hoverId}|${this.hoverDesk}` !== was) this._paint();
+  }
+
+  _setHover(id, desk = false) {
+    this.hoverDesk = Boolean(id && desk); // also when the same one is pointed at, from them to their desk
     if (id === this.hoverId && !(id && id === this.selectedId)) return;
     this.hoverId = id;
     const card = $('hovercard');
@@ -3463,11 +3508,11 @@ export class App {
 
   /** Lay the floor out with a trial order (cached while dragging) and see where `key` lands. */
   _rowAfter(order, key, target) {
-    const sig = order.join(',') + '|' + this.widthTiles;
+    const sig = order.join(',') + '|' + this.widthTiles + '|' + this.prefs.standaloneAt;
     if (!this.trialRows || this.trialRows.sig !== this.layout.signature) this.trialRows = { sig: this.layout.signature, map: new Map() };
     const cache = this.trialRows.map;
     if (!cache.has(sig)) {
-      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style, me: true, bowl: true, minHeight: this._heightTiles(this.scale) });
+      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style, standaloneAt: this.prefs.standaloneAt, me: true, bowl: true, minHeight: this._heightTiles(this.scale) });
       cache.set(sig, rowOutcome(L.zones, key, target));
     }
     return cache.get(sig);
@@ -6066,7 +6111,7 @@ export class App {
   _photoLayout() {
     const L = this.layout;
     if (!L || !(L.h > L.baseH) || !this.model) return L;
-    const plain = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order: this._order(), style: this.prefs.style, me: true, bowl: true });
+    const plain = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order: this._order(), style: this.prefs.style, standaloneAt: this.prefs.standaloneAt, me: true, bowl: true });
     return plain.h === L.baseH && sameSeats(L, plain) ? plain : L;
   }
 

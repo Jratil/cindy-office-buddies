@@ -11,7 +11,7 @@ test('every top-bar switch, in the bar or in the More menu, has a tip with its n
   assert.deepEqual(MORE_GROUPS, [
     ['libraryToggle', 'quietToggle', 'soundToggle'], // the three that had a button of their own
     ['arrangeToggle', 'photoShot', 'yearReport'],
-    ['styleToggle', 'keepStandalone'],
+    ['styleToggle', 'keepStandalone', 'standaloneAt'],
     ['xmasToggle', 'newYearToggle', 'springToggle'],
     ['demoToggle', 'demoTime', 'langToggle'],
   ], 'everything else is under More, in groups');

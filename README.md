@@ -35,7 +35,8 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   tagged with the buddy's name; specialists
   (sub-agents) perch on stools next to the desk they help; when the stools are full, the others
   show as a "+N" badge (amber or red if one of them needs you), and hovering lists them all.
-- Three bands: buddies on top, the lounge in the middle, project areas below. A wide
+- Three bands: buddies on top, the lounge in the middle, project areas below, with the standalone
+  conversations in a row of their own under them (or above them: **Conversations row** under **More**). A wide
   window splits the lounge into two or three side by side (the main lounge with the fireplace,
   sofas, the cat and the Christmas tree; a game corner; a tea room).
 - Idle staff go to the lounge and show what they are doing with a small icon over the head
@@ -114,9 +115,11 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   day (in winter, December to February, light snow falls past the glass and lies on the roofs);
   buddies sit at wooden desks for three, their names on the desk front and plants on the ends;
   the lounges have no wall, each on a rug of its own; projects work at shared developer desks for
-  three, side by side, in aligned columns (narrower windows close up the room between them before
-  wrapping, at least two across, buddies' desks too, and scroll sideways below that), with a plant, water cooler or
-  arcade cabinet here and there. One click switches to the classic style, a room for each buddy; your choice is remembered.
+  three, in columns whose rows of desks line up across the floor, so a project with one row of desks can have
+  another under it beside one with two (narrower windows close up the room between them before
+  wrapping, at least two across, buddies' desks too, and scroll sideways below that), with at most a plant or water
+  cooler at the end of a desk: the game machines stay in the lounges. Resting the mouse on a desk, or on whoever
+  sits at it, outlines that whole area faintly, straight away. One click switches to the classic style, a room for each buddy; your choice is remembered.
   The first time you open it after updating, a note under **More** says so, once.
 - **Custom look** (on anyone's card): make your own cartoon character a buddy's little person, or
   dress a whole area in it: from a task, a conversation or a specialist it changes everyone in that
@@ -163,12 +166,13 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   was said, and keeps the counts in memory only.
 - **Arrange** (top bar, under **More**): drag buddies and areas to change their order, each
   within its own band, or use the keyboard (Tab to pick, arrow keys to move). Places are kept once
-  rooms and areas are on the floor: one that turns up later goes last (to the right in the last
-  row, or a new row below), and nothing moves because someone is busy or quiet. The floor plan
+  rooms and areas are on the floor: one that turns up later goes last (into the first place still
+  free, or a new row below), and nothing moves because someone is busy or quiet. The standalone
+  conversations' row is not dragged: where it goes is set under **More**. The floor plan
   still wraps to the window, so a wider window fits more side by side instead of zooming.
 - The top bar keeps only the search and **More**; everything else (the look library, hide quiet projects,
-  sounds, arrange, group photo, year in review, office style, how long standalone chats stay,
-  decorations, demo data, demo time, language) is in **More**, each saying how it is set. **Demo time**,
+  sounds, arrange, group photo, year in review, office style, how long standalone chats stay and where
+  their row goes, decorations, demo data, demo time, language) is in **More**, each saying how it is set. **Demo time**,
   with demo data only, sets the office clock to a moment (New Year's Eve, lunch, afternoon tea, the
   seasons, a full moon) to see the scenes that come with a day or an hour.
 - English or Chinese: **Language** under **More** switches the whole interface (demo data too). It
@@ -223,7 +227,7 @@ search for and what is found stay in the page's memory. Summaries (never the con
 themselves) are kept for 30 days in a file in the plugin's data folder on this computer, as plain text, also
 after you turn them off; you can delete them all in the search window. Saved
 in the plugin's own storage on this computer: the switches (demo data, decorations, hide
-quiet projects, sounds, summaries with your own rules for them and what they leave out, the office style once you pick one, how long standalone chats stay once you pick it, language), your order of buddies and areas (as short hashes), which buddy sent each task (a hashed task key and the buddy's id, at most 500,
+quiet projects, sounds, summaries with your own rules for them and what they leave out, the office style once you pick one, how long standalone chats stay and where their row goes once you pick them, language), your order of buddies and areas (as short hashes), which buddy sent each task (a hashed task key and the buddy's id, at most 500,
 dropped after 30 days unseen) so the "sent by" tags show as soon as the office opens, and the
 little people made for custom looks, kept in the look library with their names (small frames, never
 the picture itself), and which of them is you in your office. Put into your media library under the plugin's name, for drawing a look in a chat:
@@ -310,7 +314,8 @@ uses none of its code or art, and is not an official project of it. See
   独立对话坐自由工位，其他电脑上的任务按电脑分组，伙伴开的没有项目的对话坐在
   那位伙伴正前方的工位上（旧样式里坐进他的房间；伙伴派的有项目的任务坐在项目工区，桌下挂着「X派」的小牌子），**专家**（子 agent）坐在所帮工位旁的凳子上；凳子坐满时，其余的显示成「+N」角标（有人等你或
   出错时变成琥珀色或红色），鼠标停上去列出全部专家。
-- 分三段：上面是伙伴，中间是休息区，下面是项目工区。窗口很宽时休息区分成两到三间并排
+- 分三段：上面是伙伴，中间是休息区，下面是项目工区；独立对话单独一排，默认在项目工区下面，也可以在「更多」的
+  「独立对话位置」里改到上面。窗口很宽时休息区分成两到三间并排
   （有壁炉、沙发、猫和圣诞树的休息区，游戏角，茶室）。
 - 空闲的人去休息区，头顶的小图标说明在干嘛（喝咖啡、烤火、看书、打电玩、下棋、踢桌上足球、弹吉他、
   打盹、发呆、聊天、撸猫……），悬停卡片里写成文字；等你处理的 **?** 和出错的 **!** 永远优先显示。
@@ -356,7 +361,8 @@ uses none of its code or art, and is not an official project of it. See
   做完的、出错的、最忙的伙伴和项目、在等你的人，点名字就跳过去。从零点算起，数字都来自办公室本来就读到的状态。
 - **办公室样式**（顶栏「更多」里）：默认是开放式办公室，整层一个大开间。北墙整面是玻璃窗，窗外是 CBD 的玻璃写字楼，天色跟着时间变（冬天 12 月到 2 月窗外飘小雪，楼顶和街上积着雪）；
   伙伴们三人一张木桌，名字做成桌子正面的名牌，桌子两头放绿植；休息区没有墙，各铺一张自己的地毯；项目坐三人连排的程序员工位，
-  按列对齐（窗口变窄时先收紧项目之间的空隙再换行，至少两列并排，再窄就左右滚动；伙伴的桌子也至少两张并排），空地上零星放些花草、饮水机或游戏机。点一下换成每位伙伴一间房的旧样式，选过会记住。更新后第一次打开时，「更多」下面会提示一次。
+  排成几列，各列的工位一排排对齐，只有一排工位的项目下面还能再放一个，和有两排的并排（窗口变窄时先收紧项目之间的空隙再换行，至少两列并排，再窄就左右滚动；伙伴的桌子也至少两张并排），
+  工位尽头最多放一盆花草或一台饮水机，游戏机这些都在休息区。鼠标停在工位上，或停在坐在工位上的人身上，这个区域外面马上亮起一圈淡框。点一下换成每位伙伴一间房的旧样式，选过会记住。更新后第一次打开时，「更多」下面会提示一次。
 - **换形象**（任何人的名片上都有）：把你自己的卡通角色变成某位伙伴的小人，或者给整个区域换上：从任务、对话或专家那里点，
   换的是整个项目（或独立对话、某台其他电脑、某位伙伴开的对话）里的所有人，以后新来的任务和来帮忙的专家也一样。窗口里有三种换法：
   1. **直接换上**：做过的形象都留在形象库里，和自带的形象放在一起（雨衣女孩，以及办公室给伙伴穿的 6 套）；选一个，先看它在办公室里走动的样子，再点「换上」。
@@ -379,9 +385,9 @@ uses none of its code or art, and is not an official project of it. See
   最常找的伙伴、项目和模型，最后一页是全员合影，可以存成一张图片。只用这台电脑上会话列表里的时间、数量和标题，不读对话内容，
   统计只放在内存里。
 - **整理布局**（顶栏「更多」里）：拖动伙伴和区域调整先后顺序，各在自己那一段里调，也能用键盘（Tab
-  选中，方向键移动）。各区排好后位置就固定：后来出现的排在最后（最后一排放得下就在最右边，放不下就从下面新起一排），
-  不会因为谁忙谁闲挪动。楼层仍按窗口宽度自动换行，窗口拉宽时并排多放几个，不会放大。
-- 顶栏只有搜索和「更多」；其他的（形象库、隐藏安静的项目、提示音、整理布局、拍合影、年度报告、办公室样式、独立对话保留多久、
+  选中，方向键移动）。各区排好后位置就固定：后来出现的排在最后（放进还空着的第一个位置，没有就从下面新起一排），
+  不会因为谁忙谁闲挪动。独立对话那一排不用拖，放在项目上面还是下面在「更多」里选。楼层仍按窗口宽度自动换行，窗口拉宽时并排多放几个，不会放大。
+- 顶栏只有搜索和「更多」；其他的（形象库、隐藏安静的项目、提示音、整理布局、拍合影、年度报告、办公室样式、独立对话保留多久、独立对话位置、
   圣诞装饰、跨年装饰、春节装饰、演示数据、演示时间、界面语言）都在「更多」里，每项写着现在的状态。「演示时间」只在演示数据里有，
   能把办公室的时钟拨到跨年、午饭、下午茶、四季、满月这些时刻，看到了日子或钟点才有的场景。
 - 中英文切换：「更多」里的「界面语言」切换整个界面（演示数据也跟着换），没选过时跟随 Cindy 的语言，选过会记住。
@@ -425,7 +431,7 @@ npm test        # 单元测试
 
 不联网；除非你打开会话总结，否则不调模型（在对话里画形象时，画图是 Cindy 自己调用的图像工具，按你的模型设置来）；不发消息：唯一会发出去的，是你点了以后对伙伴提问或工具确认的答复。回复、标题、请求的具体内容、你搜的词和搜到的结果只在页面内存里。
 总结（不是对话原文）以明文存在这台电脑上插件自己的数据目录里，保留 30 天，关掉会话总结后也在，可以在搜索窗口里全部删除。存在这台电脑的插件存储里的只有：几个开关（演示数据、圣诞装饰、春节装饰、
-隐藏安静的项目、提示音、会话总结（连同你写的规则和排除了哪些）、点过开关后的办公室样式、选过的独立对话保留时长、界面语言）、你排的伙伴和区域顺序（存成短哈希）、每个任务是哪位伙伴派的（任务编号的哈希短键加伙伴编号，最多 500 条，30 天没出现就清掉；这样重开
+隐藏安静的项目、提示音、会话总结（连同你写的规则和排除了哪些）、点过开关后的办公室样式、选过的独立对话保留时长和位置、界面语言）、你排的伙伴和区域顺序（存成短哈希）、每个任务是哪位伙伴派的（任务编号的哈希短键加伙伴编号，最多 500 条，30 天没出现就清掉；这样重开
 办公室时「X派」牌子立刻就有），以及换形象转换出的小人，连同名字放在形象库里（小画面，不存原图），还有你在自己办公室里穿哪一个。在对话里画形象时，模板图（几 KB 到几十 KB）和效果小预览图会存进你的媒体库，
 记在插件名下（同一位伙伴或同一个区域有了新预览，或者又检查了一次，旧的就释放）；你拍的每张合影（几百 KB）也存在那里。卸下插件时一起清除。详见 [SECURITY.md](SECURITY.md)。
 

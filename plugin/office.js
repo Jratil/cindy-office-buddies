@@ -725,6 +725,17 @@ const STRINGS = {
     keepShort_12h: '12 小时',
     keepShort_24h: '24 小时',
     keepShort_7d: '7 天',
+    // Where the conversation area's row goes (model.js STANDALONE_AT_IDS): the item under More, its
+    // list, and its "?".
+    at: '独立对话位置',
+    at_title: '独立对话放在哪',
+    tip_at: '独立对话单独一整排，放在所有项目的下面或上面。',
+    tip_now_at: '现在：{name}',
+    tip_click_at: '点开选一个位置',
+    at_below: '项目区下面（默认）',
+    at_above: '项目区上面',
+    atShort_below: '下面',
+    atShort_above: '上面',
     // Summaries of the conversations, for the search to find them by (searchui.js): the note beside
     // the choices, the choices, how far they are, and the field in the side panel.
     summaries: '会话总结',
@@ -870,6 +881,8 @@ const STRINGS = {
     arrangeMoved: '{name}现在是{tier}里第 {pos} 个，共 {n} 个',
     arrangeBlocked_rooms: '伙伴只能在上面这一段里调整',
     arrangeBlocked_teams: '项目区只能在下面这一段里调整',
+    arrangeBlocked_fixed: '独立对话放在哪，在「更多」里设',
+    arrangeBlocked_lounge: '休息区固定在中间',
     tier_rooms: '伙伴',
     tier_teams: '项目区',
     arrangeResetDone: '已恢复自动排列',
@@ -1608,6 +1621,15 @@ const STRINGS = {
     keepShort_12h: '12 hours',
     keepShort_24h: '24 hours',
     keepShort_7d: '7 days',
+    at: 'Conversations row',
+    at_title: 'Where the Conversations row goes',
+    tip_at: 'The Conversations get a row of their own, below or above all the projects.',
+    tip_now_at: 'Now: {name}',
+    tip_click_at: 'Click to pick where',
+    at_below: 'Below the projects (default)',
+    at_above: 'Above the projects',
+    atShort_below: 'Below',
+    atShort_above: 'Above',
     // Summaries of the conversations, for the search to find them by (searchui.js).
     summaries: 'Summaries',
     summaries_note: 'What was said in these days is sent to a model to be summarised and takes some of your quota. Summaries stay on this computer for 30 days, also after “Off”; turned on again, only what is missing is written.',
@@ -1750,6 +1772,8 @@ const STRINGS = {
     arrangeMoved: '{name} is now {pos} of {n} {tier}',
     arrangeBlocked_rooms: 'Buddies stay in the top band',
     arrangeBlocked_teams: 'Project areas stay in the bottom band',
+    arrangeBlocked_fixed: 'Where the Conversations go is set under More',
+    arrangeBlocked_lounge: 'The lounge stays in the middle',
     tier_rooms: 'buddies',
     tier_teams: 'project areas',
     arrangeResetDone: 'Back to the automatic order',
@@ -2593,14 +2617,15 @@ function moveNextTo(order, key, target, after) {
  * the nearest block when the point is in a corridor; the left or right half of that block decides
  * before / after. Whether that puts it in the same row is up to the floor plan (blocks share a row
  * when they fit); the page works that out and says so. Null over the dragged block itself.
- * Over a block of the other tier, or over the lounge, nothing can land: { blocked, tier } says
- * which tier the point is in, so the page can say why. Returns { key, after }.
+ * Over a block of the other tier, over the lounge, or over the conversations' row (`fixed`: its place
+ * is a setting of its own), nothing can land: { blocked, tier } says which tier the point is in, or
+ * 'fixed', so the page can say why. Returns { key, after }.
  */
 function dropTarget(zones, tx, ty, dragKey) {
   const tier = tierOfKey(dragKey);
   const all = (zones || []).filter((z) => z.key || z.kind === 'lounge');
   if (!all.length) return null;
-  const tierOfZone = (z) => (z.key ? tierOfKey(z.key) : 'lounge');
+  const tierOfZone = (z) => (z.fixed ? 'fixed' : z.key ? tierOfKey(z.key) : 'lounge');
   const inside = all.find((b) => tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.h);
   if (inside && tierOfZone(inside) !== tier) return { blocked: true, tier: tierOfZone(inside) };
   if (!inside) {
@@ -3303,7 +3328,7 @@ return { ARRIVAL_MS, WELCOME_MS, BOX_MS, CLAP_MS, HUNDRED_DAYS, timeOf, annivers
 })();
 
 // ---- model.js ----
-const { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
+const { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, STANDALONE_AT_IDS, STANDALONE_AT_DEFAULT, standaloneAtId, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList } = (function () {
 // Snapshot → office model. A snapshot is what the logic page (or the demo generator) sends:
 // raw host fields with light pre-processing. The model groups characters into teams (companion
 // rooms, project teams, conversations, other computers), normalizes status, and counts the
@@ -3342,6 +3367,20 @@ function standaloneKeepId(v) {
 /** The choice in ms; an unknown or missing one is the default, 12 hours. */
 function standaloneKeepMs(v) {
   return STANDALONE_KEEP[standaloneKeepId(v) || STANDALONE_KEEP_DEFAULT];
+}
+
+/**
+ * Where the conversation area's row goes on the floor, across the whole project area: below every
+ * project area or above them. The choices of the setting under More, kept in /kv as `standaloneAt`;
+ * the floor plan reads it as buildLayout's opts.standaloneAt (layout.js), where anything but 'above'
+ * is below.
+ */
+const STANDALONE_AT_IDS = Object.freeze(['below', 'above']);
+const STANDALONE_AT_DEFAULT = 'below';
+
+/** A saved place when it is one of them, else null (which means the default, below). */
+function standaloneAtId(v) {
+  return typeof v === 'string' && STANDALONE_AT_IDS.includes(v) ? v : null;
 }
 
 const MODEL_DEFAULTS = {
@@ -3886,7 +3925,7 @@ function attentionList(model) {
   return [...model.entities.values()].filter((e) => needsOwner(e, model.entities)).sort(byUrgency);
 }
 
-return { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList };
+return { NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, STANDALONE_AT_IDS, STANDALONE_AT_DEFAULT, standaloneAtId, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList };
 })();
 
 // ---- oneliner.js ----
@@ -4060,7 +4099,7 @@ return { friendlyRequestTitle, describeEntity };
 })();
 
 // ---- layout.js ----
-const { DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, ME_W, ME_QUEUE_MAX, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, BENCH_AISLE, assignSeats, officeStyle, buildLayout, doorLine, layoutSignature } = (function () {
+const { DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, UNIT_H, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, ME_W, ME_QUEUE_MAX, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, BENCH_AISLE, assignSeats, gridPlaces, gridColumns, officeStyle, buildLayout, doorLine, layoutSignature } = (function () {
 // Floor plan builder. Turns the team list into a tile map: companion rooms (enclosed, with a
 // nameplate), open-plan project teams with desk rows, a shared lounge with activity stations,
 // conversation / other-computer hot desks, corridors and one entrance. Output is plain data
@@ -4091,6 +4130,12 @@ const MIN_W = 16; // the narrowest plan otherwise (the rooms style, an open plan
 // chip, where the markers over the first row's heads reach, then the lane for their name tags.
 // Rooms style: three (a carpet edge as well).
 const SHARED_TOP = 2;
+// Open plan: the project areas stand in a grid of columns, an area in one column, and every desk row
+// in it is UNIT_H tiles below the one above, in the same area or in the next area down the column
+// (where the two rows between are the next area's name chip and the row under it). So desk rows line
+// up across the columns whatever the areas' sizes, and a short area leaves no gap beside a taller
+// one: the next area fits in under it.
+const UNIT_H = DESK_CELL_H + SHARED_TOP;
 const WALL_FACE = 2; // visible height of a room's north wall, in tiles (plaque, the buddy's head and marker)
 // The building's outer north wall: no windows any more, so it is a thin strip (the wall's top edge,
 // and the garland in December) and everything moves up.
@@ -4329,7 +4374,9 @@ function deskTeamBlock(team, slots, maxInnerW, open = false) {
     // tight: buildLayout).
     const perRow = Math.max(1, Math.min(3, Math.floor((maxInnerW - 2) / SHARED_PLACE_W)));
     const rows = Math.ceil(n / perRow);
-    return { team, slots, perRow, rows, w: perRow * SHARED_PLACE_W + AREA_FREE, h: SHARED_TOP - 1 + rows * DESK_CELL_H, contentH: SHARED_TOP - 1 + rows * DESK_CELL_H };
+    // Desk rows UNIT_H apart, the area ending with the last one's aisle row: rows of the grid's units.
+    const h = SHARED_TOP - 1 + DESK_CELL_H + (rows - 1) * UNIT_H;
+    return { team, slots, perRow, rows, pitch: UNIT_H, w: perRow * SHARED_PLACE_W + AREA_FREE, h, contentH: h };
   }
   const fit = Math.max(1, Math.min(4, Math.floor((maxInnerW - 2) / DESK_CELL_W)));
   const perRow = Math.max(1, Math.min(fit, n));
@@ -4359,6 +4406,46 @@ function companionRoomBlock(team, slots, maxInnerW, compact, open = false) {
   const innerH = (compact ? 3 : 4) + rows * DESK_CELL_H;
   // Room rectangle includes walls: 1 left, 1 right, WALL_FACE top, 1 bottom.
   return { team, slots, perRow, rows, innerW, innerH, compact, w: innerW + 2, h: innerH + WALL_FACE + 1 };
+}
+
+/**
+ * Open plan: where the project areas go in a grid of `cols` columns, `heights` their desk rows (units)
+ * in order. Each takes the first place, unit row by unit row and left to right, where it has that many
+ * units free in one column: an area that fits under a shorter one goes there, so nothing is left
+ * between two areas. Returns { places: [{ col, unit }], units (the grid's height) }.
+ */
+function gridPlaces(heights, cols) {
+  const taken = Array.from({ length: Math.max(1, cols) }, () => []);
+  const places = [];
+  let units = 0;
+  for (const k of heights) {
+    let at = null;
+    for (let u = 0; !at; u++) {
+      for (let c = 0; c < taken.length && !at; c++) {
+        let free = true;
+        for (let j = 0; j < k && free; j++) if (taken[c][u + j]) free = false;
+        if (free) at = { col: c, unit: u };
+      }
+    }
+    for (let j = 0; j < k; j++) taken[at.col][at.unit + j] = true;
+    places.push(at);
+    units = Math.max(units, at.unit + k);
+  }
+  return { places, units };
+}
+
+/**
+ * Open plan: how many columns the grid of project areas takes, at most `fit`: the fewest that keep it
+ * as short as it can be, so the areas stand close together and the last unit row is not left with one
+ * area while the rows above have room to share (five areas in three columns, not four and one).
+ */
+function gridColumns(heights, fit) {
+  if (!heights.length) return 0;
+  const max = Math.max(1, Math.min(fit, heights.length));
+  const units = [];
+  for (let c = 1; c <= max; c++) units.push(gridPlaces(heights, c).units);
+  const best = Math.min(...units);
+  return units.indexOf(best) + 1;
 }
 
 /**
@@ -4413,6 +4500,12 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   blocks.sort((a, b) => (rank.get(a.key) ?? 1e9) - (rank.get(b.key) ?? 1e9));
   const roomBlocks = blocks.filter((b) => b.kind === 'room');
   const teamBlocks = blocks.filter((b) => b.kind !== 'room');
+  // The standalone conversations are no project: a row of their own under the project areas, or above
+  // them (opts.standaloneAt), never among them. Its place is that setting's, not the order's (fixed).
+  const standaloneAt = opts.standaloneAt === 'above' ? 'above' : 'below';
+  const loose = teamBlocks.find((b) => b.team.kind === 'standalone') || null;
+  const areaBlocks = teamBlocks.filter((b) => b !== loose);
+  if (loose) loose.fixed = true;
 
   // Shelf-pack each tier into rows, left to right, in order: a block goes into the current row
   // when it fits there, else it starts the next row.
@@ -4478,7 +4571,7 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   // Project rows avoid a lonely last row: pull the previous row's last block down while it fits
   // and evens out.
   const packTeams = () => {
-    const out = pack(teamBlocks, teamCap);
+    const out = pack(areaBlocks, teamCap);
     while (out.length >= 2) {
       const last = out[out.length - 1];
       const prev = out[out.length - 2];
@@ -4490,21 +4583,51 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     }
     return out;
   };
-  let teamRows = packTeams();
-  // Open plan: the project areas close up to the narrowest room between them (AREA_FREE_TIGHT)
-  // when that keeps an area from wrapping onto another row; otherwise they keep their room.
-  if (open && teamRows.length >= 2) {
-    const less = AREA_FREE - AREA_FREE_TIGHT;
-    for (const b of teamBlocks) b.w -= less;
-    const tight = packTeams();
-    if (tight.length < teamRows.length) teamRows = tight;
-    else for (const b of teamBlocks) b.w += less;
+  let teamRows = open ? [] : packTeams();
+  // Open plan: the project areas in a grid of columns (gridPlaces), all as wide, the conversations'
+  // row on the same columns. They close up to the narrowest room between them (AREA_FREE_TIGHT) when
+  // that makes the grid shorter; otherwise they keep their room.
+  let areaGrid = null;
+  if (open && teamBlocks.length) {
+    const heights = areaBlocks.map((b) => b.rows);
+    const plan = (w) => {
+      const fit = Math.max(1, Math.floor((teamCap + 1) / (w + 1)));
+      const cols = gridColumns(heights, fit);
+      return { w, fit, cols, ...gridPlaces(heights, cols) };
+    };
+    areaGrid = plan(teamBlocks[0].w);
+    if (areaBlocks.length) {
+      const tight = plan(areaGrid.w - (AREA_FREE - AREA_FREE_TIGHT));
+      if (tight.units < areaGrid.units) areaGrid = tight;
+    }
+    for (const b of teamBlocks) b.w = areaGrid.w;
+    if (loose) {
+      // As many columns as its desks need, as many as fit; then another row of them.
+      const cells = Math.ceil(Math.max(1, loose.slots.length) / loose.perRow);
+      loose.band = true;
+      loose.cols = Math.max(1, Math.min(areaGrid.fit, cells));
+      loose.rows = Math.ceil(cells / loose.cols);
+      loose.colW = areaGrid.w + 1;
+      loose.w = loose.cols * loose.colW - 1;
+      loose.h = SHARED_TOP - 1 + DESK_CELL_H + (loose.rows - 1) * UNIT_H;
+    }
+    // One set of columns for both, centred in the building (lattice): the grid and the row each in the
+    // middle of it, on its columns.
+    areaGrid.lattice = Math.max(areaGrid.cols, loose ? loose.cols : 0);
+    const width = (cols) => cols * (areaGrid.w + 1) - 1;
+    const gridRow = areaBlocks.length ? { items: areaBlocks, grid: true, used: width(areaGrid.cols), width: width(areaGrid.cols), h: areaGrid.units * UNIT_H - 1 } : null;
+    const looseRow = loose ? { items: [loose], band: true, used: loose.w, width: loose.w, h: loose.h } : null;
+    teamRows = (standaloneAt === 'above' ? [looseRow, gridRow] : [gridRow, looseRow]).filter(Boolean);
+  } else if (loose) {
+    // Rooms style: the conversations' area alone in a row, below the projects or above them.
+    const row = { items: [loose], used: 0, h: 0 };
+    teamRows = standaloneAt === 'above' ? [row, ...teamRows] : [...teamRows, row];
   }
   // Spare width, row by row: roomier rooms (all rooms of a row or none, so a row reads as one
   // style), and a corridor along the outer walls when every row still fits with it. None of this
   // changes which block is in which row. The lounge always takes the whole width inside.
   const roomCost = (b) => (open ? 0 : Math.max(0, ROOMY_INNER - b.innerW)); // open plan: desks stay compact
-  const wantOf = (r) => widthOf(r.items, packW, open && r.items[0].kind === 'room', r.close) + r.items.reduce((n, b) => n + (b.kind === 'room' ? roomCost(b) : 0), 0);
+  const wantOf = (r) => (r.width !== undefined ? r.width : widthOf(r.items, packW, open && r.items[0].kind === 'room', r.close) + r.items.reduce((n, b) => n + (b.kind === 'room' ? roomCost(b) : 0), 0));
   const margin = !narrow && roomRows.concat(teamRows).every((r) => wantOf(r) <= W - 4) ? 1 : 0;
   const innerMax = W - 2 - 2 * margin; // inside outer walls
   // Rooms style: the owner's room keeps its place in the first row of rooms when it fits there
@@ -4531,6 +4654,7 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   blocks.push(...loungeBlocks);
   const rows = [...roomRows, { items: loungeBlocks, used: 0, h: loungeH, lounge: true }, ...teamRows];
   for (const r of rows) {
+    if (r.width !== undefined) continue; // the open plan's grid and conversations' row: worked out above
     r.used = widthOf(r.items, innerMax, open && !r.lounge && r.items[0].kind === 'room', r.close);
     r.h = Math.max(...r.items.map((b) => b.h));
   }
@@ -4567,11 +4691,11 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   // would otherwise sit on the outer wall.
   const chipRoom = rows.length && rows[0].items.some((b) => (b.kind !== 'room' && b.kind !== 'me') || open) ? 1 : 0; // open plan: buddies have a name chip too
   // Open plan: project areas (all the same width) sit on fixed columns, centred as one grid, so
-  // the areas and their desks line up from row to row.
-  const teamW = open && teamBlocks.length ? Math.max(...teamBlocks.map((b) => Math.min(b.w, innerMax))) : 0;
-  const gridCols = teamW ? Math.max(1, ...teamRows.map((r) => r.items.length)) : 0; // as many columns as the fullest row
+  // the areas and their desks line up from row to row, and the conversations' row with them.
+  const teamW = areaGrid ? areaGrid.w : 0;
   // An odd tile over goes to the left: the right has the last area's free tiles anyway (teamCap).
-  const gridX0 = teamW ? 1 + margin + Math.ceil((innerMax - (gridCols * teamW + gridCols - 1)) / 2) : 0;
+  const gridX0 = areaGrid ? 1 + margin + Math.ceil((innerMax - (areaGrid.lattice * teamW + areaGrid.lattice - 1)) / 2) : 0;
+  const colX = (col) => gridX0 + col * (teamW + 1);
   const northWall = open ? NORTH_WALL_OPEN : OUTER_WALL;
   // Open plan: the buddies' desks stand right under the windows: the free top row of their areas is
   // all the room they need above them (their names are on the desks), so no corridor along the
@@ -4617,10 +4741,18 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
       x = x0 + (tight ? BENCH_END : 0);
       meAt = x0 + group - me.w;
     }
-    const onGrid = teamW && !r.lounge && r.items[0].kind !== 'room';
     const deskEnds = tight ? buddyBenchBreaks(r.items.length) : new Set();
     for (const [i, b] of r.items.entries()) {
-      if (onGrid) x = gridX0 + i * (teamW + 1);
+      if (r.grid || r.band) {
+        // Open plan: each area on its column and unit row, in the middle of the columns' lattice; the
+        // conversations' row likewise. Nothing under an area: the next one in its column is right there.
+        const at = r.grid ? areaGrid.places[i] : { col: 0, unit: 0 };
+        const off = Math.floor((areaGrid.lattice - (r.grid ? areaGrid.cols : b.cols)) / 2);
+        b.x = colX(off + at.col);
+        b.y = y + at.unit * UNIT_H;
+        b.slack = 0;
+        continue;
+      }
       b.x = x;
       b.y = y;
       x += Math.min(b.w, innerMax) + 1 + extraGap + (i === midGap ? 1 : 0) + (deskEnds.has(i) ? (r.close ? 0 : 2 * BENCH_END) + BENCH_AISLE - 1 : 0);
@@ -4843,7 +4975,9 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
 
   function placeDeskTeam(b) {
     const { team, x, y, w, h } = b;
-    zones.push({ kind: team.kind === 'project' ? 'team' : team.kind, key: b.key, tier: 'teams', teamId: team.id, team, x, y, w, h, overflow: team.overflow || 0 });
+    // The conversations' area stays where the setting puts it (opts.standaloneAt): fixed, it is not
+    // moved with the others in arrange mode.
+    zones.push({ kind: team.kind === 'project' ? 'team' : team.kind, key: b.key, tier: 'teams', teamId: team.id, team, x, y, w, h, overflow: team.overflow || 0, ...(b.fixed ? { fixed: true } : {}), ...(b.band ? { band: true } : {}) });
     if (!open) furniture.push({ type: 'carpet', x, y, w, h, walkable: true, teamId: team.id, variant: team.kind === 'project' ? (team.seed % 5) : team.kind === 'remote' ? 5 : 6 });
     // Two potted trees in the top corners of every work area, small ones too. The top row is free
     // (the desks' name tags float over the rows below it); the trees are short enough to stay under
@@ -4851,7 +4985,7 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     if (!open) for (const tx of [x, x + w - 1]) block({ type: 'pottedTree', x: tx, y, w: 1, h: 1, teamId: team.id, variant: team.seed + tx, corner: true });
     if (open) {
       placeSharedDesks(b);
-      placeAmenities(b);
+      if (!b.band) placeAmenities(b);
       return;
     }
     b.slots.forEach((id, i) => {
@@ -4867,21 +5001,27 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   /**
    * Open plan: each row of a project is one shared desk for three, places side by side (two tiles
    * each), flush left under the project's name, two free tiles after it (one when packed tight,
-   * AREA_FREE_TIGHT). Places with a task (or kept for one) get a monitor; every place has a chair,
-   * empty where nobody works yet; a helper sits on a stool between two chairs.
+   * AREA_FREE_TIGHT), the rows UNIT_H apart. Places with a task (or kept for one) get a monitor; every
+   * place has a chair, empty where nobody works yet; a helper sits on a stool between two chairs. The
+   * conversations' row (b.cols) has one such desk on each of its columns, filled left to right, then
+   * the next row of them.
    */
   function placeSharedDesks(b) {
     const { team, x, y } = b;
     const deskW = b.perRow * SHARED_PLACE_W;
+    const cols = b.cols || 1;
+    const desksN = cols > 1 ? Math.ceil(Math.max(1, b.slots.length) / b.perRow) : b.rows;
+    const at = (k) => ({ x: x + (k % cols) * (b.colW || 0), y: y + SHARED_TOP + Math.floor(k / cols) * (b.pitch || DESK_CELL_H) });
     // The desks first: drawn before the screens and lights of the places on them.
-    for (let rr = 0; rr < b.rows; rr++) {
+    for (let k = 0; k < desksN; k++) {
       let mask = '';
-      for (let col = 0; col < b.perRow; col++) mask += rr * b.perRow + col < b.slots.length ? '1' : '0';
-      block({ type: 'sharedDesk', x, y: y + SHARED_TOP + rr * DESK_CELL_H, w: deskW, h: 1, teamId: team.id, seats: b.perRow, mask, variant: hashStr(`sharedDesk:${team.id}:${rr}`) || 1 });
+      for (let col = 0; col < b.perRow; col++) mask += k * b.perRow + col < b.slots.length ? '1' : '0';
+      block({ type: 'sharedDesk', ...at(k), w: deskW, h: 1, teamId: team.id, seats: b.perRow, mask, variant: hashStr(`sharedDesk:${team.id}:${k}`) || 1 });
     }
-    for (let i = 0; i < b.rows * b.perRow; i++) {
-      const dx = x + (i % b.perRow) * SHARED_PLACE_W;
-      const dy = y + SHARED_TOP + Math.floor(i / b.perRow) * DESK_CELL_H;
+    for (let i = 0; i < desksN * b.perRow; i++) {
+      const d = at(Math.floor(i / b.perRow));
+      const dx = d.x + (i % b.perRow) * SHARED_PLACE_W;
+      const dy = d.y;
       const id = b.slots[i];
       if (id) addDesk(id, team.id, dx, dy, { facing: 'up', shared: true });
       else block({ type: 'chair', x: dx, y: dy + 1, w: 1, h: 1, facing: 'up', owner: null, teamId: team.id, shared: true });
@@ -4889,23 +5029,19 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
   }
 
   /**
-   * Open plan: a thing or two in a project's own empty space, never a crowd: usually one at the end
-   * of one of its shared desks, and maybe one on the floor under an area shorter than its row.
-   * Plants, a water cooler, a snack machine, the coffee bar or an arcade; the last four are rest
-   * spots too, so people on a break use them (never where a specialist's stool goes). Seeded by the
-   * project, so things stay where they are.
+   * Open plan: most of the time one small thing at the end of one of a project's shared desks, on the
+   * area's own last tile: a plant, or a water cooler, which is a rest spot too, so people on a break
+   * use it (never where a specialist's stool goes). Nothing bigger and no machines: those are in the
+   * lounges, and the desk rows stay rows. Seeded by the project, so things stay where they are.
    */
   function placeAmenities(b) {
-    const { team, x, y, w, h } = b;
+    const { team, x, y, w } = b;
     const ar = makeRng(hashStr(`amenity:${team.id}`));
     const KINDS = [
       { type: 'plant', w: 1 },
       { type: 'plantTall', w: 1 },
       { type: 'plant', w: 1 },
       { type: 'waterCooler', w: 1, activity: 'tea' },
-      { type: 'vending', w: 1, activity: 'snack' },
-      { type: 'coffeeBar', w: 3, activity: 'coffee' },
-      { type: 'arcade', w: 1, activity: 'arcade' },
     ];
     // Not what the last two areas got: neighbours differ (a run of water coolers looks set out).
     const pick = (list = KINDS) => {
@@ -4933,15 +5069,11 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     // reaches into their one free tile).
     const deskW = b.perRow * SHARED_PLACE_W;
     if (w - deskW >= 2 && ar() < 0.8) {
-      const ey = y + SHARED_TOP + Math.floor(ar() * b.rows) * DESK_CELL_H;
+      const ey = y + SHARED_TOP + Math.floor(ar() * b.rows) * (b.pitch || DESK_CELL_H);
       const ex = x + w - 1;
-      const kind = pick(KINDS.filter((q) => q.w === 1));
-      // A machine needs a free tile in front of it: else a plant.
-      if (!place(kind, ex, ey)) place(pick(KINDS.filter((q) => !q.activity)), ex, ey);
-    }
-    if ((b.slack || 0) >= 3 && ar() < 0.6) {
       const kind = pick();
-      place(kind, x + Math.floor(ar() * Math.max(1, w - kind.w)), y + h + 1);
+      // A water cooler needs a free tile in front of it: else a plant.
+      if (!place(kind, ex, ey)) place(pick(KINDS.filter((q) => !q.activity)), ex, ey);
     }
   }
 
@@ -5175,10 +5307,10 @@ function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
     narrow,
     // With the owner's office, and a stretched building changing with the window's height (that
     // mark last: app.js strips it to tell a new height from a new office).
-    signature: layoutSignature(teams, W, order) + (open ? '|open' : '') + (meOffice ? '|me' : '') + (catBowl ? '|bowl' : '') + (H > baseH ? `|h${H}` : ''),
+    signature: layoutSignature(teams, W, order) + (open ? '|open' : '') + (loose && standaloneAt === 'above' ? '|above' : '') + (meOffice ? '|me' : '') + (catBowl ? '|bowl' : '') + (H > baseH ? `|h${H}` : ''),
     style: open ? 'open' : 'rooms',
     me: meOffice, // the owner's office and the line at its door (placeMe), or null without opts.me
-    order: roomBlocks.concat(teamBlocks).map((b) => b.key), // block keys as drawn (arrange.js): rooms, then project areas
+    order: roomBlocks.concat(areaBlocks).map((b) => b.key), // block keys as drawn (arrange.js): rooms, then project areas (not the conversations' fixed row)
     rowCount: rows.length,
     catHome, // the cat's bed in the lounge
     catBowl, // its bowl, a tile by the bed (null without opts.bowl)
@@ -5215,7 +5347,7 @@ function layoutSignature(teams, widthTiles, order = []) {
   return order && order.length ? base + '|o' + order.join(',') : base;
 }
 
-return { DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, ME_W, ME_QUEUE_MAX, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, BENCH_AISLE, assignSeats, officeStyle, buildLayout, doorLine, layoutSignature };
+return { DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, UNIT_H, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, ME_W, ME_QUEUE_MAX, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, BENCH_AISLE, assignSeats, gridPlaces, gridColumns, officeStyle, buildLayout, doorLine, layoutSignature };
 })();
 
 // ---- helpers.js ----
@@ -14606,6 +14738,8 @@ class Renderer {
     this.customLooks = new Map(); // look key (model.js lookKey) → custom look (setCustomLooks)
     this.portraitImages = new Map();
     this.hits = [];
+    // The area the pointer is in (lightArea), outlined as soon as the pointer is on it.
+    this.lit = { zone: null };
   }
 
   setTheme(theme) {
@@ -16060,6 +16194,8 @@ class Renderer {
     // The group photo: everyone facing the camera (cameraPose), names on plates when asked.
     this.camera = Boolean(state.camera);
     this.platePeople = this.camera && state.names ? [] : null;
+    // The area of whoever the pointer rests on: outlined under its desks and its people.
+    this.lightArea(state);
     const { office, model, xmas } = state;
     const tick = state.reduced ? 0 : state.tick;
     const ctx = this.ctx;
@@ -16212,6 +16348,16 @@ class Renderer {
       if (!e || (a.benched && !a.target)) continue; // a helper with no stool is not drawn anywhere
       const pos = this.actorPos(a);
       items.push({ z: pos.z, draw: () => this.drawActor(a, pos, state) });
+    }
+    // The lit area's outline and wash go on the floor, before the furniture and the people: whoever
+    // stands on the line or sits by it is drawn over it, so it never crosses a face, the wash tints
+    // the floor and not them, and the markers over heads, the name chips and the bubbles come later
+    // still. The line runs just outside the area, where its own furniture does not reach, so it
+    // stays in sight.
+    if (this.lit.zone) {
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.drawLitArea();
+      ctx.setTransform(k, 0, 0, k, 0, 0);
     }
     items.sort((p, q) => p.z - q.z);
     for (const it of items) it.draw();
@@ -18790,6 +18936,68 @@ class Renderer {
     return lines.length ? lines : [''];
   }
 
+  // ── The area the pointer is in ─────────────────────────────────────────────────────────
+  /**
+   * The area of whoever the pointer rests on (state.hoverId), so its desks can be told apart from
+   * the next area's: the zone of their team (their project, the conversations, their computer, their
+   * buddy) while they sit at their desk or on a stool there, or are anywhere in that area; an empty
+   * desk's (nobody there, out for lunch, or away in the lounge: the page says the pointer is on the
+   * desk, state.hoverDesk, hitTest's `desk`); for a "+N" badge, the area of the desk it is by. Null
+   * for anything else: the whiteboard; someone away from their area (in the lounge, in the line at
+   * the owner's door, on their way somewhere: the pointer is on them there, not on their area); the
+   * lounge and the owner's own office, which are no team's; arrange mode, which outlines every block
+   * itself; the group photo, which has no pointer.
+   */
+  hoverArea(state) {
+    const id = state.hoverId;
+    if (!id || this.camera || (state.arrange && state.arrange.on) || !state.model) return null;
+    const fold = typeof id === 'string' && id.startsWith('fold:') ? id.slice(5) : null;
+    const e = state.model.entities.get(fold || id);
+    const z = e && e.teamId ? this.layout.zones.find((q) => q.teamId === e.teamId) : null;
+    if (!z || fold) return z || null;
+    const a = state.office && state.office.actors.get(id);
+    // Seated is at a desk or on a stool of their own area, even a stool just outside its block (a
+    // helper beside a buddy's place in the open plan).
+    if (!a || a.mode === 'out' || a.mode === 'sitting' || state.hoverDesk) return z;
+    const inside = a.x >= z.x * TILE && a.x < (z.x + z.w) * TILE && a.y >= z.y * TILE && a.y < (z.y + z.h) * TILE;
+    return inside ? z : null;
+  }
+
+  /**
+   * Which area is lit this frame (this.lit, for drawLitArea): the pointer's (hoverArea), outlined in
+   * full at once rather than faded in, so it is there as the pointer arrives (the page draws a frame
+   * right away when the pointer moves onto someone: app.js _onHover); none when it is on no one's area.
+   */
+  lightArea(state) {
+    this.lit.zone = this.hoverArea(state);
+  }
+
+  /**
+   * The lit area's outline: a thin line of the theme's blue, faint, round the block as arrange mode
+   * frames it (blockRect: the area and the name chip above it) with its rounded corners, and the
+   * lightest wash of the same blue inside; the name chip keeps its own look. Canvas CSS px (called
+   * with the CSS transform set); the line stays inside the canvas when an area is at its edge.
+   */
+  drawLitArea() {
+    const { zone } = this.lit;
+    if (!zone) return;
+    const ctx = this.ctx;
+    const th = this.theme;
+    const L = this.layout;
+    const r = this.blockRect(zone);
+    const x0 = Math.max(1, r.x + 1);
+    const y0 = Math.max(1, r.y + 1);
+    const x1 = Math.min(L.w * TILE * this.scale - 1, r.x + r.w - 1);
+    const y1 = Math.min(L.h * TILE * this.scale - 1, r.y + r.h - 1);
+    const blue = th.status.running;
+    roundRect(ctx, x0, y0, x1 - x0, y1 - y0, 8);
+    ctx.fillStyle = withAlpha(blue, th.night ? 0.06 : 0.05);
+    ctx.fill();
+    ctx.strokeStyle = withAlpha(blue, th.night ? 0.45 : 0.4);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
   // ── Arrange mode ───────────────────────────────────────────────────────────────────────
   /** A block's outline (canvas CSS px): the room, or the open area with its name chip above. */
   blockRect(z) {
@@ -18798,12 +19006,12 @@ class Renderer {
     return { x: z.x * T - 3, y: top - 3, w: z.w * T + 6, h: (z.y + z.h) * T - top + 6 };
   }
 
-  /** The key of the block under a point (canvas CSS px), or null in a corridor. */
+  /** The key of the block under a point (canvas CSS px), or null in a corridor (or on the conversations' fixed row). */
   blockAt(cssX, cssY) {
     const L = this.layout;
     if (!L) return null;
     for (const z of L.zones) {
-      if (!z.key) continue;
+      if (!z.key || z.fixed) continue;
       const r = this.blockRect(z);
       if (cssX >= r.x && cssX < r.x + r.w && cssY >= r.y && cssY < r.y + r.h) return z.key;
     }
@@ -18860,7 +19068,7 @@ class Renderer {
     const drag = A.drag && A.drag.moved ? A.drag : null;
     ctx.save();
     for (const z of L.zones) {
-      if (!z.key) continue;
+      if (!z.key || z.fixed) continue; // the conversations' row stays where its setting puts it
       const r = this.blockRect(z);
       const lifted = Boolean(drag && z.key === drag.key);
       const picked = z.key === A.sel;
@@ -18885,7 +19093,7 @@ class Renderer {
       const tier = tierOfKey(drag.key);
       ctx.fillStyle = th.night ? 'rgba(24,24,24,0.55)' : 'rgba(242,242,237,0.6)';
       for (const z of L.zones) {
-        if (z.key ? tierOfKey(z.key) === tier : z.kind !== 'lounge') continue;
+        if (!z.fixed && (z.key ? tierOfKey(z.key) === tier : z.kind !== 'lounge')) continue;
         const r = z.key ? this.blockRect(z) : { x: z.x * TILE * this.scale - 3, y: z.y * TILE * this.scale - 29, w: z.w * TILE * this.scale + 6, h: (z.h * TILE) * this.scale + 32 };
         roundRect(ctx, r.x, r.y, r.w, r.h, 8);
         ctx.fill();
@@ -22841,7 +23049,7 @@ return { NAMES_AFTER_MS, MESSAGES_AFTER_MS, TITLES_AGAIN_MS, TITLES_TRIES, MORE_
 })();
 
 // ---- tips.js ----
-const { TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, keepItems, statTip, placeTip } = (function () {
+const { TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, keepItems, standaloneAtItems, statTip, placeTip } = (function () {
 // Tips for the top bar, drawn by the page itself: Cindy does not always show native `title` tooltips,
 // and a name alone does not say what a button does. Each tip says what it is, what it does, how it is
 // set now (the search: its keys) and what a click will do. Only the search has a button of its own
@@ -22860,13 +23068,13 @@ const TIP_FOR = {
  * The "More" menu in its groups, a thin line between two: the three that used to have a button of their
  * own; what is done to the office or made of it (arrange, the group photo, the year in review, whose
  * last page is the group photo); how it looks and how much it keeps (its style, how long the
- * conversation area keeps its people); the decorations, in their days;
+ * conversation area keeps its people and where that area's row goes); the decorations, in their days;
  * demo data with its time, and the language.
  */
 const MORE_GROUPS = [
   ['libraryToggle', 'quietToggle', 'soundToggle'],
   ['arrangeToggle', 'photoShot', 'yearReport'],
-  ['styleToggle', 'keepStandalone'],
+  ['styleToggle', 'keepStandalone', 'standaloneAt'],
   ['xmasToggle', 'newYearToggle', 'springToggle'],
   ['demoToggle', 'demoTime', 'langToggle'],
 ];
@@ -22876,6 +23084,11 @@ const MORE_ITEMS = MORE_GROUPS.flat();
 /** The conversation area's keep in the state (`s.keep`), the default when not set or unknown. */
 function keepOf(s) {
   return standaloneKeepId(s && s.keep) || STANDALONE_KEEP_DEFAULT;
+}
+
+/** Where the conversation area's row goes in the state (`s.standaloneAt`), below when not set or unknown. */
+function atOf(s) {
+  return standaloneAtId(s && s.standaloneAt) || STANDALONE_AT_DEFAULT;
 }
 
 /** A number in words that know one from many. */
@@ -22888,8 +23101,8 @@ function yearOf(s) {
 
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown switch.
- * `s` is the current state: { hideQuiet, hidden, xmas, spring, newYear, demo, demoTime, open, arranging,
- * arranged, looks, muted, year (of the year in review), searchKey (the
+ * `s` is the current state: { hideQuiet, hidden, xmas, spring, newYear, demo, demoTime, keep, standaloneAt,
+ * open, arranging, arranged, looks, muted, year (of the year in review), searchKey (the
  * second way to open the search, as this computer writes it) }.
  */
 function chipTip(id, s, t) {
@@ -22953,6 +23166,13 @@ function chipTip(id, s, t) {
         body: t('tip_keep'),
         now: t('tip_now_keep', { name: t('keepShort_' + keepOf(s)) }),
         click: t('tip_click_keep'),
+      };
+    case 'standaloneAt': // where the conversation area's row goes: below every project area or above them (model.js STANDALONE_AT_IDS)
+      return {
+        title: t('at_title'),
+        body: t('tip_at'),
+        now: t('tip_now_at', { name: t('atShort_' + atOf(s)) }),
+        click: t('tip_click_at'),
       };
     case 'demoTime': // demo data only: the moment the office clock is set to (democlock.js)
       return {
@@ -23026,6 +23246,9 @@ function menuItem(id, s, t) {
     case 'keepStandalone':
       // Its tip is the "?" at its end (hover, focus or a tap: app.js), not the item's title.
       return { id, label: t('keep'), role: 'menuitem', checked: null, state: t('keepShort_' + keepOf(s)), title: '', help: true };
+    case 'standaloneAt':
+      // Like the keep: the place it is set to at its end, its tip under the "?".
+      return { id, label: t('at'), role: 'menuitem', checked: null, state: t('atShort_' + atOf(s)), title: '', help: true };
     default:
       return { id, label: t('lang'), role: 'menuitem', checked: null, state: t('langName'), title };
   }
@@ -23055,6 +23278,22 @@ function keepItems(current, t) {
   return STANDALONE_KEEP_IDS.map((k) => ({
     id: 'keep:' + k,
     label: t('keep_' + k),
+    role: 'menuitemradio',
+    checked: now === k,
+    state: now === k ? t('menu_current') : '',
+    title: '',
+  }));
+}
+
+/**
+ * The second list under More, for where the conversation area's row goes: below the projects (the
+ * default) or above them (model.js STANDALONE_AT_IDS), the one set checked. Their ids are `at:<place>`.
+ */
+function standaloneAtItems(current, t) {
+  const now = standaloneAtId(current) || STANDALONE_AT_DEFAULT;
+  return STANDALONE_AT_IDS.map((k) => ({
+    id: 'at:' + k,
+    label: t('at_' + k),
     role: 'menuitemradio',
     checked: now === k,
     state: now === k ? t('menu_current') : '',
@@ -23100,7 +23339,7 @@ function placeTip({ anchor, tip, view, gap = 8, margin = 8, prefer = 'below' }) 
   return { x, y: Math.round(side === 'below' ? below : above), side, arrow };
 }
 
-return { TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, keepItems, statTip, placeTip };
+return { TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, keepItems, standaloneAtItems, statTip, placeTip };
 })();
 
 // ---- kvstore.js ----
@@ -24682,7 +24921,7 @@ const NEWS_IDS = ['openPlan'];
 // now (sessions.js SESSION_KEEP_MS): without this, lines hours old would keep coming back.
 const DONE_TALK_MS = 60 * 60000;
 // The items under More with a "?", each with the id of its tip: shown on hover of the "?", keyboard focus of the item, or a tap of the "?".
-const HELP_TIPS = { keepStandalone: 'keepTip' };
+const HELP_TIPS = { keepStandalone: 'keepTip', standaloneAt: 'atTip' };
 // How long a search may take (ms): the names are in the logic page's memory; the messages are looked for
 // on every computer, some of them slow to answer (as long as the title-bar view waits: apphost.js).
 const SEARCH_WAIT_MS = { names: 10000, messages: 25000 };
@@ -24730,6 +24969,8 @@ function prefsFromStore(stored, defaults) {
   prefs.seen = validSeen(s.seen);
   // How long the conversation area keeps its people: one of the choices, else not set (12 hours).
   prefs.keepStandalone = standaloneKeepId(s.keepStandalone);
+  // Where its row goes: below or above the projects, else not set (below).
+  prefs.standaloneAt = standaloneAtId(s.standaloneAt);
   // What gets a summary: what was said in the last 3, 7 or 30 days, else nothing (searchui.js).
   prefs.summaries = summariesPick(s.summaries);
   // The owner's own rules for them, and what they leave out (sumsettings.js).
@@ -24755,6 +24996,8 @@ function prefsToStore(prefs) {
   // Only once picked, like the office style: a later default reaches everyone who never chose.
   const keep = standaloneKeepId(prefs.keepStandalone);
   if (keep) data.keepStandalone = keep;
+  const at = standaloneAtId(prefs.standaloneAt);
+  if (at) data.standaloneAt = at;
   // Off is not kept: the field goes. What was written stays.
   const sum = summariesPick(prefs.summaries);
   if (sum) data.summaries = sum;
@@ -24804,6 +25047,8 @@ const CHIP_ICONS = {
   demoTime: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.5"/></svg>',
   // An hourglass: how long the conversation area keeps its people.
   keepStandalone: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.25 1.75h7.5M4.25 14.25h7.5M5 1.75v2.1c0 1.2.6 2.3 1.6 3L8 8l1.4-1.15c1-.7 1.6-1.8 1.6-3v-2.1M5 14.25v-2.1c0-1.2.6-2.3 1.6-3L8 8l1.4 1.15c1 .7 1.6 1.8 1.6 3v2.1"/></svg>',
+  // Rows with an arrow up and down: where the conversation area's row goes.
+  standaloneAt: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 4h6M2.25 8h6M2.25 12h6M12.5 2.75v10.5M10.5 4.75l2-2 2 2M10.5 11.25l2 2 2-2"/></svg>',
   langToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>',
 };
 
@@ -25036,6 +25281,7 @@ class App {
     this.prefs.muted = false; // sounds on until the owner mutes them
     this.prefs.arranged = false; // the blocks arranged by hand (the order is kept either way)
     this.prefs.photoNames = false; // the group photo without name plates until the owner asks for them
+    this.prefs.standaloneAt = null; // the conversation area's row below the projects until the owner picks a place
     // Demo data's own order of blocks: kept in this page only, so made-up projects never go into storage.
     this.demoOrder = { order: [], arranged: false };
     this.demoExcept = []; // the same for what the demo's summaries leave out
@@ -25057,6 +25303,7 @@ class App {
     this.demoStart = Date.now();
     this.selectedId = null;
     this.hoverId = null;
+    this.hoverDesk = false; // the pointer is on that one's desk (hitTest's `desk`), not on them: their area lights up (render.js hoverArea)
     this.bubbles = new Map(); // entity id → { text, until, kind }
     this.lastStatus = new Map();
     this.primed = false;
@@ -25390,7 +25637,7 @@ class App {
     const c = this.canvas;
     c.addEventListener('mousemove', (ev) => this._onHover(ev));
     c.addEventListener('mouseleave', () => {
-      this._setHover(null);
+      this._pointTo(null);
       this._hideLabelTip();
     });
     $('scroller').addEventListener('scroll', () => this._hideLabelTip(), { passive: true });
@@ -25580,6 +25827,26 @@ class App {
   }
 
   /**
+   * Where the conversation area's row goes: below every project area (the default) or above them
+   * (model.js STANDALONE_AT_IDS, layout.js opts.standaloneAt), saved with the switches. The project
+   * areas all move with it, so the office starts afresh as with the style switch instead of everyone
+   * walking across, and a new floor plan is built whatever its signature says; the place it already
+   * has, picked again, moves nothing. Only the floor plan reads it: the logic page is not told.
+   */
+  async _setStandaloneAt(id) {
+    const v = standaloneAtId(id);
+    if (!v) return;
+    const moved = v !== (standaloneAtId(this.prefs.standaloneAt) || STANDALONE_AT_DEFAULT);
+    this.prefs.standaloneAt = v;
+    if (moved) {
+      this._freshOffice();
+      if (this.snapshot) this._ingest(this.snapshot);
+    }
+    this._renderChrome();
+    await this._savePrefs('standaloneAt');
+  }
+
+  /**
    * What gets a summary (searchui.js SUMMARIES_CHOICES), picked beside the search field: saved like the
    * keep above (with `also` what else changed), and the logic page reads it again and writes what is missing,
    * or with 'off' stops and shows none. The demo's made-up summaries follow the same choice.
@@ -25699,18 +25966,19 @@ class App {
     this._pruneAsks(model);
     this._updateSummary(now);
     this._resize(true);
-    // Rebuild the floor plan only when the teams, the window or the owner's order changed. The
-    // building reaches at least the bottom of the window: shorter, it is stretched with open floor.
+    // Rebuild the floor plan only when the teams, the window, the owner's order, the style or the
+    // place of the conversation area's row changed. The building reaches at least the bottom of the
+    // window: shorter, it is stretched with open floor.
     const v = this.viewport;
     this._keepOrder(model.teams);
-    const teamsSig = layoutSignature(model.teams, 0, this._order()) + '|' + this.prefs.style;
+    const teamsSig = layoutSignature(model.teams, 0, this._order()) + '|' + this.prefs.style + '|' + (standaloneAtId(this.prefs.standaloneAt) || STANDALONE_AT_DEFAULT);
     const viewKey = `${v.cw}x${this.fillCh}@${v.dpr}`;
     let relaid = false;
     if (!this.layout || teamsSig !== this.teamsSig || viewKey !== this.viewKey) {
       this.teamsSig = teamsSig;
       this.viewKey = viewKey;
       const pick = this._chooseScale();
-      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this._order(), style: this.prefs.style, me: true, bowl: true, minHeight: this._heightTiles(pick.scale) });
+      const next = buildLayout(model.teams, pick.widthTiles, this.seatMemory, { entities: model.entities, order: this._order(), style: this.prefs.style, standaloneAt: this.prefs.standaloneAt, me: true, bowl: true, minHeight: this._heightTiles(pick.scale) });
       if (!this.layout || next.signature !== this.layout.signature || pick.scale !== this.scale) {
         // Only stretched to another window height: the same office, everyone carries on.
         const stretched = Boolean(this.layout) && pick.scale === this.scale && next.w === this.layout.w && next.baseH === this.layout.baseH && unstretched(next.signature) === unstretched(this.layout.signature);
@@ -25957,6 +26225,7 @@ class App {
       now,
       bubbles: this.bubbles,
       hoverId: this.hoverId,
+      hoverDesk: this.hoverDesk,
       selectedId: this.selectedId,
       xmas: this._xmasOn(),
       santa: this._xmasOn() && santaWeek(new Date()), // the week before Christmas: Santa brings the tea (routines.js santaTea)
@@ -26144,6 +26413,7 @@ class App {
       demo: this.prefs.demo,
       demoTime: this.demoTime || 'now',
       keep: standaloneKeepId(this.prefs.keepStandalone) || STANDALONE_KEEP_DEFAULT,
+      standaloneAt: standaloneAtId(this.prefs.standaloneAt) || STANDALONE_AT_DEFAULT,
       open: this.prefs.style === 'open',
       arranging: this.arrange.on,
       muted: this.prefs.muted,
@@ -26356,9 +26626,9 @@ class App {
   }
 
   /**
-   * Open the menu with focus on its first (or last) item; `list` 'time' and 'keep' are the
-   * lists of choices of demo time, the conversation area's keep, in the same place,
-   * with focus on the one set.
+   * Open the menu with focus on its first (or last) item; `list` 'time', 'keep' and 'at' are the
+   * lists of choices of demo time, the conversation area's keep and where its row goes, in the same
+   * place, with focus on the one set.
    */
   _openMenu(where, list = 'main') {
     if (this.menuOpen) return;
@@ -26405,6 +26675,7 @@ class App {
   _menuContent(st) {
     if (this.menuList === 'time' && this.prefs.demo) return demoTimeItems(DEMO_TIMES, this.demoTime, this.t);
     if (this.menuList === 'keep') return keepItems(this.prefs.keepStandalone, this.t);
+    if (this.menuList === 'at') return standaloneAtItems(this.prefs.standaloneAt, this.t);
     const groups = MORE_GROUPS.map((ids) => ids.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean)).filter((g) => g.length);
     return groups.flatMap((g, i) => (i ? [{ role: 'separator' }, ...g] : g));
   }
@@ -26535,11 +26806,11 @@ class App {
 
   /**
    * An item picked: the menu closes (focus back on More) and its switch switches. Demo time, the
-   * conversation area's keep open their list of choices in the same place; a choice
-   * there sets it.
+   * conversation area's keep and where its row goes open their list of choices in the same place; a
+   * choice there sets it.
    */
   _menuPick(id) {
-    const list = { demoTime: 'time', keepStandalone: 'keep' }[id];
+    const list = { demoTime: 'time', keepStandalone: 'keep', standaloneAt: 'at' }[id];
     if (list) {
       this._closeMenu(false);
       this._openMenu('first', list);
@@ -26548,6 +26819,7 @@ class App {
     this._closeMenu(true);
     if (id.startsWith('time:')) this._setDemoTime(id.slice(5));
     else if (id.startsWith('keep:')) this._setKeep(id.slice(5));
+    else if (id.startsWith('at:')) this._setStandaloneAt(id.slice(3));
     else if (id === 'libraryToggle') this._openGallery();
     else if (id === 'quietToggle') this._setHideQuiet(!this.prefs.hideQuiet);
     else if (id === 'soundToggle') this._toggleSound();
@@ -27517,7 +27789,7 @@ class App {
     this._labelHover(p);
     if (this.arrange.on) return; // arrange mode: no cards; the pointer handlers set the cursor
     const hit = this.renderer.hitTest(p.x, p.y, this.office);
-    this._setHover(hit ? hit.id : null);
+    this._pointTo(hit ? hit.id : null, Boolean(hit && hit.desk));
     // The cat can be petted, and an empty bowl filled (no card: neither is someone at work).
     const cat = !hit && this.office && this.office.cat;
     const wx = p.x / this.scale;
@@ -27554,7 +27826,19 @@ class App {
     return parts.join(t('desk_join'));
   }
 
-  _setHover(id) {
+  /**
+   * The pointer moved onto someone else, their desk, or off everyone: the hover as _setHover, and a
+   * frame drawn at once rather than with the next tick, so the outline round the area pointed at
+   * (render.js lightArea) comes and goes with the pointer.
+   */
+  _pointTo(id, desk = false) {
+    const was = `${this.hoverId}|${this.hoverDesk}`;
+    this._setHover(id, desk);
+    if (`${this.hoverId}|${this.hoverDesk}` !== was) this._paint();
+  }
+
+  _setHover(id, desk = false) {
+    this.hoverDesk = Boolean(id && desk); // also when the same one is pointed at, from them to their desk
     if (id === this.hoverId && !(id && id === this.selectedId)) return;
     this.hoverId = id;
     const card = $('hovercard');
@@ -28059,11 +28343,11 @@ class App {
 
   /** Lay the floor out with a trial order (cached while dragging) and see where `key` lands. */
   _rowAfter(order, key, target) {
-    const sig = order.join(',') + '|' + this.widthTiles;
+    const sig = order.join(',') + '|' + this.widthTiles + '|' + this.prefs.standaloneAt;
     if (!this.trialRows || this.trialRows.sig !== this.layout.signature) this.trialRows = { sig: this.layout.signature, map: new Map() };
     const cache = this.trialRows.map;
     if (!cache.has(sig)) {
-      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style, me: true, bowl: true, minHeight: this._heightTiles(this.scale) });
+      const L = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order, style: this.prefs.style, standaloneAt: this.prefs.standaloneAt, me: true, bowl: true, minHeight: this._heightTiles(this.scale) });
       cache.set(sig, rowOutcome(L.zones, key, target));
     }
     return cache.get(sig);
@@ -30662,7 +30946,7 @@ class App {
   _photoLayout() {
     const L = this.layout;
     if (!L || !(L.h > L.baseH) || !this.model) return L;
-    const plain = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order: this._order(), style: this.prefs.style, me: true, bowl: true });
+    const plain = buildLayout(this.model.teams, this.widthTiles, new Map(this.seatMemory), { entities: this.model.entities, order: this._order(), style: this.prefs.style, standaloneAt: this.prefs.standaloneAt, me: true, bowl: true });
     return plain.h === L.baseH && sameSeats(L, plain) ? plain : L;
   }
 
@@ -31332,5 +31616,5 @@ function hostContextChanged() {
 return { CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, detectDark, readTokens, validLogicMessage, pillClass, App, boot, hostContextChanged };
 })();
 
-root.CindyOffice = { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, isWinter, SPRING_FESTIVAL, SPRING_BEFORE, SPRING_AFTER, springFestivalOf, isSpringFestival, springOn, DEMO_TIMES, demoClockOn, realNow, setDemoClock, nextFullMoon, demoAge, demoTimeAt, TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, AVOID_COST, createSearch, findPath, PathPlanner, resolveLang, makeT, hasString, LANGS, stringKeys, MAX_ORDER, blockKey, validateOrder, mergeOrder, keepOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome, REQUEST_KINDS, ACTIONS, MAX_QUESTIONS, requestDetail, requestList, answerTarget, checkAnswer, requestOfTask, requestsFor, oneClick, answerErrorKey, SOUND_KINDS, SOUND_GAP_MS, SOUND_REPEAT_MS, HIDDEN_CLAIM_DELAY_MS, SOUND_VOLUME, soundOf, SoundGate, tonesFor, playTones, SoundPlayer, DESK_TIERS, DESK_THINGS, deskTier, buddyIdTime, daysIn, reportYear, cleanReport, statsPart, deskFacts, ARRIVAL_MS, WELCOME_MS, BOX_MS, CLAP_MS, HUNDRED_DAYS, timeOf, anniversaryOf, justMade, isArrival, isNewProject, hasBox, welcomeNames, claps, dayLine, NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList, friendlyRequestTitle, describeEntity, DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, ME_W, ME_QUEUE_MAX, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, BENCH_AISLE, assignSeats, officeStyle, buildLayout, doorLine, layoutSignature, planHelpers, foldStatus, WAVE_AFTER_MS, CAT_AFTER_MS, STUCK_AFTER_MS, waitedMs, waitedLong, longestWaiter, quietMs, looksStuck, stuckList, MOMENT_MS, momentFor, ERRAND_MAX_MS, DROP_MS, FILE_STAYS_MS, ERRAND_MAX_STEPS, bringsFile, returnsResult, PETS_MAX, dayKey, petsToday, addPets, LUNCH_AT, LUNCH_LEAVE_MIN, LUNCH_BACK_AT, LUNCH_GAP_MS, LUNCH_GAP_SPAN_MS, LUNCH_BACK_SLOTS, LUNCH_BACK_STEP_MS, TEA_AT, TEA_MIN, TEA_DRINK_MS, TEA_DRINK_SPAN_MS, TEA_FETCH_GAP_MS, todayAt, lunchLeaving, lunchBack, lunchOut, lunchGroup, teaTime, SANTA_TEA_FROM, SANTA_TEA_TO, santaWeek, santaTea, teaOver, BOARD_ID, dayStart, daySummary, THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, COMPANION_LOOK_COUNT, companionLook, lookFor, mixHex, greyHex, OWNER_LOOK, ownerQueue, GLASS_TINTS, glassOf, sunTimes, skyAt, overcast, SYNODIC_DAYS, moonPhase, RAIN_CHANCE, FLASH_SLOT_MS, FLASH_CHANCE, FLASH_MS, seasonOf, rainyDay, isNight, weatherAt, lightningAt, nextRainyDay, nextLightning, parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, PARTY_HAT_COUNT, BIRTHDAY_HAT, paintPartyHat, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, paintStuckIcon, LEISURE, paintLeisureIcon, paintPaper, paintBox, paintCake, paintCat, paintTeaBag, paintCatBowl, bufferToCanvas, SPRITE_CACHE_MAX, SpriteCache, REINDEER_W, REINDEER_H, REINDEER_FOOT_Y, REINDEER_CENTER_X, SLEIGH_W, SLEIGH_H, SLEIGH_FOOT_Y, SLEIGH_CENTER_X, SANTA_SACK_W, SANTA_SACK_H, SANTA_SACK_NECK_Y, paintReindeer, paintSleigh, sleighHand, sleighHead, reindeerHitch, sleighHitch, harnessColour, paintSantaSack, PARTY_FROM_HOUR, COUNTDOWN_S, YEAR_FLASH_MS, COUNTDOWN_DAYS, isNewYearsEve, isNewYearsDay, isCountdownDays, isNewYearDays, newYearOn, newYearOf, msToNewYear, fireworksNoteKey, partyTime, countdownSecond, yearFlash, fireworksLevel, FW_RISE, FW_BLOOM, FW_COLOURS, fireworksAt, fireworksStill, paintDigits, SLOTS, SLOT_COUNT, ROW_SIZES, STAND, THREE, KINDS, slotOf, shifted, frameFor, STOOL_FOLD, headDrop, MAX_SIDE, convertPicture, KEY_COLOR, TEMPLATE_GAP, templateSheet, templateFromFrames, PRESET_REF, BUDDY_LOOKS, PRESETS, presetById, TEMPLATE_PRESET, T, BENCH_DROP, paintHeldGuitar, paintWreath, paintLantern, paintFuSign, paintPaperCut, paintCouplet, paintFurniture, FLAT_TYPES, AWAY_MS, AWAY_DEMO_MS, PRESENCE_GRACE_MS, AWAY_CARD_MS, GREET_MS, present, Presence, awaySummary, awayTime, awayCard, TILE, TICK_MS, CAT_HOP_MS, PET_ROLL_MS, PET_STILL_MS, CAT_EAT_MS, TEA_PICK_MS, COURIER_DROP_MS, COURIER_CALL_MS, TEA_CALL_READ_MS, SLEIGH_BEHIND, MOVER_GAP, PUT_DOWN_MS, PAT_MS, ACK_MS, desiredPlace, sameSeats, Office, MAX_BACKING_PX, cameraPose, PLATE_H, PLATE_CHARS, placePlates, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxLine, pxEllipse, showsSentTag, iconFor, cueOf, loungeKey, blockName, figureNeck, SCARF_NECK, paintCustomLook, Renderer, encodePng, toBase64, PHOTO_FACTOR, photoFactor, photoDate, photoFileName, STAMP_DIGITS, STAMP_INK, STAMP_SCALE, paintStamp, stampPlace, renderPhoto, photoPng, REPORT_PAGE_W, REPORT_PAGE_H, REPORT_SHEET_FACTOR, digitsWidth, countText, prettyModel, yearOver, reportFileName, reportPages, reportWords, wrapText, photoPlace, drawReportPage, renderReportPage, reportScale, reportSheetLayout, reportSheetFactors, renderReportSheet, QUERY_MAX, GROUP_MAX, SNIPPET_CHARS, TITLE_MAX, cleanQuery, fold, queryTerms, matchRanges, titleParts, snippetParts, partsText, messageText, titleRank, searchBuddies, searchSince, searchSessions, searchSummaries, messageRow, sessionKey, RULES_MAX, EXCEPT_MAX, DEFAULT_RULES, summaryRules, summaryExcept, exceptKeys, demoSnapshot, applyDemoAnswers, demoSearch, demoSummaries, demoRecap, overlaps, placeCard, NAMES_AFTER_MS, MESSAGES_AFTER_MS, TITLES_AGAIN_MS, TITLES_TRIES, MORE_ROW, EXCEPT_SHOWN, cleanAnswer, messagesWorth, moveTo, SearchBox, opensSearch, searchKey, searchKeyName, openRow, openErrorText, SUMMARIES_CHOICES, summariesPick, summariesNow, summariesDays, summariesText, summariesDaysText, searchView, searchSaid, partsHtml, searchListHtml, searchLinesHtml, searchFootHtml, summariesHtml, settingRowsHtml, rulesState, rulesPageHtml, exceptGroups, exceptPageHtml, modelPageHtml, keptPageHtml, openPlugins, searchBlankHtml, TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, keepItems, statTip, placeTip, KV_LOCK, readKv, updateKv, pageLocks, LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, keepLook, deleteLibraryLook, renameLibraryLook, MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, sniffPicture, pictureSize, pictureProblem, pickPictureFile, LOOK_SCOPES, lookTarget, lookWords, lookMessages, recognisedText, budgetText, lookPrompt, copyKeys, looksBackend, localKvFetch, lookRev, LOOK_NAME_MAX, libraryTiles, lookOwners, ownerNames, inUseText, cindyTarget, cindyMessage, nextLookName, libraryUseText, previewRows, walkLoop, previewTile, VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, ANSWER_TIMEOUT_MS, SEARCH_TIMEOUT_MS, PHOTO_MAX_BYTES, viewToolData, callViewTool, photoViaTool, savePhotoFile, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, AppBridge, CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, detectDark, readTokens, validLogicMessage, pillClass, App, boot, hostContextChanged };
+root.CindyOffice = { hashStr, makeRng, clamp, pickWith, truncateText, firstLine, formatDuration, formatAgo, baseName, isDecember, xmasOn, isWinter, SPRING_FESTIVAL, SPRING_BEFORE, SPRING_AFTER, springFestivalOf, isSpringFestival, springOn, DEMO_TIMES, demoClockOn, realNow, setDemoClock, nextFullMoon, demoAge, demoTimeAt, TILE_FREE, TILE_BLOCKED, TILE_GOAL_ONLY, TileGrid, AVOID_COST, createSearch, findPath, PathPlanner, resolveLang, makeT, hasString, LANGS, stringKeys, MAX_ORDER, blockKey, validateOrder, mergeOrder, keepOrder, rememberOrder, tierOfKey, tierPosition, moveInTier, moveBy, moveNextTo, dropTarget, rowOutcome, REQUEST_KINDS, ACTIONS, MAX_QUESTIONS, requestDetail, requestList, answerTarget, checkAnswer, requestOfTask, requestsFor, oneClick, answerErrorKey, SOUND_KINDS, SOUND_GAP_MS, SOUND_REPEAT_MS, HIDDEN_CLAIM_DELAY_MS, SOUND_VOLUME, soundOf, SoundGate, tonesFor, playTones, SoundPlayer, DESK_TIERS, DESK_THINGS, deskTier, buddyIdTime, daysIn, reportYear, cleanReport, statsPart, deskFacts, ARRIVAL_MS, WELCOME_MS, BOX_MS, CLAP_MS, HUNDRED_DAYS, timeOf, anniversaryOf, justMade, isArrival, isNewProject, hasBox, welcomeNames, claps, dayLine, NAME_MAX, STATUSES, STATUS_PRIORITY, STANDALONE_KEEP, STANDALONE_KEEP_IDS, STANDALONE_KEEP_DEFAULT, standaloneKeepId, standaloneKeepMs, STANDALONE_AT_IDS, STANDALONE_AT_DEFAULT, standaloneAtId, MODEL_DEFAULTS, companionOfWorkspace, normalizeCompanionStatus, normalizeTaskStatus, sessionStatus, safeAvatar, buildModel, AREA_LOOK, ME_LOOK, lookKeyOf, needsOwner, attentionList, friendlyRequestTitle, describeEntity, DESK_CELL_W, DESK_CELL_H, SHARED_PLACE_W, AREA_FREE, AREA_FREE_TIGHT, OPEN_MIN_W, UNIT_H, WALL_FACE, OUTER_WALL, NORTH_WALL_OPEN, ME_W, ME_QUEUE_MAX, LOUNGE_H, LOUNGE_WALL, LOUNGE_OPEN_SHIFT, LOUNGE_H_OPEN, LOUNGE_MAX_W, loungeSplit, loungeStations, buddyBenchBreaks, BENCH_END, BENCH_AISLE, assignSeats, gridPlaces, gridColumns, officeStyle, buildLayout, doorLine, layoutSignature, planHelpers, foldStatus, WAVE_AFTER_MS, CAT_AFTER_MS, STUCK_AFTER_MS, waitedMs, waitedLong, longestWaiter, quietMs, looksStuck, stuckList, MOMENT_MS, momentFor, ERRAND_MAX_MS, DROP_MS, FILE_STAYS_MS, ERRAND_MAX_STEPS, bringsFile, returnsResult, PETS_MAX, dayKey, petsToday, addPets, LUNCH_AT, LUNCH_LEAVE_MIN, LUNCH_BACK_AT, LUNCH_GAP_MS, LUNCH_GAP_SPAN_MS, LUNCH_BACK_SLOTS, LUNCH_BACK_STEP_MS, TEA_AT, TEA_MIN, TEA_DRINK_MS, TEA_DRINK_SPAN_MS, TEA_FETCH_GAP_MS, todayAt, lunchLeaving, lunchBack, lunchOut, lunchGroup, teaTime, SANTA_TEA_FROM, SANTA_TEA_TO, santaWeek, santaTea, teaOver, BOARD_ID, dayStart, daySummary, THEMES, themeWithTokens, SKINS, HAIR_STYLES, FEMALE_STYLES, HAIR_CLIP, ACCESSORIES, genderOf, COMPANION_LOOK_COUNT, companionLook, lookFor, mixHex, greyHex, OWNER_LOOK, ownerQueue, GLASS_TINTS, glassOf, sunTimes, skyAt, overcast, SYNODIC_DAYS, moonPhase, RAIN_CHANCE, FLASH_SLOT_MS, FLASH_CHANCE, FLASH_MS, seasonOf, rainyDay, isNight, weatherAt, lightningAt, nextRainyDay, nextLightning, parseColor, PixelBuffer, CHAR_W, CHAR_H, CHAR_FOOT_Y, greyLook, PARTY_HAT_COUNT, BIRTHDAY_HAT, paintPartyHat, paintSantaHat, paintNewYearScarf, greyPixels, paintCharacter, paintFoldBadge, paintStatusIcon, paintPhaseIcon, paintStuckIcon, LEISURE, paintLeisureIcon, paintPaper, paintBox, paintCake, paintCat, paintTeaBag, paintCatBowl, bufferToCanvas, SPRITE_CACHE_MAX, SpriteCache, REINDEER_W, REINDEER_H, REINDEER_FOOT_Y, REINDEER_CENTER_X, SLEIGH_W, SLEIGH_H, SLEIGH_FOOT_Y, SLEIGH_CENTER_X, SANTA_SACK_W, SANTA_SACK_H, SANTA_SACK_NECK_Y, paintReindeer, paintSleigh, sleighHand, sleighHead, reindeerHitch, sleighHitch, harnessColour, paintSantaSack, PARTY_FROM_HOUR, COUNTDOWN_S, YEAR_FLASH_MS, COUNTDOWN_DAYS, isNewYearsEve, isNewYearsDay, isCountdownDays, isNewYearDays, newYearOn, newYearOf, msToNewYear, fireworksNoteKey, partyTime, countdownSecond, yearFlash, fireworksLevel, FW_RISE, FW_BLOOM, FW_COLOURS, fireworksAt, fireworksStill, paintDigits, SLOTS, SLOT_COUNT, ROW_SIZES, STAND, THREE, KINDS, slotOf, shifted, frameFor, STOOL_FOLD, headDrop, MAX_SIDE, convertPicture, KEY_COLOR, TEMPLATE_GAP, templateSheet, templateFromFrames, PRESET_REF, BUDDY_LOOKS, PRESETS, presetById, TEMPLATE_PRESET, T, BENCH_DROP, paintHeldGuitar, paintWreath, paintLantern, paintFuSign, paintPaperCut, paintCouplet, paintFurniture, FLAT_TYPES, AWAY_MS, AWAY_DEMO_MS, PRESENCE_GRACE_MS, AWAY_CARD_MS, GREET_MS, present, Presence, awaySummary, awayTime, awayCard, TILE, TICK_MS, CAT_HOP_MS, PET_ROLL_MS, PET_STILL_MS, CAT_EAT_MS, TEA_PICK_MS, COURIER_DROP_MS, COURIER_CALL_MS, TEA_CALL_READ_MS, SLEIGH_BEHIND, MOVER_GAP, PUT_DOWN_MS, PAT_MS, ACK_MS, desiredPlace, sameSeats, Office, MAX_BACKING_PX, cameraPose, PLATE_H, PLATE_CHARS, placePlates, crispScales, baseScale, pickScale, pxRoundRect, pxCircle, pxRing, pxLine, pxEllipse, showsSentTag, iconFor, cueOf, loungeKey, blockName, figureNeck, SCARF_NECK, paintCustomLook, Renderer, encodePng, toBase64, PHOTO_FACTOR, photoFactor, photoDate, photoFileName, STAMP_DIGITS, STAMP_INK, STAMP_SCALE, paintStamp, stampPlace, renderPhoto, photoPng, REPORT_PAGE_W, REPORT_PAGE_H, REPORT_SHEET_FACTOR, digitsWidth, countText, prettyModel, yearOver, reportFileName, reportPages, reportWords, wrapText, photoPlace, drawReportPage, renderReportPage, reportScale, reportSheetLayout, reportSheetFactors, renderReportSheet, QUERY_MAX, GROUP_MAX, SNIPPET_CHARS, TITLE_MAX, cleanQuery, fold, queryTerms, matchRanges, titleParts, snippetParts, partsText, messageText, titleRank, searchBuddies, searchSince, searchSessions, searchSummaries, messageRow, sessionKey, RULES_MAX, EXCEPT_MAX, DEFAULT_RULES, summaryRules, summaryExcept, exceptKeys, demoSnapshot, applyDemoAnswers, demoSearch, demoSummaries, demoRecap, overlaps, placeCard, NAMES_AFTER_MS, MESSAGES_AFTER_MS, TITLES_AGAIN_MS, TITLES_TRIES, MORE_ROW, EXCEPT_SHOWN, cleanAnswer, messagesWorth, moveTo, SearchBox, opensSearch, searchKey, searchKeyName, openRow, openErrorText, SUMMARIES_CHOICES, summariesPick, summariesNow, summariesDays, summariesText, summariesDaysText, searchView, searchSaid, partsHtml, searchListHtml, searchLinesHtml, searchFootHtml, summariesHtml, settingRowsHtml, rulesState, rulesPageHtml, exceptGroups, exceptPageHtml, modelPageHtml, keptPageHtml, openPlugins, searchBlankHtml, TIP_FOR, MORE_GROUPS, MORE_ITEMS, chipTip, menuItem, demoTimeItems, keepItems, standaloneAtItems, statTip, placeTip, KV_LOCK, readKv, updateKv, pageLocks, LOOKS_BUDGET, LIBRARY_REF, encodeLook, decodeLook, lookSize, libraryId, resolveLook, looksFromStore, saveLook, keepLook, deleteLibraryLook, renameLibraryLook, MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, sniffPicture, pictureSize, pictureProblem, pickPictureFile, LOOK_SCOPES, lookTarget, lookWords, lookMessages, recognisedText, budgetText, lookPrompt, copyKeys, looksBackend, localKvFetch, lookRev, LOOK_NAME_MAX, libraryTiles, lookOwners, ownerNames, inUseText, cindyTarget, cindyMessage, nextLookName, libraryUseText, previewRows, walkLoop, previewTile, VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, ANSWER_TIMEOUT_MS, SEARCH_TIMEOUT_MS, PHOTO_MAX_BYTES, viewToolData, callViewTool, photoViaTool, savePhotoFile, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, AppBridge, CHANNEL_NAME, plainReply, newsToShow, prefsFromStore, prefsToStore, detectDark, readTokens, validLogicMessage, pillClass, App, boot, hostContextChanged };
 })(typeof self !== 'undefined' ? self : globalThis);

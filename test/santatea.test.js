@@ -617,8 +617,8 @@ test('an area\'s name steps back, faint, while the sleigh goes by under it; all 
   });
   assert.ok(seen > 5, `on its way out past the areas below (${seen})`);
   assert.deepEqual(faint(names()), [], 'all back once it has gone');
-  // The courier passes under them as everyone does.
-  const w = setup({ santa: false });
+  // The courier passes under them as everyone does (at a width where its way out goes under a name).
+  const w = setup({ santa: false, width: 72 });
   const q = renderer(w.layout);
   let under = 0;
   assert.ok(until(w, phase('out')));
