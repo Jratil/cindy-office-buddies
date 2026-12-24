@@ -1,13 +1,10 @@
-// Screenshot helper for the standalone preview, driven over the Chrome DevTools Protocol with
-// Node's built-in WebSocket (no dependencies). Used for design reviews and docs/screenshots.
+// A picture of the preview or of another page, taken by a headless Chrome:
 //
-//   node scripts/shot.mjs --out docs/screenshots/demo-light.png [--dark] [--width 1440]
-//        [--height 900] [--wait 2500] [--dpr 2] [--url file:///...] [--eval "js"] [--click x,y]
-//        [--hover x,y] [--date 2026-12-04T15:00:00]
-//        [--upload "#lookFile=/path/picture.png" [--after 1500] [--then "js"]]
+//   node scripts/shot.mjs --out docs/screenshots/demo-light.png [--dark] [--width 1440] [--height 900] [--full] [--wait 2500]
+//        [--dpr 2] [--url file:///...] [--eval "js"] [--click x,y] [--hover x,y] [--click-entity id] [--hover-entity id]
+//        [--date 2026-12-04T15:00:00] [--upload "#lookFile=/path/picture.png" [--after 1500] [--then "js"]]
 //
-// --upload gives a file <input> a file as if it had been picked (after --eval), waits --after ms,
-// then runs --then (e.g. to print the page's state) before the screenshot.
+// --upload gives a file field a file after --eval, waits --after ms and then runs --then.
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -40,7 +37,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'co-shot-'));
 
 const chrome = spawn(CHROME, [
   '--headless=new',
-  '--mute-audio', // the office has sounds: without it they play, and take over the headphones of whoever is at the computer
+  '--mute-audio', // the sounds of the office would take over the headphones of whoever is at the computer
   `--remote-debugging-port=${port}`,
   `--user-data-dir=${profile}`,
   '--no-first-run',
@@ -86,7 +83,7 @@ async function main() {
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
-  // Collect page errors so callers can print them with --eval "JSON.stringify(window.__errs)".
+  // For --eval "JSON.stringify(window.__errs)".
   await send('Page.addScriptToEvaluateOnNewDocument', { source: "window.__errs=[];addEventListener('error',e=>__errs.push(String(e.message||e)));addEventListener('unhandledrejection',e=>__errs.push('rejection: '+String(e.reason&&e.reason.message||e.reason)));" });
   const date = opt('date', null);
   if (date) {
@@ -155,14 +152,13 @@ async function main() {
       await sleep(400);
     }
   }
-  let clip;
   if (fullPage) {
     const r = await send('Runtime.evaluate', { expression: 'JSON.stringify({w: document.documentElement.scrollWidth, h: Math.max(document.documentElement.scrollHeight, document.getElementById("scroller") ? document.getElementById("scroller").scrollHeight + 60 : 0)})', returnByValue: true });
     const { w, h } = JSON.parse(r.result.result.value);
     await send('Emulation.setDeviceMetricsOverride', { width: Math.max(width, w), height: Math.max(height, h), deviceScaleFactor: dpr, mobile: false });
     await sleep(600);
   }
-  const shot = await send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: fullPage });
+  const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: fullPage });
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, Buffer.from(shot.result.data, 'base64'));
   console.log('saved', path.relative(root, out));

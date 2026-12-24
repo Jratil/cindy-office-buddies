@@ -1,7 +1,7 @@
 {
   "name": "Cindy Office Buddies",
-  "description": "Cindy buddies and agent sessions as little staff in a pixel office: who is working, waiting for you, stuck or done. Click anyone to open the chat or answer a buddy (only when you click). Search what was said. Dress them as your own characters. Open source: github.com/Jratil/cindy-office-buddies",
-  "whenToUse": "When the owner wants to see at a glance what their buddies and project tasks are doing, who is waiting for them, who failed or who just finished, as a pixel office view; or wants a buddy or a project in the office to look like their own cartoon character.",
+  "description": "A pixel office of your Cindy buddies and tasks: who is busy, waiting for you, stuck or done.\n· Open chats and answer buddies; it replies only when you click\n· Search chats and group related ones\n· Use your own characters\n· Optional Multica board\nOpen source: github.com/Jratil/cindy-office-buddies",
+  "whenToUse": "See which buddies and tasks are working, waiting, done or in trouble in a pixel office, customize their characters, or read, search, edit and comment on Multica issues using the active Office Buddies connection.",
   "mainView": {
     "title": "Office Buddies"
   }

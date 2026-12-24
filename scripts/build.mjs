@@ -1,79 +1,120 @@
-// Build: bundles the ES modules in src/ into one classic script for the plugin page (the Cindy
-// plugin CSP only runs same-origin external scripts, and classic scripts avoid module loading
-// differences), the same office as one self-contained page for the view Cindy opens from its window
-// title bar (plugin/app-view.html), and a self-contained HTML preview that runs on demo data.
+// Bundles the modules of src/ into one classic script for the plugin's page (Cindy only runs scripts from files of the same
+// origin there), one for the logic page, the self-contained page Cindy opens from its title bar, and a preview on demo data.
 //
-// Each module becomes an IIFE returning its exports, so non-exported helpers stay private.
-// Conventions enforced here: single-line `import { a, b } from './x.js';` statements and
-// `export function|const|let|class name` declarations; exported names must be unique.
+// Each module becomes a function that returns its exports; its ID is its path below src/ without `.js`. Imports have to be
+// `import { a, b } from './x.js';`, exports `export function|const|let|class name`, and an exported name is unique.
+//
+// The board comes from vendor/multica (scripts/multica.mjs): its modules are bundled into one function that gives out the names
+// its scripts/parts.mjs lists, and its styles, its worker and its tools go into the plugin as they are.
+//
+// The comments and the layout of the sources stay behind (lean.mjs): a browser keeps the text of a script for as long as the
+// page is open, and the page in the sidebar may have 4 MB at most.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { leanScript, leanStyle } from './lean.mjs';
+import { VENDOR, problem } from './multica.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const src = path.join(root, 'src');
 
-// Dependency order matters: a module may only import from modules listed before it.
+if (problem()) throw new Error(`vendor/multica ${problem()}: node scripts/multica.mjs`);
+const parts = await import(path.join(VENDOR, 'scripts', 'parts.mjs'));
+/** What stands in for a module of the office: the modules of the board, and the names that can be imported from them. */
+export const PACKAGES = { 'multica/page': [parts.PAGE_MODULES, parts.PAGE_EXPORTS], 'multica/logic': [parts.LOGIC_MODULES, parts.LOGIC_EXPORTS] };
+
+// A module may only import from modules listed before it.
 export const VIEW_MODULES = [
-  'util',
-  'democlock',
-  'path',
-  'i18n',
-  'arrange',
-  'answers',
-  'sounds',
-  'history',
-  'newcomers',
-  'model',
-  'oneliner',
-  'layout',
-  'helpers',
-  'cues',
-  'routines',
-  'summary',
-  'palette',
-  'myoffice',
-  'sky',
-  'weather',
-  'sprites',
-  'santa',
-  'newyear',
-  'custom',
-  'lookpresets',
-  'furniture',
-  'away',
-  'behavior',
-  'render',
-  'png',
-  'photo',
-  'report',
-  'search',
-  'sumsettings',
-  'demo',
-  'placement',
-  'searchui',
-  'tips',
-  'kvstore',
-  'customstore',
-  'customui',
-  'apphost',
+  'shared/util',
+  'ui/motion',
+  'demo/democlock',
+  'office/path',
+  'shared/i18n',
+  'office/arrange',
+  'office/answers',
+  'office/sounds',
+  'office/history',
+  'office/newcomers',
+  'requirements/groups',
+  'office/sentwork',
+  'office/model',
+  'requirements/requirements',
+  'office/only',
+  'office/oneliner',
+  'office/corners',
+  'office/grid',
+  'office/lounge',
+  'office/benches',
+  'office/openplan',
+  'office/roomsplan',
+  'office/layout',
+  'office/helpers',
+  'office/cues',
+  'office/routines',
+  'office/summary',
+  'office/palette',
+  'office/myoffice',
+  'office/seasons/sky',
+  'office/seasons/weather',
+  'office/sprites',
+  'office/seasons/santa',
+  'office/seasons/newyear',
+  'looks/custom',
+  'looks/lookpresets',
+  'office/robot',
+  'office/cornerart',
+  'office/meetingview',
+  'office/furniture',
+  'office/away',
+  'office/watering',
+  'office/meeting',
+  'office/meetingpanel',
+  'office/behavior',
+  'office/render',
+  'shared/png',
+  'report/photo',
+  'report/report',
+  'search/search',
+  'summaries/sumsettings',
+  'demo/demo',
+  'host/opening',
+  'ui/placement',
+  'search/searchui',
+  'ui/changes',
+  'ui/tips',
+  'host/kvstore',
+  'looks/customstore',
+  'looks/customui',
+  'host/pictures',
+  'host/apphost',
+  'office/notes',
+  'multica/page',
+  'workbench/parts',
+  'ui/sentlist',
+  'workbench/reqs',
+  'workbench/handle',
+  'workbench/frame',
+  'ui/officemenu',
+  'ui/notespanel',
   'app',
 ];
-export const LOGIC_MODULES = ['util', 'arrange', 'i18n', 'answers', 'sounds', 'history', 'newcomers', 'model', 'palette', 'sprites', 'custom', 'lookpresets', 'origins', 'folders', 'sessions', 'stats', 'kvstore', 'customstore', 'customui', 'png', 'looktools', 'search', 'viewtool', 'chatsearch', 'sumsettings', 'summaries', 'logic'];
+export const LOGIC_MODULES = ['shared/util', 'office/arrange', 'shared/i18n', 'office/answers', 'office/sounds', 'office/history', 'office/newcomers', 'requirements/groups', 'office/sentwork', 'office/model', 'office/palette', 'office/sprites', 'looks/custom', 'looks/lookpresets', 'host/origins', 'host/folders', 'host/handed', 'host/sessions', 'requirements/requirements', 'host/senders', 'host/stats', 'host/kvstore', 'looks/customstore', 'looks/customui', 'shared/png', 'looks/looktools', 'search/search', 'host/viewtool', 'search/chatsearch', 'summaries/sumsettings', 'summaries/summaries', 'multica/logic', 'logic'];
 
-function transform(name, MODULES) {
-  const file = path.join(src, `${name}.js`);
-  // Collapse multi-line import lists onto one line before the line-based transform.
+function transform(name, MODULES, from = src) {
+  const file = path.join(from, `${name}.js`);
+  // What follows goes line by line, so an import over several lines becomes one.
   const code = fs
     .readFileSync(file, 'utf8')
     .replace(/^import\s*\{([^}]*)\}\s*from\s*('[^']+');/gm, (_, names, from) => `import { ${names.replace(/\s+/g, ' ').trim()} } from ${from};`);
   const exportsList = [];
   const lines = code.split('\n').map((line) => {
     if (/^import\s/.test(line)) {
-      if (!/^import\s*\{[^}]*\}\s*from\s*'\.\/[\w-]+\.js';\s*$/.test(line)) {
+      const at = line.match(/^import\s*\{[^}]*\}\s*from\s*'((?:\.\/|(?:\.\.\/)+)(?:[\w-]+\/)*[\w-]+)\.js';\s*$/);
+      if (!at) {
         throw new Error(`${name}.js: unsupported import form: ${line}`);
       }
-      const dep = line.match(/from\s*'\.\/([\w-]+)\.js'/)[1];
+      const dep = path.posix.join(path.posix.dirname(name), at[1]);
+      if (dep.startsWith('../')) throw new Error(`${name}.js imports ${at[1]}.js, which is outside src/`);
       if (MODULES.indexOf(dep) < 0 || MODULES.indexOf(dep) >= MODULES.indexOf(name)) {
         throw new Error(`${name}.js imports ${dep}.js which is not built before it`);
       }
@@ -90,28 +131,38 @@ function transform(name, MODULES) {
   return { name, body: lines.join('\n'), exportsList };
 }
 
-export function buildBundle(MODULES, globalName, banner, tail = '') {
+const scope = (exportsList, body) => `const { ${exportsList.join(', ')} } = (function () {\n${body}\nreturn { ${exportsList.join(', ')} };\n})();`;
+
+/** The modules of a package in a function of their own, which returns `names`. */
+function bundlePackage([modules, names], print) {
+  const inner = modules.map((name) => {
+    const mod = transform(name, modules, path.join(VENDOR, 'src'));
+    return `// -- ${name}.js --\n` + print(scope(mod.exportsList, mod.body), `multica: ${name}.js`);
+  });
+  return `const {${names}} = (function(){\n${inner.join('\n')}\nreturn {${names}};\n})();`;
+}
+
+/** The modules as one classic script, with every comment when it is not `lean` (for test/package/lean-bundle.test.js). */
+export function buildBundle(MODULES, globalName, banner, tail = '', lean = true) {
+  const print = lean ? leanScript : (code) => code;
   const seen = new Map();
-  const parts = [];
+  const scripts = [];
   const all = [];
   for (const name of MODULES) {
-    if (!fs.existsSync(path.join(src, `${name}.js`))) continue;
-    const mod = transform(name, MODULES);
+    const board = PACKAGES[name], mod = board ? { exportsList: board[1] } : transform(name, MODULES);
     for (const e of mod.exportsList) {
       if (seen.has(e)) throw new Error(`export "${e}" defined in both ${seen.get(e)}.js and ${name}.js`);
       seen.set(e, name);
       all.push(e);
     }
-    parts.push(
-      `// ---- ${name}.js ----\n` +
-        `const { ${mod.exportsList.join(', ')} } = (function () {\n${mod.body}\nreturn { ${mod.exportsList.join(', ')} };\n})();`,
-    );
+    scripts.push(`// ---- ${name}.js ----\n` + (board ? bundlePackage(board, print) : print(scope(mod.exportsList, mod.body), `${name}.js`)));
   }
+  if (globalName) scripts.push(print(`root.${globalName} = { ${all.join(', ')} };`));
+  // Not in a block comment: the "*/" in "src/**/*.js" would end it.
   return (
-    `/* ${banner} Generated by scripts/build.mjs from src/*.js; do not edit by hand. */\n` +
-    '(function (root) {\n"use strict";\n' +
-    parts.join('\n\n') +
-    (globalName ? `\n\nroot.${globalName} = { ${all.join(', ')} };` : '') +
+    `// ${banner} Generated by scripts/build.mjs from src/**/*.js; do not edit by hand.\n` +
+    (lean ? '// The comments are in the sources; the names and lines here are theirs (scripts/lean.mjs).\n' : '') +
+    `(function (root) {\n"use strict";\n${scripts.join('\n\n')}` +
     (tail ? `\n${tail}` : '') +
     `\n})(typeof self !== 'undefined' ? self : globalThis);\n`
   );
@@ -128,33 +179,28 @@ function write(p, content) {
   return p;
 }
 
-/** `s` with its one `from` replaced by `to` (taken as it is: no `$` patterns); throws when `from` is missing. */
+/** `s` with `from` replaced by `to`, whatever `$` stands in it. */
 function put(s, from, to, what) {
   const at = s.indexOf(from);
   if (at < 0) throw new Error(`office.html: ${from} not found for ${what}`);
   return s.slice(0, at) + to + s.slice(at + from.length);
 }
 
-/** The view bundle as the text of an inline classic script (nothing in it may end or bend the element). */
+/** The bundle as the text of an inline script, where nothing may end the element. */
 function inlineScript(bundle) {
   if (bundle.includes('<!--')) throw new Error('view bundle: "<!--" would change how an inline script ends');
   return bundle.replace(/<\/script/gi, '<\\/script');
 }
 
-/** The stylesheet as the text of an inline <style>. */
 function inlineStyle(css) {
   if (/<\/style/i.test(css)) throw new Error('office.css: "</style" would end an inline stylesheet');
   return css;
 }
 
 /**
- * The view Cindy opens in its right sidebar from the Office Buddies button in the window title bar
- * (an MCP Apps view): Cindy serves it as one document on an origin of its own (relative files cannot
- * be loaded, at most 4 MB), so the stylesheet and the bundle are inline, and gives it the MCP Apps SDK
- * under its bare name (no import map, no copy of our own). The module script sets the handlers before
- * connecting so no notification is missed, then starts the office in app mode; Cindy sizes the tab
- * itself (no autoResize). data-surface="app" drops the title the tab already shows and maps the
- * host's colours (office.css).
+ * The page Cindy opens in its right sidebar from the button in the title bar (an MCP Apps view). Cindy serves it as one
+ * document of at most 4 MB on an origin of its own, so styles and code are inline, and gives it the MCP Apps SDK under its
+ * bare name. The handlers are set before it connects, so that no notification is missed. Cindy sizes the tab itself.
  */
 export function appViewPage({ template, css, bundle, version }) {
   if (!/^[0-9A-Za-z.+-]{1,40}$/.test(String(version))) throw new Error(`package.json: odd version ${version}`);
@@ -167,22 +213,39 @@ export function appViewPage({ template, css, bundle, version }) {
     "CindyOffice.boot({ mode: 'app', app });",
   ].join('\n');
   let page = put(template, '<html lang="zh-CN">', '<html lang="zh-CN" data-surface="app">', 'app-view.html');
-  // Light and dark both: the page follows the host's theme (app.js sets color-scheme by it).
+  // The page follows the host's theme (app.js sets color-scheme by it).
   page = put(page, '<meta name="viewport" content="width=device-width, initial-scale=1">', '<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="color-scheme" content="light dark">', 'app-view.html');
   page = put(page, '<!--STYLE-->', `<style>\n${inlineStyle(css)}\n</style>`, 'app-view.html');
   return put(page, '<!--SCRIPT-->', `<script>\n${inlineScript(bundle)}\n</script>\n<script type="module">\n${boot}\n</script>`, 'app-view.html');
 }
 
-/** Everything the build writes: path from the repository root → content. */
+/** The page's styles as they are written, in the order they apply. */
+export const styles = () => [path.join(src, 'view/office.css'), ...parts.STYLES.map((file) => path.join(VENDOR, 'src', file)), path.join(src, 'workbench/frame.css')].map(read).join('\n');
+
+/** The files of a folder, by their paths in it. */
+function filesOf(folder, at = '') {
+  return fs.readdirSync(path.join(folder, at), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesOf(folder, path.posix.join(at, e.name)) : [path.posix.join(at, e.name)])).sort();
+}
+
+// The tools of the board, and what they are called in Chinese, are the package's.
+function withTools(file) {
+  const own = JSON.parse(read(path.join(root, file))), given = JSON.parse(read(path.join(VENDOR, file)));
+  if (Array.isArray(own.tools)) own.tools = own.tools.map((tool) => (parts.TOOLS.includes(tool.name) ? given.tools.find((x) => x.name === tool.name) : tool));
+  else for (const name of parts.TOOLS) own.tools[name] = given.tools[name];
+  return JSON.stringify(own, null, 2) + '\n';
+}
+
+/** Everything the build writes, by its path. */
 export function outputs() {
   const bundle = buildBundle(VIEW_MODULES, 'CindyOffice', 'Cindy Office Buddies view bundle.');
   const logic = buildBundle(LOGIC_MODULES, null, 'Cindy Office Buddies logic page (main.js).', 'startLogicPage();');
-  const css = read(path.join(src, 'view', 'office.css'));
-  const template = read(path.join(src, 'view', 'office.html'));
+  const css = leanStyle(styles());
+  // Without the notes in the markup.
+  const template = read(path.join(src, 'view', 'office.html')).replace(/^[ \t]*<!--(?!STYLE-->|SCRIPT-->)(?:(?!-->)[\s\S])*-->[ \t]*\n/gm, '');
   const { version } = JSON.parse(read(path.join(root, 'package.json')));
   const out = new Map();
 
-  // Plugin page: external same-origin files only (no inline script under the host CSP).
+  // The plugin's page: files of the same origin only, no inline script.
   out.set('plugin/office.js', bundle);
   out.set('plugin/main.js', logic);
   out.set('plugin/boot.js', "/* Starts the office view inside Cindy. */\nCindyOffice.boot({ mode: 'plugin' });\n");
@@ -191,11 +254,11 @@ export function outputs() {
     .replace('<!--STYLE-->', '<link rel="stylesheet" href="office.css">')
     .replace('<!--SCRIPT-->', '<script src="office.js"></script>\n<script src="boot.js"></script>');
   out.set('plugin/main-view.html', page);
-  // The office next to any page, a new conversation included: the view opened from the Office
-  // Buddies button in Cindy's window title bar (in place of the right-sidebar panel).
   out.set('plugin/app-view.html', appViewPage({ template, css, bundle, version }));
+  for (const file of ['plugin/ghost.json', 'plugin/locales/zh-CN.json']) out.set(file, withTools(file));
+  for (const file of filesOf(path.join(VENDOR, parts.WORKER))) out.set(`plugin/node/${file}`, read(path.join(VENDOR, parts.WORKER, file)));
 
-  // Dev harness: the real logic page against a fake `cindy`, view in plugin mode (not packaged).
+  // For development: the real logic page and view against a fake `cindy`.
   out.set(
     'dev/harness.html',
     template
@@ -206,7 +269,7 @@ export function outputs() {
       ),
   );
 
-  // Standalone preview: one self-contained file on demo data (design drafts, screenshots).
+  // The preview: one file on demo data.
   const preview = put(
     put(template, '<!--STYLE-->', `<style>\n${inlineStyle(css)}\n</style>`, 'the preview'),
     '<!--SCRIPT-->',
@@ -218,7 +281,9 @@ export function outputs() {
 }
 
 export function build() {
-  return [...outputs()].map(([file, content]) => write(path.join(root, file), content));
+  const files = outputs();
+  for (const file of filesOf(path.join(root, 'plugin/node'))) if (!files.has(`plugin/node/${file}`)) fs.rmSync(path.join(root, 'plugin/node', file));
+  return [...files].map(([file, content]) => write(path.join(root, file), content));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

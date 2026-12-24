@@ -16,9 +16,7 @@
     </div>
     <nav class="stats" id="stats" aria-label="summary"></nav>
     <div class="tools" id="tools">
-      <!-- Searching buddies, conversations, summaries and messages (searchui.js): also `/`, and Cmd or Ctrl + K. -->
       <button type="button" class="chip" id="searchToggle" data-tip="searchTip" aria-haspopup="dialog" aria-describedby="searchTip" aria-keyshortcuts="/ Meta+K Control+K"></button>
-      <!-- Everything else is in this menu (tips.js MORE_GROUPS), from the look library to the language. -->
       <button type="button" class="chip" id="moreToggle" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu"></button>
     </div>
   </header>
@@ -34,13 +32,49 @@
     </span>
   </div>
   <div class="body">
+    <!-- The workbench (workbench/frame.js), docked beside the office or whole over the page. -->
+    <div class="look-layer wb" id="reqLayer" hidden>
+      <div class="look wb-window" id="reqDialog">
+        <nav class="wb-rail" id="wbRail" hidden></nav>
+        <div class="wb-page">
+          <header class="wb-top">
+            <h2 class="wb-title" id="reqTitle"></h2>
+            <button type="button" class="wb-pick" id="wbPick" data-wb="pages" aria-haspopup="menu" aria-expanded="false" hidden></button>
+            <nav class="mc-seg wb-tabs" id="wbTabs" hidden></nav>
+            <div class="mc-bar" id="reqTop"></div>
+            <div id="reqMulticaBar" hidden></div>
+            <hr>
+            <button type="button" class="mc-ibtn" id="wbSize" data-wb="size"></button>
+            <button type="button" class="mc-ibtn" id="reqClose" data-wb="close"></button>
+          </header>
+          <div class="wb-board" id="reqMulticaBody" tabindex="-1" hidden></div>
+          <!-- The requirements (workbench/reqs.js). -->
+          <div class="look-body wb-reqs" id="reqBody">
+            <div class="req-new" id="reqNew" role="group" hidden></div>
+            <div class="req-undo" id="reqUndo" role="group" hidden></div>
+            <!-- Where the head has no room for the two lists: which one this is, and back to those in progress. -->
+            <p class="req-past" id="reqPast" hidden></p>
+            <p class="req-muted" id="reqEmpty" hidden></p>
+            <ul class="req-list" id="reqList"></ul>
+            <ul class="req-list req-done-list" id="reqDoneList" hidden></ul>
+            <p class="look-lib-note" id="reqNote" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+    </div>
     <main class="stage" id="stage">
       <div class="scroller" id="scroller">
         <canvas id="office" tabindex="0" aria-label="Office Buddies"></canvas>
-        <div class="sheet-spacer" id="sheetSpacer" aria-hidden="true"></div>
+        <div id="sheetSpacer" aria-hidden="true"></div>
       </div>
       <button type="button" class="offscreen" id="offscreen" hidden></button>
-      <!-- What happened while you were away (away.js): made by the page, folds away by itself. -->
+      <!-- The workbench folded away (workbench/handle.js), and its quick list. -->
+      <div class="wb wb-handle" id="wbHandle" hidden>
+        <button type="button" id="reqHandle" aria-haspopup="true" aria-expanded="false" aria-controls="wbQuick"></button>
+        <button type="button" id="mcHandle" aria-haspopup="true" aria-expanded="false" aria-controls="wbQuick" hidden></button>
+      </div>
+      <div class="wb wb-quick" id="wbQuick" role="group" hidden></div>
+      <!-- What happened while the owner was away (office/away.js). -->
       <section class="away" id="away" aria-labelledby="awayTitle" hidden>
         <div class="away-head">
           <span class="away-title" id="awayTitle"></span>
@@ -51,7 +85,7 @@
       <div class="hovercard" id="hovercard" role="tooltip" hidden></div>
       <div class="hc-leader" id="hcLeader" aria-hidden="true" hidden></div>
       <div class="empty" id="empty" hidden></div>
-      <!-- New Year's Eve: the last ten seconds, then the new year, big in the middle (app.js _updateCountdown; the pointer goes through). -->
+      <!-- New Year's Eve: the last ten seconds, then the new year (app.js _updateCountdown). -->
       <div class="ny-count" id="nyCount" aria-hidden="true" hidden><canvas id="nyCountDigits" width="1" height="1"></canvas></div>
       <ul class="sr-only" id="srList" aria-label="office staff"></ul>
       <p class="sr-only" id="srLive" role="status" aria-live="polite"></p>
@@ -65,13 +99,19 @@
         </div>
         <button type="button" class="icon-btn" id="spClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
       </div>
-      <div class="sp-status" id="spStatus"></div>
+      <div id="spStatus"></div>
       <p class="sp-say" id="spSay"></p>
       <p class="sp-note" id="spNote" hidden></p>
-      <!-- What a buddy (or a task a buddy sent out) waits on, answered right here (made by the page). -->
+      <!-- What a buddy, or a task a buddy sent out, waits on (app.js _renderAsks). -->
       <section class="sp-asks" id="spAsks" aria-labelledby="spAsksTitle" hidden>
         <h3 class="sp-asks-title" id="spAsksTitle"></h3>
         <div id="spAskList"></div>
+      </section>
+      <!-- The owner's notes on the whiteboard (ui/notespanel.js). -->
+      <section class="sp-notes" id="spNotes" aria-labelledby="spNotesTitle" hidden>
+        <h3 class="sp-asks-title" id="spNotesTitle"></h3>
+        <ul class="notes" id="noteList" hidden></ul>
+        <div class="note-new"><input type="text" id="noteNew" autocomplete="off"><button type="button" class="secondary is-small" id="noteAdd" hidden></button></div>
       </section>
       <dl class="sp-fields" id="spFields"></dl>
       <div class="sp-actions">
@@ -81,21 +121,22 @@
       <p class="sp-error" id="spError" hidden></p>
     </aside>
   </div>
-  <!-- The search button's tip (drawn by the page; also read through aria-describedby). -->
   <div class="tip" id="searchTip" role="tooltip" hidden></div>
-  <!-- More: every other switch, each saying how it is set (items made by the page). -->
-  <div class="menu" id="moreMenu" role="menu" aria-labelledby="moreToggle" hidden></div>
+  <div class="menu" id="moreMenu" role="menu" aria-labelledby="moreToggle" hidden><div class="menu-page" role="none"></div></div>
+  <!-- The requirement of a task or conversation, from its details panel. -->
+  <div class="menu req-menu" id="reqMenu" role="menu" hidden><div class="menu-page" role="none"></div></div>
+  <!-- On a right-click in the office (ui/officemenu.js). The layer takes the click beside the menu. -->
+  <div class="menu-layer" id="officeLayer" hidden><div class="menu office-menu" id="officeMenu" role="menu" tabindex="-1"><div class="menu-page" role="none"></div></div></div>
   <div class="tip tip-name" id="labelTip" role="tooltip" hidden></div>
-  <div class="tip coach" id="styleNews" role="dialog" aria-labelledby="styleNewsTitle" aria-describedby="styleNewsBody" hidden>
-    <div class="tip-title" id="styleNewsTitle"></div>
-    <div class="tip-body" id="styleNewsBody"></div>
-    <div class="coach-actions"><button type="button" class="primary is-small" id="styleNewsOk"></button></div>
+  <div class="tip tip-help" id="menuTip" role="tooltip" hidden></div>
+  <div class="tip coach" id="news" role="dialog" aria-labelledby="newsTitle" aria-describedby="newsBody" hidden>
+    <div class="tip-title" id="newsTitle"></div>
+    <div class="tip-body" id="newsBody"></div>
+    <div class="coach-actions"><button type="button" class="secondary is-small" id="newsOk"></button><button type="button" class="primary is-small" id="newsMore"></button></div>
   </div>
 </div>
-<!-- The custom look window (换形象): over the whole page, the office behind it inert while it is open.
-     For a buddy their own look; for anyone else the look of the whole area they sit in (lookWho says who wears it).
-     1: put on a look kept in the library (or one that comes with the plugin); 2: the message that has Cindy draw a
-     new one; 3 (folded): the way by hand, with a picture already drawn from the template. -->
+<!-- The custom look window: put on a look of the library, the message that has Cindy draw a new one, or (folded) the way
+     by hand, with a picture drawn from the template. -->
 <div class="look-layer" id="lookLayer" hidden>
   <div class="look" id="lookDialog" role="dialog" aria-modal="true" aria-labelledby="lookTitle" aria-describedby="lookWho">
     <div class="look-head">
@@ -107,7 +148,7 @@
       <button type="button" class="icon-btn" id="lookClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
     </div>
     <div class="look-body" id="lookBody">
-      <section class="look-step look-lib" aria-labelledby="lookLibTitle">
+      <section class="look-step" aria-labelledby="lookLibTitle">
         <div class="look-lib-head">
           <h3 class="look-step-title" id="lookLibTitle"><span class="look-num" aria-hidden="true"><svg class="look-num-ico" viewBox="0 0 16 16"><rect x="2.25" y="2.25" width="4.75" height="4.75" rx="1.25"/><rect x="9" y="2.25" width="4.75" height="4.75" rx="1.25"/><rect x="2.25" y="9" width="4.75" height="4.75" rx="1.25"/><rect x="9" y="9" width="4.75" height="4.75" rx="1.25"/></svg></span><span id="lookLibTitleText"></span></h3>
           <span class="look-lib-hint" id="lookLibHint"></span>
@@ -116,7 +157,6 @@
         <ul class="look-lib-list" id="lookLibList"></ul>
         <p class="look-hint" id="lookLibEmpty" hidden></p>
         <p class="look-lib-note" id="lookLibNote" role="status" aria-live="polite"></p>
-        <!-- Deleting one of the owner's looks: asked here, not in a native confirm(); refused while someone wears it. -->
         <div class="look-lib-ask" id="lookLibAsk" role="group" aria-labelledby="lookLibAskText" hidden>
           <p class="look-lib-ask-text" id="lookLibAskText"></p>
           <p class="look-lib-ask-err" id="lookLibAskErr" hidden></p>
@@ -125,11 +165,10 @@
             <button type="button" class="secondary is-small look-danger" id="lookLibAskYes"></button>
           </div>
         </div>
-        <!-- The look picked: how it looks in the office. -->
         <div class="look-check" role="status" aria-live="polite"><p class="look-state" id="lookPickState"></p></div>
         <div class="look-preview" id="lookPickPreview" role="img" hidden></div>
       </section>
-      <section class="look-step look-cindy" aria-labelledby="lookCindyTitle">
+      <section class="look-step" aria-labelledby="lookCindyTitle">
         <h3 class="look-step-title" id="lookCindyTitle"><span class="look-num" aria-hidden="true"><svg class="look-num-ico" viewBox="0 0 16 16"><path d="M2.75 4.25c0-.83.67-1.5 1.5-1.5h7.5c.83 0 1.5.67 1.5 1.5v5c0 .83-.67 1.5-1.5 1.5H7.5l-2.75 2.5v-2.5h-.5c-.83 0-1.5-.67-1.5-1.5z"/><path d="M8 4.9v2.7M6.65 6.25h2.7"/></svg></span><span id="lookCindyTitleText"></span></h3>
         <ol class="look-cindy-steps">
           <li><span class="look-cindy-n" aria-hidden="true">1</span><span id="lookCindyStep1"></span></li>
@@ -147,7 +186,7 @@
       <details class="look-manual" id="lookManual">
         <summary class="look-manual-sum">
           <span class="look-num" aria-hidden="true"><svg class="look-num-ico" viewBox="0 0 16 16"><path d="M8 10.25V2.75M5.25 5.5 8 2.75l2.75 2.75M2.75 10.25v1.75c0 .69.56 1.25 1.25 1.25h8c.69 0 1.25-.56 1.25-1.25v-1.75"/></svg></span>
-          <span class="look-manual-titles"><span class="look-manual-title" id="lookManualTitle"></span><span class="look-manual-hint" id="lookManualHint"></span></span>
+          <span class="look-manual-titles"><span id="lookManualTitle"></span><span class="look-manual-hint" id="lookManualHint"></span></span>
           <svg class="look-manual-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.75 10.25 8 6 12.25"/></svg>
         </summary>
         <div class="look-manual-body">
@@ -210,8 +249,7 @@
     </div>
   </div>
 </div>
-<!-- The search (top bar, `/`): what is typed in the box, what it finds under it in groups (made by the page), and at the
-     foot what else can be searched. Focus stays in the box, which points at the selected row; the office behind is inert. -->
+<!-- The search. The focus stays in the box, which points at the selected row. -->
 <div class="look-layer search-layer" id="searchLayer" hidden>
   <div class="look search" id="searchDialog" role="dialog" aria-modal="true" aria-labelledby="searchTitle">
     <h2 class="sr-only" id="searchTitle"></h2>
@@ -244,15 +282,15 @@
       <div class="sum-page" id="searchPage" role="group" aria-labelledby="sumPageTitle" hidden></div>
     </div>
     <div class="search-body" id="searchBody">
-      <div class="search-blank" id="searchBlank" hidden></div>
+      <div id="searchBlank" hidden></div>
       <div class="search-list" id="searchList" role="tree" hidden></div>
-      <div class="search-lines" id="searchLines" hidden></div>
+      <div id="searchLines" hidden></div>
     </div>
     <div class="search-footer"><span id="searchStats"></span><div class="search-foot" id="searchFoot" hidden></div></div>
     <p class="sr-only" id="searchLive" role="status" aria-live="polite"></p>
   </div>
 </div>
-<!-- The look library (More): every look, who wears it, rename and delete. Putting one on is done from someone's card. -->
+<!-- The look library (More). -->
 <div class="look-layer" id="galleryLayer" hidden>
   <div class="look gallery" id="galleryDialog" role="dialog" aria-modal="true" aria-labelledby="galleryTitle" aria-describedby="galleryHint">
     <div class="look-head">
@@ -264,13 +302,13 @@
       <button type="button" class="icon-btn" id="galleryClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
     </div>
     <div class="look-body" id="galleryBody">
-      <p class="look-advice gallery-hint"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="galleryHint"></span></p>
+      <p class="look-advice"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="galleryHint"></span></p>
       <ul class="gallery-list" id="galleryList"></ul>
       <p class="look-lib-note" id="galleryNote" role="status" aria-live="polite"></p>
     </div>
   </div>
 </div>
-<!-- The group photo (More): the whole office, dated in a corner, kept in Cindy's media library and offered to save as a file. -->
+<!-- The group photo (More). -->
 <div class="look-layer" id="photoLayer" hidden>
   <div class="look photo" id="photoDialog" role="dialog" aria-modal="true" aria-labelledby="photoTitle" aria-describedby="photoNames">
     <div class="look-head">
@@ -284,7 +322,7 @@
     <div class="look-body photo-body" id="photoBody">
       <a class="photo-frame" id="photoFrame"><img id="photoImg" alt="" hidden></a>
       <label class="photo-switch"><input type="checkbox" id="photoNamesToggle" role="switch"><span class="photo-switch-track" aria-hidden="true"></span><span id="photoNamesLabel"></span></label>
-      <p class="look-advice photo-names"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="photoNames"></span></p>
+      <p class="look-advice"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="photoNames"></span></p>
       <p class="photo-state" id="photoState" role="status" aria-live="polite"></p>
     </div>
     <div class="look-foot">
@@ -297,9 +335,7 @@
     </div>
   </div>
 </div>
-<!-- The year in review (More): a little pixel newspaper, one page at a time (Previous / Next, ← →), the group photo
-     last; the page is drawn on the canvas, its words for screen readers in reportText. Nothing is kept until the
-     owner saves the whole report as one picture, the way the group photo is kept; the names warning is beside that button. -->
+<!-- The year in review (More). Its page is drawn on the canvas; reportText has the words for screen readers. -->
 <div class="look-layer" id="reportLayer" hidden>
   <div class="look report" id="reportDialog" role="dialog" aria-modal="true" aria-labelledby="reportTitle" aria-describedby="reportMeta reportNames">
     <div class="look-head">
@@ -310,7 +346,7 @@
       </div>
       <button type="button" class="icon-btn" id="reportClose" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
     </div>
-    <div class="look-body report-body" id="reportBody">
+    <div class="look-body report-body">
       <div class="report-stage" id="reportStage">
         <canvas class="report-page" id="reportUnder" aria-hidden="true" hidden></canvas>
         <canvas class="report-page" id="reportPage" role="img" aria-labelledby="reportText"></canvas>
@@ -323,7 +359,7 @@
       </div>
       <p class="sr-only" id="reportLive" role="status" aria-live="polite"></p>
     </div>
-    <div class="look-foot report-foot">
+    <div class="look-foot">
       <p class="look-advice report-names"><svg class="look-advice-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span id="reportNames"></span></p>
       <div class="report-saved is-empty" id="reportSaved">
         <a class="report-thumb" id="reportFrame" hidden><img id="reportImg" alt=""></a>

@@ -1,6 +1,4 @@
-/* Cindy Office Buddies — page chrome around the pixel canvas.
-   Colours come from the theme tokens Cindy injects; values after the comma are fallbacks only.
-   Shapes follow Cindy: pill buttons and chips, 12px overlays with the menu shadow, 500 weights. */
+/* The page around the pixel canvas. The colours are Cindy's tokens, with fallbacks after the comma. */
 :root {
   --co-bg: var(--panel-bg, var(--surface, #f2f2ed));
   --co-paper: var(--surface-elevated, #fdfdf8);
@@ -13,7 +11,6 @@
   --co-cta: var(--accent-cta-bg, #3c3f43);
   --co-cta-fg: var(--accent-pure-cta-fg, #fcfcfc);
   --co-focus: var(--focus-ring, #417cdd);
-  /* Status: amber waits, Cindy red errors, Cindy green done, Cindy blue runs. */
   --co-wait: #d98a0b;
   --co-error: var(--error-fg, #d91f37);
   --co-done: var(--status-success, #1f9d55);
@@ -42,9 +39,8 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
-/* Same colour as Cindy's own body baseline; with a wallpaper Cindy forces it transparent. */
-html, body { background-color: var(--co-bg); }
+/* With a wallpaper Cindy forces the background transparent. */
+html, body { height: 100%; margin: 0; background-color: var(--co-bg); }
 body {
   color: var(--co-text);
   font: 13px/1.5 var(--co-font);
@@ -55,7 +51,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 :focus-visible { outline: 2px solid var(--co-focus); outline-offset: 2px; border-radius: 8px; }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-/* Hidden element styled with host tokens; its transitions tell JS that Cindy's theme changed. */
+/* Its transitions tell the script that Cindy's theme changed. */
 .theme-probe {
   position: fixed; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none;
   color: var(--text-primary, #000); background-color: var(--panel-bg, var(--surface, #fff));
@@ -65,7 +61,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 .app { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 
-/* ── Top bar (transparent so a Cindy wallpaper shows through) ── */
+/* ── Top bar (no background: a wallpaper of Cindy's shows through) ── */
 .topbar {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 12px 16px 10px;
@@ -79,11 +75,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   display: inline-flex; align-items: center; gap: 6px; height: 26px;
   padding: 0 10px; border-radius: 9999px;
   background: var(--co-chip); color: var(--co-text-2); white-space: nowrap;
-  transition: background var(--co-fast) var(--co-ease);
 }
 .stat:hover { background: color-mix(in srgb, var(--co-chip) 60%, var(--co-text) 8%); }
 .stat b { font-weight: 500; font-size: 13px; color: var(--co-text); font-variant-numeric: tabular-nums; }
-.stat .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 /* Status icons, same shapes as the canvas markers. */
 .sico { position: relative; flex: none; display: inline-grid; place-items: center; font: 700 9px/1 var(--co-font); }
 .sico-wait { width: 13px; height: 13px; border-radius: 4px; background: var(--co-wait); color: #2e1d00; }
@@ -92,29 +86,33 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .sico-error::after { content: "!"; transform: rotate(-45deg); color: #fff; font-size: 8px; }
 .sico-done { width: 12px; height: 12px; }
 .sico-done::after { content: ""; width: 7px; height: 4px; border: solid var(--co-done); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
-.sico-live { width: 8px; height: 8px; border-radius: 50%; background: var(--co-live); animation: co-breathe 1.5s ease-in-out infinite; }
+/* It breathes with the frames of the office (app.js _breathe). Animated by itself, it alone would have the whole page
+   put together again sixty times a second. */
+.sico-live { width: 8px; height: 8px; border-radius: 50%; background: var(--co-live); opacity: var(--co-breath, 1); }
 @keyframes co-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .stat.is-quiet { background: transparent; }
+/* 「只看」: what alone is at full strength; the cross ends it. */
+.stat.is-only { gap: 7px; background: color-mix(in srgb, var(--co-run) 12%, transparent); color: color-mix(in srgb, var(--co-run) 70%, var(--co-text)); font-weight: 500; }
+.stat.is-only:hover { background: color-mix(in srgb, var(--co-run) 20%, transparent); }
+.stat.is-only .stat-label { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.stat.is-only b { font-size: 11px; color: inherit; opacity: .75; }
 .tools { display: flex; gap: 6px; margin-left: auto; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; height: 26px;
   padding: 0 10px; border-radius: 9999px; border: 1px solid var(--co-line);
   color: var(--co-text-2); white-space: nowrap;
-  transition: background var(--co-fast) var(--co-ease);
 }
 .chip:hover { background: var(--co-hover); color: var(--co-text); }
 .chip-svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-/* Sounds are muted: a small struck-out speaker on More, where their switch is, to be seen at a glance. */
 .chip-muted { display: inline-flex; color: var(--co-text-3); }
+/* What an update changed is still to be read. */
+.chip.has-news { position: relative; }
+.chip.has-news::after { content: ''; position: absolute; top: -2px; right: -1px; width: 8px; height: 8px; border-radius: 50%; background: var(--co-run); box-shadow: 0 0 0 2px var(--co-bg); }
 .chip-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
-.chip-dot.is-on { background: currentColor; }
-/* Counters and switches that do not fit on one line: counters on a line of their own (app.js). */
+/* What does not fit on one line (app.js _fitTopbar): first the buttons' labels go, then the counters get a line of their own. */
 .topbar.is-split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
 .topbar.is-split .stats { grid-column: 1 / -1; grid-row: 2; }
 .topbar.is-split .tools { margin-left: 0; }
-/* Keep the top bar on one line: the two buttons' labels go first, where app.js finds no room for them
-   (the search's is in its tip too, and screen readers hear both). In Cindy's sidebar, where the counters
-   share that line, they have none until it is very wide. */
 .topbar.is-tight .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .topbar.is-tight .chip { padding: 0 8px; }
 @media (max-width: 999px) {
@@ -132,15 +130,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   border: 1px solid var(--co-line); color: var(--co-text); font-size: 12px;
 }
 .notice-btn:hover { background: var(--co-hover); }
-/* Projects hidden by "hide quiet projects": said right under the top bar, with a way back. */
 .quiet-note {
   margin: 8px 16px 0; padding: 6px 8px 6px 12px; border-radius: 12px;
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0;
   background: var(--co-chip); border: 1px solid var(--co-line);
   color: var(--co-text); font-size: 12px; font-weight: 500;
 }
-.quiet-note[hidden] { display: none; }
-/* Arrange mode: what to do, and the two ways out. */
 .arrange-bar {
   margin: 8px 16px 0; padding: 6px 6px 6px 12px; border-radius: 12px;
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
@@ -156,8 +151,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .primary.is-small { height: 26px; padding: 0 16px; font-size: 12px; }
 #office.is-arranging { touch-action: none; }
 
-/* Tips for the top-bar switches: drawn by the page (native title tips do not always show in
-   Cindy), placed by script so they stay inside the window and never cover their switch. */
+/* Tips drawn by the page: native ones do not always show in Cindy. */
 .tip {
   position: fixed; z-index: 30; left: 0; top: 0; pointer-events: none;
   width: max-content; max-width: min(280px, calc(100vw - 16px));
@@ -175,20 +169,25 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .tip[data-side="below"]::before { top: -6px; border-bottom: 0; border-right: 0; }
 .tip[data-side="above"]::before { bottom: -6px; border-top: 0; border-left: 0; }
-/* A one-time note under a top-bar switch (the new office style): a tip that takes clicks, with a
-   button; the switch it points at is lit until the note closes. */
+/* The one-time note under More: a tip that takes clicks. */
 .tip.coach { pointer-events: auto; max-width: min(300px, calc(100vw - 16px)); padding: 11px 14px 12px; border-color: color-mix(in srgb, var(--co-run) 45%, var(--co-line)); }
 .tip.coach::before { border-color: color-mix(in srgb, var(--co-run) 45%, var(--co-line)); }
-.coach-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+.coach-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
 .chip.is-news { border-color: var(--co-run); box-shadow: 0 0 0 3px color-mix(in srgb, var(--co-run) 22%, transparent); }
-/* More: every switch but the search, in a menu under its button (placed by the page so it stays inside
-   the window, scrolling when it is short); each says how it is set: on or off, how many, the language. */
+/* ── Menus: More, and the requirement of a task ── */
 #moreToggle[aria-expanded="true"] { color: var(--co-text); background: var(--co-chip); }
 .menu {
   position: fixed; z-index: 31; left: 0; top: 0; min-width: 220px; max-width: calc(100vw - 16px);
   padding: 4px; border-radius: 12px; background: var(--co-paper); border: 1px solid var(--co-line); box-shadow: var(--co-shadow);
-  display: grid; gap: 1px; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; overflow-y: auto; overscroll-behavior: contain;
 }
+/* What a menu shows. A page further in lies over the one before it while it comes or goes (ui/motion.js turnPage); nothing is hit on the way but the way back. */
+.menu-page { display: grid; align-content: start; gap: 1px; min-width: 0; }
+.menu.is-turning { overflow: hidden; }
+.is-turning > .menu-page { pointer-events: none; }
+.is-turning .menu-back { pointer-events: auto; }
+.menu-page.is-over { position: relative; z-index: 1; margin: -4px; padding: 4px; background: var(--co-paper); box-shadow: -1px 0 0 var(--co-line), -6px 0 16px rgb(0 0 0 / 0.10); }
+.menu-page.is-leaving { position: absolute; }
 .menu-item {
   display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 10px; border-radius: 8px;
   color: var(--co-text); text-align: left; white-space: nowrap;
@@ -199,39 +198,73 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu-state { flex: none; min-width: 28px; padding: 1px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; text-align: center; color: var(--co-text-3); background: var(--co-chip); }
 .menu-item[aria-checked="true"] .menu-state { color: var(--co-run); background: color-mix(in srgb, var(--co-run) 12%, transparent); }
+/* Room for the word of the one that is set in every row: the menu keeps its width when it is another one. */
+.menu-item[data-set][aria-checked="false"]::after { content: attr(data-set); visibility: hidden; flex: none; min-width: 28px; padding: 1px 8px; font-size: 11px; font-weight: 500; }
 .menu-item.is-lang .menu-state { color: var(--co-text-2); }
-/* A thin line between two groups of the menu. */
 .menu-sep { height: 1px; margin: 4px 10px; background: var(--co-line); }
+/* More behind it: how it is set in plain words, not a switch's, and a way in; the head of what is behind, and the way back. */
+.menu-item.is-more .menu-state { min-width: 0; padding: 0; background: none; font-size: 12px; }
+.menu-item.is-fresh .menu-state { padding: 1px 8px; font-size: 11px; color: var(--co-run); background: color-mix(in srgb, var(--co-run) 12%, transparent); }
+.menu-item .menu-more { width: 11px; height: 11px; margin: 0 -2px 0 -5px; opacity: 0.55; }
+.menu-head { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; margin: -4px -4px 4px; padding: 4px 4px 5px; background: var(--co-paper); } /* in sight however far the list is scrolled */
+.menu-head::after { content: ''; position: absolute; inset: auto 14px 0; height: 1px; background: var(--co-line); }
+.menu-back { flex: 1 1 auto; min-width: 0; font-weight: 600; }
+/* What each version changed: words to read, not entries. */
+.changes { width: min(290px, calc(100vw - 26px)); padding: 2px 10px 8px; line-height: 1.5; }
+.changes h3 { margin: 2px 0 8px; font-size: 11px; font-weight: 500; color: var(--co-text-3); }
+.changes dl + h3 { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--co-line); }
+.changes dl { display: grid; gap: 10px; margin: 0; }
+.changes dt { font-weight: 600; }
+.changes dd { margin: 1px 0 0; color: var(--co-text-2); }
+.req-menu { max-width: min(320px, calc(100vw - 16px)); }
+/* On a right-click in the office. */
+.menu-layer { position: fixed; inset: 0; z-index: 31; }
+.office-menu { min-width: 176px; max-width: min(300px, calc(100vw - 16px)); }
+.office-menu:focus { outline: none; }
+.menu-mark { flex: none; display: grid; place-items: center; width: 13px; }
+/* Those an area has no desk for: what they are is said over them, when they last did something and how they stand after each. */
+.office-menu.is-rest { max-width: min(360px, calc(100vw - 16px)); }
+.menu-head.menu-said { padding: 7px 14px 8px; font-size: 12px; color: var(--co-text-2); }
+.is-rest .menu-item { gap: 8px; }
+.menu-ago { flex: none; font-size: 12px; color: var(--co-text-3); font-variant-numeric: tabular-nums; }
+.is-rest .menu-state { min-width: 3.2em; padding: 0; background: none; font-size: 12px; font-weight: 400; text-align: right; color: var(--co-text-2); }
+.req-menu .req-swatch { margin: 0 2px; }
+.menu-item:disabled { opacity: 0.5; cursor: default; background: none; }
+.req-menu-form { display: flex; align-items: center; gap: 6px; padding: 4px; }
+.req-menu-form .req-name-input { width: 190px; }
+.req-menu-form .primary { flex: none; white-space: nowrap; }
 .search-line.is-warn::before, .search-line.is-error::before {
   content: ""; display: inline-block; flex: none; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--co-wait); vertical-align: 1px;
 }
-/* The "?" at the end of an item that explains itself (how long the conversation area keeps its
-   people): its tip on hover, on keyboard focus of the item, or on a tap, above the menu.
-   The hit area is larger than the circle, for a finger. */
+/* The "?" at the head of a list; what can be hit is larger than the circle, for a finger. */
 .menu-help {
   position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; margin-left: -4px; border-radius: 9999px; cursor: help;
+  width: 18px; height: 18px; margin: 0 8px 0 4px; border-radius: 9999px; cursor: help;
   border: 1px solid var(--co-line); color: var(--co-text-3); font-size: 11px; font-weight: 600; line-height: 1;
 }
 .menu-help::after { content: ''; position: absolute; inset: -7px; }
-.menu-help:hover, .menu-item:focus-visible .menu-help { color: var(--co-text); border-color: var(--co-text-3); }
+.menu-help:hover, .menu-item:focus-visible + .menu-help { color: var(--co-text); border-color: var(--co-text-3); }
 .tip.tip-help { z-index: 32; }
 
-/* The full name of an area whose name chip is cut short on the canvas. */
+/* The full name of an area that is cut short on the canvas. */
 .tip.tip-name { padding: 6px 10px; font-weight: 500; max-width: min(360px, calc(100vw - 16px)); overflow-wrap: anywhere; }
 
 /* ── Stage ── */
 .body { flex: 1 1 auto; display: flex; min-height: 0; position: relative; }
 .stage { flex: 1 1 auto; position: relative; min-width: 0; min-height: 0; }
 .scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+.scroller.is-trimmed { overflow-x: hidden; } /* app.js _trimSides */
 #office { display: block; image-rendering: pixelated; margin: 0 auto; }
+#office { -webkit-touch-callout: none; user-select: none; }
 #office:focus-visible { outline: 2px solid var(--co-focus); outline-offset: -2px; border-radius: 0; }
-/* Room under the bottom sheet so the person you picked can scroll above it. */
-.sheet-spacer { height: 0; }
 .empty {
   position: absolute; inset: 0; display: grid; place-items: center;
   color: var(--co-text-3); font-size: 13px; pointer-events: none;
 }
+
+/* A short word over the office, as wide as it is ("Copied"). */
+.stage .co-notices { --mc-green: var(--co-done); }
+.stage .co-notice { width: auto; max-width: min(100%, 352px); }
 
 /* People who need you but are scrolled out of view. */
 .offscreen {
@@ -243,7 +276,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .offscreen:hover { background: color-mix(in srgb, var(--co-paper) 85%, var(--co-text) 6%); }
 .offscreen .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .offscreen.is-up { top: 12px; bottom: auto; }
-/* What happened while you were away (away.js): a small card in the top-left corner of the office. */
+/* What happened while the owner was away. */
 .away {
   position: absolute; left: 12px; top: 12px; z-index: 7;
   width: max-content; max-width: min(320px, calc(100% - 24px));
@@ -258,10 +291,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .away-row {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 3px 8px; margin-left: -8px;
   border-radius: 8px; text-align: left; color: var(--co-text); overflow-wrap: anywhere;
-  transition: background var(--co-fast) var(--co-ease);
 }
 .away-row:hover { background: var(--co-hover); }
-.away-row .sico { flex: none; }
 
 /* Hover card */
 .hovercard {
@@ -272,7 +303,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   box-shadow: var(--co-shadow);
   font-size: 12px; line-height: 1.45;
 }
-/* One line for the name (cut with an ellipsis), the kind beside it. */
 .hc-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .hc-name { flex: 1 1 auto; min-width: 0; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hc-kind { flex: none; color: var(--co-text-3); font-weight: 400; font-size: 11px; }
@@ -280,12 +310,22 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hc-line { color: var(--co-text-2); margin-top: 4px; overflow-wrap: anywhere; }
 .hc-meta { color: var(--co-text-3); margin-top: 4px; font-size: 11px; }
 .hovercard.is-compact .hc-line, .hovercard.is-compact .hc-meta { display: none; }
-/* Everyone helping a desk: status pill, then what they are doing. */
+/* The owner's open notes, on the whiteboard's card. */
+.hc-notes { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
+.hc-notes li { padding: 2px 7px; border-radius: 4px 4px 7px 4px; background: color-mix(in srgb, #f2d36b 36%, var(--co-paper)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.theme-dark .hc-notes li { background: color-mix(in srgb, #e3ae3c 19%, var(--co-paper)); }
+.hovercard.is-compact .hc-notes { display: none; }
 .hc-helpers { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
 .hc-helper { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .hc-helper .pill { flex: none; height: 20px; padding: 0 7px; }
 .hc-helper-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--co-text-2); }
 .hc-helper.is-current .hc-helper-text { color: var(--co-text); font-weight: 500; }
+.hc-helper-text small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 400; color: var(--co-text-3); }
+/* The requirements someone is in, in their colours (--req, set by the page). */
+.hc-reqs { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--co-line); display: grid; gap: 5px; }
+.hc-req .hc-meta { margin-top: 1px; }
+.hc-req-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; color: color-mix(in srgb, var(--req) 80%, var(--co-text)); }
+.hc-req-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Pointer toward the person, on the edge that faces them. */
 .hovercard::before {
   content: ''; position: absolute; width: 9px; height: 9px;
@@ -295,11 +335,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hovercard[data-side="left"]::before { right: -6px; top: calc(var(--hc-arrow, 20px) - 5px); border-bottom: 0; border-left: 0; }
 .hovercard[data-side="above"]::before, .hovercard[data-side="dockTop"]::before { bottom: -6px; left: calc(var(--hc-arrow, 20px) - 5px); border-top: 0; border-left: 0; }
 .hovercard[data-side="below"]::before, .hovercard[data-side="dockBottom"]::before { top: -6px; left: calc(var(--hc-arrow, 20px) - 5px); border-bottom: 0; border-right: 0; }
-/* Leader from a docked card to the person. */
-/* New Year's Eve: the last ten seconds in big pixel digits, in the middle of what the office shows,
-   over the floor but under the cards and the side panel; clicks go through to the office. */
+/* New Year's Eve: the last ten seconds. */
 .ny-count { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; pointer-events: none; }
-.ny-count[hidden] { display: none; }
 .ny-count canvas {
   height: clamp(54px, 22vh, 126px); width: auto; image-rendering: pixelated; opacity: 0.94;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.25));
@@ -313,13 +350,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   background: var(--co-chip); color: var(--co-text-2);
 }
 .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--co-text-3); }
-.pill.running::before { background: var(--co-live); animation: co-breathe 1.5s ease-in-out infinite; }
+.pill.running::before { background: var(--co-live); opacity: var(--co-breath, 1); }
 .pill.awaiting::before { background: var(--co-wait); }
 .pill.error::before { background: var(--co-error); }
 .pill.done::before { background: var(--co-done); }
 .pill.quiet::before { background: transparent; border: 1.5px solid var(--co-text-3); width: 7px; height: 7px; box-sizing: border-box; }
 
-/* ── Side panel (overlays the office so opening it never reflows the floor plan) ── */
+/* ── Side panel ── */
 .sidepanel {
   position: absolute; top: 10px; right: 10px; bottom: 10px; z-index: 6;
   width: 320px; max-width: calc(100% - 20px);
@@ -329,6 +366,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   padding: 16px 16px 18px; overflow: auto;
   display: flex; flex-direction: column; gap: 12px;
 }
+/* Where it would cover whoever it is about (app.js _sidePanel). */
+.sidepanel.is-left { right: auto; left: var(--sp-left, 42px); }
 .sp-head { display: flex; align-items: center; gap: 10px; }
 .sp-portrait { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 9999px; background: var(--co-chip); flex: none; }
 .sp-titles { min-width: 0; flex: 1; }
@@ -341,46 +380,129 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   margin: 0; padding: 10px 12px; border-radius: 12px;
   background: var(--co-chip); color: var(--co-text); overflow-wrap: anywhere;
 }
-/* A small line under the summary: the board's panel says when the New Year fireworks are (newyear.js). */
 .sp-note { margin: 0; padding: 0 2px; font-size: 12px; line-height: 1.5; color: var(--co-text-3); overflow-wrap: anywhere; }
 .sp-fields { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 12px; }
 .sp-fields dt { color: var(--co-text-3); white-space: nowrap; }
 .sp-fields dd { margin: 0; color: var(--co-text-2); overflow-wrap: anywhere; min-width: 0; }
 .sp-fields ul { margin: 0; padding-left: 16px; }
 .sp-reply { white-space: pre-wrap; max-height: 9em; overflow: auto; }
+/* The mark of a requirement (workbench/parts.js reqSwatch): a square of its colour, --req. */
+.req-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--req, var(--co-text-3)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+/* A group chat has two little people, one pixel of the drawing to one CSS pixel. */
+.req-swatch.is-group {
+  width: 11px; height: 9px; border-radius: 0; background: none; box-shadow: none; fill: var(--req, var(--co-text-3)); shape-rendering: crispEdges;
+}
+/* One that came from the board says so. */
+.req-source {
+  display: inline-flex; flex: none; align-items: center; vertical-align: middle;
+  margin-inline-start: 3px; padding: 0 6px; border-radius: 6px; white-space: nowrap;
+  font: 600 11px/18px var(--co-font); color: color-mix(in srgb, var(--co-run) 65%, var(--co-text));
+  background: color-mix(in srgb, var(--co-run) 11%, var(--co-paper));
+}
+.sp-req { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; vertical-align: middle; }
+.sp-req-name { color: var(--co-text); font-weight: 500; overflow-wrap: anywhere; }
+.req-text-btn {
+  flex: none; padding: 1px 7px; border-radius: 9999px; font-size: 12px; color: var(--co-text-2); white-space: nowrap;
+}
+.req-text-btn:hover { background: var(--co-hover); color: var(--co-text); }
+.req-text-btn[aria-expanded="true"] { background: var(--co-chip); color: var(--co-text); }
+.req-text-btn.is-danger:hover { color: var(--co-error); background: color-mix(in srgb, var(--co-error) 8%, transparent); }
+.req-text-btn.is-asked { color: var(--co-error); background: color-mix(in srgb, var(--co-error) 12%, transparent); font-weight: 500; }
+/* A buddy's chats, below each what was sent out from it; the names of people go to them (ui/sentlist.js). */
+.sp-fields .is-wide { grid-column: 1 / -1; }
+.sp-fields dt.is-wide { margin-top: 4px; }
+.sp-fields .sp-chats, .sp-fields .sp-sent { display: grid; gap: 4px; padding-left: 0; list-style: none; }
+.sp-fields .sp-chats { gap: 8px; }
+.sp-lane > .sp-sent { margin: 4px 0 0 3px; padding-left: 10px; border-left: 1.5px solid var(--co-line); }
+.sp-chats .req-dot, .sp-sent .req-dot { display: inline-block; margin-right: 6px; vertical-align: 0; }
+.sp-chat .req-swatch { margin-right: 1px; }
+.sp-lane > .sp-chat { color: var(--co-text); }
+/* The chat the details were opened for. */
+.sp-lane.is-picked { margin: -3px -7px; padding: 3px 7px; border-radius: 8px; background: color-mix(in srgb, var(--co-run) 9%, transparent); }
+.sp-chats .sp-req, .sp-chats .sp-req-add { margin-left: 6px; }
+.sp-chats .sp-req .sp-req-add { margin-left: 0; }
+.sp-state { color: var(--co-text-3); }
+.sp-state small { display: block; padding-left: 14px; font-size: 11px; }
+.sp-more { padding: 1px 0; font-size: 12px; font-weight: 500; color: var(--co-run); }
+.sp-more:hover { text-decoration: underline; }
+.sp-req-add[aria-expanded="true"] { background: var(--co-chip); }
 .sp-error-text { color: var(--co-error); }
-/* The whiteboard's panel (今日小结): people listed by name, each a button that goes to them. */
-.sp-picks { padding-left: 14px; }
+/* The whiteboard's panel. */
 .sp-picks li + li { margin-top: 2px; }
 .sp-pick {
   color: var(--co-text); font-weight: 500; text-align: left;
   text-decoration: underline; text-decoration-color: var(--co-line); text-underline-offset: 2px;
 }
 .sp-pick:hover { text-decoration-color: currentColor; }
+/* A name that leaves the office for Cindy. */
+.sp-out { width: 11px; height: 11px; margin-left: 2px; fill: none; stroke: var(--co-text-3); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -1px; }
+.sp-go:hover .sp-out { stroke: currentColor; }
 .sp-pick:focus-visible { border-radius: 4px; }
 .sp-none { color: var(--co-text-3); }
 .sp-how { color: var(--co-text-3); }
 .sp-when { color: var(--co-text-3); white-space: nowrap; }
+/* The meeting room's panel: names over full-width rows. */
+.sp-fields.is-stacked { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.is-stacked dd + dt { margin-top: 10px; }
+.sp-fields .meet-crews { padding: 0; list-style: none; }
+.meet-crews li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--co-line); }
+.meet-crews li:first-child { border-top: 0; }
+.meet-crews .secondary, .meet-crews li > .sp-none { flex: none; }
+.meet-crew { min-width: 0; }
+.meet-crew b { display: block; }
+.meet-crew span { color: var(--co-text-3); }
+.meet-crew b, .meet-last b { font-weight: 500; color: var(--co-text); }
+.meet-last { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.meet-last button { margin-left: auto; }
 .sp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .primary {
   height: 32px; padding: 0 20px; border-radius: 9999px;
   background: var(--co-cta); color: var(--co-cta-fg); font-weight: 500;
-  transition: background var(--co-fast) var(--co-ease);
 }
 .primary:hover { background: color-mix(in srgb, var(--co-cta) 88%, var(--co-cta-fg) 12%); }
 .primary:disabled { opacity: 0.6; cursor: default; }
-/* The quieter action beside a primary one (Custom look on the buddy card, Cancel in its window). */
 .secondary {
   height: 32px; padding: 0 16px; border-radius: 9999px; border: 1px solid var(--co-line);
   color: var(--co-text); font-weight: 500; white-space: nowrap;
-  transition: background var(--co-fast) var(--co-ease);
 }
 .secondary:hover { background: var(--co-hover); }
 .secondary:disabled { opacity: 0.45; cursor: default; background: none; }
 .secondary.is-small { height: 26px; padding: 0 12px; font-size: 12px; }
-.sp-hint { margin: 0; color: var(--co-text-3); font-size: 11px; }
 .sp-error { margin: 0; color: var(--co-error); font-size: 12px; }
-/* What a buddy waits on, answered in the side panel (answers.js): one card per request. */
+.sp-error.is-note { color: var(--co-text-2); }
+/* The owner's notes on the whiteboard, on yellow paper as on the board in the office. */
+.sp-notes { --note: #f2d36b; display: flex; flex-direction: column; gap: 6px; }
+.notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.note {
+  position: relative; display: flex; align-items: flex-start; gap: 6px; padding: 5px 4px 5px 8px; border-radius: 6px 6px 10px 6px;
+  background: color-mix(in srgb, var(--note) 36%, var(--co-paper)); color: var(--co-text); font-size: 12px; line-height: 18px; user-select: none;
+  transition: transform 140ms cubic-bezier(.3,0,.2,1);
+}
+.theme-dark .sp-notes { --note: #e3ae3c; }
+.theme-dark .note { background: color-mix(in srgb, var(--note) 19%, var(--co-paper)); }
+.theme-dark .note input { color-scheme: dark; }
+.note label { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; overflow-wrap: anywhere; cursor: pointer; }
+.note label span { min-width: 0; }
+.note input { flex: none; width: 14px; height: 14px; margin: 2px 0 0; accent-color: var(--co-cta); cursor: pointer; }
+.note input:focus-visible { border-radius: 4px; }
+.note.is-done label span { color: var(--co-text-3); text-decoration: line-through; }
+.note .icon-btn { width: 22px; height: 22px; opacity: .55; }
+.note .icon-btn svg { width: 12px; height: 12px; }
+.note :is(.icon-btn:hover, .icon-btn:focus-visible) { opacity: 1; }
+.note-grip { flex: none; display: grid; place-items: center; width: 10px; height: 22px; margin-left: -4px; color: var(--co-text-3); opacity: .5; cursor: grab; touch-action: none; }
+.note-grip svg { width: 6px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.note:hover .note-grip { opacity: 1; }
+.note.is-lifted { z-index: 2; cursor: grabbing; transition: none; box-shadow: var(--co-shadow); }
+.note.is-lifted * { cursor: grabbing; }
+.note-new { display: flex; align-items: center; gap: 6px; }
+.note-new input {
+  flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 10px; border-radius: 8px; border: 1px dashed color-mix(in srgb, var(--note) 70%, var(--co-line));
+  background: color-mix(in srgb, var(--note) 9%, var(--co-paper)); color: var(--co-text); font: 12px var(--co-font);
+}
+.note-new input::placeholder { color: var(--co-text-3); }
+.note-new input:focus-visible { outline-offset: 0; border-style: solid; }
+.note-new input:disabled { border-color: var(--co-line); background: none; }
+/* What a buddy waits on: a card for each request. */
 .sp-asks { display: flex; flex-direction: column; gap: 8px; }
 .sp-asks-title { margin: 0; font-size: 12px; font-weight: 500; color: var(--co-text-2); }
 .sp-asks-note { margin: 0; color: var(--co-text-2); font-size: 12px; }
@@ -401,7 +523,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-height: 32px;
   padding: 6px 12px; border-radius: 10px; text-align: left;
   border: 1px solid var(--co-line); background: var(--co-paper); color: var(--co-text);
-  transition: background var(--co-fast) var(--co-ease), border-color var(--co-fast) var(--co-ease);
 }
 .ask-opt:hover:not(:disabled) { background: color-mix(in srgb, var(--co-paper) 88%, var(--co-text) 6%); border-color: color-mix(in srgb, var(--co-text) 22%, var(--co-line)); }
 .ask-opt[aria-pressed="true"] { border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 10%, var(--co-paper)); }
@@ -415,22 +536,24 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .ask-btns { display: flex; flex-wrap: wrap; gap: 8px; }
-.ask-btns .primary:disabled, .ask-btns .secondary:disabled { opacity: 0.45; }
+.ask-btns .primary:disabled { opacity: 0.45; }
 .ask-hint { margin: 0; color: var(--co-text-3); font-size: 11px; }
 .ask-status { margin: 0; font-size: 12px; color: var(--co-text-2); }
 .ask-status.is-error { color: var(--co-error); }
 .ask-status.is-done { color: var(--co-text); }
 .ask-status.is-done::before { content: "✓ "; color: var(--co-done); font-weight: 700; }
 
-/* ── Custom look window (换形象): a dialog over the whole page, drawn like the side panel ── */
+/* ── The windows over the page, the custom look window first ── */
 .look-layer {
   position: fixed; inset: 0; z-index: 40;
   display: grid; place-items: center; padding: 16px;
-  background: rgba(24, 20, 14, 0.32);
 }
-:root.theme-dark .look-layer { background: rgba(0, 0, 0, 0.56); }
+.look-layer::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; background: rgba(24, 20, 14, 0.32);
+}
+:root.theme-dark .look-layer:not(.search-layer)::before { background: rgba(0, 0, 0, 0.56); }
 .look {
-  width: min(760px, 100%); max-height: 100%; min-height: 0;
+  position: relative; width: min(760px, 100%); max-height: 100%; min-height: 0;
   display: flex; flex-direction: column; overflow: hidden;
   border: 1px solid var(--co-line); border-radius: 12px;
   background: var(--co-paper); box-shadow: var(--co-shadow);
@@ -438,13 +561,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .look-head { display: flex; align-items: center; gap: 10px; padding: 14px 12px 10px 16px; }
 .look-titles { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .look-title { margin: 0; font-weight: 500; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
-/* For an area: who wears the look (everyone there now, and whoever comes later). */
 .look-who { margin: 0; color: var(--co-text-2); font-size: 12px; overflow-wrap: anywhere; }
 .look-body {
   flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain;
   padding: 0 16px 18px; display: grid; gap: 20px; align-content: start;
 }
-/* After the look library: the way to bring one's own character, set off by a line. */
 .look-intro { margin: 0; color: var(--co-text-2); font-size: 12px; }
 .look-step { display: grid; gap: 10px; min-width: 0; }
 .look-step-title { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; line-height: 1.4; }
@@ -453,7 +574,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   background: var(--co-chip); color: var(--co-text-2); font-size: 11px; font-weight: 600;
 }
 .look-hint { margin: 0; color: var(--co-text-3); font-size: 12px; }
-/* Have Cindy draw one: three short steps, the message to send and how it goes from there. */
 .look-cindy-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12px; color: var(--co-text-2); }
 .look-cindy-steps li { display: inline-flex; align-items: center; gap: 6px; }
 .look-cindy-n, .look-sub-n {
@@ -461,7 +581,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   border: 1px solid var(--co-line); color: var(--co-text-2); font-size: 10px; font-weight: 600;
 }
 .look-prompt.look-ask { min-height: 0; field-sizing: content; }
-/* The way by hand, folded until opened: a summary line with what is inside, then the old three steps. */
+/* The way by hand, folded until opened. */
 .look-manual { min-width: 0; border-top: 1px solid var(--co-line); padding-top: 14px; }
 .look-manual-sum {
   display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; border-radius: 10px;
@@ -470,14 +590,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .look-manual-sum::-webkit-details-marker { display: none; }
 .look-manual-titles { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
 .look-manual-hint { color: var(--co-text-3); font-size: 12px; font-weight: 400; }
-.look-manual-chev { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--co-text-3); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--co-fast) var(--co-ease); }
+.look-manual-chev { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--co-text-3); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 140ms cubic-bezier(.3,0,.2,1); }
 .look-manual[open] .look-manual-chev { transform: rotate(90deg); }
 .look-manual-sum:hover .look-manual-chev { stroke: var(--co-text); }
 .look-manual-body { display: grid; gap: 18px; padding-top: 14px; min-width: 0; }
 .look-sub-title { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--co-text); }
-/* The look library: the looks that come with the plugin, then the owner's own (newest first), each
-   a tile with its front picture on the office floor; the one worn now is tagged, the picked one lit
-   like a picked chip; the owner's own have a small delete button on the corner. */
+/* The looks to put on. */
 .look-lib-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
 .look-lib-hint { color: var(--co-text-3); font-size: 12px; }
 .look-lib-use { margin-left: auto; color: var(--co-text-3); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -491,12 +609,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .look-lib-tile {
   flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px;
   padding: 6px 4px 6px; border-radius: 12px; border: 1px solid var(--co-line); text-align: center;
-  transition: background var(--co-fast) var(--co-ease), border-color var(--co-fast) var(--co-ease);
 }
 .look-lib-tile:hover { background: var(--co-hover); }
 .look-lib-tile[aria-pressed="true"] { border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 10%, transparent); box-shadow: inset 0 0 0 0.5px var(--co-run); }
 .look-lib-tile:focus-visible { border-radius: 12px; }
-.look-lib-tile canvas { display: block; width: 56px; height: 80px; image-rendering: pixelated; border-radius: 8px; flex: none; }
+.look-lib-tile canvas, .gallery-item canvas { display: block; width: 56px; height: 80px; image-rendering: pixelated; border-radius: 8px; flex: none; }
 .look-lib-name {
   max-width: 100%; margin-top: 2px; font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--co-text);
   overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -512,14 +629,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .look-lib-del {
   position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; border-radius: 50%;
   display: grid; place-items: center; background: var(--co-paper); border: 1px solid var(--co-line); color: var(--co-text-3);
-  transition: color var(--co-fast) var(--co-ease), border-color var(--co-fast) var(--co-ease);
 }
 .look-lib-del svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .look-lib-del:hover { color: var(--co-error); border-color: color-mix(in srgb, var(--co-error) 45%, var(--co-line)); }
 .look-lib-del:focus-visible { border-radius: 50%; }
 .look-lib-note { margin: 0; color: var(--co-text-2); font-size: 12px; }
 .look-lib-note:empty { display: none; }
-/* Asked before one of the owner's looks is deleted; amber when it cannot be (someone wears it). */
 .look-lib-ask {
   display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; font-size: 12px;
   background: var(--co-chip); border: 1px solid var(--co-line);
@@ -530,19 +645,18 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .look-lib-ask-buttons { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .look-danger { color: var(--co-error); border-color: color-mix(in srgb, var(--co-error) 45%, var(--co-line)); }
 .look-danger:hover { background: color-mix(in srgb, var(--co-error) 10%, transparent); }
-/* Three views or the full set: radio buttons drawn as chips, the picked one lit like a pressed switch. */
 .look-kinds { position: relative; display: flex; flex-wrap: wrap; gap: 6px; }
 .look-radio { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 .look-kind {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
   border-radius: 9999px; border: 1px solid var(--co-line); color: var(--co-text-2);
-  white-space: nowrap; cursor: pointer; transition: background var(--co-fast) var(--co-ease);
+  white-space: nowrap; cursor: pointer;
 }
 .look-kind:hover { background: var(--co-hover); color: var(--co-text); }
 .look-radio:checked + .look-kind { color: var(--co-run); border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 10%, transparent); }
 .look-radio:checked + .look-kind .chip-dot { background: currentColor; }
 .look-radio:focus-visible + .look-kind { outline: 2px solid var(--co-focus); outline-offset: 2px; }
-/* The template, big pixels kept square; it can be dragged straight into the AI's chat. */
+/* The template can be dragged into the AI's chat. */
 .look-template { margin: 0; display: grid; gap: 6px; justify-items: start; min-width: 0; }
 .look-template img { display: block; max-width: 100%; height: auto; image-rendering: pixelated; border-radius: 8px; cursor: grab; }
 .look-template img.is-three { width: 384px; }
@@ -556,25 +670,22 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .look-prompt:focus-visible { outline-offset: 1px; border-radius: 12px; }
 .look-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .look-copy-note { color: var(--co-text-2); font-size: 12px; }
-/* One line of advice, tinted with the blue of the one-time note under the style switch. */
 .look-advice {
   margin: 0; display: flex; align-items: flex-start; gap: 8px;
   padding: 7px 12px; border-radius: 12px; font-size: 12px; color: var(--co-text-2);
   background: color-mix(in srgb, var(--co-run) 9%, transparent);
 }
 .look-advice-ico { width: 14px; height: 14px; flex: none; margin-top: 2px; fill: none; stroke: var(--co-run); stroke-width: 1.5; stroke-linecap: round; }
-/* Choose, drop or paste the AI's picture. */
 .look-drop {
   display: grid; justify-items: center; gap: 8px; padding: 18px 14px; text-align: center;
   border-radius: 12px; border: 1.5px dashed color-mix(in srgb, var(--co-text) 22%, transparent);
   background: var(--co-chip); color: var(--co-text-2);
-  transition: background var(--co-fast) var(--co-ease), border-color var(--co-fast) var(--co-ease);
 }
 .look-drop.is-over { border-color: var(--co-run); background: color-mix(in srgb, var(--co-run) 9%, var(--co-paper)); }
 .look-drop-ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; opacity: 0.7; }
 .look-drop-text { margin: 0; font-size: 12px; }
 .look-file { margin: 0; max-width: 100%; font-size: 12px; color: var(--co-text-3); overflow-wrap: anywhere; }
-/* The check: what was recognised, what stops saving (red) and what is worth a look (amber). */
+/* What the converter made of the picture. */
 .look-check { display: grid; gap: 6px; }
 .look-state { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--co-text-2); }
 .look-state.is-ready { color: var(--co-text); font-weight: 500; }
@@ -592,17 +703,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .look-break { flex-basis: 100%; height: 0; }
 .look-tile { width: 84px; height: 120px; flex: none; image-rendering: pixelated; border-radius: 8px; }
 .look-tile.is-small { width: 56px; height: 80px; }
-/* The look library from the top bar: a card per look (its front picture, name, kind, who wears
-   it) with rename and delete for the owner's own; two columns when there is room. */
+/* The look library (More). */
 .gallery { width: min(680px, 100%); }
 .gallery-ico { width: 28px; height: 28px; margin-left: 2px; }
 .gallery-ico .look-num-ico { width: 14px; height: 14px; }
-.gallery-hint { margin: 0; }
 .gallery-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .gallery-item {
   display: flex; gap: 12px; min-width: 0; padding: 10px; border-radius: 12px; border: 1px solid var(--co-line);
 }
-.gallery-item canvas { display: block; width: 56px; height: 80px; flex: none; image-rendering: pixelated; border-radius: 8px; }
 .gallery-info { flex: 1 1 auto; min-width: 0; display: grid; gap: 4px; align-content: start; font-size: 12px; }
 .gallery-name-row { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 28px; }
 .gallery-name { min-width: 0; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
@@ -621,8 +729,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .gallery-err { margin: 0; color: var(--co-error); }
 .gallery-item .look-lib-ask { margin-top: 2px; padding: 8px 10px; }
 
-/* The group photo (More): the picture as large as the window allows, sharp (pixelated), never
-   taller than most of the window; in the full page a click on it opens Cindy's viewer. */
+/* Rows on their way out are pictures under the ones that close the gap (ui/motion.js). */
+.gallery-item, .look-lib-item { z-index: 2; background-color: var(--co-paper); }
+
+/* The group photo. */
 .look.photo { width: min(920px, 100%); }
 .photo-body { gap: 12px; }
 .photo-frame {
@@ -634,25 +744,17 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .photo-state { margin: 0; color: var(--co-text-2); font-size: 12px; }
 .photo-state.is-error { color: var(--co-error); }
 .photo-open { display: inline-flex; align-items: center; text-decoration: none; }
-.photo-open[hidden] { display: none; }
-/* The 「显示名字」 switch under the photo: a small track and knob before its words, the whole line
-   clickable; on, in the colours of Cindy's main buttons (dark on light, light on dark); a focus ring
-   for the keyboard. */
 .photo-switch { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; cursor: pointer; font-size: 13px; color: var(--co-text); user-select: none; }
 .photo-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-.photo-switch-track { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9999px; background: var(--co-line); transition: background-color 0.15s; }
-.photo-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
+.photo-switch-track { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9999px; background: var(--co-line); }
+.photo-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 120ms cubic-bezier(.3,0,.2,1); }
 .photo-switch input:checked + .photo-switch-track { background: var(--co-cta); }
 .photo-switch input:checked + .photo-switch-track::after { transform: translateX(12px); background: var(--co-cta-fg); }
 .photo-switch input:focus-visible + .photo-switch-track { outline: 2px solid var(--co-cta); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .photo-switch-track, .photo-switch-track::after { transition: none; } }
 
-/* The year in review (More): a window as tall as the page allows, the newspaper page in the middle
-   of a desk-coloured stage at a whole number of device pixels per art pixel (app.js sizes it to the
-   stage), Previous / Next under it. A page turn wipes the new page in over the old one in pixel
-   steps (none with reduced motion). */
+/* The year in review; app.js gives its page a whole number of device pixels per art pixel. */
 .look.report { width: min(620px, 100%); height: min(100%, 880px); }
-/* .look-body.report-body: over .look-body, also in its narrow-window rules further down. */
+/* Two classes: over .look-body in a narrow window too, further down. */
 .look-body.report-body { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; overflow: hidden; }
 .report-stage {
   flex: 1 1 0; min-height: 0; display: grid; overflow: auto; overscroll-behavior: contain;
@@ -662,8 +764,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   grid-area: 1 / 1; margin: auto; display: block; image-rendering: pixelated;
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12), 0 6px 18px rgba(40, 32, 20, 0.16);
 }
-/* Dark theme: the same newsprint, turned down a little so it does not glare in a dark window (the
-   saved picture keeps its own colours). */
+/* The same newsprint, turned down so that it does not glare. */
 :root.theme-dark .report-page { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5), 0 6px 20px rgba(0, 0, 0, 0.45); filter: brightness(0.9); }
 .report-page.is-next { animation: co-page-next 240ms steps(8, end); }
 .report-page.is-prev { animation: co-page-prev 240ms steps(8, end); }
@@ -674,7 +775,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .report-turn svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .report-turn[aria-disabled="true"] { opacity: 0.4; cursor: default; background: none; }
 .report-count { min-width: 44px; text-align: center; color: var(--co-text-2); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-/* The foot: the names warning first (before anything is saved), what saving did, the buttons. */
 .report-names { flex: 1 0 100%; }
 .report-saved { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .report-saved.is-empty { margin-top: -8px; }
@@ -688,7 +788,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   .report-names { padding: 6px 10px; }
 }
 
-/* A name for an uploaded look before it goes into the library (optional: "My look N" otherwise). */
 .look-name { display: grid; gap: 6px; max-width: 360px; }
 .look-name .look-label { margin-bottom: 0; }
 .look-name-input {
@@ -702,8 +801,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .look-save-msg.is-ok { color: var(--co-text-2); }
 .look-restore { color: var(--co-text-2); }
 .look-foot-buttons { margin-left: auto; display: flex; gap: 8px; }
-/* A stand-in field for copying when the clipboard API is refused (selectable, never seen). */
-.look-clip { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
 @media (max-width: 480px) {
   .look-layer { padding: 8px; }
   .look-head { padding: 12px 8px 8px 12px; }
@@ -711,15 +808,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   .look-foot { padding: 10px 12px 12px; }
 }
 
-/* One frosted surface over the live office. Keep the blur off the text, including the sticky controls. */
-.look-layer.search-layer {
+/* ── The search: one frosted surface over the office, its colours for the picture of it on its way out too ── */
+.look-layer.search-layer, .co-search-copy {
   padding: clamp(12px, 4vh, 60px) 14px; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);
   background: transparent; font-variant-numeric: tabular-nums;
   --ink: #252d2d; --sub: #566162; --muted: #657071; --rule: #52666127; --solid: #fbfcfa;
   --glass: rgba(253,254,252,.8); --rim: #ffffffcf; --accent: #087663; --tint: #1a8b7615;
-  --hover: #516b6710; --control: #ffffffa8; --ease: cubic-bezier(.22,.78,.22,1);
+  --hover: #516b6710; --control: #ffffffa8;
 }
-:root.theme-dark .look-layer.search-layer {
+:root.theme-dark .look-layer.search-layer, :root.theme-dark .co-search-copy {
   --ink: #f1f5f3; --sub: #c0cecb; --muted: #a3b1b0; --rule: #cde9ec26; --solid: #252d30;
   --glass: rgba(28,34,38,.86); --rim: #ffffff27; --accent: #78dfc6; --tint: #78dfc617;
   --hover: #ddfff710; --control: #ffffff0d; background: transparent;
@@ -732,23 +829,19 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   position: relative; isolation: isolate; width: min(516px, 100%); height: min(730px,100%); color: var(--ink);
   border-radius: 24px; border-color: var(--rim); background: var(--glass); backdrop-filter: blur(28px) saturate(155%);
   box-shadow: 0 24px 80px #192c3340,0 4px 14px #1825211a,inset 0 1px var(--rim);
-  animation: search-in .32s var(--ease); transform-origin: 50% 10%;
+  transform-origin: 50% 10%;
 }
-@keyframes search-in { from { opacity: 0; transform: translateY(7px) scale(.985); } }
 @supports not (backdrop-filter: blur(1px)) { .look.search { background: var(--solid); } }
 @media (prefers-reduced-transparency: reduce) {
   .look.search { background: var(--solid); backdrop-filter: none; }
   .search-layer::before { backdrop-filter: none; }
 }
-.search button { transition: background .16s, color .16s, transform .18s; }
-.search button:active { transform: scale(.98); }
 .search .chip-svg { width: 15px; height: 15px; }
 .search-top, .search-field, .search-nav, .search-tabs, .search-nav button, .search-setting, .search-footer { display: flex; align-items: center; gap: 8px; }
 .search-top { padding: 16px 16px 0; flex: none; }
 .search-field {
   flex: 1; min-width: 0; height: 46px; background: var(--control); border: 1px solid var(--rule); color: var(--sub);
   border-radius: 14px; padding: 0 8px 0 13px; gap: 10px; box-shadow: 0 1px 2px #141e2110,inset 0 1px var(--rim);
-  transition: border-color .18s,box-shadow .18s;
 }
 .search-field:focus-within { border-color: color-mix(in srgb,var(--accent) 42%,transparent); box-shadow: 0 0 0 3px var(--tint); }
 .search-field > .chip-svg { width: 18px; height: 18px; }
@@ -757,7 +850,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .search-input::placeholder { color: var(--muted); opacity: 1; }
 .search-setting { height: 22px; font-size: 12px; color: var(--muted); font-weight: 550; white-space: nowrap; gap: 5px; padding: 0 4px 0 12px; border-left: 1px solid var(--rule); }
 .search-setting.is-on { color: var(--accent); }
-.search-setting::after, #searchRange::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); margin: -3px 1px 0 2px; transition: transform .2s; }
+.search-setting::after, #searchRange::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); margin: -3px 1px 0 2px; transition: transform 140ms cubic-bezier(.3,0,.2,1); }
 .search-setting[aria-expanded="true"]::after, #searchRange[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 3px; }
 .search-nav { flex: none; margin: 0 16px; padding: 13px 0 12px; border-bottom: 1px solid var(--rule); }
 .search-nav button { height: 30px; white-space: nowrap; gap: 5px; padding-inline: 7px; color: var(--sub); font-size: 12px; border-radius: 8px; }
@@ -765,7 +858,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .search-tabs { position: relative; isolation: isolate; background: var(--hover); border-radius: 10px; padding: 3px; gap: 0; margin-right: auto; }
 .search-tabs::before {
   content: ""; position: absolute; inset: 3px auto 3px 3px; width: calc(50% - 3px); background: var(--solid);
-  border-radius: 8px; box-shadow: 0 1px 4px #0f24391a,0 0 0 .5px var(--rule); transition: transform .25s var(--ease); z-index: -1;
+  border-radius: 8px; box-shadow: 0 1px 4px #0f24391a,0 0 0 .5px var(--rule); transition: transform 140ms cubic-bezier(.3,0,.2,1); z-index: -1;
 }
 .search-tabs.is-time::before { transform: translateX(100%); }
 .search-tabs button { width: 87px; justify-content: center; font-size: 13px; }
@@ -775,21 +868,19 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .search-settings {
   position: absolute; z-index: 3; top: 67px; right: 48px; padding: 7px; border-radius: 15px; background: var(--solid);
   border: 1px solid var(--rule); box-shadow: 0 14px 45px #1b2e3724,0 2px 5px #15182014;
-  width: min(290px, calc(100% - 24px)); max-height: calc(100% - 80px); overflow: auto; animation: search-in .18s var(--ease);
+  width: min(290px, calc(100% - 24px)); max-height: calc(100% - 80px); overflow: auto;
 }
 #searchDates { top: 115px; right: 18px; width: 164px; max-height: calc(100% - 120px); }
 #searchDates button { display: flex; justify-content: space-between; width: 100%; padding: 9px 10px; font-size: 13px; border-radius: 8px; }
 #searchDates [aria-pressed="true"] { color: var(--accent); background: var(--tint); font-weight: 600; }
 #searchDates [aria-pressed="true"]::after { content: "✓"; }
-/* The summaries' list: how far they are, the choices, what can be set (a page behind each row), the
-   note. Off, the note comes first. Opened from the foot it stands above the foot. */
+/* The summaries: the choices, and a page behind each row. */
 #searchSettings { display: flex; flex-direction: column; width: min(304px, calc(100% - 24px)); padding: 12px; }
-/* A page is never much taller than the choices: the way from one to the other stays short, and a long list scrolls. */
+/* Never much taller than the choices, so that the way from one to the other stays short. */
 #searchSettings.is-page { width: min(376px, calc(100% - 24px)); max-height: min(480px, calc(100% - 80px)); padding: 0; overflow: hidden; }
 #searchSettings.is-foot { top: auto; bottom: 43px; right: 14px; }
 .sum-main { display: flex; flex-direction: column; }
-/* On the way from one to the other (app.js _moveSum) both are there, laid out as they were and will be: the
-   page slides over the choices, its ground reaching down as far as the list does. */
+/* On the way from one to the other (app.js _moveSum) both are there, the page over the choices. */
 #searchSettings.is-moving { overflow: hidden; }
 .is-moving > * { position: absolute; }
 .is-moving > .sum-page { z-index: 1; background: var(--solid); box-shadow: -1px 0 0 var(--rule), 0 0 0 100vmax var(--solid); clip-path: inset(0 0 -100vmax -1px); }
@@ -798,11 +889,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #searchSettings:not(.is-on) #searchPrivacy { order: -1; margin: 0 2px 12px; padding: 0; border: 0; color: var(--sub); font-size: 12px; }
 #searchProgress { margin: 0 2px 14px; }
 #searchProgress p { margin: 0; }
-/* None, or so many days: one control like the tabs above the list. */
 #searchModes { position: relative; isolation: isolate; display: flex; flex: none; padding: 3px; border-radius: 10px; background: var(--hover); }
 #searchModes::before {
   content: ""; position: absolute; inset: 3px auto 3px 3px; z-index: -1; width: calc((100% - 6px) / 4); border-radius: 8px;
-  background: var(--solid); box-shadow: 0 1px 4px #0f24391a,0 0 0 .5px var(--rule); transition: transform .25s var(--ease);
+  background: var(--solid); box-shadow: 0 1px 4px #0f24391a,0 0 0 .5px var(--rule); transition: transform 140ms cubic-bezier(.3,0,.2,1);
 }
 #searchModes.at-1::before { transform: translateX(100%); }
 #searchModes.at-2::before { transform: translateX(200%); }
@@ -818,7 +908,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .sum-value { flex: 1 1 0; min-width: 0; color: var(--muted); font-size: 12px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sum-value.is-set { color: var(--accent); }
 .search .sum-row .chip-svg { width: 12px; height: 12px; color: var(--muted); }
-/* A page of the list: its head, what scrolls, its buttons. */
 .sum-page { display: flex; flex-direction: column; min-height: 0; padding: 9px 14px 14px; color: var(--ink); }
 .sum-head { display: flex; align-items: center; gap: 3px; flex: none; margin: 0 0 7px -7px; }
 .sum-head h3 { margin: 0; font-size: 14px; font-weight: 620; }
@@ -829,10 +918,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .sum-said { flex: 1; color: var(--co-error); font-size: 12px; }
 .sum-link { color: var(--accent); font-size: 12px; font-weight: 550; line-height: 22px; }
 .sum-link:hover { text-decoration: underline; }
-.sum-link:disabled { color: var(--muted); opacity: .7; text-decoration: none; cursor: default; }
 .rules-text {
   display: block; width: 100%; height: 194px; min-height: 96px; margin: 3px 0 0; padding: 9px 11px; resize: vertical; border: 1px solid var(--rule);
-  border-radius: 10px; background: var(--control); color: var(--ink); font: 13px/1.6 var(--co-font); transition: border-color .18s,box-shadow .18s;
+  border-radius: 10px; background: var(--control); color: var(--ink); font: 13px/1.6 var(--co-font);
 }
 .rules-text:focus-visible { outline: none; border-color: color-mix(in srgb,var(--accent) 42%,transparent); box-shadow: 0 0 0 3px var(--tint); border-radius: 10px; }
 .rules-text::placeholder { color: var(--muted); }
@@ -842,7 +930,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .rules-again { position: relative; display: flex; gap: 9px; padding: 10px 0 1px; border-top: 1px solid var(--rule); font-size: 13px; cursor: pointer; }
 .rules-again input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .rules-again small { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; line-height: 1.55; }
-.rules-tick { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--muted); border-radius: 5px; transition: background .15s,border-color .15s; }
+.rules-tick { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--muted); border-radius: 5px; }
 .rules-again input:checked + .rules-tick { border-color: var(--accent); background: var(--accent); }
 .rules-again input:checked + .rules-tick::after { content: ""; width: 4px; height: 7px; margin-top: -2px; border: solid var(--solid); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .rules-again input:focus-visible + .rules-tick { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -861,15 +949,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .except-row[aria-checked="false"] { color: var(--muted); }
 .except-row[aria-checked="false"] .px-icon { opacity: .55; }
 .except-row:disabled { background: none; opacity: .5; cursor: default; transform: none; }
-.sum-switch { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9999px; background: color-mix(in srgb,var(--muted) 40%,transparent); transition: background .16s; }
-.sum-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #00000040; transition: transform .16s; }
+.sum-switch { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9999px; background: color-mix(in srgb,var(--muted) 40%,transparent); }
+.sum-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #00000040; transition: transform 120ms cubic-bezier(.3,0,.2,1); }
 [aria-checked="true"] > .sum-switch { background: var(--accent); }
 [aria-checked="true"] > .sum-switch::after { transform: translateX(12px); }
 .model-now { display: flex; align-items: baseline; gap: 9px; margin: 2px 0 13px; padding: 11px 12px; border-radius: 10px; background: var(--tint); color: var(--sub); font-size: 12px; }
 .model-now b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 14px; font-weight: 600; }
 .model-now small { margin-left: auto; color: var(--muted); font-size: 12px; }
-.model-steps { margin: 0 0 11px; padding-left: 19px; font-size: 13px; line-height: 1.75; }
-.model-steps li::marker { color: var(--muted); }
+.model-path { margin: 0 0 11px; font-size: 13px; font-weight: 500; line-height: 1.6; }
 .sum-count { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .sum-count b { color: var(--ink); font-size: 14px; font-weight: 600; }
 .sum-count span { color: var(--muted); white-space: nowrap; }
@@ -897,10 +984,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .sp-stages { display: block; margin-top: 5px; font-size: 12px; font-weight: 550; color: var(--co-run); }
 .sp-stages:hover { text-decoration: underline; }
 .search-body { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: 0 18px 12px; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
-.search-blank { padding: 8px; color: var(--sub); }
-.search-hint { margin: 0; }
-.search-keys { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
-.search-keys kbd { margin-right: 5px; }
 .search-group { padding: 9px 0 11px; }
 .search-group + .search-group { border-top: 1px solid var(--rule); }
 .search-row { display: flex; align-items: center; border-radius: 10px; cursor: pointer; scroll-margin: 8px; color: var(--ink); }
@@ -910,7 +993,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .search-head .px-icon { width: 21px; height: 21px; }
 .search-head .chip-svg, .search-ico { width: 14px; height: 14px; color: var(--muted); }
 .search-head[aria-expanded="true"] .chip-svg, .search-session[aria-expanded="true"] .search-ico svg { transform: rotate(90deg); }
-/* What conversations stand under, in pixels: four tones of one of five colours (searchui.js PIXELS). */
+/* Four tones of one of five colours for the pixel icons (search/searchui.js PIXELS). */
 .px-icon { --edge:#23685b; --tab:#72baa0; --sheet:#9dddbe; --light:#d9fae3; flex: none; }
 .tone-1 { --edge:#925625; --tab:#e4a059; --sheet:#ffc77e; --light:#fff0c1; }
 .tone-2 { --edge:#43638a; --tab:#87abdf; --sheet:#a5caff; --light:#e3f4ff; }
@@ -940,7 +1023,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .search-dot { width: 22px; height: 22px; flex: none; display: grid; place-items: center; background: var(--solid); color: var(--muted); border-radius: 7px; }
 .is-summary .search-dot { background: color-mix(in srgb,var(--accent) 10%,var(--solid)); color: var(--accent); }
 .search-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.search-message > svg { margin-top: 4px; opacity: .48; transition: transform .18s, opacity .18s; }
+.search-message > svg { margin-top: 4px; opacity: .48; }
 .search-message:hover > svg { opacity: 1; transform: translate(1px,-1px); color: var(--accent); }
 .search-ai, .is-day .search-time { color: var(--accent); font-weight: 600; }
 .search-ai { margin-right: 8px; font-size: 12px; }
@@ -961,7 +1044,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .search-note.is-done { color: var(--accent); }
 .search-note.is-done::before { content: "✓ "; }
 .search-note.is-error { color: var(--co-error); }
-/* Where a conversation's messages begin that no summary covers: the line down its side stops here. */
+/* Where the messages begin that no summary covers. */
 .search-edge { display: flex; align-items: center; gap: 10px; margin: 2px 7px 2px 23px; padding: 5px 0 5px 31px; color: var(--muted); font-size: 12px; }
 .search-edge span { min-width: 0; overflow-wrap: anywhere; }
 .search-edge::after { content: ""; flex: 1 0 12px; height: 1px; background: var(--rule); }
@@ -977,7 +1060,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .search-footer > span { flex-shrink: 0; }
 .search-footer > span:empty { display: none; }
 .search-foot { margin-left: auto; min-width: 0; }
-/* How far the summaries are, in a few words: a click shows the rest, with the choices. */
+/* How far the summaries are. */
 .sum-foot { display: flex; align-items: center; gap: 7px; margin: -2px 0 -2px auto; padding: 2px 7px; border-radius: 7px; color: var(--muted); font-size: 12px; line-height: 20px; white-space: nowrap; }
 .sum-foot:hover, .sum-foot[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
 .sum-mini { flex: none; }
@@ -1020,19 +1103,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   .search-stage-count { font-size: 11px; gap: 2px; }
 }
 
-/* In Cindy's right sidebar, opened from the Office Buddies button in the window title bar
-   (app-view.html, an MCP Apps view), the tab already shows the name: no title here, the counters
-   and the switches share one row, the counters scrolling sideways when narrow. */
+/* ── Cindy's right sidebar (app-view.html): the tab has the name, the counters and the buttons share a row ── */
 html[data-surface="app"] .brand { display: none; }
 html[data-surface="app"] .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 8px 10px; }
 html[data-surface="app"] .stats { grid-column: 1; grid-row: 1; }
 html[data-surface="app"] .tools { grid-column: 2; grid-row: 1; margin-left: 0; }
-/* That view is a page on an origin of its own: Cindy injects no theme into it, but hands its colours
-   over as MCP Apps host variables (set on <html> by app.js from the host context: Cindy gives its
-   --surface as --color-background-primary, --surface-elevated as -secondary, --text-* as
-   --color-text-*, --border-default as --color-border-primary, --error-fg as --color-text-danger),
-   and says light or dark (data-host-theme). Here they stand for the tokens this page reads, with
-   Cindy's default colours for whatever a host does not give. */
+/* Cindy injects no theme there but hands its colours over as variables of the host context (app.js puts them on <html>).
+   Here they stand for the tokens this page reads, with Cindy's default colours for what is not given. */
 html[data-surface="app"] {
   --surface: var(--color-background-primary, #f2f2ed);
   --surface-elevated: var(--color-background-secondary, #fdfdf8);
@@ -1053,32 +1130,56 @@ html[data-surface="app"][data-host-theme="dark"] {
   --border-default: var(--color-border-primary, rgba(255, 255, 255, 0.1));
   --error-fg: var(--color-text-danger, #f87171);
 }
-/* The first moment, before the host context is in: the system's light or dark, as Cindy has it
-   unless set otherwise, rather than a light page flashing in a dark sidebar. */
+/* Before the host context is in: no light page flashing in a dark sidebar. */
 @media (prefers-color-scheme: dark) {
   html[data-surface="app"]:not([data-host-theme]) { color-scheme: dark; --co-bg: #181818; }
 }
 
-/* Narrow (sidebar tab): two compact rows on top; the panel becomes a bottom sheet. */
+/* ── Narrow: two compact rows on top, the panel a sheet at the bottom ── */
 @media (max-width: 640px) {
   .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 8px 10px 8px; }
   .brand-title { font-size: 15px; }
-  .stats { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; }
+  .stats {
+    grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; padding-right: 24px;
+    -webkit-mask-image: linear-gradient(90deg, #000 86%, transparent); mask-image: linear-gradient(90deg, #000 86%, transparent);
+  }
   .stats::-webkit-scrollbar { display: none; }
-  .stats { -webkit-mask-image: linear-gradient(90deg, #000 86%, transparent); mask-image: linear-gradient(90deg, #000 86%, transparent); padding-right: 24px; }
   .stat { height: 24px; padding: 0 8px; gap: 5px; font-size: 12px; flex: none; }
-  .tools { margin-left: 0; }
   .chip { height: 24px; padding: 0 8px; font-size: 12px; }
   .arrange-bar { margin: 6px 10px 0; padding: 6px 6px 6px 10px; }
   .arrange-keys { display: none; }
-  /* Icon-only on narrow screens, but screen readers still hear the label. */
+  /* Out of sight, but screen readers still hear it. */
   .chip .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .sidepanel {
+  .sidepanel, .sidepanel.is-left {
     top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none;
     max-height: 62%; border-width: 1px 0 0; border-radius: 12px 12px 0 0;
   }
 }
+/* Pictures of what is on its way out (ui/motion.js); an id of the original is a class here. */
+.co-copy { position: fixed; inset: 0; }
+.co-copy, .co-copy *, .co-copy *::before, .co-copy *::after {
+  pointer-events: none !important; user-select: none; transition: none !important; animation: none !important;
+}
+.co-copy .req-card, .co-copy .req-done-row { background: var(--co-paper); }
+.co-copy .co-id-spAskList { display: flex; flex-direction: column; gap: 8px; }
+.co-copy .co-id-searchDates button { display: flex; justify-content: space-between; width: 100%; padding: 9px 10px; font-size: 13px; }
+.co-copy .co-id-searchSettings { display: flex; flex-direction: column; padding: 12px; }
+.co-copy .co-id-searchModes { display: flex; justify-content: space-around; }
+.co-copy .co-id-searchModes button { height: 28px; }
+.co-copy .co-id-searchPrivacy { font-size: 11.5px; color: var(--muted); }
+.co-copy .co-id-searchSettings.is-page { padding: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* `scale` by itself: a control placed with `transform` stays where it is. */
+  :is(button, .search-row, .look-manual-sum):not(.is-quiet, :disabled, [aria-disabled="true"], .mc-still *) {
+    transition: scale 90ms var(--co-ease), opacity 90ms var(--co-ease);
+  }
+  :is(button, .search-row, .look-manual-sum):not(.is-quiet, :disabled, [aria-disabled="true"], .mc-still *):active {
+    scale: var(--press-scale, .97); opacity: .78; transition-duration: 60ms;
+  }
+  .menu-item, .search-row, .wb-qr, .wb-chat, .away-row, .mc-item { --press-scale: .99; }
+}
 @media (prefers-reduced-motion: reduce) {
-  /* The theme probe keeps its 1 ms transition: it is a signal, not motion. The breathing dots are ::before. */
+  /* The theme probe's transition is a signal, not motion. */
   *:not(.theme-probe), *::before, *::after { transition: none !important; animation: none !important; }
 }

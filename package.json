@@ -1,12 +1,15 @@
 {
   "name": "cindy-office-buddies",
   "private": true,
-  "version": "0.1.9",
+  "version": "0.2.0",
   "description": "Cindy Office Buddies (Cindy 伙伴办公室): your Cindy buddies and working agent sessions as little pixel staff.",
   "type": "module",
   "scripts": {
+    "multica": "node scripts/multica.mjs",
+    "prebuild": "node scripts/multica.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test test/*.test.js"
+    "pretest": "node scripts/multica.mjs",
+    "test": "node --test \"test/**/*.test.js\""
   },
   "license": "MIT"
 }

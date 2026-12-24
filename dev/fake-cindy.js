@@ -1,5 +1,4 @@
-// Fake `cindy` host for the bridge harness: same shapes as the real APIs (manual §4.11.8/9 and
-// the measured history tools), canned data that changes over time. Dev-only, never packaged.
+// A fake `cindy` for harness.html: the shapes of the real one with made-up data that changes over time. Never packaged.
 (function () {
   const t0 = Date.now();
   const iso = (ms) => new Date(ms).toISOString();
@@ -7,9 +6,8 @@
   const listeners = [];
   const calls = (window.__fakeCalls = []);
   const phase = () => Math.floor((Date.now() - t0) / 20000) % 2;
-  // What 阿杏 waits on while phase 1 lasts, as companions.interaction() details it; a request answered
-  // through companions.answer() is gone for good. An Allow "opens Cindy's box" (a short wait) and is
-  // allowed there, unless window.__fakeCancelAllow is set (cancelled in the box).
+  // What 阿杏 waits on while phase 1 lasts. A request that was answered is gone for good. An Allow waits a moment, as for
+  // Cindy's own box, and goes ahead unless window.__fakeCancelAllow is set.
   const answered = new Set();
   const REQUESTS = {
     r1: { ref: 'r1', kind: 'question', questions: [{ question: '要不要继续？', header: '下一步', multiSelect: false, options: [{ label: '继续', description: '按现在的方案做完' }, { label: '先停一下', description: null }] }] },
@@ -34,9 +32,13 @@
     { id: 'task-c', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/beta', userSendAt: iso(t0), messageCount: 5, lastActivityAt: iso(t0 - 9000), title: '整理文档' },
     { id: 'task-d', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/alpha/outputs/release-notes', messageCount: 12, lastActivityAt: iso(t0 - 6000), title: '写发布说明' },
     { id: 'dlg-1', status: 'active', workspaceKind: 'dialogue', source: 'desktop', messageCount: 3 + Math.floor((Date.now() - t0) / 5000), lastActivityAt: iso(t0 - 4000), title: '帮我写博客草稿' },
-    { id: 'im-1', status: 'active', companion: { id: 'cindy-default', role: 'channel', channel: 'feishu' }, workspaceKind: 'dialogue', messageCount: 4, lastActivityAt: iso(t0 - 589 * 60000), title: '飞书群聊' },
+    { id: 'im-1', status: 'active', companion: { id: 'cindy-default', role: 'channel', channel: 'feishu' }, workspaceKind: 'dialogue', messageCount: 4, lastActivityAt: iso(t0 - 589 * 60000), title: '合唱群' },
+    // Two buddies in one group chat; and a team's worker that does not name its lead.
+    { id: 'grp-1', status: 'active', companion: { id: 'cindy-default', role: 'group' }, workspaceKind: 'dialogue', messageCount: 6 + Math.floor((Date.now() - t0) / 4000), lastActivityAt: iso(t0 - 5000), title: '群聊·阿杏（假） · 登录页改版' },
+    { id: 'grp-2', status: 'active', companion: { id: 'bot_1_aaaaaa', role: 'group' }, workspaceKind: 'dialogue', messageCount: 3, lastActivityAt: iso(t0 - 20 * 60000), title: '群聊·小满（假） · 登录页改版' },
+    { id: 'wrk-1', status: 'active', orcaRole: 'worker', workspaceKind: 'dialogue', source: 'desktop', messageCount: 5 + Math.floor((Date.now() - t0) / 4000), lastActivityAt: iso(t0 - 5000), title: '补边界用例' },
   ].map((s) => ({ createdAt: iso(t0 - 2 * 86400000), ...s }));
-  // As the real one, by the folder alone: task-d, in a folder of alpha below its own, is in no list.
+  // By the folder alone, as the real one does it: task-d, in a folder below alpha, is in no list.
   const tasks = {
     '/Users/demo/Code/alpha': () => [
       { id: 'task-a', title: '重构登录页', agentKind: 'cc', archived: false, status: 'running', lastActivityAt: t0 - 2000 },
@@ -45,6 +47,13 @@
     '/Users/demo/Code/beta': () => [
       { id: 'task-c', title: '整理文档', agentKind: 'codex', archived: false, status: 'error', lastActivityAt: t0 - 9000 },
     ],
+  };
+  // Who sent what, and from where (agentMeta.origin of a first message).
+  const ORIGINS = {
+    'task-b': { kind: 'session', senderBotId: 'cindy-default', senderSessionId: 'grp-1' },
+    'task-c': { kind: 'session', senderBotId: 'bot_1_aaaaaa', senderSessionId: 'grp-2' },
+    'task-d': { kind: 'session', senderSessionId: 'task-a' },
+    'wrk-1': { kind: 'orca', senderSessionId: 'task-a' },
   };
   const err = (code) => Object.assign(new Error(code), { code });
   // What was said in some of them, for the search in what was said and for the summaries.
@@ -72,8 +81,7 @@
   const files = new Map();
   window.cindy = {
     onHostMessage(fn) { listeners.push(fn); },
-    // What the logic page asks the host itself: keeping a picture (the group photo, a look's template),
-    // answered with the sha256 Cindy names it by (nothing is kept); a summary; the file with them.
+    // A file of the plugin, a summary, or a picture for the media library, which is answered with its digest and not kept.
     send: async (m) => {
       calls.push(['send', m.type, m.kind || m.op]);
       if (m.type === 'fs-request') {
@@ -83,7 +91,7 @@
         if (m.op === 'delete') files.delete(m.path);
         return m.op === 'read' ? { ok: true, content } : { ok: true };
       }
-      // The quick model, for the summaries: window.__fakeNoModel is an owner who has set none.
+      // The auxiliary model, for the summaries: window.__fakeNoModel is an owner who has set none.
       if (m.kind === 'oneshot_text') {
         if (window.__fakeNoModel) return { ok: false, errorCode: 'NO_CANDIDATE', message: 'no model' };
         await new Promise((r) => setTimeout(r, 1500));
@@ -136,7 +144,7 @@
         calls.push(['host.call', name]);
         if (name === 'list_sessions' && args.device === 'old-laptop') return tool({ ok: true, sessions: [{ id: 'far-a', status: 'active', workspaceKind: 'project', workingDir: '/Users/demo/Code/old-site', messageCount: 4, createdAt: iso(t0 - 3 * 86400000), lastActivityAt: iso(t0 - 26 * 3600000), title: '旧登录页' }], hasMore: false });
         if (name === 'list_sessions') return tool({ ok: true, sessions: sessions().map((x) => ({ ...x, sessionUrl: `cindy://session/${x.id}?device=fake-mac` })), hasMore: false });
-        if (name === 'get_task_digest') return tool({ ok: true, phase: args.session_id === 'dlg-1' ? 'running' : 'finished', elapsed_minutes: 3, idle_minutes: 1, last_assistant_line: '博客草稿写好了' });
+        if (name === 'get_task_digest') return tool({ ok: true, phase: ['dlg-1', 'grp-1', 'wrk-1'].includes(args.session_id) ? 'running' : 'finished', elapsed_minutes: 3, idle_minutes: 1, last_assistant_line: '博客草稿写好了' });
         if (name === 'list_history_devices') return tool({ ok: true, devices: [{ deviceId: 'local', local: true, available: true }, { deviceId: 'old-laptop', deviceName: '旧笔记本', local: false, available: true }] });
         if (name === 'search_chat_history') {
           await new Promise((r) => setTimeout(r, args.device === 'local' ? 300 : 900));
@@ -153,7 +161,7 @@
           return tool({ ok: true, messages: args.order === 'desc' ? list.slice().reverse() : list, hasMore: false });
         }
         if (name === 'get_chat_history') {
-          if (args.roles && args.roles[0] === 'user') return tool({ ok: true, messages: [{ agentMeta: args.session_ids[0] === 'task-b' ? { origin: { senderBotId: 'cindy-default' } } : {} }] });
+          if (args.roles && args.roles[0] === 'user') return tool({ ok: true, messages: [{ agentMeta: ORIGINS[args.session_ids[0]] ? { origin: ORIGINS[args.session_ids[0]] } : {} }] });
           return tool({ ok: true, messages: [{ role: 'tool_use', toolUseId: 'u-' + args.session_ids[0], createdAt: iso(Date.now() - 2000), content: { toolName: 'Agent', input: { description: '查接口文档', subagent_type: 'Explore' } } }] });
         }
         return tool({ ok: false, errorCode: 'NOT_FOUND' });

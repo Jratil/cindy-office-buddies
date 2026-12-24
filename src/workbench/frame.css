@@ -1,0 +1,226 @@
+/* The workbench: the handle with its quick list, the window, the requirements page. The board's pages, and the controls
+   shared with them (mc-*), are in multica/panel/panel.css. */
+.wb-i { flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.wb-grow { flex: 1; min-height: 6px; }
+.wb-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wb-more { flex: none; padding: 2px 5px; border-radius: 6px; color: var(--mc-st-blue); font-size: 12px; font-weight: 500; }
+.wb-more:hover { background: color-mix(in srgb, var(--mc-st-blue) 10%, transparent); }
+/* Something that waits for the owner (a number, a dot). */
+:is(.wb-rail, .wb-tabs, .wb-pop) i { flex: none; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: #d9730d; color: #fff; font: 600 10px/15px var(--co-font); text-align: center; }
+:is(.wb-rail, .wb-tabs, .wb-pop) i.is-dot { min-width: 7px; width: 7px; height: 7px; padding: 0; }
+
+/* ── Folded: the handle, a part for each list ── */
+.wb-handle {
+  position: absolute; left: 0; top: 50%; translate: 0 -50%; z-index: 6; display: grid; width: 30px; overflow: hidden;
+  border-radius: 0 11px 11px 0; background: var(--co-paper); box-shadow: 0 1px 8px rgba(0, 0, 0, .12), 0 0 0 1px var(--co-line);
+}
+.wb-handle button { display: grid; justify-items: center; gap: 4px; padding: 10px 0; color: var(--co-text-2); }
+.wb-handle button + button { border-top: 1px solid var(--co-line); }
+.wb-handle button:is(:hover, [aria-expanded="true"]:focus) { background: var(--co-hover); }
+.wb-handle button:focus-visible { outline-offset: -2px; border-radius: 0 9px 9px 0; }
+.wb-handle em { font: 600 12px/1 var(--co-font); font-variant-numeric: tabular-nums; }
+.wb-marks { display: grid; justify-items: center; gap: 3px; margin-top: 1px; }
+.wb-marks:empty { display: none; }
+:is(.wb-handle, .wb-qr) .wb-hot { color: #d9730d; }
+.wb-qr .wb-bad { color: var(--co-error); }
+.wb-qr .wb-live { color: var(--co-live); }
+
+.wb-quick {
+  position: absolute; left: 38px; top: 50%; translate: 0 -50%; z-index: 8; width: 304px; max-width: calc(100% - 46px); max-height: calc(100% - 16px);
+  padding: 8px; overflow-y: auto; overscroll-behavior: contain; border-radius: 14px; background: var(--co-paper); transform-origin: left center;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .18), 0 0 0 1px var(--co-line);
+}
+.wb-quick h4 { display: flex; align-items: center; gap: 6px; margin: 2px 3px 2px 8px; font-size: 12px; font-weight: 600; color: var(--co-text-2); }
+.wb-quick h4 span { flex: 1; font-weight: 500; color: var(--co-text-3); }
+:is(.wb-quick, .wb-pop) hr { height: 1px; margin: 7px 8px; border: 0; background: var(--co-line); }
+.wb-quick footer { display: flex; gap: 4px; }
+.wb-act { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; height: 30px; border-radius: 8px; font-weight: 550; color: var(--co-text-2); white-space: nowrap; }
+.wb-act:hover { background: var(--co-hover); color: var(--co-text); }
+.wb-none { margin: 0; padding: 5px 8px; font-size: 12px; color: var(--co-text-3); }
+/* A row of the quick list or of a menu. */
+.wb-qr { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0 8px; border-radius: 8px; text-align: left; }
+.wb-qr:is(:hover, :focus-visible, [aria-current="page"], [aria-checked="true"]) { background: var(--co-hover); }
+.wb-qr:focus-visible { outline-offset: -2px; }
+.wb-qr code { margin-right: 6px; font: 11.5px/1.5 var(--mc-mono); color: var(--co-text-3); }
+.wb-qr small { flex: none; font-size: 11.5px; color: var(--co-text-3); }
+.wb-dot { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--co-text-2); }
+.wb-dot .req-dot { width: 7px; height: 7px; }
+
+/* ── The window ── */
+.look-layer.wb { padding: 20px 24px; }
+.wb-window { flex-direction: row; width: min(1280px, 100%); height: min(840px, 100%); border-radius: 14px; }
+/* Beside the office: in the row with it, so that it lays itself out in the rest of the page. */
+.look-layer.wb.is-dock { position: relative; inset: auto; z-index: 7; flex: none; display: block; width: 404px; padding: 10px 0 10px 10px; }
+.look-layer.wb.is-dock::before { content: none; }
+.wb-window.is-dock { width: 100%; height: 100%; box-shadow: 0 2px 14px rgba(0, 0, 0, .12); }
+.wb-page { container: wbpage / inline-size; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.wb-board:focus { outline: none; }
+.wb-board { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+
+.wb-rail {
+  flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 66px; padding: 11px 6px 10px; overflow-y: auto; scrollbar-width: none;
+  border-right: 1px solid var(--co-line); background: color-mix(in srgb, var(--co-text) 3%, var(--co-paper)); font: 11px/1.2 var(--co-font);
+}
+.wb-rail button { position: relative; flex: none; display: grid; justify-items: center; gap: 4px; padding: 7px 4px 6px; border-radius: 10px; color: var(--co-text-2); }
+.wb-rail button:hover { color: var(--co-text); }
+.wb-rail [aria-current="page"] { background: var(--co-paper); color: var(--co-text); font-weight: 600; box-shadow: 0 0 0 1px color-mix(in srgb, var(--co-text) 9%, transparent), 0 1px 3px rgba(0, 0, 0, .08); }
+.wb-rail button:focus-visible { outline-offset: -2px; border-radius: 10px; }
+.wb-rail i { position: absolute; top: 3px; left: calc(50% + 5px); }
+.wb-rail i.is-dot { top: 6px; left: calc(50% + 7px); }
+.wb-rail hr { flex: none; align-self: center; width: 26px; height: 1px; margin: 5px 0; border: 0; background: var(--co-line); }
+.wb-rail .wb-space { align-self: center; width: 32px; height: 32px; margin-bottom: 8px; padding: 0; place-items: center; border-radius: 9px; background: var(--co-cta); color: var(--co-cta-fg); font: 600 14px/1 var(--co-font); }
+/* Eleven pages have to fit in a low window. */
+@media (max-height: 759px) {
+  .wb-rail { gap: 1px; padding-block: 8px 6px; }
+  .wb-rail button { gap: 3px; padding-block: 4px; }
+  .wb-rail hr { margin: 3px 0; }
+  .wb-rail .wb-space { width: 28px; height: 28px; margin-bottom: 4px; }
+}
+
+.wb-top { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--co-line); }
+.wb-top hr { flex: none; width: 1px; height: 18px; margin: 0 -2px; border: 0; background: var(--co-line); }
+.wb-title { flex: none; margin: 0; font-size: 15px; font-weight: 650; }
+.wb-pick { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; font-size: 14px; font-weight: 650; }
+.wb-pick:is(:hover, [aria-expanded="true"]) { background: var(--co-hover); }
+.wb-pick .wb-i:last-child { opacity: .5; }
+.is-dock .wb-top { gap: 3px; height: 50px; padding: 0 8px 0 10px; }
+.is-dock .wb-top hr { display: none; }
+/* The controls of a page keep their room (a filter, 「新建」, ⋯); of the tabs, the one on show does. */
+.is-dock .mc-bar { gap: 3px; min-width: 30px; }
+.is-dock .mc-bar:has(.mc-search) { min-width: 96px; }
+.wb-tabs { flex: 0 1 auto; min-width: 0; }
+.wb-tabs button { min-width: 0; padding: 3px 9px; }
+.wb-tabs [aria-current] { flex: none; }
+/* The words are longer: only the tab on show has its number. */
+:lang(en) .wb-tabs button { gap: 4px; padding: 3px 6px; }
+:lang(en) .wb-tabs button:not([aria-current]) .mc-n { display: none; }
+.wb-tabs button > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.wb-tabs :is(.wb-others, button:has(.wb-icon)) { position: relative; flex: none; padding: 3px 6px; }
+.wb-tabs .wb-icon { display: grid; }
+.wb-tabs i { position: absolute; top: 3px; right: 2px; }
+
+/* The menus of the window. */
+.wb-pop {
+  position: absolute; z-index: 9; min-width: 176px; max-width: min(300px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow-y: auto; padding: 6px;
+  border-radius: 12px; background: var(--co-paper); box-shadow: var(--mc-pop); font: 13px/1.5 var(--co-font); color: var(--co-text);
+}
+.wb-pop:focus { outline: none; }
+.wb-pop .is-danger { color: var(--co-error); }
+.wb-pop .is-asked { background: color-mix(in srgb, var(--co-error) 12%, transparent); font-weight: 600; }
+.wb-note { margin: 0; padding: 4px 8px; font-size: 12px; line-height: 1.6; color: var(--co-text-2); }
+.wb-colors { display: flex; padding: 2px 3px; }
+.wb-colors button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; }
+.wb-colors button:hover { background: var(--co-hover); }
+.wb-colors [aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--req); }
+.wb-colors .req-swatch { width: 14px; height: 14px; border-radius: 4px; }
+
+/* ── The requirements ── */
+/* In a narrow window the box of the search floats over the page and moves nothing there. What was found starts below it (--find-room, multica
+   ui/searchbar.js), and what the focus goes to is not left behind it. */
+.look-body.wb-reqs { gap: 12px; padding: max(16px, var(--find-room, 0px) + 12px) 16px 16px; overflow-anchor: none; }
+.wb-top:has(.mc-find-out) ~ .wb-reqs { scroll-padding-top: 58px; }
+.wb-reqs .look-lib-note { position: sticky; bottom: 0; z-index: 4; padding: 6px 10px; background: var(--co-paper); border-radius: 8px; pointer-events: none; }
+.req-new { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.req-new .req-name-input { flex: 1 1 200px; max-width: 320px; }
+.req-name-input {
+  min-width: 0; height: 28px; margin: 0; padding: 0 10px; border-radius: 10px; border: 1px solid var(--co-run);
+  background: var(--co-paper); color: var(--co-text); font: 500 13px var(--co-font);
+}
+.req-name-input::placeholder { color: var(--co-text-3); font-weight: 400; }
+.req-name-input:focus-visible { outline-offset: 1px; border-radius: 10px; }
+.req-muted { margin: 0; color: var(--co-text-3); font-size: 12px; }
+.req-undo { z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 10px; background: color-mix(in srgb, var(--co-text) 5%, var(--co-paper)); font-size: 12px; color: var(--co-text-2); }
+.req-undo-text { min-width: 0; overflow-wrap: anywhere; }
+.req-undo .req-text-btn { margin-left: auto; color: var(--co-text); font-weight: 500; }
+
+.req-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 12px; }
+.req-list > li { z-index: 2; background-color: var(--co-paper); }
+.req-card { min-width: 0; padding: 8px 10px 8px 14px; border: 1px solid var(--co-line); border-radius: 12px; }
+/* The card the window was opened at stands out a moment. */
+.req-card:is(.is-sought, :focus-visible) { box-shadow: 0 0 0 2px var(--co-focus); }
+.req-card:focus { outline: none; }
+.req-card-head { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 30px; margin-bottom: 2px; }
+.req-card-head > .wb-more { margin-right: -4px; }
+.req-name { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.req-card-head .req-name-input { flex: 1; }
+.req-from { flex: none; font-size: 11.5px; color: var(--co-text-3); }
+/* The issue behind a requirement. */
+.wb-link { position: relative; flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px 0 5px; border-radius: 9px; background: var(--co-chip); font: 11px/19px var(--mc-mono); color: var(--co-text-2); }
+.wb-link::after { content: ''; position: absolute; inset: -5px 0; }
+.wb-link:hover { color: var(--co-text); text-decoration: underline; }
+.req-refs { display: flex; flex-wrap: wrap; gap: 3px 12px; margin: 0 0 4px; color: var(--co-text-2); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.req-card-body > .req-muted { padding: 4px 0; }
+.req-members { list-style: none; margin: 0; padding: 0; }
+.req-member { position: relative; display: flex; align-items: center; gap: 4px; }
+.wb-chat { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 0 6px 0 2px; border-radius: 7px; text-align: left; }
+.wb-chat:hover { background: var(--co-hover); }
+.req-member-where { margin-left: 7px; font-size: 11.5px; color: var(--co-text-3); }
+.req-state { flex: none; font-size: 11.5px; color: var(--co-text-3); }
+.req-acts { flex: none; display: flex; align-items: center; }
+.wb-out { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--co-text-2); }
+.wb-out:hover { background: var(--co-hover); color: var(--co-text); }
+/* What can be done with a row takes the place of its state while it is pointed at or focused; where there is no pointing it stands beside it. */
+@media (hover: hover) {
+  .req-acts { position: absolute; right: 2px; opacity: 0; }
+  .req-member:is(:hover, :focus-within) .req-acts { opacity: 1; }
+  .req-member:is(:hover, :focus-within) .req-state { visibility: hidden; }
+}
+/* The colours of the canvas (office/render.js). */
+.req-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--co-text-3); }
+.req-dot.running { background: var(--co-live); }
+.req-dot.awaiting { background: var(--co-wait); }
+.req-dot.error { background: var(--co-error); }
+.req-dot.done { background: var(--co-done); }
+.req-dot.quiet { background: transparent; border: 1.5px solid var(--co-text-3); }
+.req-done-hint {
+  display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 5px 5px 5px 10px; border-radius: 9px;
+  background: color-mix(in srgb, var(--co-done) 11%, transparent); color: var(--co-done); font-size: 12px; font-weight: 600;
+}
+.req-done-hint-text::before { content: "✓ "; }
+.req-done-hint button { margin-left: auto; }
+.req-card-add { display: flex; align-items: flex-start; min-width: 0; }
+.req-card-add > * { flex-shrink: 0; }
+.wb-add { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 6px 0 2px; border-radius: 7px; color: var(--co-text-2); font-size: 12px; }
+.wb-add:hover { color: var(--co-text); background: var(--co-hover); }
+
+.req-picker { flex: 1 1 auto; min-width: 0; display: grid; gap: 8px; margin: 4px 0; padding: 8px; border-radius: 10px; background: var(--co-chip); font-size: 12px; }
+.req-picker-search {
+  height: 28px; width: 100%; margin: 0; padding: 0 10px; border-radius: 8px; border: 1px solid var(--co-line);
+  background: var(--co-paper); color: var(--co-text); font: 12px var(--co-font);
+}
+.req-picker-search::placeholder { color: var(--co-text-3); }
+.req-picker-search:focus-visible { outline-offset: 1px; }
+.req-picker-rows { display: grid; gap: 8px; max-height: min(280px, 42vh); overflow: auto; overscroll-behavior: contain; }
+.req-pick-group { display: grid; gap: 1px; min-width: 0; }
+.req-pick-where { color: var(--co-text-3); font-size: 11px; font-weight: 500; padding: 0 4px 2px; }
+.req-pick-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; padding: 2px 6px; border-radius: 8px; cursor: pointer; }
+.req-pick-row:hover { background: var(--co-hover); }
+.req-pick-row input { flex: none; margin: 0; accent-color: var(--co-cta); }
+.req-pick-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--co-text); }
+.req-pick-other { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 45%; color: var(--co-text-3); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.req-picker-foot { display: flex; justify-content: flex-end; gap: 6px; }
+/* Which list this is, where the head has the tabs of the window but no room for the two lists. */
+.req-past { display: flex; align-items: center; gap: 6px; margin: -6px 0 -4px -4px; }
+@container wbpage (width >= 700px) { .req-past { display: none; } }
+/* The finished ones. A group chat's shows its conversations under it when it is pressed. */
+.req-list.req-done-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.req-done-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 8px 9px 14px; border-radius: 12px; border: 1px solid var(--co-line); font-size: 12px; }
+.req-done-row > .req-swatch { opacity: .55; }
+.req-done-text { display: grid; justify-items: start; gap: 2px; flex: 1 1 0; min-width: 0; text-align: left; }
+.req-done-tick { color: var(--co-done); }
+.req-done-row.is-group { flex-wrap: wrap; row-gap: 4px; }
+button.req-done-text { margin: -5px -6px; padding: 5px 6px; border-radius: 9px; }
+button.req-done-text:hover { background: var(--co-hover); }
+.req-done-text .wb-i { display: inline-block; margin-left: 3px; vertical-align: -2px; }
+.req-done-text[aria-expanded="true"] .wb-i { rotate: 180deg; }
+.req-done-row > .req-members { flex: 1 0 100%; min-width: 0; font-size: 13px; }
+
+/* A narrower page has no room beside the office: the window covers it. */
+@media (max-width: 899px) {
+  .look-layer.wb { padding: 10px; }
+  .wb-top { padding: 0 8px 0 10px; gap: 4px; }
+  .wb-top hr { display: none; }
+  .wb-title { padding: 0 8px 0 4px; }
+}
+/* Pictures of the window on its way out (ui/motion.js). */
+.co-copy .req-member { list-style: none; font-size: 13px; }

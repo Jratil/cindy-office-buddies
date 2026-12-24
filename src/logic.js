@@ -1,15 +1,11 @@
-// Logic page (main.js): reads companions, project tasks and other sessions through the host APIs
-// and broadcasts snapshots to the main view; the view in Cindy's sidebar, which cannot hear the
-// broadcast, gets them through the office_view tool (viewtool.js). It changes nothing by itself: the
-// one thing it ever sends is the owner's answer to a buddy's question or tool approval, when the
-// owner clicks it in a view (answer(), answers.js), and an Allow is confirmed once more in Cindy's
-// own box. Replies, titles and what a request asks live only in memory and are never written to
-// storage; nor are the words the owner searches for and what a search finds. Only when the owner turns
-// the summaries on (summaries.js) does it have Cindy's quick model read conversations and keep a
-// sentence or two on each in a file of its own.
+// The logic page (main.js): reads the buddies, the project tasks and the other sessions through Cindy's APIs and sends
+// the office's pages snapshots of them, over a channel or through the office_view tool (host/viewtool.js). A buddy's
+// answer is sent only on a click. Never stored: replies, what a request asks, what is searched and found, group chats.
+// Only with the summaries on (summaries/summaries.js) does Cindy's auxiliary model read conversations. The board (multica/)
+// has a channel, a store and approvals of its own; nothing that polls here runs its CLI.
 /* global cindy */
 
-import { truncateText, baseName, hashStr } from './util.js';
+import { truncateText, baseName, hashStr, isObj, coded, jsonBytes } from './shared/util.js';
 import {
   sessionsQuery,
   sessionRows,
@@ -20,46 +16,55 @@ import {
   SessionTracker,
   SpecialistTracker,
   sessionGone,
-} from './sessions.js';
-import { projectRootOf, foldersUp, ProjectFolders } from './folders.js';
-import { readKv, updateKv, pageLocks } from './kvstore.js';
-import { buildModel, standaloneKeepMs, companionOfWorkspace } from './model.js';
-import { saveLook, keepLook, looksFromStore } from './customstore.js';
-import { toBase64 } from './png.js';
-import { runLookTool, TOOL_NAMES } from './looktools.js';
-import { VIEW_TOOL, CURSOR_MAX, runViewTool, ViewLocks, photoArgs, searchArgs } from './viewtool.js';
-import { requestDetail, answerTarget, checkAnswer } from './answers.js';
-import { justMade } from './newcomers.js';
-import { SOUND_KINDS, SoundGate } from './sounds.js';
-import { HistoryScan, historyRecord, opensBy, deskCounts, yearReport } from './stats.js';
-import { GROUP_MAX, searchSince, cleanQuery, queryTerms, matchRanges, messageText, messageRow, searchBuddies, searchSessions, searchSummaries, sessionKey } from './search.js';
-import { POOL, chatHits, oneHit, poolFull } from './chatsearch.js';
-import { Summaries, summaryMode } from './summaries.js';
-import { summaryRules, summaryExcept, exceptKeys } from './sumsettings.js';
+  isLocal,
+} from './host/sessions.js';
+import { originKey } from './host/origins.js';
+import { Senders } from './host/senders.js';
+import { HANDED_BUDGET, HANDED_ROWS, HANDED_SINCE_MS, HandedWork, handedIn } from './host/handed.js';
+import { projectRootOf, foldersUp, ProjectFolders } from './host/folders.js';
+import { readKv, updateKv, pageLocks } from './host/kvstore.js';
+import { linkedRequirements } from './requirements/requirements.js';
+import { buildModel, standaloneKeepMs, companionOfWorkspace } from './office/model.js';
+import { saveLook, keepLook, looksFromStore } from './looks/customstore.js';
+import { toBase64 } from './shared/png.js';
+import { runLookTool, TOOL_NAMES } from './looks/looktools.js';
+import { VIEW_TOOL, CURSOR_MAX, runViewTool, ViewLocks, photoArgs, searchArgs, isId } from './host/viewtool.js';
+import { requestDetail, answerTarget, checkAnswer } from './office/answers.js';
+import { justMade } from './office/newcomers.js';
+import { SOUND_KINDS, SoundGate } from './office/sounds.js';
+import { HistoryScan, historyRecord, opensBy, deskCounts, yearReport } from './host/stats.js';
+import { GROUP_MAX, searchSince, cleanQuery, queryTerms, matchRanges, messageText, messageRow, searchBuddies, searchSessions, searchSummaries, sessionKey } from './search/search.js';
+import { POOL, chatHits, oneHit, poolFull } from './search/chatsearch.js';
+import { Summaries, summaryMode } from './summaries/summaries.js';
+import { BOARD_READ, BOARD_WRITE, MULTICA_TOOL, MulticaRouter, MulticaService, runBoardTool } from './multica/logic.js';
+import { summaryRules, summaryExcept, exceptKeys } from './summaries/sumsettings.js';
+import { GROUPS_MAX, groupFromDetail, withAsked } from './requirements/groups.js';
 
-export const LOGIC_CHANNEL = 'office-buddies-v1';
+const LOGIC_CHANNEL = 'office-buddies-v1';
 
-/**
- * The only host tools the plugin may call: read-only history lookups. Anything else is refused
- * here, before it reaches the host (see SECURITY.md).
- */
-export const HOST_TOOLS = Object.freeze(['list_history_devices', 'list_sessions', 'get_task_digest', 'get_chat_history', 'search_chat_history']);
+/** The only host tools the plugin may call, all read-only (SECURITY.md): anything else is refused before it reaches the host. */
+export const HOST_TOOLS = Object.freeze(['list_history_devices', 'list_sessions', 'get_task_digest', 'get_chat_history', 'search_chat_history', 'list_groups', 'get_group']);
 const HOST_TOOL_SET = new Set(HOST_TOOLS);
+/** Counted apart from the history tools in timed(): one of them answering first must not end the history's first wait. */
+const GROUP_TOOLS = new Set(['list_groups', 'get_group']);
 const notAllowed = (tool) => Promise.reject(Object.assign(new Error(`TOOL_NOT_ALLOWED: ${String(tool).slice(0, 40)}`), { code: 'TOOL_NOT_ALLOWED' }));
 const MAX_VIEWS = 32;
 const TASK_POLL_MS = 3000;
 const SESSION_POLL_MS = 10000;
+const SHARED_POLL_MS = 5000; // what the other plugin with the board changed
 const REMOTE_TICK_MS = 5000;
 const DISCOVERY_MS = 5 * 60000;
 const DISCOVERY_RETRY_MS = [5000, 10000, 20000, 40000, 80000, 120000];
 const HIDDEN_FACTOR = 5;
 const VIEW_TTL_MS = 16000; // a visible view says hello every 5 s
 const HIDDEN_VIEW_TTL_MS = 150000; // a hidden page may only get a timer about once a minute
+const SAME_AGAIN_MS = 15000; // a snapshot like the last one is sent again only this long after it (times HIDDEN_FACTOR while hidden)
 const CALL_TIMEOUT_MS = 20000;
 const REMOTE_TIMEOUT_MS = 10000;
 const REPLY_CHARS = 600;
 const DIGEST_BUDGET = 5;
 const ORIGIN_BUDGET = 4; // "who sent this task" lookups per round (one first user message each)
+const REMOTE_ORIGIN_BUDGET = 1; // the same for what is on other computers
 const ORIGIN_SAVE_MS = 30000; // new answers are written to /kv at most this often (and on stop)
 const SPECIALIST_BUDGET = 2;
 const SPECIALIST_ROWS = 40;
@@ -87,9 +92,9 @@ const REMOTE_DIGEST_BUDGET = 2;
 const REMOTE_RETRY_MS = [30000, 60000, 120000, 240000, 300000];
 /** How many times a report's titled sessions are looked at again when one was gone (checkReport). */
 const CHECK_ROUNDS = 5;
-// Searching in what was said (searchMessages): Cindy looks through a computer's whole history, here in well
-// under a second to a few, over the network on another computer.
-const SEARCH_MS = 20000; // a search answers within this: the page waits 25 s (apphost.js SEARCH_TIMEOUT_MS)
+// Searching in what was said: Cindy goes through a computer's whole history, here in a second or a few, elsewhere over
+// the network.
+const SEARCH_MS = 20000; // a search answers within this: the page waits 25 s (host/apphost.js SEARCH_TIMEOUT_MS)
 const SEARCH_LOCAL_MS = 15000; // one call for this computer
 const SEARCH_REMOTE_MS = 8000; // …for another, which everybody's hits wait for
 const SEARCH_CHECK_MS = 4000; // asking which of the conversations found can be opened (openable)…
@@ -104,7 +109,7 @@ const SEARCH_OTHERS = 8; // other computers searched at once
 const SEARCH_ENOUGH = GROUP_MAX.messages / 2;
 const SEARCH_FILL_MS = 3000;
 const SEARCH_ROUNDS = 4; // at most this many calls to one computer for one page
-// A word in so many messages that Cindy may be holding some back (chatsearch.js): this computer's conversations
+// A word in so many messages that Cindy may be holding some back (search/chatsearch.js): this computer's conversations
 // are then gone through so many at a time, the latest first, until it is known of each whether it has the word.
 const SEARCH_CHATS = 8;
 const SEARCH_CHAT_ROUNDS = 24; // at most for one page, within SEARCH_FILL_MS
@@ -118,24 +123,33 @@ const LINK_ROLES = Object.freeze(['user', 'assistant', 'ask_user', 'plan_review'
 const LINK_MS = 12000; // a link is found within this: the page waits 15 s
 const LINK_PAGES = 4; // pages of one millisecond's messages looked through for the one to link to
 const LINKS_KEPT = 20;
-/** The summaries (summaries.js), in the plugin's own data folder: Cindy deletes it when the plugin is removed. */
+/** The summaries (summaries/summaries.js), in the plugin's own data folder: Cindy deletes it when the plugin is removed. */
 const SUMMARY_FILE = 'summaries.json';
 const SUMMARY_LIST_MS = 2000; // the list of conversations they are made from is put together at most this often
 /** A device id Cindy takes to open a conversation on another computer (observe.openSession). */
 const DEVICE_RE = /^[\w.-]{1,256}$/;
-/**
- * A conversation that is no project's has a folder of its own, named after the day and its id
- * (…/dialogues/2026-12-04/<id>), a buddy's group chat one named by a hash: not a name to show.
- */
+/** A conversation that is no project's has a folder named by the day and its id, a group chat one named by a hash: no names to show. */
 const OWN_FOLDER_RE = /[\\/](?:\d{4}-\d{2}-\d{2}|chat-workspaces)[\\/][^\\/]+$/;
 const REMOTE_DOWN = new Set(['REMOTE_UNAVAILABLE', 'REMOTE_DEVICE_OFFLINE', 'REMOTE_DISABLED', 'TIMEOUT']);
+// The owner's group chats (GroupChats).
+const GROUPS_CHECK_MS = 30 * 60000; // whether this Cindy gives the plugin its groups: asked again this often while it does not
+const GROUPS_LIST_MS = 10 * 60000; // the list of groups read again
+const GROUPS_SOON_MS = 2 * 60000; // a read brought forward (a buddy at work in a group not read) at the soonest this long after the last
+const GROUPS_MORE_MS = 15000; // the groups a read left over, read this soon after
+const GROUP_KEEP_MS = 30 * 60000; // who is in a group: read again after this long
+const GROUP_READS = 8; // get_group calls in one read
+const GROUP_RETRY_MS = 2 * 60000; // a group whose members could not be read: not asked about again before this
+const GROUPS_SIGNED_OUT_MS = 5 * 60000; // CHAT_UNAVAILABLE: Cindy not signed in, or its group chats not ready
+const GROUPS_RETRY_MS = [60000, 120000, 240000, 480000, 600000]; // any other failure, one after another
+// Answers that say this Cindy does not give the plugin its group chats (now): only capabilities() is asked, every GROUPS_CHECK_MS.
+const GROUPS_OFF = new Set(['PERMISSION_DENIED', 'UNSUPPORTED_CAPABILITY', 'METHOD_NOT_FOUND', 'UNKNOWN_TOOL', 'TOOL_NOT_ALLOWED']);
+// Answers of get_group that are about all the groups, not the one asked about: the read stops there.
+const GROUPS_STOP = new Set([...GROUPS_OFF, 'CHAT_UNAVAILABLE', 'HOST_NOT_READY', 'TIMEOUT']);
 
 const backoff = (table, n) => table[Math.min(table.length - 1, Math.max(0, n - 1))];
-const coded = (code) => Object.assign(new Error(code), { code });
-const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 /** What stands for a project's folder in what the pages get and in /kv: never the path. */
 const folderKey = (folder) => hashStr(folder).toString(36);
-/** A folder to ask Cindy about: 'unknown', then 'ok' (a project), 'notProject' or 'error'. `since`: newcomers.js. */
+/** A folder to ask Cindy about: 'unknown', then 'ok' (a project), 'notProject' or 'error'. `since`: office/newcomers.js. */
 const newProject = (folder, since) => ({ path: folder, name: baseName(folder), state: 'unknown', tasks: [], at: 0, nextAt: 0, fails: 0, ...(since ? { since } : {}) });
 
 export function errorCode(e) {
@@ -147,7 +161,7 @@ export function errorCode(e) {
   return m ? m[0] : 'UNKNOWN';
 }
 
-export function stateFor(code) {
+function stateFor(code) {
   if (code === 'PERMISSION_DENIED') return 'denied';
   if (code === 'UNSUPPORTED_CAPABILITY' || code === 'METHOD_NOT_FOUND') return 'unsupported';
   return 'error';
@@ -155,7 +169,7 @@ export function stateFor(code) {
 
 /** Parse a raw MCP tool result from cindy.host.call; throws with .code on tool errors. */
 export function parseToolResult(res) {
-  if (!res || typeof res !== 'object') throw Object.assign(new Error('EMPTY_RESULT'), { code: 'EMPTY_RESULT' });
+  if (!res || typeof res !== 'object') throw coded('EMPTY_RESULT');
   const item = Array.isArray(res.content) ? res.content.find((c) => c && c.type === 'text') : null;
   const text = item ? item.text : null;
   let data = null;
@@ -167,8 +181,7 @@ export function parseToolResult(res) {
     }
   }
   if (res.isError || !data || data.ok === false) {
-    const code = (data && (data.errorCode || data.code)) || errorCode(text || '') || 'TOOL_ERROR';
-    throw Object.assign(new Error(String(code)), { code: String(code) });
+    throw coded(String((data && (data.errorCode || data.code)) || errorCode(text || '')));
   }
   return data;
 }
@@ -186,16 +199,15 @@ export class CallQueue {
 }
 
 /** Reject with code TIMEOUT when `p` takes longer than `ms`. The host call itself keeps going. */
-export function withTimeout(p, ms, setT, clearT) {
-  if (!ms) return p;
+function withTimeout(p, ms, setT, clearT) {
   let handle = null;
   const timer = new Promise((_, reject) => {
-    handle = setT(() => reject(Object.assign(new Error('TIMEOUT'), { code: 'TIMEOUT' })), ms);
+    handle = setT(() => reject(coded('TIMEOUT')), ms);
   });
   return Promise.race([p, timer]).finally(() => clearT(handle));
 }
 
-// ── Searching: a search's answer read, and its cursor ────────────────────────────────────────
+// ── Searching: a search's answer read, and its cursor ──
 
 /** What went wrong with a search or a link, in the few words the pages know. */
 function searchError(e) {
@@ -210,9 +222,8 @@ function searchError(e) {
 const ownId = (id, deviceId) => (deviceId && id.startsWith(`${deviceId}::`) ? id.slice(deviceId.length + 2) : id);
 
 /**
- * One computer's part of a search_chat_history answer: { hits, sessions, nextCursor, hasMore, … }. Another
- * computer's is a group of its own, which says itself when that computer could not be asked (the answer is
- * ok all the same). Throws a coded error when there is none.
+ * One computer's part of a search_chat_history answer. Another computer's is a group of its own, which says itself when it
+ * could not be asked (the answer is ok all the same). Throws when there is none.
  */
 function searchPage(data, deviceId) {
   const page = deviceId && Array.isArray(data.groups) ? data.groups.find((g) => isObj(g) && g.deviceId === deviceId) : data;
@@ -221,9 +232,8 @@ function searchPage(data, deviceId) {
 }
 
 /**
- * A message the search hit, with its own words: { id, sessionId, key (its session's id as the answer has it),
- * role, at, score, text }, or null for one with no words to show (a picture, a tool's part of a turn). The
- * hit's `snippet` is cut out of the stored JSON, so it is never used.
+ * A message the search hit, or null for one with no words to show. The hit's `snippet` is cut out of the stored JSON, so it
+ * is never used. `key`: its session's id as the answer has it.
  */
 function foundMessage(h, deviceId) {
   if (!isObj(h) || typeof h.messageId !== 'string' || !h.messageId || h.messageId.length > 200 || typeof h.sessionId !== 'string') return null;
@@ -235,14 +245,11 @@ function foundMessage(h, deviceId) {
   return { id: h.messageId, sessionId, key: h.sessionId, role: h.role, at, score: Number.isFinite(h.score) ? h.score : 0, text };
 }
 
-/**
- * The link to Cindy's page of plugins on this computer, from its own sessions ('' when it cannot be told): Cindy follows one only
- * with the id of the computer in it, which is in its own links to the conversations there.
- */
-function pluginsLinkIn(rows) {
+/** The link to the auxiliary models in Cindy's settings, or ''. It needs this computer's id, which is in Cindy's links to the conversations here. */
+function modelLinkIn(rows) {
   for (const r of rows) {
     const m = /^cindy:\/\/session\/[^?#\s]+\?(?:[^#\s]*&)?device=([A-Za-z0-9_-]{1,128})(?:&|$)/.exec(String(r.sessionUrl));
-    if (m) return `cindy://settings-link/ghosts?device=${m[1]}`;
+    if (m) return `cindy://settings-link/model-groups?device=${m[1]}&section=auxiliaryModels`;
   }
   return '';
 }
@@ -256,16 +263,14 @@ const marksIn = (marks) => new Set(marks.match(new RegExp(`.{${MARK_CHARS}}`, 'g
 const isMarks = (v) => typeof v === 'string' && v.length <= 1000 && v.length % MARK_CHARS === 0 && /^[0-9a-z]*$/.test(v);
 
 /**
- * The cursor that carries on a search after a page: for every computer with more to show, the page of
- * Cindy's it is at (`at`, Cindy's own cursor; '' the first) and marks of the rows shown lately. The next
- * page asks for that page again and leaves those rows out, so a hit fetched but not shown is neither lost
- * nor shown twice, and nothing has to be kept here between two pages. `off`: marks of the computers that
- * were not searched, to say so on every page. Null when no computer has more.
+ * The cursor that carries on a search after a page: for every computer with more to show, Cindy's cursor of the page it is
+ * at and marks of the rows shown lately. That page is asked for again without those rows, so a hit fetched but not shown is
+ * neither lost nor shown twice. `off`: marks of the computers that were not searched. Null when no computer has more.
  */
 function pageCursor(query, parts, off) {
   const more = parts.filter((p) => !p.failed && (p.hits.length || p.next)).map((p) => [p.id, p.hits.length ? p.at : p.next, p.seen]);
   const text = () => JSON.stringify({ v: 1, q: hashStr(query), p: more, off });
-  // (Nobody has so many computers, or such long ids, that this one is needed.)
+  // (Only a guard: nobody has so many computers.)
   while (more.length && text().length > CURSOR_MAX) more.pop();
   return more.length ? text() : null;
 }
@@ -287,9 +292,10 @@ function readCursor(text, query) {
   return { parts, off: c.off };
 }
 
-const jsonBytes = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
+/** What a snapshot says, to tell whether the next one says anything new: all of it but when it was made. */
+const newsOf = (snapshot) => JSON.stringify({ ...snapshot, observedAt: 0, companions: { ...snapshot.companions, observedAt: 0 } });
 
-/** A row's target with a message (search.js), checked: { sessionId, deviceId, id, role, at }, or null. */
+/** A row's target with a message (search/search.js), checked: { sessionId, deviceId, id, role, at }, or null. */
 function linkTarget(target) {
   const id = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200;
   if (!isObj(target) || target.kind !== 'session' || !id(target.sessionId) || target.sessionId.includes('::') || !isObj(target.message)) return null;
@@ -301,12 +307,7 @@ function linkTarget(target) {
   return { sessionId: target.sessionId, deviceId: here ? '' : target.deviceId, id: m.id, role: m.role, at: m.at };
 }
 
-/**
- * What a picture kept in the media library is, by the name it is saved under: the year in review
- * (report.js reportFileName: "办公室年度报告-2026.png", "office-year-2026.png") or the group photo.
- */
-const isViewId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
-
+/** What a kept picture is, by its file name: the year in review (report/report.js reportFileName) or the group photo. */
 export function depositLabel(fileName) {
   return /^(办公室年度报告|office-year)-\d{4}\.png$/.test(String(fileName)) ? 'year in review' : 'group photo';
 }
@@ -315,13 +316,199 @@ export function depositLabel(fileName) {
 async function decodePicture(bytes) {
   const bmp = await createImageBitmap(new Blob([bytes]));
   try {
-    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
-    const g = canvas.getContext('2d');
+    const g = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d');
     g.drawImage(bmp, 0, 0);
     const d = g.getImageData(0, 0, bmp.width, bmp.height);
     return { width: d.width, height: d.height, data: d.data };
   } finally {
-    if (typeof bmp.close === 'function') bmp.close();
+    bmp.close();
+  }
+}
+
+// ── Group chats (requirements/groups.js) ──
+
+/** The groups of a list_groups answer the owner is in, the most recently active first. Throws for an answer with no list. */
+function listedGroups(data) {
+  if (!isObj(data) || !Array.isArray(data.groups)) throw coded('EMPTY_RESULT');
+  const out = [];
+  const seen = new Set();
+  for (const g of data.groups) {
+    if (!isObj(g) || typeof g.group_id !== 'string' || !g.group_id || g.group_id.length > 200 || seen.has(g.group_id)) continue;
+    if (g.archived === true || g.hidden === true) continue;
+    seen.add(g.group_id);
+    const at = typeof g.updated_at === 'number' ? g.updated_at : Date.parse(typeof g.updated_at === 'string' ? g.updated_at : '');
+    out.push({ id: g.group_id, at: Number.isFinite(at) ? at : 0 });
+  }
+  return out.sort((a, b) => b.at - a.at).slice(0, GROUPS_MAX);
+}
+
+/**
+ * The owner's group chats, read only while one of the buddies has a conversation in one (a group lane: host/sessions.js), or
+ * something on the floor was sent from one.
+ * Whether this Cindy gives the plugin its groups-read tools, cindy.host.capabilities() says: until it does, nothing is
+ * called, and the groups are those the buddies' chats are named after. A read is one list_groups, then get_group for the
+ * groups whose members are not known or were read a while ago; no message of a group is ever read. What is read stays in
+ * memory, and goes once Cindy says the plugin may not have it.
+ *
+ * deps: readable() → whether groups-read is there now; named() → the groups by the chats' titles (host/senders.js); call(tool,
+ * args); now(); run() → the run of the office going on, -1 when none (a call answered after it ended is dropped); changed().
+ */
+class GroupChats {
+  constructor(deps) {
+    this.deps = deps;
+    this.avail = null; // whether groups-read is there: null until asked in this run
+    this.checkAt = 0; // while it is not: when to ask again
+    this.state = 'unknown'; // 'unknown' (nothing read yet), 'ok' (read), 'unavailable' (Cindy signed out, nothing read before)
+    this.items = []; // the groups with one of the owner's buddies in them, as the pages get them, the most recently active first
+    this.read = new Map(); // group id → { at, item, retryAt }: get_group's answer as groupFromDetail takes it (null: none of the buddies in it; at 0: never read)
+    this.nextAt = 0; // the next read, at the latest
+    this.soonAt = 0; // the soonest a buddy at work in a group not read brings it forward
+    this.sought = new Set(); // such buddies already looked for: in none of the groups when the last read was through
+    this.fails = 0;
+    this.busy = false;
+  }
+
+  /** A new run of the office: whether groups-read is there is asked again when first needed. */
+  newRun() {
+    this.avail = null;
+  }
+
+  /** The snapshot's part (requirements/groups.js validateGroups): groups only while a buddy has a conversation in one, or something was sent from one. */
+  part(needed) {
+    if (!needed) return { state: 'unknown', items: [] };
+    if (this.avail === false) return { state: 'ok', items: this.deps.named() };
+    return { state: this.state, items: this.state === 'ok' ? this.items.map((g) => ({ ...g, bots: g.bots.slice() })) : [] };
+  }
+
+  /** What is due for the buddies at work in a group now (`lanes`): whether groups-read is there, then a read when it is time. */
+  async tick(lanes) {
+    if (!lanes.size || this.busy) return;
+    const run = this.deps.run();
+    if (run < 0) return;
+    const check = this.avail === null || (this.avail === false && this.deps.now() >= this.checkAt);
+    if (!check && !(this.avail && this.due(lanes, this.deps.now()))) return;
+    this.busy = true;
+    try {
+      if (check) {
+        let ok = false;
+        try {
+          ok = (await this.deps.readable()) === true;
+        } catch (_) { /* taken as not there */ }
+        if (this.deps.run() !== run) return;
+        this.avail = ok;
+        if (!ok) {
+          this.forget();
+          this.checkAt = this.deps.now() + GROUPS_CHECK_MS;
+          return;
+        }
+        if (!this.due(lanes, this.deps.now())) return;
+      }
+      await this.refresh(lanes, run);
+    } finally {
+      this.busy = false;
+      this.deps.changed();
+    }
+  }
+
+  /** A read is due when it is time, or brought forward by a buddy at work in a group not read yet, once for that buddy. */
+  due(lanes, now) {
+    if (now >= this.nextAt) return true;
+    if (now < this.soonAt) return false;
+    const bots = new Set(this.items.flatMap((g) => g.bots));
+    for (const b of lanes) if (!bots.has(b) && !this.sought.has(b)) return true;
+    return false;
+  }
+
+  /** The listed groups whose members to read now, those never read first (a group just made). */
+  wanted(listed) {
+    const now = this.deps.now();
+    const due = listed.filter((g) => {
+      const r = this.read.get(g.id);
+      return !r || (now >= (r.retryAt || 0) && now - r.at >= GROUP_KEEP_MS);
+    });
+    const never = (g) => !(this.read.get(g.id) || {}).at;
+    return due.filter(never).concat(due.filter((g) => !never(g)));
+  }
+
+  /**
+   * One read. A get_group that fails for its own group leaves that group as it was; one whose answer is about all of them
+   * (GROUPS_STOP) ends the read.
+   */
+  async refresh(lanes, run) {
+    const live = () => this.deps.run() === run;
+    const start = this.deps.now();
+    let listed = null;
+    let code = '';
+    try {
+      listed = listedGroups(await this.deps.call('list_groups', {}));
+      if (!live()) return;
+      const ids = new Set(listed.map((g) => g.id));
+      for (const id of [...this.read.keys()]) if (!ids.has(id)) this.read.delete(id);
+      for (const g of this.wanted(listed).slice(0, GROUP_READS)) {
+        try {
+          const d = await this.deps.call('get_group', { group_id: g.id });
+          if (!live()) return;
+          this.read.set(g.id, { at: this.deps.now(), item: groupFromDetail(d) });
+        } catch (e) {
+          if (!live()) return;
+          if (GROUPS_STOP.has(errorCode(e))) throw e;
+          const had = this.read.get(g.id);
+          this.read.set(g.id, { at: had ? had.at : 0, item: had ? had.item : null, retryAt: this.deps.now() + GROUP_RETRY_MS });
+        }
+      }
+    } catch (e) {
+      if (!live()) return;
+      code = errorCode(e);
+    }
+    if (listed) {
+      this.items = listed.map((g) => this.read.get(g.id)).filter((r) => r && r.item).map((r) => r.item);
+      this.state = 'ok';
+    }
+    if (code) {
+      this.failed(code);
+      return;
+    }
+    this.fails = 0;
+    const more = this.wanted(listed).length > 0;
+    this.nextAt = this.deps.now() + (more ? GROUPS_MORE_MS : GROUPS_LIST_MS);
+    this.soonAt = start + GROUPS_SOON_MS;
+    if (!more) {
+      const bots = new Set(this.items.flatMap((g) => g.bots));
+      this.sought = new Set([...lanes].filter((b) => !bots.has(b)));
+    }
+  }
+
+  /**
+   * Not given to the plugin: all is forgotten, and only capabilities() is asked again. Cindy signed out, or anything else: what
+   * was read stays, and the next read waits.
+   */
+  failed(code) {
+    const now = this.deps.now();
+    if (GROUPS_OFF.has(code)) {
+      this.forget();
+      this.avail = false;
+      this.checkAt = now + GROUPS_CHECK_MS;
+      return;
+    }
+    let wait;
+    if (code === 'CHAT_UNAVAILABLE') {
+      if (!(this.state === 'ok' && this.items.length)) this.state = 'unavailable';
+      wait = GROUPS_SIGNED_OUT_MS;
+    } else {
+      this.fails++;
+      wait = backoff(GROUPS_RETRY_MS, this.fails);
+    }
+    this.nextAt = this.soonAt = now + wait;
+  }
+
+  /** Once Cindy no longer gives the plugin its group chats, none of it is kept. */
+  forget() {
+    this.read.clear();
+    this.items = [];
+    this.state = 'unknown';
+    this.sought = new Set();
+    this.nextAt = this.soonAt = 0;
+    this.fails = 0;
   }
 }
 
@@ -333,11 +520,38 @@ export class LogicPage {
     this.setTimeout = opts.setTimeout || ((f, ms) => setTimeout(f, ms));
     this.clearTimeout = opts.clearTimeout || ((h) => clearTimeout(h));
     this.views = new Map();
+    this.mcRev = 0;
+    this.boardRevision = 0;
+    this.mcSource = '';
+    this.mcPrivacyRev = 0;
+    this.mcRequirementsRev = 0;
+    this.mcLinksRev = 0; // links or choices of the board came from the plugin that has only the board
+    this.multica = new MulticaService({
+      host, now: this.now, plugin: { zh: '伙伴办公室', en: 'Office Buddies', summaries: true },
+      protect: (id, project) => this._mcDesk(id, project),
+      invalidate: () => this._mcPrivacyChanged(),
+      projectLinks: data => this._mcProjectLinks(data),
+      share: { self: 'office-buddies', heard: () => {
+        this.mcLinksRev++;
+        this.broadcastSoon();
+      } },
+    });
+    this.mcRouter = new MulticaRouter(this.multica, (id) => {
+      const view = this.views.get(id);
+      return view && this.now() - view.lastSeen <= (view.visible ? VIEW_TTL_MS : HIDDEN_VIEW_TTL_MS);
+    }, opts.multicaChannel, (id) => {
+      this.mcSource = id;
+      this.mcRev++;
+      this.broadcastSoon();
+    });
     this.companions = { state: 'loading', items: [] };
     this.replies = new Map();
-    this.avatars = new Map();
+    this.avatars = new Map(); // buddy id → { src, fallback }, or null
+    this.run = Math.random().toString(36).slice(2, 10); // this run of the logic page, and
+    this.pictured = 0; // how often one of those pictures has changed in it: which ones they are now (get pictures)
+    this.picturesSent = ''; // which ones the pages on the channel have
     this.projects = new Map(); // path → { path, name, state, tasks, at, nextAt, fails } (newProject)
-    // Which project a conversation belongs to, by the folder it ran in (folders.js).
+    // Which project a conversation belongs to, by the folder it ran in (host/folders.js).
     this.folders = new ProjectFolders(); // what Cindy said of folders so far
     this.folderRows = new Map(); // session id → the week's conversations of this computer that ran in a folder (noteRows)
     this.unsureFolders = new Set(); // folders of old conversations still to be asked about (countHistory)
@@ -346,27 +560,27 @@ export class LogicPage {
     this.observeState = 'ok'; // 'ok' | 'denied' — kept apart from discovery so it survives it
     this.sessions = { state: this.hasHostCall() ? 'loading' : 'off', items: [] };
     this.tracker = new SessionTracker();
-    // The plugin's /kv (shared with the view's switches): read and written only in a browser page.
+    // The plugin's /kv, in a browser page only.
     this.fetch = opts.fetch !== undefined ? opts.fetch : typeof location !== 'undefined' && typeof fetch === 'function' ? fetch.bind(globalThis) : null;
     this.locks = opts.locks !== undefined ? opts.locks : pageLocks();
-    // The view in Cindy's sidebar (office_view): it asks for a snapshot only when snapRev moved on
-    // since the one it has, reads the looks again when looksRev does, and has the /kv lock taken
-    // here for it.
+    // The title-bar view asks for a snapshot only when snapRev moved on, reads the looks again when looksRev does, and has
+    // the /kv lock taken here for it.
     this.snapRev = 0; // up by one with every snapshot broadcast
+    this.said = null; // what the last one said (newsOf) and when it was sent: { text, at }
     this.looksRev = 0; // up by one whenever a look is changed from a chat
     this.viewLocks = new ViewLocks({ locks: this.locks, setTimeout: (f, ms) => this.setTimeout(f, ms), clearTimeout: (h) => this.clearTimeout(h) });
     this.originsLoaded = false;
     this.originsSavedAt = 0;
     this.specialists = new SpecialistTracker();
+    // What was sent out in group chats and is on the floor (snapshot): the buddies who sent it ('': none of them), and the groups Cindy named itself, key → name.
+    this.groupWork = { buddies: new Set(), asked: new Map() };
     this.taskDetails = new Map(); // task id → digest pieces for waiting / failed / finished tasks
-    // What each waiting request of a buddy asks ("companionId\nref" → { detail, gone, retryAt }), and
-    // the requests being answered right now (one answer at a time for each).
+    // What each waiting request of a buddy asks ("companionId\nref" → { detail, gone, retryAt }), and those being answered.
     this.requestDetails = new Map();
     this.answering = new Set();
     this.queue = new CallQueue();
     this.remoteQueue = new CallQueue(); // other computers are slow: never in the local line
-    // The whole session list, read a page at a time in the same line as everything else, for the
-    // desks' counts and the year's report (stats.js); in memory only.
+    // The whole session list, for the desks' counts and the year's report.
     this.history = new HistoryScan({
       call: (tool, args) => this.call(tool, args),
       now: () => this.now(),
@@ -374,26 +588,37 @@ export class LogicPage {
       live: () => this.running,
     });
     this.historyCounts = null; // { at, desks, reports } once the list was read
-    // The group photos this page kept in the media library this run, each with the view it was kept
-    // for (photo()): only that view may have it replaced, and nothing else is ever let go.
+    this.handed = new HandedWork();
+    this.senders = new Senders({
+      tracker: this.tracker, projects: () => this.projects.values(), projectOf: (row) => this.folders.nearest(projectRootOf(row.workingDir)), history: this.history, handed: this.handed, now: this.now,
+    });
+    // The group photos kept this run, each with the view it was kept for: only that view may have it replaced, and nothing
+    // else is ever let go.
     this.photosKept = new Map(); // hash → { kind: 'group photo', viewId }
     this.historyPicks = new Map(); // year → the records its report names by their title (checkReport)
     this.devices = new Map(); // deviceId → { id, name, available, online, fails, nextAt, unsearchedAt }
     this.devicesAt = 0;
-    // Searching in what was said: a line of its own for each computer. The owner waits for a search, so
-    // it waits behind no scan of the session list and no other, slower computer; and as no poll shares
-    // its line, a long search holds none of them up.
+    // Searching in what was said has a line of its own for each computer: it waits for no poll and no slower computer, and
+    // holds none up.
     this.searchLines = new Map(); // '' (this computer) or a device id → CallQueue
     this.searching = new Map(); // viewId → its search going on now (beginSearch)
     this.openables = new Map(); // session key → { open, at }: whether Cindy would open it, as it said lately (openable)
     this.links = new Map(); // the last few messages linked to → the promise of their link (messageLink)
-    // Summaries of conversations, off unless the owner turns them on (/kv summaries, loadKeep). Null
-    // where Cindy has no way to ask its quick model.
+    // Off unless the owner turns them on; null where Cindy cannot ask its auxiliary model.
     this.summaries = this.host && typeof this.host.send === 'function' && this.hasHostCall() ? new Summaries(this.summaryDeps()) : null;
     this.summaryMode = null; // the setting as last read; null before that
-    this.summaryOut = new Set(); // what the owner left out of them (sumsettings.js exceptKeys)
-    this.pluginsLink = ''; // to Cindy's page of plugins, where the model is picked (pluginsLinkIn)
+    this.summaryOut = new Set(); // what the owner left out of them (summaries/sumsettings.js exceptKeys)
+    this.modelLink = ''; // to where in Cindy's settings the model that writes them is picked (modelLinkIn)
     this.summaryList = null; // { at, list }: summarySessions() lately
+    this.groupChats = new GroupChats({
+      readable: () => this.groupsReadable(),
+      named: () => this.senders.groups(),
+      call: (tool, args) => this.groupCall(tool, args),
+      now: () => this.now(),
+      run: () => (this.running ? this.gen : -1),
+      changed: () => this.noteGroups(),
+    });
+    this.groupsJson = JSON.stringify(this.groupChats.part(false)); // the snapshot's group chats as the views last heard of them
     this.firstCall = new Set(); // capabilities whose first call returned (it may wait on a prompt)
     this.watchId = null;
     this.timers = {};
@@ -419,9 +644,8 @@ export class LogicPage {
   }
 
   /**
-   * Time-box a host call. The first call of each capability may be held by a host confirmation,
-   * so it is never timed out (and later calls are; a hung call must not block everything). `always`:
-   * that one too, for a call somebody is waiting for (a search, a link).
+   * Time-boxes a host call. The first of each capability may be held by a question of Cindy's to the owner, so it is not,
+   * unless somebody waits for it (`always`).
    */
   timed(cap, fn, ms = CALL_TIMEOUT_MS, always = false) {
     const first = !always && !this.firstCall.has(cap);
@@ -442,11 +666,17 @@ export class LogicPage {
   /** One of HOST_TOOLS, in its line: `inLine` gets the call to make, go(ms, always), when its turn comes. */
   hostTool(tool, args, inLine) {
     if (!HOST_TOOL_SET.has(tool)) return notAllowed(tool);
-    return inLine((ms, always) => this.timed('history', () => this.host.host.call('cindy_helper', tool, args), ms, always)).then(parseToolResult);
+    const cap = GROUP_TOOLS.has(tool) ? 'groups' : 'history';
+    return inLine((ms, always) => this.timed(cap, () => this.host.host.call('cindy_helper', tool, args), ms, always)).then(parseToolResult);
   }
 
   call(tool, args) {
     return this.hostTool(tool, args, (go) => this.queue.run(() => go()));
+  }
+
+  /** Always time-boxed, the first too: Cindy asks nothing before one, and one never answered would hold up the whole line. */
+  groupCall(tool, args) {
+    return this.hostTool(tool, args, (go) => this.queue.run(() => go(CALL_TIMEOUT_MS, true)));
   }
 
   remoteCall(tool, args) {
@@ -454,9 +684,8 @@ export class LogicPage {
   }
 
   /**
-   * A call of a search (`search`: beginSearch), in the search line of that computer ('': this one), within
-   * `ms` and what is left of the search's time. One whose search was overtaken before its turn came is
-   * never made; one under way then gives its place up a moment later (the host cannot take a call back).
+   * A call of a search, in that computer's line ('': this one), within `ms` and what is left of its time. Overtaken before its
+   * turn it is never made; under way, it gives its place up a moment later (the host cannot take a call back).
    */
   searchCall(search, deviceId, tool, args, ms) {
     let line = this.searchLines.get(deviceId);
@@ -468,82 +697,69 @@ export class LogicPage {
     }));
   }
 
-  // ── Views ─────────────────────────────────────────────────────────────────────────────
+  // ── Views ──
   onMessage(m) {
-    if (!m || typeof m !== 'object' || Array.isArray(m)) return;
-    const id = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
-    if (m.viewId !== undefined && !id(m.viewId)) return;
-    if (m.reqId !== undefined && !id(m.reqId)) return;
-    if (m.type === 'hello' && id(m.viewId)) {
-      this.viewHello(m.viewId, m.visible !== false, true);
-    } else if (m.type === 'bye' && id(m.viewId)) {
-      this.viewBye(m.viewId);
-    } else if (m.type === 'photo' && id(m.reqId)) {
-      // The group photo from a page of the plugin's own (the title-bar view sends it through office_view).
+    if (!isObj(m) || (m.viewId !== undefined && !isId(m.viewId)) || (m.reqId !== undefined && !isId(m.reqId))) return;
+    if (m.type === 'hello' && m.viewId) this.viewHello(m.viewId, m.visible !== false, true);
+    else if (m.type === 'pictures' && m.viewId) this.broadcastNow(true); // that page has not the buddies' pictures its last snapshot spoke of
+    else if (m.type === 'bye' && m.viewId) this.viewBye(m.viewId);
+    if (!m.reqId) return;
+    const reply = (r) => this.post({ type: 'result', reqId: m.reqId, ...r });
+    const refused = { ok: false, error: 'INVALID_ARGS' };
+    if (m.type === 'mc-begin' && m.viewId) {
+      this.mcRouter.handle({ op: 'begin', viewId: m.viewId, nonce: m.nonce }, 'channel').then(reply).catch(() => reply({ ok: false, error: 'UNSUPPORTED' }));
+    } else if (m.type === 'photo') {
       const a = photoArgs(m);
-      const done = a.error ? Promise.resolve({ ok: false, error: 'INVALID_ARGS' }) : this.photo(a.data, a.fileName, a.replaces, m.viewId).then((r) => ({ ok: true, hash: r.hash, fileName: r.fileName }), (e) => ({ ok: false, error: errorCode(e) }));
-      done.then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
-    } else if (m.type === 'report-check' && id(m.reqId)) {
-      // The year in review about to be shown or saved: its titled sessions looked at again (checkReport).
-      this.checkReport(m.year).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
-    } else if (m.type === 'open' && id(m.reqId)) {
-      this.open(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
-    } else if (m.type === 'search' && id(m.reqId)) {
-      // What the owner types in the search box (the title-bar view sends it through office_view).
+      if (a.error) reply(refused);
+      else this.photo(a.data, a.fileName, a.replaces, m.viewId).then((r) => ({ ok: true, hash: r.hash, fileName: r.fileName }), (e) => ({ ok: false, error: errorCode(e) })).then(reply);
+    } else if (m.type === 'search') {
       const a = searchArgs(m);
-      const done = a.error ? Promise.resolve({ ok: false, error: 'INVALID_ARGS' }) : this.search(a);
-      done.then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
-    } else if (m.type === 'link' && id(m.reqId)) {
-      this.messageLink(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
-    } else if (m.type === 'retry' && id(m.reqId)) {
-      this.retryRefused().then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
-    } else if (m.type === 'sound' && id(m.reqId)) {
-      this.sound(m.name).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
-    } else if (m.type === 'answer' && id(m.reqId)) {
-      this.answer(m.target).then((r) => this.post({ type: 'result', reqId: m.reqId, ...r }));
-    } else if (m.type === 'prefs' && id(m.reqId)) {
-      // A page saved its switches in /kv: what the logic page uses of them is read again (prefsChanged).
-      this.prefsChanged().catch(() => {}).then(() => this.post({ type: 'result', reqId: m.reqId, ok: true }));
-    }
+      if (a.error) reply(refused);
+      else this.search(a).then(reply);
+    } else if (m.type === 'report-check') this.checkReport(m.year).then(reply);
+    else if (m.type === 'open') this.open(m.target).then(reply);
+    else if (m.type === 'link') this.messageLink(m.target).then(reply);
+    else if (m.type === 'sound') this.sound(m.name).then(reply);
+    else if (m.type === 'answer') this.answer(m.target).then(reply);
+    else if (m.type === 'retry') this.retryRefused().then(() => reply({ ok: true }));
+    else if (m.type === 'prefs') this.prefsChanged().catch(() => {}).then(() => reply({ ok: true }));
   }
 
   /**
-   * A view says it is there: a page on the channel (onChannel), or the view in Cindy's sidebar
-   * through office_view. Either is kept for its TTL, which keeps the work running. A page new on
-   * the channel is welcomed and sent a snapshot at once; the sidebar's view gets its snapshot in
-   * the tool's answer instead. Returns whether the view is new, or null when there is no room for
-   * another (it is not added).
+   * A view is there: a page on the channel, which is sent a snapshot at once, or the title-bar view, which gets its in the
+   * tool's answer. Returns whether it is new, null when there is no room for another.
    */
   viewHello(viewId, visible, onChannel) {
     const isNew = !this.views.has(viewId);
     if (isNew && this.views.size >= MAX_VIEWS) this.pruneViews();
     if (isNew && this.views.size >= MAX_VIEWS) return null;
-    this.views.set(viewId, { lastSeen: this.now(), visible });
+    this.views.set(viewId, { ...this.views.get(viewId), lastSeen: this.now(), visible });
     if (isNew && onChannel) this.post({ type: 'welcome', viewId });
     const wasRunning = this.running;
     this.ensureRunning();
-    if (isNew && onChannel) this.broadcastNow();
+    if (isNew && onChannel) this.broadcastNow(true);
     if (wasRunning) this.pump();
     return isNew;
   }
 
   /** A view is closing: the work stops when no other view is left. */
   viewBye(viewId) {
+    this.mcRouter.leave(viewId);
     this.views.delete(viewId);
     for (const k of [...this.searching.keys()]) if (k === viewId || k.startsWith(`${viewId}\n`)) this.endSearch(k); // nobody waits for it any more
     this.maybeStop();
   }
 
-  /** Explicit user action in a view: allow one fresh attempt after a refusal. Settles after the refresh. */
+  /** The owner asked to try again after a refusal. Settles after the refresh. */
   retryRefused() {
     if (this.companions.state === 'denied') this.companions = { state: 'loading', items: [] };
     if (this.observeState === 'denied') this.observeState = 'ok';
     if (this.discovery.state === 'denied' || this.discovery.state === 'error') this.discovery = { ...this.discovery, state: 'loading', retryAt: 0 };
     if (this.sessions.state === 'denied') this.sessions.state = 'loading';
     if (this.history.state === 'denied') Object.assign(this.history, { state: 'loading', retryAt: 0 });
-    // The summaries held up (no quick model set, refused, failures): tried again now.
+    // The summaries held up (no auxiliary model set, refused, failures): tried again now.
     if (this.summaries && this.summaryMode && this.summaryMode !== 'off') this.summaries.setMode(this.summaryMode).catch(() => {});
-    return this.refreshAll(true);
+    return this.refreshAll();
   }
 
   anyVisible() {
@@ -557,7 +773,10 @@ export class LogicPage {
 
   pruneViews() {
     const now = this.now();
-    for (const [id, v] of this.views) if (now - v.lastSeen > (v.visible ? VIEW_TTL_MS : HIDDEN_VIEW_TTL_MS)) this.views.delete(id);
+    for (const [id, v] of this.views) if (now - v.lastSeen > (v.visible ? VIEW_TTL_MS : HIDDEN_VIEW_TTL_MS)) {
+      this.mcRouter.leave(id);
+      this.views.delete(id);
+    }
   }
 
   ensureRunning() {
@@ -565,13 +784,18 @@ export class LogicPage {
     this.running = true;
     const gen = ++this.gen;
     const live = () => this.running && this.gen === gen;
-    this.last = { tasks: 0, sessions: 0, companions: 0, remote: 0 };
-    // First calls run one after another: a host confirmation (if any) is never raced, and the
-    // first companions.list() attaches the change source before we subscribe. If the view goes
-    // away meanwhile, the rest of the boot is skipped.
+    this.last = { tasks: 0, sessions: 0, companions: 0, remote: 0, shared: 0 };
+    this.groupChats.newRun();
+    // One after another: a question of Cindy's to the owner is never raced, and the first companions.list() attaches the
+    // source of changes before we subscribe. The rest is skipped when the view goes away meanwhile.
     this.booting = (async () => {
       await this.loadOrigins(); // who sent which task, from earlier runs: tags show at once
       if (!live()) return;
+      // Load privacy exclusions before the first possible summary. Local data only.
+      if (this.host?.fs) {
+        await this.multica.run('state', {}, { live, viewId: 'office' });
+        if (!live()) return;
+      }
       await this.loadKeep(); // how long the conversation area keeps its people (before the first list)
       if (!live()) return;
       await this.refreshCompanions();
@@ -586,9 +810,9 @@ export class LogicPage {
     })().finally(() => {
       if (this.gen === gen) this.booting = null;
     });
-    // Timers are a fallback; the visible page's heartbeat drives the cadence (pump()).
-    this.loop('pump', () => this.pump(), () => 1500, 1500);
-    this.loop('presence', () => this.maybeStop(), () => 4000, 4000);
+    // A fallback: the heartbeat of a visible page sets the pace (pump). For hidden pages nothing is due as often.
+    this.loop('pump', () => this.pump(), () => 1500 * this.factor(), 1500);
+    this.loop('presence', () => this.maybeStop(), () => 4000 * this.factor(), 4000);
   }
 
   /** Run whatever is due. Called by the page heartbeat and by a fallback timer. */
@@ -613,8 +837,12 @@ export class LogicPage {
       this.last.companions = now;
       this.refreshCompanions();
     }
+    if (now - this.last.shared >= SHARED_POLL_MS * factor) {
+      this.last.shared = now;
+      this.multica.meet(); // nothing while the board is off
+    }
     if (this.hasHostCall() && this.history.due(now)) this.refreshHistory();
-    // The next summary, when they are on and one is due: at most one at a time, and never waited for here.
+    if (this.hasHostCall()) this.readGroups().catch(() => {});
     if (this.summaries) this.summaries.tick();
   }
 
@@ -643,13 +871,13 @@ export class LogicPage {
     this.timers[name] = this.setTimeout(tick, firstDelay);
   }
 
-  async refreshAll(force) {
+  async refreshAll() {
     await this.refreshCompanions();
-    await this.pollSessions(force);
+    await this.pollSessions(true);
     await this.pollTasks();
   }
 
-  // ── Companions ────────────────────────────────────────────────────────────────────────
+  // ── Companions ──
   async startCompanions() {
     if (!this.hasCompanions()) {
       this.companions = { state: 'unsupported', items: [] };
@@ -691,14 +919,27 @@ export class LogicPage {
     }, 250);
   }
 
-  // ── Tools: custom looks from a chat (looktools.js), the sidebar's view (viewtool.js) ─────────
+  // ── Tools: custom looks from a chat (looks/looktools.js), the title-bar view (host/viewtool.js) ──
 
   /** A tool call: run it and hand in the result (always answered, even when something breaks). */
   async onToolCall(msg) {
     const callId = msg.callId;
     let out;
     try {
-      if (msg.tool === VIEW_TOOL) out = await runViewTool(msg.args, this.viewDeps());
+      if (msg.tool === BOARD_READ || msg.tool === BOARD_WRITE) {
+        out = await runBoardTool(this.multica, msg.tool, msg.args, callId, revoked => {
+          // Access loss closes the view. A board change only signals a refresh
+          // so a concurrent draft or active selection is not discarded.
+          if (revoked) {
+            this.mcSource = '';
+            this.mcRev++;
+          } else this.boardRevision++;
+          this.broadcastSoon();
+        });
+      } else if (msg.tool === MULTICA_TOOL) {
+        const data = await this.mcRouter.handle(msg.args, 'app', callId);
+        out = { ok: true, result: { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] } };
+      } else if (msg.tool === VIEW_TOOL) out = await runViewTool(msg.args, this.viewDeps());
       else if (TOOL_NAMES.includes(msg.tool)) out = await runLookTool(msg.tool, msg.args, this.lookDeps(callId));
       else out = { ok: false, errorCode: 'UNKNOWN_TOOL', message: `Unknown tool ${String(msg.tool).slice(0, 40)}` };
     } catch (_) {
@@ -710,13 +951,13 @@ export class LogicPage {
     } catch (_) { /* the call is gone */ }
   }
 
-  /** What the tools need from the host and this page (see runLookTool). */
+  /** What runLookTool needs. */
   lookDeps(callId) {
     const kvOpts = { fetchFn: this.fetch, locks: this.locks };
     return {
       // The buddies and areas as the office has them; read now when no office is open.
       model: async () => {
-        if (!this.running || this.companions.state !== 'ok') await this.refreshAll(true);
+        if (!this.running || this.companions.state !== 'ok') await this.refreshAll();
         if (this.companions.state !== 'ok' && !this.projects.size) throw new Error('NO_DATA');
         return buildModel(this.snapshot(), { now: this.now(), standaloneKeepMs: this.tracker.standaloneKeepMs });
       },
@@ -742,11 +983,11 @@ export class LogicPage {
       saveLook: (key, input) => saveLook(key, input, kvOpts),
       keepLook: (input) => keepLook(input, kvOpts),
       previews: async () => {
-        const kv = await readKv(this.fetch);
-        return kv.lookPreviews && typeof kv.lookPreviews === 'object' && !Array.isArray(kv.lookPreviews) ? kv.lookPreviews : {};
+        const { lookPreviews } = await readKv(this.fetch);
+        return isObj(lookPreviews) ? lookPreviews : {};
       },
       setPreview: (key, hash) => updateKv((cur) => {
-        const p = cur.lookPreviews && typeof cur.lookPreviews === 'object' && !Array.isArray(cur.lookPreviews) ? { ...cur.lookPreviews } : {};
+        const p = isObj(cur.lookPreviews) ? { ...cur.lookPreviews } : {};
         if (hash) p[key] = hash;
         else delete p[key];
         return { lookPreviews: p };
@@ -755,14 +996,7 @@ export class LogicPage {
     };
   }
 
-  /**
-   * Keep a group photo (photo.js: a PNG as base64 text, checked by viewtool.js photoArgs) in Cindy's
-   * media library, under this plugin's name like the custom looks' pictures: from a page on the
-   * channel, or the title-bar view through office_view. No tool call is behind it, and none is
-   * needed (the host takes deposit_media without a callId). Returns { hash, url, fileName }; throws
-   * (code DEPOSIT_FAILED) when the host does not keep it. Nothing about it is stored here: the page
-   * shows it and offers to save it as a file.
-   */
+  /** Keeps a group photo (a PNG as base64, checked by host/viewtool.js photoArgs) in Cindy's media library, or throws DEPOSIT_FAILED. */
   async photo(data, fileName, replaces, viewId) {
     let r = null;
     try {
@@ -771,38 +1005,41 @@ export class LogicPage {
     const url = r && typeof r.url === 'string' ? r.url : '';
     // The picture's sha256, as the pages' /media/ and /preview/ addresses name it.
     const hash = r && typeof r.hash === 'string' && /^[0-9a-f]{64}$/i.test(r.hash) ? r.hash.toLowerCase() : (url.match(/([0-9a-f]{64})\.png$/i) || [])[1];
-    if (!r || r.ok === false || !url || !hash) throw Object.assign(new Error('DEPOSIT_FAILED'), { code: 'DEPOSIT_FAILED' });
+    if (!r || r.ok === false || !url || !hash) throw coded('DEPOSIT_FAILED');
     const kept = hash.toLowerCase();
-    // The photo window's 「显示名字」 switch flipped: the shot's photo kept before goes, so a shot leaves
-    // one photo in the media library. Only a group photo this page kept this run for the same view
-    // (security check before 0.1.7), never the one just kept (the same picture), never anything else.
+    // The photo of the same shot kept before goes: only one kept this run for the same view, never the one just kept.
     const was = replaces && replaces !== kept ? this.photosKept.get(replaces) : null;
-    if (was && was.kind === 'group photo' && isViewId(viewId) && was.viewId === viewId) {
+    if (was && was.kind === 'group photo' && isId(viewId) && was.viewId === viewId) {
       this.photosKept.delete(replaces);
       try {
         await this.host.send({ type: 'cindy-request', kind: 'release_media', hash: replaces });
       } catch (_) { /* it stays; nothing else depends on it */ }
     }
-    // Remembered only as a group photo (the year in review is not one) and only when Cindy kept it
-    // new: the same bytes already there (deduplicated, or not said) may be another of this plugin's
-    // pictures, a look's preview say, which letting the photo go would take away too.
-    if (depositLabel(fileName) === 'group photo' && isViewId(viewId) && r.deduplicated === false) this.photosKept.set(kept, { kind: 'group photo', viewId });
+    // Only one Cindy kept as new: the same bytes already there may be another of this plugin's pictures, a look's preview
+    // say, which letting the photo go would take away too.
+    if (depositLabel(fileName) === 'group photo' && isId(viewId) && r.deduplicated === false) this.photosKept.set(kept, { kind: 'group photo', viewId });
     return { hash: kept, url, fileName };
   }
 
-  /** A look was changed from a chat: the pages read the looks again, and the sidebar's view on its next hello. */
+  /** A look was changed from a chat: the pages read the looks again, the title-bar view on its next hello. */
   looksChanged() {
     this.looksRev++;
     this.post({ type: 'looks' });
   }
 
-  /** What the view in Cindy's sidebar does through office_view, as a page on the channel would (see runViewTool). */
+  /** What the title-bar view does through office_view, as a page on the channel would (runViewTool). */
   viewDeps() {
     return {
       hello: (viewId, visible) => this.viewHello(viewId, visible, false),
       bye: (viewId) => this.viewBye(viewId),
       revs: () => ({ rev: this.snapRev, looksRev: this.looksRev }),
-      snapshot: () => this.snapshot(),
+      // `none`: the view says it has nothing yet. Else it has the pictures it was last sent.
+      snapshot: (viewId, none) => {
+        const view = this.views.get(viewId) || {};
+        const news = none || view.pictures !== this.pictures;
+        view.pictures = this.pictures;
+        return { snapshot: this.snapshot(), ...(news ? { pictures: this.picturesNow() } : {}) };
+      },
       open: (target) => this.open(target),
       retry: () => this.retryRefused(),
       answer: (target) => this.answer(target),
@@ -853,10 +1090,8 @@ export class LogicPage {
   }
 
   /**
-   * What the buddies' waiting questions and tool approvals ask (the questions and their options,
-   * which tool wants to do what), for answering them from the office: read once per request, a few
-   * per round, only while Cindy still lists the request, and only when this Cindy takes answers from
-   * the plugin. Plans and Cindy's own confirmations are not read: they are dealt with in Cindy.
+   * What the buddies' waiting questions and tool approvals ask: read once per request, a few per round. Plans and Cindy's own
+   * confirmations are dealt with in Cindy.
    */
   async readRequestDetails(items) {
     const now = this.now();
@@ -890,13 +1125,9 @@ export class LogicPage {
   }
 
   /**
-   * The owner's answer to a buddy's request, sent from a click in a view ({ companionId,
-   * interactionRef, answer }, answers.js). Checked against the request as Cindy lists it now: a buddy
-   * of theirs, a request it waits on (in its own conversation or a task it sent out), an answer that
-   * request can take. Then handed to Cindy; an Allow opens Cindy's own confirmation box and waits for
-   * the owner there, so it is never timed out. Resolves to { ok: true, answered } (answered false: the
-   * owner cancelled in Cindy's box) or { ok: false, error }. The buddies are read again after, and the
-   * request leaves the snapshot once Cindy no longer lists it.
+   * The owner's answer to a buddy's request ({ companionId, interactionRef, answer }), sent from a click and checked against the
+   * request as Cindy lists it now. An Allow waits in Cindy's own box, so it is never timed out. Resolves to { ok: true, answered
+   * (false: called off in that box) } or { ok: false, error }.
    */
   async answer(target) {
     const t = answerTarget(target);
@@ -951,7 +1182,6 @@ export class LogicPage {
       lastReplyAt: c.lastReplyAt || 0,
       unread: c.unread === true,
       reply: rep ? rep.reply : null,
-      avatar: this.avatars.get(c.id) || null,
     };
   }
 
@@ -978,12 +1208,13 @@ export class LogicPage {
       const r = await this.timed('companions', () => this.host.companions.avatar({ companionId: c.id }));
       const src = r && typeof r.src === 'string' && /^data:image\/(jpeg|png|webp);/.test(r.src) && r.src.length < 300000 ? r.src : null;
       this.avatars.set(c.id, { src, fallback: r && typeof r.fallback === 'string' ? Array.from(r.fallback)[0] || '' : '' });
+      if (src) this.pictured++;
     } catch (_) {
       this.avatars.set(c.id, null);
     }
   }
 
-  // ── Sessions: discovery, motion, digests, delegation, specialists ─────────────────────
+  // ── Sessions: discovery, motion, digests, delegation, specialists ──
   discoveryDue(now, force) {
     if (now < (this.discovery.retryAt || 0) && !force) return false;
     if (!this.discovery.at) return true; // never succeeded yet
@@ -997,8 +1228,8 @@ export class LogicPage {
     this.busy.sessions = true;
     const now = this.now();
     try {
-      // Project roots come from a periodic scan of local sessions. It has its own error state
-      // and retry, so a failure at startup does not leave the office without projects for long.
+      // Project roots come from a scan now and then, with an error state and retries of its own: a failure at startup must
+      // not leave the office without projects for long.
       if (this.discoveryDue(now, force)) {
         try {
           await this.discoverProjects();
@@ -1011,7 +1242,7 @@ export class LogicPage {
       }
       const data = await this.call('list_sessions', sessionsQuery(now));
       const rows = sessionRows(data);
-      this.pluginsLink = this.pluginsLink || pluginsLinkIn(rows);
+      this.modelLink = this.modelLink || modelLinkIn(rows);
       this.noteRows(rows);
       this.noteProjectActivity(rows, now);
       const ctx = { projectPaths: this.projectFolders(rows.concat(this.weekRows || [])), discoveryReady: Boolean(this.discovery.at) };
@@ -1021,10 +1252,10 @@ export class LogicPage {
         this.weekRows = null;
       }
       this.dropGoneTasks();
-      const local = (id, e) => !e.row.deviceId || e.row.deviceId === 'local';
+      const local = (id, e) => isLocal(e.row);
       for (const c of this.tracker.digestCandidates(DIGEST_BUDGET, now, local)) {
         try {
-          const d = await this.call('get_task_digest', { session_id: c.digestId });
+          const d = await this.call('get_task_digest', { session_id: c.id });
           this.tracker.setDigest(c.id, digestToSession(d, this.now()), this.now());
         } catch (e) {
           this.tracker.setDigest(c.id, { error: errorCode(e) }, this.now());
@@ -1032,6 +1263,7 @@ export class LogicPage {
       }
       await this.attributeDelegations();
       await this.saveOrigins();
+      await this.readHandedWork();
       await this.readSpecialists();
       await this.readTaskDetails();
       this.sessions = { state: 'ok', items: this.sessionItems() };
@@ -1045,13 +1277,13 @@ export class LogicPage {
   }
 
   sessionItems() {
-    return this.tracker.visibleItems(this.now(), (id) => this.deviceOnline(id)).concat(this.specialistItems());
+    this.senders.renew();
+    return this.tracker.visibleItems(this.now(), (id) => this.deviceOnline(id), this.senders).concat(this.specialistItems());
   }
 
   /**
-   * The folders of these sessions that are in a project, or may be (still being asked about): what ran there is
-   * the project's, not a conversation on its own. Where this Cindy cannot say how it stands with what ran below a
-   * project's own folder (tasksInside), that stays a conversation.
+   * The folders of these sessions that are in a project, or may be (still being asked about): what ran there is the project's.
+   * Where Cindy cannot say how it stands with what ran below a project's own folder (tasksInside), that stays a conversation.
    */
   projectFolders(rows) {
     const below = Boolean(this.host && this.host.observe && typeof this.host.observe.sessionStatus === 'function');
@@ -1063,10 +1295,10 @@ export class LogicPage {
     return out;
   }
 
-  /** Take in a session list of this computer: the conversations that ran in a folder, for the ones in a project's folders (tasksInside). */
+  /** This computer's conversations that ran in a folder, for those in a project's folders (tasksInside). */
   noteRows(rows) {
     for (const r of rows) {
-      if (!r || !r.id || (r.deviceId && r.deviceId !== 'local')) continue;
+      if (!r || !r.id || !isLocal(r)) continue;
       const id = String(r.id);
       const root = r.workspaceKind === 'project' && !sessionGone(r) && opensBy(r) === 'self' ? projectRootOf(r.workingDir) : '';
       if (!root) this.folderRows.delete(id);
@@ -1074,10 +1306,7 @@ export class LogicPage {
     }
   }
 
-  /**
-   * The folders from this one up to the first that is a project, or may be one: each an entry of the projects, the
-   * new ones asked about at the next round. So a project is found by what runs in its folders alone, too.
-   */
+  /** The folders from this one up to the first that is a project, or may be: entries of the projects, the new ones asked about next. */
   wayUp(folder) {
     const out = [];
     for (const f of foldersUp(folder)) {
@@ -1089,8 +1318,8 @@ export class LogicPage {
   }
 
   /**
-   * What Cindy said of a folder: whether it is a project. When that is news, what ran in it, or in a folder below, is
-   * another project's from now on: that project is asked again, with it, and the history is counted again.
+   * What Cindy said of a folder. When that is news, what ran in it or below is another project's from now on: that one is asked
+   * again, and the history counted again.
    */
   learn(folder, is) {
     if (!this.folders.learn(folder, is)) return;
@@ -1100,10 +1329,7 @@ export class LogicPage {
     this.placesMoved = true;
   }
 
-  /**
-   * Project roots from local sessions active in the last 7 days, newest activity first. The
-   * host may end a page early (about 64 KiB), so the cursor is followed to the end of the window.
-   */
+  /** Project roots from the sessions of the last 7 days, newest activity first. The host may end a page early: the cursor is followed. */
   async discoverProjects() {
     const now = this.now();
     let rows = [];
@@ -1126,20 +1352,15 @@ export class LogicPage {
     }
     for (const k of [...this.projects.keys()]) if (!keep.has(k)) this.projects.delete(k);
     this.discovery = { state: 'ok', at: now, fails: 0, retryAt: 0, paths: roots.map((r) => r.path) };
-    // The same week's list brings the conversation area's sessions the change poll does not reach
-    // (older than its two days, or past its 60 rows), as far back as the owner's setting goes: taken
-    // in right after this round's change poll (pollSessions), which knows the ones it has.
+    // The same list brings the conversations of the conversation area that the change poll does not reach: taken in right
+    // after it (pollSessions).
     await this.loadKeep();
     this.weekRows = rows;
     this.folderRows.clear();
     this.noteRows(rows);
   }
 
-  /**
-   * The owner's setting for the conversation area (/kv keepStandalone, model.js standaloneKeepMs: an
-   * unknown or missing value is 12 hours), read at the start, with every week's list and when a page
-   * says it changed. Returns whether it changed; an unreadable /kv keeps what was known.
-   */
+  /** What the owner set in /kv: how long the conversation area keeps its people, and the summaries. Whether the first changed. */
   async loadKeep() {
     if (!this.fetch) return false;
     let ms;
@@ -1156,12 +1377,7 @@ export class LogicPage {
     return true;
   }
 
-  /**
-   * A page saved its switches (the full page says so on the channel; the title-bar view's writes come
-   * through office_view): the conversation area's setting is read again. Longer: the week's list is
-   * read at the next round for the older ones; shorter: the ones only it had and now past it go. The
-   * views get the change at once.
-   */
+  /** A page saved its switches. Kept longer: the week's list is read at the next round for the older ones; shorter: those past it go. */
   async prefsChanged() {
     const was = this.tracker.standaloneKeepMs;
     if (!(await this.loadKeep())) return;
@@ -1171,33 +1387,72 @@ export class LogicPage {
     this.broadcastSoon();
   }
 
-  // ── Summaries of conversations (summaries.js) ─────────────────────────────────────────
+  // ── Summaries of conversations (summaries/summaries.js) ──
 
-  /**
-   * The owner's setting for the summaries as /kv has it now: passed on when it changed (or is read for
-   * the first time). Off only stops them: what there is is kept.
-   */
   setSummaries(mode) {
     if (!this.summaries || mode === this.summaryMode) return;
     this.summaryMode = mode;
     this.summaries.setMode(mode).catch(() => {});
   }
 
-  /**
-   * What else the owner set about them in /kv (sumsettings.js): the rules they are written by, and what they
-   * leave out. Passed on before the setting itself, so that the first one is already written by them.
-   */
+  /** Their rules and what they leave out: passed on before the setting itself, so that the first one is already written by them. */
   setSummaryChoices(kv) {
     if (!this.summaries) return;
-    this.summaries.setRules?.(summaryRules(kv.summaryRules));
+    this.summaries.setRules(summaryRules(kv.summaryRules));
     const out = summaryExcept(kv.summaryExcept);
     if (out.length === this.summaryOut.size && out.every((k) => this.summaryOut.has(k))) return;
     this.summaryOut = new Set(out);
     this.summaryList = null;
-    this.summaries.leftOut?.(); // and the pages hear of it
+    this.summaries.leftOut(); // and the pages hear of it
   }
 
-  /** What the summaries need of Cindy: its quick model, the history, this computer's conversations, a file. */
+  // A task newly accepted can be in a project that is quiet or not known yet: nudge the observer, never the tracker.
+  _mcDesk(id, project) {
+    if (this.running && project === null) {
+      // An isolated checkout belongs to a local conversation.
+      if (this.last) this.last.sessions = 0;
+      return;
+    }
+    if (!this.running || !project || !this.hasObserve() || this.observeState === 'denied') return;
+    const p = this.projects.get(project) || newProject(project);
+    if (p.tasks.some((t) => t.id === id)) return;
+    this.projects.set(project, p);
+    p.nextAt = -1;
+    this.pollTasks().catch(() => {});
+  }
+
+  async _mcProjectLinks(data) {
+    if (!this.fetch || this.mcProjected === data || !data.active ||
+        !data.bindings.some(b => b.issueId && !b.pending && b.connectionId === data.active)) return;
+    let complete = false;
+    const written = await updateKv(stored => {
+      if (!this.multica.enabled || this.multica.data !== data) return null;
+      const patch = linkedRequirements(stored, data, this.now());
+      if (patch && jsonBytes({ ...stored, ...patch }) > 60000) return null;
+      const recorded = patch?.linkedRequirements || stored.linkedRequirements;
+      complete = Array.isArray(recorded) && recorded.length === data.bindings.filter(b => b.issueId && b.taskId && !b.pending).length;
+      return patch;
+    }, { fetchFn: this.fetch, locks: this.locks });
+    if (complete && this.multica.data === data) this.mcProjected = data;
+    if (written) {
+      this.mcRequirementsRev++;
+      this.broadcastSoon();
+    }
+  }
+
+  _mcPrivacyChanged() {
+    this.summaryList = null;
+    this.mcPrivacyRev++;
+    this.summaries?.leftOut();
+    if (this.historyCounts) this.countHistory();
+    this.broadcastSoon();
+  }
+
+  _mcPrivate(id, folder) {
+    return this.multica.protectedTask(id) ||
+      this.multica.pendingProject(folder || this.history.records.get(id)?.root, { unidentifiedOnly: true });
+  }
+
   summaryDeps() {
     const file = async (req) => {
       const r = await this.host.send({ type: 'fs-request', root: 'data', path: SUMMARY_FILE, ...req });
@@ -1208,6 +1463,7 @@ export class LogicPage {
     };
     return {
       ask: (prompt, { maxTokens, expectJson }) => this.host.send({ type: 'cindy-request', kind: 'oneshot_text', prompt, maxTokens, expectJson }),
+      excluded: (id) => this._mcPrivate(id),
       history: (args) => this.call('get_chat_history', args),
       sessions: () => this.summarySessions(),
       whole: () => this.listRead(),
@@ -1224,11 +1480,10 @@ export class LogicPage {
   }
 
   /**
-   * This computer's conversations for the summaries: the whole list (stats.js) with what the polls know
-   * since, each as the search has it, with when it was opened (born), its messages (n) and whether its agent is at work now (busy).
-   * What a schedule or a buddy's routine opened is left alone (n 0): the same thing every day, at the
-   * owner's cost. What the owner left out is marked (skip); while it is not known which project a folder is in,
-   * any of those above it may be the one left out. [] until the list was read: that says nothing about what is gone.
+   * This computer's conversations for the summaries: the whole list with what the polls know since. `born`: when it was opened;
+   * `n`: its messages, 0 for what a schedule or a buddy's routine opened (the same thing every day, at the owner's cost);
+   * `busy`: its agent is at work; `skip`: left out. While it is not known which project a folder is in, any of those above it
+   * may be the one left out.
    */
   summarySessions() {
     const now = this.now();
@@ -1237,7 +1492,7 @@ export class LogicPage {
     const names = new Map((this.companions.items || []).map((c) => [c.id, c.name]));
     const records = new Map(this.history.records);
     for (const [key, e] of this.tracker.rows) {
-      if ((e.row.deviceId && e.row.deviceId !== 'local') || Math.max(e.seenAt || 0, e.wideAt || 0) < this.history.recentAt) continue;
+      if (!isLocal(e.row) || Math.max(e.seenAt || 0, e.wideAt || 0) < this.history.recentAt) continue;
       const r = historyRecord(e.row);
       if (r) records.set(key, r);
       else records.delete(key);
@@ -1245,28 +1500,27 @@ export class LogicPage {
     const atWork = new Set();
     const note = (id, status) => (status === 'running' || status === 'awaiting' ? atWork.add(id) : null);
     for (const p of this.projects.values()) for (const t of p.tasks || []) note(t.id, t.status);
-    for (const s of this.sessions.items || []) if (!s.deviceId || s.deviceId === 'local') note(s.sessionId || s.id, s.status);
+    for (const s of this.sessions.items || []) if (isLocal(s)) note(s.sessionId || s.id, s.status);
     const list = [];
     const keysOf = (s, r) => (s.projectKey && !this.folders.nearest(r.root) ? foldersUp(r.root).flatMap((f) => [`p:${folderKey(f)}`, `b:${companionOfWorkspace(f)}`]) : exceptKeys(s));
     for (const r of records.values()) {
       const s = this.offered(r, names);
-      if (s) list.push({ ...s, born: r.at, n: r.auto ? 0 : r.n, busy: atWork.has(r.id), ...(keysOf(s, r).some((k) => this.summaryOut.has(k)) ? { skip: true } : {}) });
+      if (s) list.push({ ...s, born: r.at, n: r.auto ? 0 : r.n, busy: atWork.has(r.id), ...(this._mcPrivate(r.id, r.root) || keysOf(s, r).some((k) => this.summaryOut.has(k)) ? { skip: true } : {}) });
     }
     this.summaryList = { at: now, list };
     return list;
   }
 
-  /** The summary of one of this computer's conversations as the page shows it: { text, made (ms) }, or undefined. */
+  /** The summary of one of this computer's conversations as the page shows it, or undefined. */
   recapOf(id) {
+    if (this._mcPrivate(id)) return undefined;
     const r = this.summaries ? this.summaries.get(id) : null;
-    return r ? { text: r.summary, made: r.made, ...this.summaries.stagesOf?.(id) } : undefined;
+    return r ? { text: r.summary, made: r.made, ...this.summaries.stagesOf(id) } : undefined;
   }
 
   /**
-   * When a project's first task was opened, if the project is new (newcomers.js: its desk is carried
-   * in): the earliest of the week's sessions there is from the last few minutes, and one more look
-   * finds nothing older there (the week's list only has the sessions active lately, so an old
-   * project coming back would look new). Null otherwise, and when unsure.
+   * When a project's first task was opened, if the project is new (office/newcomers.js: its desk is carried in); else null. The
+   * week's list alone would make an old project that comes back look new.
    */
   async projectSince(r, now) {
     if (!justMade(r.first, now)) return null;
@@ -1278,20 +1532,17 @@ export class LogicPage {
     }
   }
 
-  /**
-   * Every task the office may draw, most important first: project tasks and local conversations
-   * that are working, waiting or failed, then the rest by latest activity.
-   */
-  originQueue() {
+  /** Every task the office may draw, those not drawn before they are asked about first, then the active ones, then by latest activity; or those on other computers that answer. */
+  originQueue(remote = false) {
     const items = [];
     const live = new Set(['running', 'awaiting', 'error']);
-    for (const p of this.projects.values()) for (const t of p.tasks || []) items.push({ id: String(t.id), active: live.has(t.status), at: t.lastActivityAt || 0 });
-    for (const s of this.tracker.originSessionIds()) items.push(s);
-    items.sort((a, b) => Number(b.active) - Number(a.active) || b.at - a.at);
+    if (!remote) for (const p of this.projects.values()) for (const t of p.tasks || []) items.push({ id: String(t.id), active: live.has(t.status), at: t.lastActivityAt || 0 });
+    for (const s of this.tracker.originSessionIds(remote)) if (!remote || this.deviceOnline(s.id.split('::')[0])) items.push(s);
+    items.sort((a, b) => Number(Boolean(b.first)) - Number(Boolean(a.first)) || Number(Boolean(b.active)) - Number(Boolean(a.active)) || b.at - a.at);
     return items.map((i) => i.id);
   }
 
-  /** Who sent which task, as kept in /kv by earlier runs (a wrong shape is dropped and re-asked). */
+  /** Who sent which task, as kept by earlier runs. */
   async loadOrigins() {
     if (this.originsLoaded || !this.fetch) return;
     try {
@@ -1301,10 +1552,7 @@ export class LogicPage {
     this.originsLoaded = true;
   }
 
-  /**
-   * New answers go to /kv at most every 30 s (and when the office closes), merged into the stored
-   * object under the shared lock so the view's switches and order are never lost.
-   */
+  /** New answers go to /kv every 30 s at most, and when the office closes. */
   async saveOrigins(force = false) {
     const st = this.tracker.store;
     if (!this.fetch || !this.originsLoaded || !st.dirty || this.savingOrigins) return;
@@ -1322,29 +1570,57 @@ export class LogicPage {
     }
   }
 
-  async attributeDelegations() {
-    const mains = this.tracker.companionMains();
-    const byMain = new Map([...mains.entries()].map(([cid, sid]) => [sid, cid]));
-    const queue = this.originQueue();
+  async attributeDelegations(queue = this.originQueue(), budget = ORIGIN_BUDGET, call = (tool, args) => this.call(tool, args)) {
     this.tracker.store.touch(queue, this.now()); // still on the floor: keep their answers fresh
-    // Who sent each task: the first user message's agentMeta.origin.senderBotId (the text itself is
-    // not kept). A few per round; the answer never changes, so it is kept for good.
-    for (const id of this.tracker.originCandidates(queue, ORIGIN_BUDGET, this.now())) {
+    this.senders.renew();
+    // The first user message says it (agentMeta.origin); its text is not kept. The answer never changes.
+    for (const id of this.tracker.originCandidates(queue, budget, this.now())) {
       try {
-        const data = await this.call('get_chat_history', { session_ids: [id], roles: ['user'], order: 'asc', limit: 1, include_rewound: false, include_full_history: false });
-        let who = originFromHistory(data);
-        if (!who) {
-          const row = this.tracker.rows.get(id);
-          if (row && row.row.parentSessionId && byMain.has(row.row.parentSessionId)) who = byMain.get(row.row.parentSessionId);
+        const o = originFromHistory(await call('get_chat_history', { session_ids: [id], roles: ['user'], order: 'asc', limit: 1, include_rewound: false, include_full_history: false }));
+        if (!o) {
+          this.tracker.originUnsaid(id, this.now());
+          continue;
         }
-        this.tracker.setOrigin(id, who, this.now());
+        const { row } = this.tracker.rows.get(id) || {};
+        // An older one says nothing itself, but the list has it come from a buddy's own conversation.
+        const said = Boolean(o.companionId || o.sessionId || o.group);
+        const sent = (said ? o.sessionId : row && row.parentSessionId) || '';
+        const from = sent && this.senders.idFor(row || {}, sent);
+        const chat = this.senders.find(from && originKey(from));
+        const buddy = chat && (said || chat.chat === 'main') ? chat.companionId : '';
+        this.tracker.setOrigin(id, o.companionId || buddy, this.now(), true, said || buddy ? from : '', o.group);
       } catch (_) {
         this.tracker.originFailed(id, this.now());
       }
     }
   }
 
-  /** Parents worth checking for sub-agents: running project tasks and running companions. */
+  /** The tasks and conversations of this computer that somebody may have given more work (host/handed.js). */
+  handedQueue() {
+    const out = [];
+    const add = (id, running, at) => {
+      const e = this.tracker.rows.get(id);
+      out.push({ id, running, at: Math.max(at, (e && Date.parse(e.la)) || 0), mark: e ? `${e.mc} ${e.la} ${at}` : String(at) });
+    };
+    for (const p of this.projects.values()) for (const t of p.tasks || []) add(String(t.id), t.status === 'running', t.lastActivityAt || 0);
+    for (const s of this.tracker.originSessionIds()) if (!s.first) add(s.id, Boolean(s.active), s.at);
+    return out;
+  }
+
+  /** Who gave them what they are at: a few a round, by where their latest messages came from; no text is kept. */
+  async readHandedWork() {
+    const items = this.handedQueue();
+    this.handed.keep(new Set(items.map((i) => i.id)));
+    for (const i of this.handed.due(items, HANDED_BUDGET, this.now())) {
+      let work;
+      try {
+        work = handedIn(await this.call('get_chat_history', { session_ids: [i.id], roles: ['user'], from: new Date(this.now() - HANDED_SINCE_MS).toISOString(), order: 'desc', limit: HANDED_ROWS, include_rewound: false, include_full_history: false }));
+      } catch (_) { /* asked again later */ }
+      this.handed.note(i, work, this.now());
+    }
+  }
+
+  /** Parents worth checking for sub-agents: running project tasks, and running companions with their chats at work. */
   specialistParents() {
     const out = [];
     for (const p of this.projects.values()) for (const t of p.tasks || []) if (t.status === 'running') out.push({ sessionId: t.id, parent: { kind: 'task', id: t.id } });
@@ -1352,6 +1628,8 @@ export class LogicPage {
     for (const c of this.companions.items || []) {
       if (c.status === 'running' && mains.has(c.id)) out.push({ sessionId: mains.get(c.id), parent: { kind: 'companion', id: c.id } });
     }
+    const here = new Set((this.companions.items || []).filter((c) => c.status !== 'offline').map((c) => c.id));
+    for (const { companionId, ...helps } of this.tracker.chatsAtWork()) if (here.has(companionId)) out.push({ sessionId: helps.id, parent: { kind: 'companion', id: companionId, helps } });
     return out;
   }
 
@@ -1369,8 +1647,7 @@ export class LogicPage {
     for (const p of pick) {
       const from = this.specialists.cursor(p.sessionId) || new Date(this.now() - 20 * 60000).toISOString();
       try {
-        // Tool calls only (names and short inputs), newest first: never tool output, and the
-        // latest state is always in the first page even when a lot happened since last time.
+        // Tool calls only, never their output; newest first, so that the latest state is in the first page.
         const data = await this.call('get_chat_history', { session_ids: [p.sessionId], roles: ['tool_use'], from, order: 'desc', limit: SPECIALIST_ROWS, include_rewound: false, include_full_history: false });
         this.specialists.ingest(p.sessionId, data, this.now());
       } catch (_) { /* best effort */ }
@@ -1378,10 +1655,8 @@ export class LogicPage {
   }
 
   /**
-   * observe gives a task's status but not why: for tasks that wait, failed or just finished, one
-   * digest each tells the pending question, the error, the last line and how long it ran. A task at
-   * work gets one too, last, for how long it has been idle (the host's idle_minutes: "perhaps
-   * stuck", taskQuietSince): when it starts working, then every 5 minutes while it looks quiet.
+   * observe gives a task's status but not why: a digest tells the pending question, the error, the last line and how long it
+   * ran. A task at work gets one too, for how long it has been idle ("perhaps stuck").
    */
   async readTaskDetails() {
     const now = this.now();
@@ -1428,6 +1703,7 @@ export class LogicPage {
           inferred: true,
           parentId: parent.kind === 'task' ? parent.id : undefined,
           parentCompanionId: parent.kind === 'companion' ? parent.id : undefined,
+          helps: parent.helps, // the chat they were called in
           title: s.title || s.type || '',
           subagentType: s.type,
           phase: 'running',
@@ -1440,7 +1716,7 @@ export class LogicPage {
     return out;
   }
 
-  // ── Other computers (separate, slower queue) ──────────────────────────────────────────
+  // ── Other computers (a slower queue of their own) ──
   deviceOnline(deviceId) {
     const d = this.devices.get(deviceId);
     return !d || (d.available !== false && d.online !== false);
@@ -1489,13 +1765,13 @@ export class LogicPage {
       // Digests for sessions on other computers: few per round, each at most every 15 s.
       now = this.now();
       const remote = (id, e) => {
-        const dev = e.row.deviceId && e.row.deviceId !== 'local' ? this.devices.get(e.row.deviceId) : null;
+        const dev = isLocal(e.row) ? null : this.devices.get(e.row.deviceId);
         return Boolean(dev) && dev.available && dev.online !== false && now - (e.digestAt || 0) >= REMOTE_DIGEST_MIN_MS;
       };
       for (const c of this.tracker.digestCandidates(REMOTE_DIGEST_BUDGET, now, remote)) {
         const e = this.tracker.rows.get(c.id);
         try {
-          const d = await this.remoteCall('get_task_digest', { session_id: c.digestId });
+          const d = await this.remoteCall('get_task_digest', { session_id: c.id });
           this.tracker.setDigest(c.id, digestToSession(d, this.now()), this.now());
         } catch (err) {
           const code = errorCode(err);
@@ -1503,6 +1779,7 @@ export class LogicPage {
           if (REMOTE_DOWN.has(code) && e) this.remoteFailed(this.devices.get(e.row.deviceId), code);
         }
       }
+      await this.attributeDelegations(this.originQueue(true), REMOTE_ORIGIN_BUDGET, (tool, args) => this.remoteCall(tool, args));
       if (this.sessions.state === 'ok') this.sessions = { state: 'ok', items: this.sessionItems() };
     } finally {
       this.busy.remote = false;
@@ -1521,7 +1798,7 @@ export class LogicPage {
     dev.nextAt = this.now() + backoff(REMOTE_RETRY_MS, dev.fails);
   }
 
-  // ── Project tasks (observe) ───────────────────────────────────────────────────────────
+  // ── Project tasks (observe) ──
   /** How long until a project is asked again: busy ones every round, quiet ones less often. */
   projectInterval(p, now) {
     const factor = this.factor();
@@ -1534,17 +1811,14 @@ export class LogicPage {
   }
 
   /**
-   * The change poll sees every session that moved (newest activity first). A project whose
-   * session moved is asked right away, so quiet projects can be polled rarely and still wake up
-   * within one round; a project root we have not discovered yet brings discovery forward, unless it is
-   * in a project known already: then it is asked about at once.
+   * A project whose session moved is asked right away, so that quiet ones can be polled rarely. A root not known yet brings
+   * discovery forward, or is asked about at once when a known project is above it.
    */
   noteProjectActivity(rows, now) {
     let unknownRoot = false;
     for (const r of rows) {
-      // An archived session is never drawn, so its project is no reason to look for projects again
-      // (discovery skips such sessions too: otherwise it would run again every half minute).
-      if (!r || sessionGone(r) || r.workspaceKind !== 'project' || (r.deviceId && r.deviceId !== 'local')) continue;
+      // Never drawn, so no reason to look for projects: discovery skips it too, and would run again every half minute.
+      if (!r || sessionGone(r) || r.workspaceKind !== 'project' || !isLocal(r)) continue;
       const root = projectRootOf(r.workingDir);
       if (!root) continue;
       const la = Date.parse(r.lastActivityAt || r.updatedAt || '') || 0;
@@ -1573,9 +1847,8 @@ export class LogicPage {
     try {
       const now = this.now();
       this.cycle++;
-      // Projects that are due, most overdue first, a few per round (each call makes the host
-      // look through all tasks). Unchecked projects come in discovery order: newest first. A folder
-      // that is none brings the one above it (wayUp), asked about in the same round.
+      // Those due, most overdue first, a few per round: each call makes the host look through all tasks. A folder that is no
+      // project brings the one above it (wayUp), asked about in the same round.
       const asked = new Set();
       const due = () => [...this.projects.values()].filter((p) => now >= (p.nextAt || 0) && !asked.has(p)).sort((a, b) => (a.nextAt || 0) - (b.nextAt || 0));
       const budget = due().some((p) => p.state === 'unknown') ? TASKS_PER_CYCLE * 2 : TASKS_PER_CYCLE;
@@ -1592,10 +1865,8 @@ export class LogicPage {
   }
 
   /**
-   * What ran in a folder of this project below its own: Cindy's list of the project's tasks (`listed`: the ids in
-   * it) goes by the folder and leaves it out, while its sidebar has it with the project. Taken from the session
-   * list, each with the state the sidebar shows (observe.sessionStatus, which names no hidden, deleted or review
-   * session). Null when Cindy did not say.
+   * What ran in a folder of this project below its own: Cindy's list of the project's tasks (`listed`) leaves it out, while its
+   * sidebar has it with the project. Null when Cindy did not say how it stands with it.
    */
   async tasksInside(p, listed) {
     const rows = [...this.folderRows.values()].filter((r) => r.root !== p.path && !listed.has(r.id) && this.folders.projectOf(r.root) === p.path).slice(0, 200);
@@ -1622,10 +1893,7 @@ export class LogicPage {
     }
   }
 
-  /**
-   * Ask the host for one project's tasks. Returns 'ok', 'error' or 'denied' (the owner refused:
-   * nothing more is asked until they retry).
-   */
+  /** One project's tasks: 'ok', 'error' or 'denied' (nothing more is asked until the owner retries). */
   async refreshProject(p) {
     try {
       const r = await this.timed('observe', () => this.host.observe.projectTasks({ project: p.path }));
@@ -1677,11 +1945,7 @@ export class LogicPage {
     }
   }
 
-  /**
-   * Sessions the session list now reports archived, hidden or deleted leave their project's task
-   * list at once: before, an archived task stayed in the office until its project was asked again,
-   * and opening it showed a task Cindy's sidebar no longer lists.
-   */
+  /** Sessions the list now reports archived, hidden or deleted leave their project at once, not only when it is asked again. */
   dropGoneTasks() {
     const gone = this.tracker.goneIds();
     if (!gone.size) return;
@@ -1690,11 +1954,7 @@ export class LogicPage {
     }
   }
 
-  /**
-   * Whether a project task was archived (or removed) since its project was last asked. Cindy still
-   * opens an archived task by id though its sidebar no longer lists it, so the project is asked
-   * again first; when that fails, the task is opened as before.
-   */
+  /** Whether a task was archived or removed since its project was last asked: Cindy would still open it by its id. */
   async taskGone(id) {
     if (this.tracker.isGone(id)) return true;
     const p = [...this.projects.values()].find((q) => (q.tasks || []).some((t) => t.id === id));
@@ -1702,10 +1962,7 @@ export class LogicPage {
     return (await this.refreshProject(p)) === 'ok' && !p.tasks.some((t) => t.id === id);
   }
 
-  /**
-   * When a project task at work last showed a sign of life (ms), or 0 when not known: the session
-   * list's (a new message: sessions.js lastMotion) and its digest's idle_minutes (readTaskDetails).
-   */
+  /** When a task at work last showed a sign of life (ms), 0 when not known: from the session list and its digest's idle_minutes. */
   taskQuietSince(id) {
     const d = this.taskDetails.get(id);
     const told = d && d.status === 'running' && !d.error && typeof d.idleMinutes === 'number' ? d.at - d.idleMinutes * 60000 : 0;
@@ -1729,16 +1986,14 @@ export class LogicPage {
       const tool = this.specialists.parentTool(t.id, this.now());
       if (tool) t.workingPhase = phaseForTool(tool);
     }
-    return t;
   }
 
-  // ── Open in Cindy ─────────────────────────────────────────────────────────────────────
+  // ── Open in Cindy ──
   /**
-   * Open what was clicked: a buddy, a task or a conversation of the office's, or a row of the search
-   * (search.js). A row's target may say which message was found (`message`: only a link goes there,
-   * messageLink; here the conversation opens), that the conversation is archived (`archived`: the search
-   * finds those and Cindy still opens them, while on the floor an archived one is gone), and which buddy
-   * it belongs to (`fallbackCompanionId`: a buddy's own conversation does not open by its id).
+   * Opens what was clicked: a buddy, a task or a conversation of the office's, or a row of the search. A row says when its
+   * conversation is archived (a search finds those and Cindy opens them, while on the floor an archived one is gone) and which
+   * buddy it belongs to (a buddy's own conversation does not open by its id). `byLink`: the page can follow a link to it instead
+   * (host/opening.js), and hears BY_LINK when Cindy has that alone.
    */
   async open(target) {
     try {
@@ -1747,13 +2002,41 @@ export class LogicPage {
       const idOf = { companion: target.companionId, task: target.taskId, session: target.sessionId }[target.kind];
       if (['companion', 'task', 'session'].includes(target.kind) && !sid(idOf)) return { ok: false, error: 'INVALID_PARAMS' };
       const h = this.host;
+      // Only a saved local link may fall back to a same-ID conversation.
+      // Never switch computers, guess by title or retry a denied navigation.
+      const local = ['task', 'session'].includes(target.kind) && !target.deviceId && !target.archived;
+      const linked = () => local && this.multica.enabled && this.multica.data.bindings.some(b =>
+        this.multica.receivedTask(b) === idOf && (!b.connectionId || b.connectionId === this.multica.data.active));
+      const wasLinked = linked();
+      const unavailable = e => ['TARGET_UNAVAILABLE', 'METHOD_NOT_FOUND', 'UNSUPPORTED_CAPABILITY'].includes(errorCode(e));
+      const observed = r => {
+        if (r?.ok === false || r?.opened === false) throw coded(r.errorCode || r.error || 'TARGET_UNAVAILABLE');
+        if ((r?.taskId && r.taskId !== idOf) || (r?.sessionId && r.sessionId !== idOf)) throw coded('STALE');
+        return { ok: true };
+      };
+      // A received task can be opened by its owning plugin even while absent
+      // from the observable project list. Never infer ownership from the UI.
+      if (local && this.multica.ownsProjectTask(idOf) && typeof h.tasks?.open === 'function' && typeof h.tasks.capabilities === 'function') {
+        try {
+          const caps = await h.tasks.capabilities();
+          if (Array.isArray(caps?.operations) && caps.operations.includes('open')) {
+            if (!this.multica.ownsProjectTask(idOf)) return { ok: false, error: 'STALE' };
+            const result = await h.tasks.open({ taskId: idOf });
+            return result?.opened === true && result.taskId === idOf ? { ok: true } : { ok: false, error: 'TARGET_UNAVAILABLE' };
+          }
+        } catch (error) {
+          if (!unavailable(error)) throw error;
+        }
+        if (!linked()) return { ok: false, error: 'STALE' };
+      }
       if (target.kind === 'companion' && h.companions && typeof h.companions.open === 'function') {
         const args = { companionId: String(target.companionId) };
         if (typeof target.interactionRef === 'string' && target.interactionRef) args.interactionRef = target.interactionRef;
         await h.companions.open(args);
         return { ok: true };
       }
-      if (target.kind === 'task' && h.observe && typeof h.observe.openTask === 'function') {
+      if (target.kind === 'task' && h.observe && (typeof h.observe.openTask === 'function' ||
+          (wasLinked && typeof h.observe.openSession === 'function'))) {
         const id = String(target.taskId);
         if (await this.taskGone(id)) {
           this.broadcastSoon(); // the office lets it go too
@@ -1761,8 +2044,14 @@ export class LogicPage {
         }
         // openTask takes only what Cindy lists as the project's; what ran in a folder below opens as a conversation.
         const inside = [...this.projects.values()].some((p) => p.tasks.some((t) => t.id === id && t.inside));
-        await (inside ? h.observe.openSession({ sessionId: id }) : h.observe.openTask({ taskId: id }));
-        return { ok: true };
+        if (wasLinked && !linked()) return { ok: false, error: 'STALE' };
+        if (!inside && typeof h.observe.openTask === 'function') {
+          try { return observed(await h.observe.openTask({ taskId: id })); }
+          catch (error) {
+            if (!linked() || !unavailable(error) || typeof h.observe.openSession !== 'function') throw error;
+          }
+        }
+        return observed(await h.observe.openSession({ sessionId: id }));
       }
       if (target.kind === 'session') {
         const args = { sessionId: String(target.sessionId) };
@@ -1775,10 +2064,10 @@ export class LogicPage {
         const buddy = sid(target.fallbackCompanionId) && h.companions && typeof h.companions.open === 'function' ? String(target.fallbackCompanionId) : '';
         if (h.observe && typeof h.observe.openSession === 'function') {
           try {
-            await h.observe.openSession(args);
-            return { ok: true };
+            return observed(await h.observe.openSession(args));
           } catch (e) {
             if (errorCode(e) !== 'TARGET_UNAVAILABLE' || !buddy) throw e;
+            if (target.byLink === true) return { ok: false, error: 'BY_LINK' };
           }
         }
         // Buddy-made sessions are not navigable by id; open that buddy's conversation instead.
@@ -1793,12 +2082,8 @@ export class LogicPage {
     }
   }
 
-  // ── Searching (search.js) ─────────────────────────────────────────────────────────────
-  /**
-   * A search from a view, its arguments checked (viewtool.js searchArgs): by name, or in what was said.
-   * What is searched for and what is found are in memory while it goes on: nothing of it is stored, nor
-   * written to a log. Never rejects.
-   */
+  // ── Searching (search/search.js) ──
+  /** A search from a view, its arguments checked (host/viewtool.js searchArgs). Nothing of it is stored or logged. Never rejects. */
   async search(a) {
     try {
       if (a.scope === 'names') return this.searchNames(a.q, a);
@@ -1809,11 +2094,8 @@ export class LogicPage {
   }
 
   /**
-   * Buddies, conversations and summaries by name, from what the office has in memory (no host call):
-   * { ok: true, q, buddies, sessions, summaries (rows of search.js), titles }. titles is 'loading' until
-   * the whole session list was read once, for the page to ask again a little later; what was read of it
-   * until then is searched already. `chats`: conversations the page shows messages of; what of them has
-   * no summary yet (missingIn) comes along, as it moves on while the page is open.
+   * Buddies, conversations and summaries by name, from memory. `titles` is 'loading' until the whole session list was read once,
+   * for the page to ask again. `chats`: conversations the page shows messages of; what of them has no summary yet comes along.
    */
   searchNames(q, { days, timeline = false, cursor, stageSession, chats } = {}) {
     const browse = q === '' && days !== undefined;
@@ -1857,7 +2139,7 @@ export class LogicPage {
     return out;
   }
 
-  /** What was said in these conversations of this computer that is in no summary: { [session id]: [[from, to]] (summaries.js missing) }, without the ones that miss nothing. */
+  /** What was said in these conversations that is in no summary: { [session id]: [[from, to]] }, without those that miss nothing. */
   missingIn(ids) {
     const out = {};
     for (const id of new Set(ids)) {
@@ -1873,18 +2155,16 @@ export class LogicPage {
   }
 
   /**
-   * The sessions the search may offer, from memory: this computer's from its whole list (stats.js), and
-   * every computer's latest from the polls (sessions.js), which know of new ones, new titles and ones
-   * archived or deleted since. { sessions: Map key (search.js sessionKey) → the session as search.js has it,
-   * or null for one known and not offered: deleted, hidden, a team worker's, a review's; names: Map buddy
-   * id → name }.
+   * The sessions the search may offer: this computer's whole list, and every computer's latest from the polls, which know of
+   * changes since. { sessions: Map sessionKey → the session, or null for one not offered (deleted, hidden, a team worker's, a
+   * review's); names: Map buddy id → name }.
    */
   knownSessions() {
     const names = new Map((this.companions.items || []).map((c) => [c.id, c.name]));
     const sessions = new Map();
     for (const r of this.history.soFar()) sessions.set(r.id, this.offered(r, names));
     for (const [key, e] of this.tracker.rows) {
-      const deviceId = e.row.deviceId && e.row.deviceId !== 'local' ? e.row.deviceId : '';
+      const deviceId = isLocal(e.row) ? '' : e.row.deviceId;
       // A computer no longer the owner's; and on this one, the whole list may have been read since.
       if (deviceId ? !this.devices.has(deviceId) : Math.max(e.seenAt || 0, e.wideAt || 0) < this.history.recentAt) continue;
       const r = historyRecord(e.row);
@@ -1893,20 +2173,17 @@ export class LogicPage {
     return { sessions, names };
   }
 
-  /** A record of stats.js with the project its folder is in, as far as that is known (folders.js); its own folder otherwise. */
+  /** A record of host/stats.js with the project its folder is in, as far as that is known (host/folders.js); its own folder otherwise. */
   placed(r) {
     const root = r.task && r.root ? this.folders.nearest(r.root) : '';
     return root && root !== r.root ? { ...r, root, buddy: r.buddy || companionOfWorkspace(root) || '' } : r;
   }
 
-  /**
-   * A session as search.js has it ({ id, deviceId?, title, at, place?, buddyId? }), from a record of
-   * stats.js; null when the office could not open it. `names`: the buddies there are, id → name.
-   */
+  /** A session as search/search.js has it, from a record of host/stats.js; null when the office could not open it. */
   offered(r, names, deviceId = '') {
     if (!deviceId) r = this.placed(r);
-    // A buddy's own conversation; or one a buddy started, or a task in the buddy's own folder: both sit in that
-    // buddy's room and fall back to the buddy there too (model.js), while a task in a project stays the project's.
+    // A conversation a buddy started, or a task in its own folder, sits in its room and falls back to it; a task in a
+    // project stays the project's (office/model.js).
     const own = r.opens === 'buddy';
     const buddy = r.buddy || (!r.task && !deviceId && this.tracker.originOf(r.id)) || '';
     const there = names.has(buddy) || (Boolean(buddy) && this.companions.state !== 'ok'); // not known yet: taken as there
@@ -1924,10 +2201,7 @@ export class LogicPage {
     return s;
   }
 
-  /**
-   * An archived conversation left the office (open() refuses it there), but a search finds it as Cindy's
-   * own does, and Cindy opens it: its row says so in its target. `key`: its session's (sessionKey).
-   */
+  /** An archived conversation left the office, but a search finds it as Cindy's own does: its row says so. `key`: sessionKey. */
   markArchived(row, key) {
     if (this.isArchived(key)) row.target.archived = true;
     return row;
@@ -1951,9 +2225,8 @@ export class LogicPage {
   }
 
   /**
-   * The view's search is overtaken by a newer one, or the view is gone: its calls still to come are not
-   * made, and the one under way keeps its computer's line for SEARCH_HOLD_MS at most. (Not let go at once:
-   * Cindy's database takes one thing after the other, so the next search would only wait behind it there.)
+   * Overtaken by a newer one, or the view is gone: what is still to come is not asked. The call under way keeps its line a
+   * moment longer: Cindy's database takes one thing after the other, so the next search would only wait behind it there.
    */
   endSearch(viewId) {
     const search = this.searching.get(viewId);
@@ -1964,13 +2237,10 @@ export class LogicPage {
   }
 
   /**
-   * What was said, found by Cindy's own history search (search_chat_history: the whole history, not only
-   * what the office knows) on this computer and on every other one that is on, a page at a time:
-   * { ok: true, q, messages (rows of search.js, the best first), next (the cursor of the next page, null at
-   * the end), offline (the names of the computers not searched), history: 'ok', missing (missingIn of their
-   * conversations) } or { ok: false, error }.
-   * Another computer that is off, or does not answer in time, is named in `offline` and spoils nothing;
-   * this one failing fails the search. `viewId`: whose search it is; a newer one of the same view ends it.
+   * What was said, found by Cindy's own search of the whole history, here and on every other computer that is on, a page at a
+   * time: { ok: true, q, messages (rows, the best first), next (the cursor, null at the end), offline (names of the computers
+   * not searched), history: 'ok', missing (missingIn) } or { ok: false, error }. Another computer that does not answer spoils
+   * nothing; this one failing fails the search.
    */
   async searchMessages(q, cursor = null, viewId = '', days = 0) {
     const query = cleanQuery(q);
@@ -1997,10 +2267,8 @@ export class LogicPage {
   }
 
   /**
-   * What was said with these words in one conversation, the latest first and nothing left out (chatsearch.js):
-   * { ok: true, q, messages (rows of search.js; none yet, maybe, with a `next`), next (the cursor for the ones before;
-   * null at the beginning), offline: [], history: 'ok', missing } or { ok: false, error }. `chat`: the conversation's
-   * key (search.js sessionKey).
+   * What was said with these words in one conversation (`chat`: sessionKey), the latest first and nothing left out
+   * (search/chatsearch.js). Answers like searchMessages; a page may be empty and still have a `next`.
    */
   async searchChat(q, chat, cursor = null, viewId = '', days = 0) {
     const query = cleanQuery(q);
@@ -2033,9 +2301,8 @@ export class LogicPage {
   }
 
   /**
-   * Where a new search looks: { parts: [{ id ('' this computer, else a device id), at, seen }] (pageCursor),
-   * off (marks of the computers it leaves out) }. Which computers there are, and whether they are on, the
-   * office asks every minute; a search right after it opened asks itself.
+   * Where a new search looks: { parts (pageCursor), off (marks of the computers left out) }. The office asks every minute which
+   * computers there are; a search right after it opened asks itself.
    */
   async searchParts(search) {
     if (!this.devicesAt) {
@@ -2060,9 +2327,8 @@ export class LogicPage {
   }
 
   /**
-   * The rows of one page: the best of every computer's hits, GROUP_MAX.messages at most. `parts` are left
-   * as they are after it, for pageCursor. A computer with no hits left to compare but more to come is asked
-   * for them first, so the order is right across computers; a page with enough rows is handed over instead.
+   * The rows of one page, the best of every computer's hits. `parts` are left as they are after it, for pageCursor. A computer
+   * with no hits left to compare but more to come is asked first, so that the order is right across computers.
    */
   async searchRows(search, parts, query, known) {
     const rows = [];
@@ -2103,9 +2369,8 @@ export class LogicPage {
   }
 
   /**
-   * Ask one computer for its next hits (or, at the start of a page, for the ones it was at once more):
-   * part.hits, those worth a row and not shown yet, the best first; part.at, the page they are from;
-   * part.next, the cursor of the page after, '' at its end. Throws when that computer does not answer.
+   * Asks one computer for its next hits: part.hits, those worth a row and not shown yet; part.at, the page they are from;
+   * part.next, the cursor after it, '' at the end. Throws when that computer does not answer.
    */
   async searchPart(search, part, query, known) {
     const at = part.hits ? part.next : part.at;
@@ -2148,9 +2413,8 @@ export class LogicPage {
   }
 
   /**
-   * One question to Cindy's search of a computer's history (the words, of which conversations, from when until when):
-   * { hits (foundMessage), size (how many it gave), full (poolFull), next (Cindy's cursor, '' at the end), metas (their
-   * sessions), warning }.
+   * One question to Cindy's search of a computer's history: { hits (foundMessage), size (how many it gave), full (poolFull),
+   * next ('' at the end), metas (their sessions), warning }.
    */
   async askHistory(search, deviceId, { query, ids = null, from = 0, to = 0, cursor = '', limit = POOL }) {
     const args = { device: deviceId || 'local', query, roles: [...SEARCH_ROLES], context_radius: 0, limit };
@@ -2164,11 +2428,10 @@ export class LogicPage {
   }
 
   /**
-   * This computer's conversations still to be gone through (SEARCH_CHATS), by a cursor of after() ('chats::' at the
-   * start): { ids (of the next few), alone (only this one is asked about, oneHit), after(came) → the cursor after the
-   * answer about these, '' at the end }; null for another kind of cursor. `came`: null when the answer was all there is,
-   * so the ones before them are next. Else some may have been held back: which of them turned out to have the words, so
-   * that the others are asked about again; with none (each came up with only one of several words) one by one.
+   * This computer's conversations still to be gone through, by a cursor of after() ('chats::' at the start), or null for another
+   * kind of cursor: { ids (the next few), alone (only this one is asked about, oneHit), after(came) → the next cursor, '' at the
+   * end }. `came`: null when the answer was all there is; else those that turned out to have the words, as some may have been
+   * held back: the others are asked about again, and when there were none, one by one.
    */
   chatsLeft(at, since, known) {
     const m = CHATS_RE.exec(at);
@@ -2194,10 +2457,8 @@ export class LogicPage {
   }
 
   /**
-   * The hits whose conversation the office can open, each with it (`session`, as search.js has it), the best
-   * first. Cindy's search also finds what was said in deleted and hidden conversations and by a team's
-   * workers, and its answer does not tell: what is known in memory decides, then Cindy itself is asked
-   * (openable). Left out for good are reviews and what the office could not open through a buddy any more.
+   * The hits whose conversation the office can open, each with it (`session`). Cindy's search also finds what was said in deleted
+   * and hidden ones and by a team's workers, and does not tell: memory decides, then Cindy itself is asked (openable).
    */
   async worthShowing(search, deviceId, hits, metas, known) {
     const found = new Map(); // session id → the session, or null
@@ -2228,9 +2489,8 @@ export class LogicPage {
   }
 
   /**
-   * Whether Cindy would open each of these conversations by its id: Map id → true or false, without the
-   * ones it does not say it of. Asked with observe.sessionStatus, which names no deleted, hidden, worker's
-   * or review's one (only ids go there, and only ids are used of what comes back), and kept a few minutes.
+   * Whether Cindy would open each of these conversations by its id: Map id → true or false, without those it does not say it of.
+   * observe.sessionStatus names no deleted, hidden, worker's or review's one. Kept a few minutes.
    */
   async openable(search, ids, deviceId) {
     const keyOf = (id) => sessionKey({ id, deviceId });
@@ -2258,11 +2518,9 @@ export class LogicPage {
   }
 
   /**
-   * The link to a message the search found, for the title-bar view to open (apphost.js openLink):
-   * { ok: true, url, message } — cindy://session/<id>?message=<its clientId>&device=<another computer's id>;
-   * message is false, and the link to the conversation alone, when Cindy has no clientId for it — or
-   * { ok: false, error }. `target`: a row's, with a message (linkTarget). The search knows a message by its
-   * row in the history, a link needs its clientId: looked up by its time. The last few links are kept.
+   * The link to a message the search found, for the title-bar view (host/apphost.js openLink): { ok: true, url, message (false:
+   * only to its conversation) } or { ok: false, error }. A link needs the message's clientId, which the search does not say: it is
+   * looked up by its time.
    */
   async messageLink(target) {
     const t = linkTarget(target);
@@ -2302,18 +2560,12 @@ export class LogicPage {
     }
   }
 
-  // ── Sounds (sounds.js) ────────────────────────────────────────────────────────────────
-  /**
-   * A page heard a change and asks to play its sound: { ok: true, play } — play only when the owner
-   * has not muted them (the switch in /kv, read now, so muting in one page silences the other at
-   * once) and the shared gate lets it through (one page plays, not every page that is open; never
-   * over and over).
-   */
+  // ── Sounds (office/sounds.js) ──
+  /** Whether a page may play its sound: not when muted (read now: muting in one page silences the other at once), and one page only. */
   async sound(kind) {
     if (!SOUND_KINDS.includes(kind)) return { ok: false, error: 'INVALID_PARAMS' };
     if (!this.soundGate) this.soundGate = new SoundGate();
-    // Throttled anyway: no reading /kv for it (security check before 0.1.7). The gate is only used
-    // up once the sound will really play, below.
+    // The gate is only used up once the sound will really play, below.
     if (!this.soundGate.wouldAllow(kind, this.now())) return { ok: true, play: false };
     if (this.fetch) {
       try {
@@ -2324,7 +2576,7 @@ export class LogicPage {
     return { ok: true, play: this.soundGate.allow(kind, this.now()) };
   }
 
-  // ── History: the desks' counts and the year's report (stats.js) ───────────────────────────
+  // ── History: the desks' counts and the year's report (host/stats.js) ──
   /** Read what is due of the session list; count again when it changed. */
   async refreshHistory() {
     const changed = await this.history.refresh();
@@ -2332,17 +2584,13 @@ export class LogicPage {
     this.broadcastSoon();
   }
 
-  /**
-   * Count over the sessions in memory: every buddy's and project's desk, and the reports of this
-   * year and the last (the views pick the one the More menu offers). Who sent a task comes from what
-   * the office learned (origins.js); a buddy's name, from the buddies as they are now.
-   */
+  /** The desks' counts, and the reports of this year and the last. */
   countHistory() {
     this.placesMoved = false;
     const records = new Map();
     const folders = [];
     for (const [id, r] of this.history.records) {
-      records.set(id, this.placed(r));
+      records.set(id, this.placed(this._mcPrivate(id, r.root) ? { ...r, title: '' } : r));
       if (r.task && r.root) folders.push(r.root);
     }
     // The projects are asked about for what was active this week (discoverProjects); these, once, for the rest.
@@ -2363,12 +2611,8 @@ export class LogicPage {
   }
 
   /**
-   * The year in review about to be shown or saved (security check before 0.1.7): the sessions it
-   * names by their title (the latest start, the longest, the first) are looked at again in the
-   * session list as it is now; one deleted or hidden since the last read is dropped and the year
-   * counted again, and those it then names are looked at in turn (CHECK_ROUNDS at most). Resolves to
-   * { ok: true, changed, report } — the report as it stands now, for the view to show and save — or
-   * { ok: false, error } when the list could not be read (the view then saves nothing).
+   * The sessions a report names by their title are looked at again: one deleted or hidden is dropped and the year counted anew,
+   * and those it then names in turn. Resolves to { ok: true, changed, report } or { ok: false, error }.
    */
   async checkReport(year) {
     if (!Number.isSafeInteger(year)) return { ok: false, error: 'INVALID_ARGS' };
@@ -2393,15 +2637,12 @@ export class LogicPage {
     return { ok: true, changed, report };
   }
 
-  /**
-   * The snapshot's stats part (history.js): the counts of the buddies and projects the office shows
-   * (only those, to keep it small), and the reports.
-   */
+  /** The snapshot's stats (office/history.js): the reports, and the counts of the buddies and projects the office shows. */
   statsPart() {
     if (!this.hasHostCall()) return { state: 'unsupported' };
     const h = this.history;
     const c = this.historyCounts;
-    if (!c) return { state: h.state === 'ok' ? 'loading' : h.state, message: h.message || undefined };
+    if (!c) return { state: h.state === 'ok' ? 'loading' : h.state };
     const buddies = {};
     for (const item of this.companions.items || []) {
       const v = c.desks.buddies.get(item.id);
@@ -2412,10 +2653,43 @@ export class LogicPage {
       const v = c.desks.projects.get(p.path);
       if (v) projects[p.path] = v;
     }
-    return { state: 'ok', at: c.at, partial: h.partial || undefined, buddies, projects, reports: c.reports };
+    return { state: 'ok', at: c.at, buddies, projects, reports: c.reports };
   }
 
-  // ── Snapshot ──────────────────────────────────────────────────────────────────────────
+  // ── Group chats ──
+  /** The buddies with a conversation in a group chat on the floor now (host/sessions.js groupLane), by id: the groups are read for them. */
+  laneBuddies() {
+    const out = new Set();
+    for (const s of this.sessions.items || []) if (s && s.groupLane === true) out.add(typeof s.companionId === 'string' ? s.companionId : '');
+    return out;
+  }
+
+  readGroups() {
+    this.noteGroups(); // a buddy's last conversation in a group may have just gone
+    return this.groupChats.tick(new Set([...this.laneBuddies(), ...this.groupWork.buddies]));
+  }
+
+  /** Whether Cindy gives the plugin its group chats now; one that cannot say does not. */
+  async groupsReadable() {
+    const h = this.host && this.host.host;
+    if (!h || typeof h.capabilities !== 'function') return false;
+    const caps = await withTimeout(Promise.resolve().then(() => h.capabilities()), CALL_TIMEOUT_MS, this.setTimeout, this.clearTimeout);
+    return isObj(caps) && caps.ok !== false && Array.isArray(caps.hostTools) && caps.hostTools.some((g) => isObj(g) && g.group === 'groups-read' && g.available === true);
+  }
+
+  groupsPart() {
+    return withAsked(this.groupChats.part(this.groupWork.buddies.size > 0 || this.laneBuddies().size > 0), this.groupWork.asked);
+  }
+
+  /** The views get a snapshot when the group chats in it would not be the ones they last heard of. */
+  noteGroups() {
+    const json = JSON.stringify(this.groupsPart());
+    if (json === this.groupsJson) return;
+    this.groupsJson = json;
+    this.broadcastSoon();
+  }
+
+  // ── Snapshot ──
   projectsState() {
     if (!this.hasObserve()) return { state: 'unsupported' };
     if (this.observeState === 'denied') return { state: 'denied', message: 'PERMISSION_DENIED' };
@@ -2435,41 +2709,79 @@ export class LogicPage {
     const now = this.now();
     // Tasks older than the 7-day window are never drawn; they stay out of the page entirely.
     const gone = this.tracker.goneIds();
+    // A buddy at work carries its latest sign of life over its conversations (perhaps stuck). Its picture goes apart (picturesNow).
+    const buddy = (c) => {
+      const a = this.avatars.get(c.id);
+      return { ...c, ...(c.status === 'running' ? { quietSince: this.tracker.companionMotion(c.id) || undefined } : {}), avatar: a ? { fallback: a.fallback } : null };
+    };
+    this.senders.renew();
+    const work = (this.groupWork = { buddies: new Set(), asked: new Map() });
+    const noted = (s) => {
+      if (s && (s.group || s.chat === 'group')) work.buddies.add(s.companionId || '');
+      if (s && s.group) work.asked.set(s.group.key, s.group.name);
+      return s || undefined;
+    };
+    for (const s of this.sessions.items || []) if (s) noted(s.sender);
+    // Who sent a task is looked up separately and may arrive after the task list. Whoever gave it more work stands for who opened it.
+    const sentBy = (id) => {
+      const sender = noted(this.senders.of(id));
+      return { companionId: (sender && sender.handed ? sender.companionId : this.tracker.originOf(id)) || undefined, sender };
+    };
     const drawn = (t) => !gone.has(t.id) && (t.status === 'running' || t.status === 'awaiting' || t.status === 'error' || now - (t.lastActivityAt || 0) <= PROJECT_WINDOW_MS);
     return {
       v: 1,
       observedAt: this.now(),
-      // answer: whether a buddy's requests can be answered from the office (this Cindy takes them).
-      // A buddy at work carries its latest sign of life over its conversations (perhaps stuck).
-      companions: { ...this.companions, items: (this.companions.items || []).map((c) => (c.status === 'running' ? { ...c, quietSince: this.tracker.companionMotion(c.id) || undefined } : c)), answer: this.hasAnswer() },
+      multica: { enabled: this.multica.enabled, rev: this.mcRev, boardRevision: this.boardRevision, source: this.mcSource, privacy: this.mcPrivacyRev, requirementsRev: this.mcRequirementsRev, links: this.mcLinksRev },
+      // answer: whether this Cindy takes answers to a buddy's requests.
+      companions: { ...this.companions, items: (this.companions.items || []).map(buddy), answer: this.hasAnswer() },
+      pictures: this.pictures,
       projects: {
         state: ps.state,
         message: ps.message,
         items: this.shownProjects()
-          // Who sent a task is looked up separately and may arrive after the task list: added here.
-          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, ...(p.since ? { since: p.since } : {}), tasks: p.tasks.filter(drawn).map(({ inside, ...t }) => ({ ...t, companionId: this.tracker.originOf(t.id) || undefined, quietSince: t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined, recap: this.recapOf(t.id) })) })),
+          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, ...(p.since ? { since: p.since } : {}), tasks: p.tasks.filter(drawn).map(({ inside, ...t }) => ({ ...t, ...(this._mcPrivate(t.id, p.path) ? { hideInPhoto: true } : {}), ...sentBy(t.id), quietSince: t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined, recap: this.recapOf(t.id) })) })),
       },
-      sessions: { state: this.sessions.state, message: this.sessions.message, items: (this.sessions.items || []).map((s) => (!s.deviceId || s.deviceId === 'local' ? { ...s, recap: this.recapOf(s.sessionId || s.id) } : s)) },
+      sessions: { state: this.sessions.state, message: this.sessions.message, items: (this.sessions.items || []).map((s) => (isLocal(s) ? { ...s, ...(this._mcPrivate(s.sessionId || s.id) ? { hideInPhoto: true } : {}), recap: this.recapOf(s.sessionId || s.id) } : s)) },
       stats: this.statsPart(),
+      groups: this.groupsPart(),
       summaryRevision: this.summaries?.rev || 0,
-      // How the summaries stand (summaries.js status): the setting, what they are at, how many there are.
-      // plugins: where in Cindy the model that writes them is picked.
-      summaries: { ...(this.summaries ? this.summaries.status() : { mode: 'off', state: 'unsupported', done: 0, left: 0 }), ...(this.pluginsLink ? { plugins: this.pluginsLink } : {}) },
+      // modelLink: where in Cindy the model that writes them is picked.
+      summaries: { ...(this.summaries ? this.summaries.status() : { mode: 'off', state: 'unsupported', done: 0, left: 0 }), ...(this.modelLink ? { modelLink: this.modelLink } : {}) },
     };
   }
 
+  /** A snapshot in a moment. One that says what the last one said is only sent again now and then, for the time that went by. */
   broadcastSoon() {
     if (this.broadcastTimer) return;
     this.broadcastTimer = this.setTimeout(() => {
       this.broadcastTimer = null;
-      this.broadcastNow();
+      if (!this.views.size) return;
+      const snapshot = this.snapshot();
+      const text = newsOf(snapshot);
+      if (this.said?.text === text && this.now() - this.said.at < SAME_AGAIN_MS * this.factor()) return;
+      this.broadcastNow(false, snapshot);
+      this.said = { text, at: this.now() };
     }, 120);
   }
 
-  broadcastNow() {
+  /** A snapshot to every page at once. The buddies' pictures go with it when they changed, or some page has none (`pictures`). */
+  broadcastNow(pictures = false, snapshot = this.snapshot()) {
     if (!this.views.size) return;
+    this.said = null;
     this.snapRev++; // the sidebar's view, which cannot hear this, sees the number move and asks
-    this.post({ type: 'snapshot', snapshot: this.snapshot() });
+    const news = pictures || this.picturesSent !== this.pictures;
+    this.picturesSent = this.pictures;
+    this.post({ type: 'snapshot', snapshot, ...(news ? { pictures: this.picturesNow() } : {}) });
+  }
+
+  /** Which pictures the buddies have, in a word: another one after each change, and never one that an earlier run said. */
+  get pictures() {
+    return `${this.run}.${this.pictured}`;
+  }
+
+  /** The pictures themselves, by buddy (host/pictures.js). */
+  picturesNow() {
+    return Object.fromEntries([...this.avatars].filter(([, a]) => a?.src).map(([id, a]) => [id, a.src]));
   }
 
   post(m) {
@@ -2479,7 +2791,6 @@ export class LogicPage {
   }
 }
 
-/** Boot inside the plugin logic page. */
 export function startLogicPage() {
   if (typeof cindy === 'undefined') return null;
   const ch = new BroadcastChannel(LOGIC_CHANNEL);
