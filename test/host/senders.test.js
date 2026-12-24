@@ -6,14 +6,17 @@ import assert from 'node:assert/strict';
 import { LogicPage } from '../../src/logic.js';
 import { OriginStore, originKey } from '../../src/host/origins.js';
 import { SessionTracker, workerName } from '../../src/host/sessions.js';
-import { Senders } from '../../src/host/senders.js';
+import { ROOMS_MAX, Senders } from '../../src/host/senders.js';
 import { HandedWork } from '../../src/host/handed.js';
 import { historyRecord } from '../../src/host/stats.js';
 import { buildModel } from '../../src/office/model.js';
+import { helpsIn } from '../../src/ui/sentlist.js';
+import { makeT } from '../../src/shared/i18n.js';
 import { buildLayout } from '../../src/office/layout.js';
 import { planHelpers } from '../../src/office/helpers.js';
 import { requirementView } from '../../src/requirements/requirements.js';
-import { validateGroups } from '../../src/requirements/groups.js';
+import { groupKey, validateGroups } from '../../src/requirements/groups.js';
+import { inGroup, row as chatRow } from '../helpers/chatrows.js';
 
 const NOW = Date.parse('2026-12-23T09:00:00Z');
 const MIN = 60000;
@@ -228,12 +231,57 @@ test('a sender is named from the latest lists, the projects or the whole session
   assert.deepEqual([e.sentBy, e.sentIn, e.sentFrom], [null, null, '归档了的任务']);
 });
 
-test('the groups the chats are named after: of all the chats known, not only those on the floor; a deleted one is out', () => {
+test('the groups the chats are named after where no message says which it is: of all the chats known, not only those on the floor; a deleted one is out', () => {
   const s = senders({
     rows: [chat('g1', 'bot-a', 'group', '群聊·阿杏 · 报名页'), chat('g9', 'bot-z', 'group', '群聊·小周 · 报名页', { status: 'deleted' }), chat('im', 'bot-b', 'channel', '报名页')],
     records: [chat('g2', 'bot-b', 'group', '报名页', { lastActivityAt: iso(NOW - 20 * DAY) }), chat('g9', 'bot-z', 'group', '群聊·小周 · 报名页')],
   });
+  assert.deepEqual([s.groups(), s.unread(9)], [[], ['g1', 'g2']], 'not before one was read');
+  for (const id of ['g1', 'g2']) s.noteRoom(id, [{ agentMeta: {} }]);
   assert.deepEqual(s.groups().map((g) => [g.name, g.bots, g.colleagues]), [['报名页', ['bot-a', 'bot-b'], 0]]);
+});
+
+test('which group each of the buddies\' conversations is in: a message of each is read, once, the latest first; what the title says counts only where none says it', () => {
+  const s = senders({
+    rows: [chat('g1', 'bot-a', 'group', '群聊·阿杏 · 集合时间'), chat('g2', 'bot-b', 'group', '群聊·小满 · 报名页', { lastActivityAt: iso(NOW - 3 * HOUR) }), chat('g3', 'bot-b', 'group', '旧的', { lastActivityAt: iso(NOW - 4 * HOUR) }), chat('im', 'bot-b', 'channel', '频道'), chat('main', 'bot-a', 'canonical', '主对话')],
+    records: [chat('older', 'bot-b', 'group', '群聊·小满 · 上周', { lastActivityAt: iso(NOW - 8 * DAY) }), chat('ancient', 'bot-a', 'group', '群聊·阿杏 · 去年', { lastActivityAt: iso(NOW - 31 * DAY) })],
+    origins: { sent: ['bot-a', 'g1'] },
+  });
+  assert.deepEqual([s.unread(2), s.unread(9), s.unread(0)], [['g1', 'g2'], ['g1', 'g2', 'g3', 'older'], []]);
+  assert.deepEqual([s.groups(), s.roomOf('g1')], [[], undefined], 'none before it is known');
+  // Cindy may have put a line of its own after what the group asked.
+  s.noteRoom('g1', [chatRow(NOW, '[UI_ACTION_TRIGGER] Continue.'), inGroup(NOW - 9, '几点？', { room: 'room-1', name: '春游' })]);
+  s.noteRoom('g2', [inGroup(NOW, '好了吗', { room: 'room-2', name: '报名页改版' })]);
+  s.noteRoom('g3', [{ agentMeta: {} }]);
+  const trip = { key: groupKey('room-1'), name: '春游' };
+  assert.deepEqual([s.roomOf('g1'), s.roomOf('g3'), s.unread(9)], [trip, null, ['older']]);
+  assert.deepEqual(s.groups().map((g) => [g.name, g.bots]).sort(), [['报名页改版', ['bot-b']], ['旧的', ['bot-b']], ['春游', ['bot-a']]].sort());
+  assert.deepEqual(s.of('sent'), { id: 'g1', title: '群聊·阿杏 · 集合时间', chat: 'group', companionId: 'bot-a', group: trip }, 'what was sent from it names the group as well');
+  assert.deepEqual([s.lanesOf('bot-b', groupKey('room-2')), s.lanesOf('bot-b', 'gother'), s.lanesOf('bot-a', groupKey('room-2'))], [['g2', 'g3'], ['g3'], []], 'one that does not say may be the one');
+  // Renamed: as the latest message has it. One that is no word on it changes nothing.
+  s.noteRoom('g1', [inGroup(NOW + 9, '改名了', { room: 'room-1', name: '秋游' })]);
+  s.noteRoom('g1', [{ agentMeta: {} }]);
+  assert.equal(s.roomOf('g1').name, '秋游');
+});
+
+test('of a great many conversations in group chats the latest are looked at, and only those', () => {
+  const s = senders({ rows: Array.from({ length: ROOMS_MAX + 9 }, (_, i) => chat(`g${i}`, 'bot-a', 'group', `群聊·阿杏 · 话题 ${i}`, { lastActivityAt: iso(NOW - i * MIN) })) });
+  const due = s.unread(ROOMS_MAX * 2);
+  assert.deepEqual([due.length, due[0], due.at(-1)], [ROOMS_MAX, 'g0', `g${ROOMS_MAX - 1}`]);
+});
+
+test('…one where nothing was said yet is read once something is; one out of reach three times goes by its title; another computer\'s are its own', () => {
+  const rows = [chat('g1', 'bot-a', 'group', '群聊·阿杏 · 春游', { messageCount: 1 }), chat('far', 'bot-a', 'group', '群聊·阿杏 · 远处', { deviceId: 'mac-2' })];
+  const s = senders({ rows });
+  assert.deepEqual([s.unread(9), s.unread(9, true)], [['g1'], ['mac-2::far']]);
+  s.noteRoom('g1', []);
+  assert.deepEqual([s.unread(9), s.roomOf('g1')], [[], undefined]);
+  s.tracker.ingest([{ ...rows[0], messageCount: 2 }], { projectPaths: new Set() }, NOW);
+  s.renew();
+  for (let i = 0; i < 2; i++) s.noteRoom('g1', null);
+  assert.deepEqual([s.unread(9), s.groups()], [['g1'], []]);
+  s.noteRoom('g1', null);
+  assert.deepEqual([s.unread(9), s.groups().map((g) => g.name)], [[], ['春游']]);
 });
 
 test('a team\'s worker that does not name its lead sits by it: a task, a conversation, or the buddy in whose chat the lead is; not drawn before that is known', async () => {
@@ -489,6 +537,11 @@ test('sub-agents are looked for in a buddy\'s chats at work too, two parents a r
     ['帮手 im-a', 'companion:bot-a', 'session:im-a', '订单答疑', false],
     ['帮手 th-b', 'companion:bot-b', 'session:th-b', '另起的话题', false],
   ]);
+  // Its messages say which group that is: the details name the group, whatever the conversation is called.
+  p.senders.noteRoom('grp-a', [inGroup(NOW, '帮忙看看', { room: 'room-1', name: '春游' })]);
+  await p.pollSessions();
+  const said = [...model(p).entities.values()].filter((e) => e.kind === 'worker').map((e) => helpsIn(e, makeT('zh-CN'), null));
+  assert.ok(said.some((words) => words.includes('春游')) && !said.some((words) => words.includes('报名页')), said.join());
 });
 
 test('on another computer: ids in an origin are that computer\'s own, one is asked about at a time, and it stays with its computer', async () => {

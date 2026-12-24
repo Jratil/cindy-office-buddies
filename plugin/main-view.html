@@ -48,12 +48,12 @@
           </header>
           <div class="wb-board" id="reqMulticaBody" tabindex="-1" hidden></div>
           <div class="look-body wb-reqs" id="reqBody">
-            <div class="req-new" id="reqNew" role="group" hidden></div>
             <div class="req-undo" id="reqUndo" role="group" hidden></div>
-            <p class="req-past" id="reqPast" hidden></p>
-            <p class="req-muted" id="reqEmpty" hidden></p>
-            <ul class="req-list" id="reqList"></ul>
-            <ul class="req-list req-done-list" id="reqDoneList" hidden></ul>
+            <div class="req-form" id="reqNew" role="group" hidden></div>
+            <div class="req-muted" id="reqEmpty" hidden></div>
+            <section class="req-sec is-review" id="reqReviewPart" hidden><div class="req-sec-head"></div><ul class="req-list" id="reqReview"></ul><div class="req-sec-rest"></div></section>
+            <section class="req-sec" id="reqOpenPart" hidden><div class="req-sec-head"></div><ul class="req-list" id="reqList"></ul><div class="req-sec-rest"></div></section>
+            <section class="req-sec" id="reqDonePart" hidden><div class="req-sec-head"></div><ul class="req-list req-done-list" id="reqDoneList"></ul><div class="req-sec-rest"></div></section>
             <p class="look-lib-note" id="reqNote" role="status" aria-live="polite"></p>
           </div>
         </div>

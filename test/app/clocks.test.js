@@ -7,7 +7,7 @@ import { App, Bridge } from '../../src/app.js';
 import { demoSnapshot } from '../../src/demo/demo.js';
 import { HELLO_HIDDEN_MS } from '../../src/host/apphost.js';
 import { THEMES } from '../../src/office/palette.js';
-import { GROUP_REST_MS } from '../../src/requirements/requirements.js';
+import { REST_MS as OVER_MS } from '../../src/requirements/requirements.js';
 import { openPage, stubRenderer } from '../helpers/minidom.js';
 
 const FRAME = 125, LOOK = 1000, REST = 2000;
@@ -125,18 +125,23 @@ test('the demo behind the whole window goes on, drawn now and then', (t) => {
   assert.deepEqual([o.count(), o.app.snapshot.observedAt - was > 15000], [20000 / REST, true]);
 });
 
-test('a group chat whose time is up goes from the lists though nothing new comes, beside the office and in the window that covers it', (t) => {
+test('work that is over waits to be accepted though nothing new comes to say so, beside the office and in the window that covers it', (t) => {
   const o = behind(t);
   const chat = o.app.liveSnapshot.sessions.items.find((x) => x.id === 'demo-s7');
   for (const whole of [false, true]) {
-    chat.lastActivityAt = Date.now() - GROUP_REST_MS + 5000;
+    o.app.liveReqs = []; // that it waits is kept from the first look on
+    chat.lastActivityAt = Date.now() - OVER_MS + 5000;
     o.app._ingest(o.app.liveSnapshot);
     o.open(whole);
-    const cards = () => o.page.$('reqList').children.filter((li) => li.classList.contains('is-group')).length;
+    const cards = (list) => o.page.$(list).children.filter((li) => li.classList.contains('is-group')).length;
     o.pass(4000);
-    assert.equal(cards(), 2, String(whole));
+    assert.deepEqual([cards('reqReview'), cards('reqList')], [0, 2], String(whole));
     o.pass(3000);
-    assert.equal(cards(), 1, String(whole));
+    assert.deepEqual([cards('reqReview'), cards('reqList')], [1, 1], String(whole));
+    // Something is said there again: it goes on.
+    chat.lastActivityAt = Date.now();
+    o.app._ingest(o.app.liveSnapshot);
+    assert.deepEqual([cards('reqReview'), cards('reqList')], [0, 2], String(whole));
     o.app.bench.close();
   }
 });

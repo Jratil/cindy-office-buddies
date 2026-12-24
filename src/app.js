@@ -15,13 +15,15 @@ import { escHtml, setHtml, pillClass, reqStyle, reqSwatch, reqSource, counted, j
 import { Workbench } from './workbench/frame.js';
 import { NoticeStack, WAIT, copyText, findKeyName, waitButton, waitLayer } from './multica/page.js';
 import { REQ_MAX, reqMemberKey, cleanReqName, validateRequirements, newReqId, applyReqOp, reqAssignable, requirementView, reqsAt, openReqs } from './requirements/requirements.js';
+import { cleanReqText } from './requirements/message.js';
 import { describeEntity, friendlyRequestTitle } from './office/oneliner.js';
 import { buildLayout, layoutSignature, officeStyle, officeSizeId, OFFICE_SIZES } from './office/layout.js';
 import { loungeAtId } from './office/lounge.js';
 import { CORNER_NAMES, cornersOff } from './office/corners.js';
 import { THEMES, themeWithTokens } from './office/palette.js';
 import { Office, TICK_MS, TILE, sameSeats } from './office/behavior.js';
-import { demoSnapshot, applyDemoAnswers, demoSearch, demoSummaries, demoRecap, demoRequirements, relabelDemoRequirements, demoNotes } from './demo/demo.js';
+import { demoSnapshot, applyDemoAnswers, demoSearch, demoSummaries, demoRecap, demoRequirements, relabelDemoRequirements, shiftDemoRequirements, demoNotes } from './demo/demo.js';
+import { DemoHandouts } from './demo/demohandouts.js';
 import { Renderer, pickScale, sizeScale, blockName } from './office/render.js';
 import { placeCard } from './ui/placement.js';
 import { validateOrder, rememberOrder, keepOrder, blockKey, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './office/arrange.js';
@@ -117,6 +119,10 @@ const EXCEPT_PAGES = 12;
 const ROWS_MOVE = MOTION.tab; // the rows found, when some come or go
 // Requirements are read again when the page is shown or focused, at most this often.
 const REQ_READ_GAP_MS = 5000;
+// What the logic page has of them is asked for again this long after it did not answer.
+const REQ_INFO_GAP_MS = 10000;
+/** The parts of the requirements' page, in its order. */
+const REQ_PARTS = ['review', 'open', 'done'];
 // The summaries' list turning from one of its pages to another.
 const SUM_MOVE = Object.freeze({ ...MOTION.move, fill: 'both' });
 
@@ -138,6 +144,8 @@ export function prefsFromStore(stored, defaults) {
   prefs.loungeAt = loungeAtId(s.loungeAt);
   prefs.areaNames = s.areaNames !== false;
   prefs.cornersOff = cornersOff(s.cornersOff);
+  prefs.reqHandle = s.reqHandle !== false;
+  prefs.reqFold = REQ_PARTS.filter((k) => Array.isArray(s.reqFold) && s.reqFold.includes(k));
   prefs.size = officeSizeId(s.size);
   prefs.summaries = summariesPick(s.summaries);
   prefs.summaryRules = summaryRules(s.summaryRules);
@@ -165,6 +173,8 @@ export function prefsToStore(prefs) {
   if (prefs.areaNames === false) data.areaNames = false;
   const off = cornersOff(prefs.cornersOff);
   if (off.length) data.cornersOff = off;
+  if (prefs.reqHandle === false) data.reqHandle = false;
+  if (prefs.reqFold?.length) data.reqFold = prefs.reqFold;
   if (officeSizeId(prefs.size)) data.size = prefs.size;
   const sum = summariesPick(prefs.summaries);
   if (sum) data.summaries = sum;
@@ -502,7 +512,7 @@ export class App {
     this.lang = 'zh-CN';
     this.t = makeT(this.lang);
     // What of these is saved: prefsToStore. `lang` null: Cindy's.
-    this.prefs = { xmas: true, spring: true, newYear: true, demo: this.mode === 'standalone', hideQuiet: false, muted: false, photoNames: false, order: [], arranged: false, lang: null, style: 'open', styleChosen: false, version: null, news: false, keepStandalone: null, standaloneAt: null, loungeAt: null, size: null, areaNames: true, cornersOff: [], summaries: null, summaryRules: summaryRules(null), summaryExcept: [] };
+    this.prefs = { xmas: true, spring: true, newYear: true, demo: this.mode === 'standalone', hideQuiet: false, muted: false, photoNames: false, order: [], arranged: false, lang: null, style: 'open', styleChosen: false, version: null, news: false, keepStandalone: null, standaloneAt: null, loungeAt: null, size: null, areaNames: true, cornersOff: [], reqHandle: true, reqFold: [], summaries: null, summaryRules: summaryRules(null), summaryExcept: [] };
     // The demo's own order and exceptions stay in this page: made-up projects never go into storage.
     this.demoOrder = { order: [], arranged: false };
     this.demoExcept = [];
@@ -581,6 +591,15 @@ export class App {
     // not written yet. reqView: what they make of the office now.
     this.liveReqs = [];
     this.demoReqs = null;
+    // What only the logic page has of them (requirements/book.js tellItem): the texts, whom each was handed to, what an agent handed in; and what a
+    // new conversation starts with. As of its revision `rev`. The demo has its own, in this page only.
+    this.liveInfo = { rev: null, items: new Map(), sends: new Map(), start: null };
+    this.demoInfo = null;
+    this.infoReading = null; // the reading under way, and whether something is new since it began
+    this.infoStale = false;
+    this.infoFor = undefined; // the revision a snapshot told of when it was asked for last
+    this.infoFailed = 0; // when it got no answer
+    this.reqTurning = false;
     this.reqUnsaved = [];
     this.reqView = null;
     this.groups = validateGroups(null); // the group chats of the last snapshot
@@ -608,6 +627,18 @@ export class App {
   set reqs(list) {
     if (this.prefs.demo) this.demoReqs = list;
     else this.liveReqs = list;
+  }
+
+  /** What there is to them besides, of the data in use: { items (id → { text, sends, report }), sends (id → those alone), start }. */
+  get reqInfo() {
+    if (!this.prefs.demo) return this.liveInfo;
+    if (!this.demoInfo) this.demoInfo = new DemoHandouts(this._l());
+    return this.demoInfo;
+  }
+
+  /** The requirements over the office as it is now; null without one. */
+  _viewReqs(now = Date.now()) {
+    return this.model ? requirementView(this.reqs, this.model.entities, this.groups, now, this.reqInfo.sends) : null;
   }
 
   async start() {
@@ -705,6 +736,7 @@ export class App {
     this.bench.settings();
     // Those the owner named keep their name.
     if (this.demoReqs) this.demoReqs = relabelDemoRequirements(this.demoReqs, this._l());
+    this.demoInfo?.relabel(this._l());
     this.notes.demo = demoNotes(this._l(), this.notes.demo);
     const now = Date.now();
     if (this.prefs.demo && !this.fixedSnapshot) this._ingest(this._demoNow(now));
@@ -989,6 +1021,13 @@ export class App {
     const unlock = () => this.sounds.unlock();
     document.addEventListener('pointerdown', unlock, true);
     document.addEventListener('keydown', unlock, true);
+    // The ring round what has the focus is for whoever uses the keys. The browser draws it after a press with the pointer as well, where the page
+    // moves the focus on by itself.
+    const byPointer = (on) => document.documentElement.classList.toggle('by-pointer', on);
+    document.addEventListener('pointerdown', () => byPointer(true), true);
+    document.addEventListener('keydown', (ev) => {
+      if (/^(?:Tab|Enter|Escape|Home|End| |Arrow\w+|Page\w+)$/.test(ev.key)) byPointer(false);
+    }, true);
     $('stats').addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-stat]');
       if (!btn || !this.model) return;
@@ -1023,6 +1062,7 @@ export class App {
       this.demoOrder = { order: [], arranged: false };
       this.demoExcept = [];
       this.demoReqs = null;
+      this.demoInfo = null;
     }
     withoutMotion(() => {
       this._dataSwitched();
@@ -1059,8 +1099,12 @@ export class App {
     if (!this.prefs.demo) return;
     const target = demoTimeAt(id, realNow(), { spring: SPRING_FESTIVAL, rainyDay, nextLightning });
     this.demoTime = target == null ? 'now' : id;
+    const was = Date.now();
     setDemoClock(target);
     this._clockJumped();
+    // What was made or accepted in the demo stays as long ago as it was.
+    this.demoReqs = shiftDemoRequirements(this.reqs, Date.now() - was);
+    this.reqInfo.shift(Date.now() - was);
     this._freshOffice();
     this._useDemo(demoAge(id));
     this._renderChrome();
@@ -1151,18 +1195,18 @@ export class App {
     await this._savePrefs('loungeAt');
   }
 
-  /** Whether the office shows a part of it: 'names', the areas' (office/render.js drawAreaNames), or one of the corners. */
+  /** Whether the office shows a part of it: the requirements at its edge ('reqs'), the areas' names ('names', office/render.js drawAreaNames), or one of the corners. */
   async _setPart(id, on) {
     const { prefs } = this;
-    const names = id === 'names';
-    if (names) prefs.areaNames = on;
+    const kept = { reqs: 'reqHandle', names: 'areaNames' }[id];
+    if (kept) prefs[kept] = on;
     else {
       prefs.cornersOff = cornersOff(on ? prefs.cornersOff.filter((x) => x !== id) : [...prefs.cornersOff, id]);
       if (this.office) this._replan();
     }
     this._renderChrome();
     this._paint();
-    await this._savePrefs(names ? 'areaNames' : 'cornersOff');
+    await this._savePrefs(kept || 'cornersOff');
   }
 
   /** A corner put away where it stands; a word on where it can be had back. */
@@ -1320,11 +1364,13 @@ export class App {
     const changed = privacyChanged || snapshot.summaryRevision !== this.liveSnapshot?.summaryRevision ||
       snapshot.summaries?.mode !== this.liveSnapshot?.summaries?.mode || snapshot.summaries?.left !== this.liveSnapshot?.summaries?.left;
     const previous = this.liveSnapshot?.multica;
+    const listed = this.liveSnapshot?.reqs?.rev;
     this.liveSnapshot = snapshot;
     if (this.prefs.demo) return;
-    if (snapshot.multica?.requirementsRev && previous?.requirementsRev !== snapshot.multica.requirementsRev) {
+    if ((snapshot.multica?.requirementsRev && previous?.requirementsRev !== snapshot.multica.requirementsRev) || (snapshot.reqs?.rev && listed !== snapshot.reqs.rev)) {
       this._readReqs(true);
     }
+    this._readReqInfo();
     if (privacyChanged && previous) {
       // Another view may have protected a title after these images were rendered.
       if (this.photoOpen) this._closePhoto();
@@ -1363,7 +1409,8 @@ export class App {
     this.model = model;
     // Once per model, not per frame.
     this.groups = validateGroups(snapshot.groups);
-    this.reqView = requirementView(this.reqs, model.entities, this.groups, now);
+    if (this.prefs.demo) this.reqInfo.goOn(now);
+    this.reqView = this._viewReqs(now);
     this._syncOnly();
     this._pruneAsks(model);
     this._updateSummary(now);
@@ -1436,6 +1483,7 @@ export class App {
     if (this.restStop && !this._restLine(this.restStop)) this.restStop = '';
     // A new floor plan blanks the canvas, and behind the whole window no next frame comes.
     if (relaid || this.blanked || this.covered) this._paint(now);
+    this._turnReqs();
   }
 
   _noteChanges(model, now) {
@@ -1624,11 +1672,11 @@ export class App {
     const now = Date.now();
     this._applyTheme();
     this._again(now);
-    this._groupsOver(now);
+    this._reqsOver(now);
   }
 
-  /** A group chat nothing has gone on in for long enough is finished without a new snapshot to say so. */
-  _groupsOver(now) {
+  /** Work nothing has gone on in for long enough is over without a new snapshot to say so. */
+  _reqsOver(now) {
     if (this.reqView && now >= this.reqView.next) this._reqsChanged();
   }
 
@@ -1662,7 +1710,7 @@ export class App {
     this.tick++;
     if (this.tick % 8 === 0) this._again(now);
     if (this.tick % 16 === 0) this._applyTheme(); // fallback: re-check every 2 s
-    this._groupsOver(now);
+    this._reqsOver(now);
     this._petHold(now);
     this.officeMenu.hold(now);
     this._step(now);
@@ -1913,6 +1961,7 @@ export class App {
       open: this.prefs.style === 'open',
       areaNames: this.prefs.areaNames,
       cornersOff: this.prefs.cornersOff,
+      reqHandle: this.prefs.reqHandle,
       arranging: this.arrange.on,
       muted: this.prefs.muted,
       news: this.prefs.news,
@@ -2375,7 +2424,7 @@ export class App {
     if (MENU_LISTS[id]) return void this._turnMenu(MENU_LISTS[id]);
     const [what, v] = id.split(':');
     const set = {
-      part: () => this._setPart(v, v === 'names' ? !this.prefs.areaNames : this.prefs.cornersOff.includes(v)),
+      part: () => this._setPart(v, !partsItems(this._tipState(), this.t).find((x) => x.id === id)?.checked),
       time: () => this._setDemoTime(v),
       keep: () => this._setKeep(v),
       at: () => this._setStandaloneAt(v),
@@ -3166,6 +3215,16 @@ export class App {
     if (!reveal || !on) return;
     if (on === rows[0]) $('searchBody').scrollTop = 0; // with its heading
     else on.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The buddies' portraits in a part of the page (data-face: whose), each drawn once, and again when the theme or the looks are other ones. */
+  _faces(root) {
+    const now = `${this.themeSig}|${this.looksSeq}`;
+    for (const c of root.querySelectorAll('canvas[data-face]')) {
+      if (c.__face === now) continue;
+      c.__face = now;
+      this.renderer.drawPortrait(c, this.model?.entities.get(c.dataset.face));
+    }
   }
 
   /** The buddies found, as their own little people. */
@@ -6431,7 +6490,7 @@ export class App {
 
   /** The requirements changed (here, or as read from what is stored): whatever shows them follows at once. */
   _reqsChanged(kind = 'sync') {
-    this.reqView = this.model ? requirementView(this.reqs, this.model.entities, this.groups) : null;
+    this.reqView = this._viewReqs();
     if (this.only) {
       this._syncOnly();
       this._renderChrome();
@@ -6445,6 +6504,98 @@ export class App {
       this._setHover(id, this.hoverDesk);
     }
     this._paint();
+    this._turnReqs();
+  }
+
+  /**
+   * Keeps what the office shows and /kv does not say yet (requirementView `turn`): work that is over waits for the owner from now on, and what goes
+   * on again no longer does. Only with everything known that it hangs on: who is in the office, and who is at one that was handed out.
+   */
+  _turnReqs() {
+    const { review = [], resume = [] } = this.reqView?.turn || {};
+    if (this.reqTurning || !(review.length || resume.length) || !this._reqsKnown()) return;
+    this.reqTurning = true;
+    if (review.length) this._reqOp({ kind: 'review', ids: review, now: Date.now() });
+    if (resume.length) this._reqOp({ kind: 'resume', ids: resume });
+    this.reqTurning = false;
+  }
+
+  _reqsKnown() {
+    if (this.prefs.demo || !this.liveSnapshot) return true;
+    const { reqs, ...parts } = this.liveSnapshot;
+    if (reqs && this.liveReqs.length && this.liveInfo.rev === null) return false;
+    return ['companions', 'projects', 'sessions'].every((k) => parts[k]?.state !== 'loading');
+  }
+
+  /**
+   * Asks the logic page for what only it has of the requirements: once for each revision that a snapshot tells of, and only while there is a use for
+   * it, a requirement of the owner's or their window. `force`: it was changed from here just now. Settles once it is here.
+   */
+  async _readReqInfo(force = false) {
+    const told = this.liveSnapshot?.reqs?.info;
+    const due = told !== undefined && told !== this.infoFor && told !== this.liveInfo.rev && (this.liveReqs.length > 0 || Boolean(this.bench.size)) && realNow() - this.infoFailed > REQ_INFO_GAP_MS;
+    if (this.prefs.demo || !this.bridge || !(force || due)) return;
+    this.infoStale = true;
+    this.infoReading ||= this._takeReqInfo();
+    await this.infoReading;
+  }
+
+  /** Reads until nothing is new since. Its end is seen at once (`infoReading`), or what is asked for just then would be nobody's. */
+  async _takeReqInfo() {
+    try {
+      while (this.infoStale) {
+        this.infoStale = false;
+        const told = this.liveSnapshot?.reqs?.info;
+        const r = await this.bridge.request('req-info', {});
+        this.infoFailed = r && r.ok ? 0 : realNow();
+        if (this.infoFailed) continue;
+        const items = new Map(Object.entries(isObj(r.items) ? r.items : {}).filter(([, x]) => isObj(x) && Array.isArray(x.sends)));
+        this.liveInfo = { rev: r.rev ?? told, items, sends: new Map([...items].map(([id, x]) => [id, x.sends])), start: isObj(r.start) ? r.start : null };
+        this.infoFor = told;
+        if (!this.prefs.demo) this._reqsChanged();
+      }
+    } finally {
+      this.infoReading = null;
+    }
+  }
+
+  /** Something the logic page does with the requirements: its answer, with what is new of them read already. */
+  async _askReqs(type, payload, ms) {
+    const r = this.bridge ? await this.bridge.request(type, payload, ms) : null;
+    await this._readReqInfo(true);
+    return r || { ok: false, error: 'HOST_NOT_READY' };
+  }
+
+  /** What is to be done, as typed: { ok, error }. */
+  async _reqText(id, text) {
+    if (!this.prefs.demo) return this._askReqs('req-text', { id, text: cleanReqText(text) });
+    this.reqInfo.write(id, cleanReqText(text));
+    this._reqsChanged();
+    return { ok: true };
+  }
+
+  /** Hands one out, or has it go on: { id, name, say, to, again, known, issue } to { ok, error }. */
+  async _reqSend(what) {
+    if (this.prefs.demo) {
+      if (!this._reqOp(this.reqInfo.send(what, Date.now()))) this._reqsChanged();
+      return { ok: true };
+    }
+    // The logic page finds it in what is stored, and counts from there.
+    await this._reqsSaved();
+    if (this.reqUnsaved.some((op) => op.id === what.id)) return { ok: false, error: 'STORE_FAILED' };
+    const r = await this._askReqs('req-send', what, ANSWER_TIMEOUT_MS);
+    await this._readReqs(true);
+    return r;
+  }
+
+  /** What a new conversation starts with: { set: 'model' } has Cindy ask, { set: 'permission', permission } does not. */
+  async _reqStart(what) {
+    if (this.prefs.demo) {
+      return { ok: true, start: this.reqInfo.choose(what) };
+    }
+    const r = await this._askReqs('req-start', what, ANSWER_TIMEOUT_MS);
+    if (r.ok && isObj(r.start)) this.liveInfo.start = r.start;
+    return r;
   }
 
   /** The requirement in progress a task, conversation or buddy's chat (its entity id) is in, or null. */
@@ -6718,7 +6869,7 @@ export class App {
     const name = cleanReqName(field.value);
     if (!name) return false;
     const title = truncateText(this._reqTitle(entityId) || this.t('untitled'), 40);
-    if (this._reqOp({ kind: 'add', id: this._newReqId(), name, members: [entityId], now: realNow() })) this._say(this.t('reqs_saidIn', { title, name }));
+    if (this._reqOp({ kind: 'add', id: this._newReqId(), name, members: [entityId], now: Date.now() })) this._say(this.t('reqs_saidIn', { title, name }));
     return true;
   }
 
@@ -6735,6 +6886,18 @@ export class App {
       get view() { return app.reqView; },
       get groups() { return app.groups; },
       get reqs() { return app.reqs; },
+      get info() { return app.reqInfo; },
+      /** Whether this Cindy sends anything for a plugin: not when the logic page has nothing that a new conversation could start with. */
+      get canSend() { return app.reqInfo.rev === null || Boolean(app.reqInfo.start); },
+      /** The parts of the requirements' page that are folded, and whether the requirements are at the office's edge. */
+      get fold() { return app.prefs.reqFold; },
+      get reqHandle() { return app.prefs.reqHandle; },
+      setFold(list) {
+        app.prefs.reqFold = REQ_PARTS.filter((k) => list.includes(k));
+        app._savePrefs('reqFold');
+      },
+      /** The projects a new conversation can be opened in: [{ path, name }]. */
+      get projects() { return (app.snapshot?.projects?.items || []).filter((p) => p && p.path).map(({ path, name }) => ({ path, name: name || path.split('/').pop() })); },
       get demo() { return app.prefs.demo; },
       get arranging() { return app.arrange.on; },
       // The board belongs to the plugin: neither the demo nor the preview without Cindy has one.
@@ -6749,6 +6912,7 @@ export class App {
       unhover: () => app._setHover(null),
       select: (id, chat) => app._select(id, true, chat),
       open: (target) => app._openInCindy(target, (text) => app._tell(text)),
+      tell: (text) => app._tell(text),
       get only() { return app.only && app.only.what; },
       lookAt: (what) => app._setOnly(what),
       opening: () => app._clearFloats(),
@@ -6756,8 +6920,15 @@ export class App {
       windowOut: () => app._windowStill('reqLayer', 'reqDialog'),
       trap: (ev, root) => app._lookTrap(ev, root),
       change: (op, applied) => app._reqOp(op, applied),
+      write: (id, text) => app._reqText(id, text),
+      send: (what) => app._reqSend(what),
+      startWith: (what) => app._reqStart(what),
+      faces: (root) => app._faces(root),
       newId: () => app._newReqId(),
-      reread: () => app._readReqs(true),
+      reread: () => {
+        app._readReqInfo();
+        return app._readReqs(true);
+      },
       inReq: (id) => app._inReq(id),
       makeReq: (...of) => app._makeReq(...of),
     };

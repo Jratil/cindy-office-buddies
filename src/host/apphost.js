@@ -26,7 +26,10 @@ const CALL_TIMEOUT_MS = { hello: 15000, bye: 5000, 'kv-get': 20000, 'kv-put': 20
 const REQUESTS = {
   open: ['target'], retry: [], answer: ['target'], sound: ['name'], 'report-check': ['year'], link: ['target'],
   search: ['q', 'scope', 'days', 'timeline', 'stageSession', 'chats', 'chat', 'cursor'],
+  'req-info': [], 'req-text': ['id', 'text'], 'req-send': ['id', 'name', 'say', 'to', 'again', 'known', 'issue'], 'req-start': ['set', 'permission'],
 };
+/** A box of Cindy's may be open meanwhile, and a new conversation has to start: as long as an answer. */
+const LONG = ['req-send', 'req-start'];
 /** What a search or a link can fail with, as the logic page says it; whatever else goes wrong is FAILED. */
 const SEARCH_ERRORS = ['PERMISSION_DENIED', 'UNSUPPORTED', 'HOST_NOT_READY', 'TIMEOUT', 'INVALID_ARGS'];
 /** The links the office opens (openLink): to a conversation in Cindy, and to the auxiliary models in its settings, one of which writes the summaries. */
@@ -321,9 +324,9 @@ export class AppBridge {
 
   /**
    * What the plugin's pages ask over the channel, by the same names: the logic page's answer, or { ok: false, error } for a
-   * failed call. After a retry and an answer the fresh snapshot is fetched at once.
+   * failed call. After a retry, an answer and a hand-out the fresh snapshot is fetched at once.
    */
-  async request(type, payload = {}, timeoutMs = type === 'search' && payload.scope === 'messages' ? SEARCH_TIMEOUT_MS : 15000) {
+  async request(type, payload = {}, timeoutMs = type === 'search' && payload.scope === 'messages' ? SEARCH_TIMEOUT_MS : LONG.includes(type) ? ANSWER_TIMEOUT_MS : 15000) {
     if (!REQUESTS[type]) return { ok: false, error: 'UNSUPPORTED' };
     const args = { op: type, viewId: this.viewId };
     for (const k of REQUESTS[type]) if (payload[k] !== undefined) args[k] = payload[k];
@@ -333,7 +336,7 @@ export class AppBridge {
       const code = (e && e.code) || 'TOOL_FAILED';
       return { ok: false, error: (type === 'search' || type === 'link') && !SEARCH_ERRORS.includes(code) ? 'FAILED' : code };
     } finally {
-      if (type === 'retry' || type === 'answer') this._hello();
+      if (type === 'retry' || type === 'answer' || type === 'req-send') this._hello();
     }
   }
 

@@ -1,7 +1,8 @@
 // Who sent something into a session. Cindy marks such a message with where it came from (agentMeta): a buddy in one of their
 // conversations, another task, people in a group chat. The first message says who opened a task (host/sessions.js
 // originFromHistory); a chat often gives the next thing to a task that is there, which the latest messages say (HandedWork).
-// Only the marks are read, never what was said, and what they say stays in memory.
+// Only the marks are read, and in what was said nothing but the number of a requirement is looked for (requirements/joined.js).
+// What they say stays in memory.
 
 import { isObj } from '../shared/util.js';
 import { cleanGroupName, groupKey } from '../requirements/groups.js';
@@ -18,9 +19,24 @@ export const HANDED_BUDGET = 3;
 /** Something that goes on being said in is looked at again after this. */
 export const HANDED_AGAIN_MS = 60000;
 
+/** What Cindy puts before the words it writes itself, which nobody sees in the conversation. */
+const UNSEEN = '[UI_ACTION_TRIGGER]';
+/** …and round what somebody else said in them: JSON, with & < > as entities. */
+const QUOTED = /<untrusted-data>([^<]*)<\/untrusted-data>/g;
+const plain = (json) => json.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+/** The id of a message that a group chat asks a buddy something with: the chat's is in it. */
+const IN_GROUP = /^bot-group:([^:]{1,200}):/;
+
 const idOf = (v) => (typeof v === 'string' && v.length <= 200 ? v : '');
 const markOf = (m) => (isObj(m) && isObj(m.agentMeta) ? m.agentMeta : {});
 const originOf = (meta) => (isObj(meta.origin) ? meta.origin : {});
+
+/** The words of a user message as the history has it: text, { text } or blocks of text. */
+export function wordsOf(m) {
+  const c = isObj(m) ? m.content : '';
+  if (Array.isArray(c)) return c.map((b) => (isObj(b) && typeof b.text === 'string' ? b.text : '')).join('\n');
+  return typeof c === 'string' ? c : isObj(c) && typeof c.text === 'string' ? c.text : '';
+}
 
 /** The group chat a message came from, as Cindy names it: { key (as the pages know it), name }, or null. */
 function groupOf(meta, origin) {
@@ -43,8 +59,49 @@ export function messageSender(m) {
   return { companionId, sessionId: companionId || origin.kind !== 'scheduler' ? idOf(origin.senderSessionId) : '', group: groupOf(meta, origin) };
 }
 
+/**
+ * What a buddy is asked in their conversation in a group chat, or null for any other message: { group: the chat ({ key, name }), null when it
+ * does not say; id: of the message there; root: the one whose thread the conversation is for, '' for the chat itself; text }. Cindy
+ * writes it, with what was said in the group before it, into words of its own; the chat's id is in the message's own.
+ */
+export function groupMessage(m) {
+  const words = wordsOf(m);
+  if (!words.startsWith(UNSEEN)) return null;
+  for (const [, json] of words.matchAll(QUOTED)) {
+    let d = null;
+    try {
+      d = JSON.parse(plain(json));
+    } catch (_) { /* not that one */ }
+    const said = isObj(d) && isObj(d.currentRequest) ? d.currentRequest : null;
+    if (!said) continue;
+    const [, room] = IN_GROUP.exec(m.clientId) || [];
+    const name = cleanGroupName(d.group);
+    const root = isObj(d.thread) && isObj(d.thread.root) ? idOf(d.thread.root.id) : '';
+    return { group: room && name ? { key: groupKey(room), name } : null, id: idOf(d.sourceMessageId) || idOf(said.id), root, text: typeof said.text === 'string' ? said.text : '' };
+  }
+  return null;
+}
+
+/** The message of a group chat that a task was given by the group itself, by its marks: { id, root }, or null. Its words quote others there. */
+export function groupMark(m) {
+  const { groupRequest, groupThread } = originOf(markOf(m));
+  const g = isObj(groupRequest) ? groupRequest : isObj(groupThread) ? groupThread : {};
+  const [id, root] = [idOf(g.messageId), idOf(g.threadRootId)];
+  return id || root ? { id, root } : null;
+}
+
 /** Lines of Cindy's own that nobody sees, and what a task reports back: they give nobody anything to do. */
 const noWork = (meta, origin) => Boolean(meta.autoResume || meta.silentInput || origin.reportOutcome || origin.dispatchReceipt || origin.pluginReply);
+
+/** Whether another conversation, or a group chat, gave somebody something to do with it. */
+export function isGiven(m) {
+  const meta = markOf(m);
+  const origin = originOf(meta);
+  return origin.kind === 'session' && !noWork(meta, origin);
+}
+
+/** Whether a plugin sent it. */
+export const byPlugin = (m) => isObj(markOf(m).sourcePlugin);
 
 /**
  * The latest work a buddy or a group chat sent into a session, from its user messages (get_chat_history, the latest first):

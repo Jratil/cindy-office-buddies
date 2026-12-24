@@ -2,7 +2,7 @@
 // handle at the office's left edge (handle.js), docked it stands beside the office, whole it covers it. It is the same
 // element in every size, so what is open, typed or on its way in it stays. `host`: what the office hands in (app.js _benchHost).
 import { MulticaLink, MulticaPanel, PLACE_FOOT, findsKey, issueWaits } from '../multica/page.js';
-import { reqMemberKey, openReqs } from '../requirements/requirements.js';
+import { reqMemberKey } from '../requirements/requirements.js';
 import { edgeIn, edgeOut, resizeWindow } from '../ui/motion.js';
 import { escHtml, setHtml, setPart, setAttrs, wbIcon, inSight, WbMenu } from './parts.js';
 import { WorkbenchHandle } from './handle.js';
@@ -101,7 +101,7 @@ export class Workbench {
     if (!this.size) return;
     const { visit, host } = this;
     const held = this.size === 'full' || $('reqLayer').contains(document.activeElement);
-    const part = $(this.page === 'reqs' ? 'reqHandle' : 'mcHandle');
+    const part = $(this.page === 'reqs' && host.reqHandle ? 'reqHandle' : 'mcHandle');
     const homes = this.size === 'dock' ? [part, this.back] : [this.back, part];
     this.turn++;
     this.menu.close(false);
@@ -190,7 +190,7 @@ export class Workbench {
 
   /** From the inside out: what is open on the page, then the window. */
   escape() {
-    if (this.menu.el) return this.menu.close();
+    if (this.menu.el) return this.menu.back?.() ? undefined : this.menu.close();
     if (this.page === 'reqs' ? this.reqs.back() : this.visit?.panel.back()) return;
     if (this.size === 'full' && this.docked && window.innerWidth >= DOCK_FROM) this.sizeTo('dock');
     else this.close(this.size === 'dock');
@@ -306,7 +306,8 @@ export class Workbench {
   pages() {
     const { host, seen, visit } = this;
     const { t } = host;
-    const list = [{ key: 'reqs', name: t('reqs_title'), icon: 'flag', group: 0, n: openReqs(host.reqs).length + (host.view?.groups || []).length }];
+    const { review, open } = this.reqs.lists();
+    const list = [{ key: 'reqs', name: t('reqs_title'), icon: 'flag', group: 0, n: review.length + open.length, badge: review.length }];
     // Until the panel is there, the issues stand for all it has.
     if (host.bridge) list.push(...(visit?.panel.places() || [{ key: 'issues', name: t('wb_issues'), icon: 'issue', group: 0 }]));
     const at = this.page === 'reqs' ? 'reqs' : visit?.panel.place;

@@ -2,7 +2,7 @@
 // answers, and the /kv lock held for the view.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEW_TOOL, viewToolArgs, runViewTool, ViewLocks } from '../../src/host/viewtool.js';
+import { VIEW_TOOL, reqArgs, viewToolArgs, runViewTool, ViewLocks } from '../../src/host/viewtool.js';
 import { KV_LOCK, updateKv } from '../../src/host/kvstore.js';
 import { LogicPage } from '../../src/logic.js';
 import { toolKvFetch, toolLocks } from '../../src/host/apphost.js';
@@ -201,6 +201,17 @@ test('the arguments are checked before anything happens', () => {
   for (const token of [undefined, '', 5, 'x'.repeat(81)]) bad({ op: 'unlock', token }, `token ${String(token)}`);
   good({ op: 'unlock', token: 'never-given-out' });
   assert.deepEqual(good({ op: 'kv-get', viewId: 'left out' }), { op: 'kv-get' });
+});
+
+test('what a page asks about requirements, from the view or on the channel: only what can be one, and nothing else with it', () => {
+  const to = { kind: 'buddy', companionId: 'bot-a' };
+  const send = { op: 'req-send', id: 'abcd1', name: ' 订单\n导出 ', to: { ...to, more: 1 } };
+  assert.deepEqual(reqArgs({ ...send, viewId: 'v', more: 1 }), { op: 'req-send', id: 'abcd1', name: '订单 导出', to, say: '', again: false, known: false, issue: '' });
+  assert.deepEqual(viewToolArgs({ ...send, viewId: 'v', say: '快一点', again: true, known: true, issue: 'LAB-12' }), { op: 'req-send', id: 'abcd1', name: '订单 导出', to, say: '快一点', again: true, known: true, issue: 'LAB-12' });
+  assert.deepEqual([reqArgs({ op: 'req-info', id: 5 }), reqArgs({ op: 'req-text', id: 'abcd1', text: '', more: 1 })], [{ op: 'req-info' }, { op: 'req-text', id: 'abcd1', text: '' }]);
+  assert.deepEqual([reqArgs({ op: 'req-start', set: 'model', permission: 'x' }), reqArgs({ op: 'req-start', set: 'permission', permission: 'auto' })], [{ op: 'req-start', set: 'model' }, { op: 'req-start', set: 'permission', permission: 'auto' }]);
+  const bad = [null, {}, { op: 'open' }, { ...send, to: { kind: 'buddy' } }, { ...send, to: undefined }, { ...send, name: '\n' }, { ...send, id: 'ABCD1' }, { ...send, id: undefined }, { ...send, issue: 'a b' }, { ...send, known: 1 }, { ...send, say: 7 }, { op: 'req-text', id: 'abcd1' }, { op: 'req-start', set: 'permission' }];
+  for (const args of bad) assert.ok(reqArgs(args).error, JSON.stringify(args));
 });
 
 test('runViewTool on its own: each op over plain deps, and nothing ever thrown out of it', async () => {

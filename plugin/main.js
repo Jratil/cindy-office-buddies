@@ -1163,31 +1163,38 @@ custom_warn_clipped_one:'有 {n} 个姿势超出了格子，超出部分被裁�
 custom_prompt_three:'图 1 是我的角色，图 2 是像素小人模板。把图 1 的角色画成游戏里的像素小人，版式和图 2 完全一样：一排三个站着的全身像，依次是正面、背面、朝左的侧面，顺序、大小、比例和姿势都照图 2。保留图 1 角色的发型、脸、颜色、衣服和配饰。像素画：大方块像素、硬边、平涂颜色、1 像素深色描边，不要渐变、抗锯齿和阴影。每个小人大约 24 像素宽、36 像素高，三个小人之间留开空隙。背景用纯品红色 #FF00FF，除此之外什么都不要：没有地面、文字和网格线。',
 custom_prompt_full:'图 1 是我的角色，图 2 是像素小人动作模板：4 排共 28 个姿势（每排 8、5、7、8 个）。把图 1 的角色画成游戏里的像素小人，版式和图 2 完全一样：同样的 28 个姿势，排数、顺序、大小和比例都照图 2。第 1 排：面朝前走路（4 步），坐在桌前打字（4）。第 2 排：坐在沙发上，举手聊天（2），在沙发上打盹，睡着。第 3 排：背对着走路（3），背对着坐在桌前（3），伸手够东西。第 4 排：朝左走路（3），坐在凳子上，聊天（2），蹲下（2）。每个姿势里角色的发型、脸、颜色、衣服和配饰都和图 1 一样。像素画：大方块像素、硬边、平涂颜色、1 像素深色描边，不要渐变、抗锯齿和阴影。每个小人之间都留开空隙。背景用纯品红色 #FF00FF，除此之外什么都不要：没有家具、地面、文字和网格线。',
 reqs_title:'需求',
-reqs_handle:'需求，{n} 个',
+reqs_handle:'需求，进行中 {n} 个',
+reqs_handleWaits:'需求，待验收 {m} 个，进行中 {n} 个',
 reqs_peekDone:'都做完了',
 reqs_peekNone:'现在都不在办公室里',
 reqs_peekQuiet:'都没在动',
+reqs_peekNew:'还没派',
 reqs_peekRow:'{name}：{state}。点开看这个需求',
 reqs_menu:'{n} 个',
 reqs_menu_one:'{n} 个',
-reqs_tip:'把做同一件事的任务和对话归到一个需求里：鼠标停在其中一个上，其余的一起亮。',
+reqs_tip:'写下要做的事，派给伙伴、群聊或会话，做完由你验收。做同一件事的会话归在一起：鼠标停在其中一个上，其余的一起亮。',
 reqs_tipNow:'现在：{n} 个需求',
 reqs_tipNow_one:'现在：{n} 个需求',
 reqs_tipClick:'点一下：打开需求',
-reqs_who:'{n} 个需求 · 只存在这台电脑上',
-reqs_who_one:'{n} 个需求 · 只存在这台电脑上',
-reqs_whoDemo:'{n} 个需求 · 演示数据，不会保存',
-reqs_whoDemo_one:'{n} 个需求 · 演示数据，不会保存',
-reqs_hint:'把做同一件事的会话归到一起：鼠标停在其中一个上，其余的一起亮。',
+reqs_kept:'{n} 个没完成 · 只存在这台电脑上',
+reqs_kept_one:'{n} 个没完成 · 只存在这台电脑上',
+reqs_keptDemo:'{n} 个没完成 · 演示数据，不会保存',
+reqs_keptDemo_one:'{n} 个没完成 · 演示数据，不会保存',
+reqs_hint:'写清楚要做什么，派给伙伴、群聊或会话，也可以把正在做它的会话归进来。做完的先到「待验收」，你点了「验收」才算完成。',
 reqs_newMenu:'＋ 新建需求…',
 reqs_newForm:'新建需求',
 reqs_namePlaceholder:'需求名字',
 reqs_nameLabel:'需求的名字',
+reqs_textPlaceholder:'写清楚要做什么、做到什么样算完。可以先空着',
+reqs_textLabel:'需求的内容',
+reqs_noText:'写需求内容…',
+reqs_edit:'编辑',
+reqs_save:'保存',
+reqs_errText:'内容没存上，再保存一次',
 reqs_create:'建好',
+reqs_createSend:'建好并派出',
 reqs_cancel:'取消',
 reqs_done:'确定',
-reqs_rename:'改名',
-reqs_renameLabel:'给「{name}」改名',
 reqs_delete:'删除',
 reqs_deleteLabel:'删除「{name}」',
 reqs_confirm:'确认删除',
@@ -1198,8 +1205,7 @@ reqs_add:'添加会话',
 reqs_addLabel:'往「{name}」添加会话',
 reqs_gone:'另有 {n} 个现在不在办公室里',
 reqs_gone_one:'另有 {n} 个现在不在办公室里',
-reqs_noMembers:'还没有会话',
-reqs_empty:'还没有需求。',
+reqs_empty:'还没有需求',
 reqs_colors:'选颜色',
 reqs_color_teal:'青绿',
 reqs_color_rose:'玫红',
@@ -1217,10 +1223,12 @@ reqs_pickEmpty:'办公室里现在没有能放进需求的会话',
 reqs_pickLabel:'放进「{name}」的会话',
 reqs_inOther:'现在在「{name}」',
 reqs_full:'满了',
+reqs_fullWhy:'没完成的最多 {n} 个，先验收或删掉一个',
 reqs_tooBig:'插件的存储满了，这次的需求改动没有保存。删掉一些需求或形象再试。',
 reqs_saidNew:'建好了需求「{name}」',
 reqs_saidDeleted:'删掉了需求「{name}」',
 reqs_saidRenamed:'改名为「{name}」',
+reqs_saidSaved:'「{name}」保存好了',
 reqs_saidMembers:'「{name}」里现在有 {n} 个会话',
 reqs_saidMembers_one:'「{name}」里现在有 {n} 个会话',
 reqs_saidRemoved:'「{title}」移出了「{name}」',
@@ -1250,43 +1258,98 @@ reqs_grpHcMore_one:'还有 {n} 个群聊',
 reqs_grpHcMoreBoth:'还有 {n} 个需求或群聊',
 reqs_grpHcMoreBoth_one:'还有 {n} 个需求或群聊',
 reqs_grpLaneMore:'群聊「{name}」等 {n} 个群',
-reqs_tabs:'看哪些需求',
-reqs_tab_open:'进行中',
-reqs_tab_done:'已完成',
-reqs_hintDone:'做完的在这里，最近的在前；恢复后回到「进行中」。群聊里的事都做完半小时后会自动收进来，有新动静再自动回去。',
-reqs_noneOpen:'没有进行中的。',
-reqs_inDone:'「已完成」里有 {n} 个',
-reqs_finish:'完成',
-reqs_finishLabel:'完成「{name}」，放进「已完成」',
-reqs_allDone:'都做完了',
-reqs_finishNow:'完成需求',
+reqs_part_review:'待验收',
+reqs_part_open:'进行中',
+reqs_part_done:'已完成',
+reqs_rest:'再看 {n} 个',
+reqs_accept:'验收',
+reqs_acceptLabel:'验收「{name}」',
+reqs_acceptAll:'全部验收',
+reqs_acceptAllLabel:'验收这 {n} 个',
+reqs_accepted:'「{name}」已验收',
+reqs_acceptedMany:'{n} 个已验收',
+reqs_back:'放回「进行中」',
+reqs_backGroup:'放回「待验收」',
+reqs_saidBack:'「{name}」放回去了',
+reqs_report:'交付',
+reqs_reportBy:'{who}交付',
+reqs_send:'派出去',
+reqs_sendLabel:'把「{name}」派出去',
+reqs_again:'继续做',
+reqs_againLabel:'让「{name}」继续做',
+reqs_say:'补充一句（可以不填）',
+reqs_sayAgain:'要改什么、补什么（可以不填）',
+reqs_sayMust:'要改什么、补什么',
+reqs_sayLabel:'一起发过去的话',
+reqs_to:'派给',
+reqs_toAgain:'发给',
+reqs_toNobody:'先不派',
+reqs_toPick:'选一个',
+reqs_toNew:'{project} · 新会话',
+reqs_toAt:'{when} 派的',
+reqs_someChat:'一个会话',
+reqs_sending:'正在发…',
+reqs_saidSent:'「{name}」派给了{who}',
+reqs_unseen:'还没看到',
+reqs_notSent:'没发出去',
+reqs_notPosted:'没发到群里',
+reqs_unsure:'不确定送到没有',
+reqs_retry:'再发一次',
+reqs_retryLabel:'再发一次给{who}',
+reqs_errUnsure:'不确定有没有送到，先去对话里看一眼再重发',
+reqs_errPosted:'没发到群里，去看看伙伴怎么说',
+reqs_errDenied:'没有权限：在 Cindy 的插件页里允许它派活',
+reqs_errGone:'对方现在收不到，换一个试试',
+reqs_errLater:'现在发不出去，过一会儿再试',
+reqs_errBox:'Cindy 里还开着一个框，先处理完它',
+reqs_errModel:'选的模型现在用不了，换一个再发',
+reqs_errStore:'没存上，再试一次',
+reqs_errOld:'这个 Cindy 还不能替插件发消息，更新以后就能派。内容可以先写着',
+reqs_oldForm:'更新 Cindy 后才能派',
+reqs_errOther:'没发出去（{code}）',
+reqs_whoLabel:'派给谁（现在：{who}）',
+reqs_who_title:'派给谁',
+reqs_who_buddy:'伙伴',
+reqs_who_group:'群聊',
+reqs_who_chat:'会话',
+reqs_whoNoBuddy:'还没有伙伴',
+reqs_whoGroup:'派到哪个群，让谁来做',
+reqs_whoInGroup:'让群里的谁来做',
+reqs_whoGroupHelp:'消息由被 @ 的那位以你的身份发到群里。这里列的是伙伴说过话的群；没列出来的，先在群里和伙伴说一句话就有了。',
+reqs_whoNoGroup:'还没有伙伴在群里说过话',
+reqs_whoNew:'在项目里新开一个',
+reqs_whoProjects:'在哪个项目里新开',
+reqs_findProject:'按名字筛选',
+reqs_noProject:'没有对得上的项目',
+reqs_noProjects:'还没有项目',
+reqs_model:'模型',
+reqs_modelOwn:'Cindy 的默认模型',
+reqs_permission:'权限',
+reqs_may_ask:'默认权限',
+reqs_may_auto:'自动审批',
+reqs_may_bypassPermissions:'完全访问',
+reqs_mayBe_ask:'先问你',
+reqs_mayBe_auto:'有风险才问',
+reqs_mayBe_bypassPermissions:'不再问',
+reqs_finish:'直接完成',
 reqs_finished:'「{name}」已完成',
 reqs_undo:'撤销',
-reqs_undoLabel:'撤销：把「{name}」放回「进行中」',
-reqs_saidFinished:'「{name}」已完成，放进了「已完成」',
-reqs_doneEmpty:'还没有完成的需求。',
-reqs_reopen:'恢复',
-reqs_reopenLabel:'恢复「{name}」，放回「进行中」',
-reqs_reopenFull:'进行中已经有 {n} 个需求，先完成或删掉一个再恢复',
-reqs_saidReopened:'「{name}」回到了「进行中」',
-reqs_doneAt:'完成于{when}',
+reqs_undoLabel:'撤销：把「{name}」放回原处',
+reqs_doneAt:'{when}验收',
 reqs_doneToday:'今天 {time}',
 reqs_doneYesterday:'昨天 {time}',
-reqs_doneTook:'进行了 {n} 天',
-reqs_doneTook_one:'进行了 {n} 天',
-reqs_doneTookLess:'不到 1 天',
+reqs_doneTook:'用了 {n} 天',
+reqs_doneTook_one:'用了 {n} 天',
+reqs_doneTookLess:'不到一天',
 reqs_doneN:'{n} 个会话',
 reqs_doneN_one:'{n} 个会话',
 reqs_doneNone:'没有会话',
-reqs_grpHint:'伙伴在群里的对话和从群里派出去的任务，没归到哪个需求的，按群自动归在这里；都做完半小时后自动收进「已完成」，出错和等你的会留着。要改里面有谁，就归到需求里。',
-reqs_grpDone:'都做完了，{time} 收进「已完成」',
-reqs_grpNow:'现在收',
+reqs_grpHint:'伙伴在群里的对话和从群里派出去的任务，没归到哪个需求的，按群自动归在这里。做完后等你验收；验收后群里有新动静，会自己回到「进行中」。要改里面有谁，就把会话归到需求里。',
 reqs_grpUnavailable:'现在读不到群聊：Cindy 还没登录，或者群聊还没准备好。',
 reqs_grpNone:'最近 6 小时没有伙伴在群里干活。',
 reqs_grpAllIn:'伙伴在群里的对话都归到需求里了。',
 reqs_grpMeta:'{names}，另有 {n} 位同事',
 reqs_grpMeta_one:'{names}，另有 {n} 位同事',
-reqs_grpHandle:'需求，{n} 个，其中 {g} 个来自群聊',
 reqs_grpPeekRow:'群聊「{name}」：{state}。点开看这个群',
 reqs_more:'「{name}」：更多',
 reqs_from:'来自群聊',
@@ -1349,11 +1412,12 @@ sizeShort_large:'大',
 size_now:'办公室大小：{name}',
 parts:'显示哪些',
 parts_title:'办公室里显示哪些',
-tip_parts:'项目名字和四个小角落，可以各自打开或关掉。名字关掉后，鼠标停在哪个区，才写出那个区的名字。',
+tip_parts:'左边缘的需求、项目名字和四个小角落，可以各自打开或关掉。名字关掉后，鼠标停在哪个区，才写出那个区的名字。',
 tip_click_parts:'点开逐个选',
 parts_all:'全部',
 parts_off:'关了 {n} 项',
 parts_off_one:'关了 {n} 项',
+part_reqs:'需求（左边缘）',
 part_names:'项目名字',
 part_gym:'健身角',
 part_garden:'小花园',
@@ -2314,31 +2378,38 @@ custom_warn_clipped_one:'{n} pose went past its cell and was cut.',
 custom_prompt_three:"Image 1 is my character. Image 2 is a pixel-art sprite template. Redraw the character from image 1 as a tiny pixel-art game sprite in exactly the layout of image 2: three full-body standing views in one row — front, back, and facing left — in the same order, size, proportions and pose as image 2. Keep the character's hairstyle, face, colours, outfit and accessories from image 1. Pixel art with big square pixels, hard edges, flat colours and a 1-pixel dark outline; no gradients, no anti-aliasing, no shadows. Each figure is about 24 pixels wide and 36 pixels tall. Keep the three figures apart. Solid magenta #FF00FF background and nothing else: no ground, no text, no grid lines.",
 custom_prompt_full:"Image 1 is my character. Image 2 is a pixel-art sprite sheet template: 28 poses in 4 rows (8, 5, 7 and 8 figures). Redraw the character from image 1 as a tiny pixel-art game sprite in exactly the layout of image 2 — the same 28 poses in the same rows, order, size and proportions. Row 1: walking toward the viewer (4 steps), then sitting at a desk typing (4). Row 2: sitting on a sofa, talking with a raised hand (2), dozing on the sofa, asleep. Row 3: walking away from the viewer (3), sitting at a desk seen from behind (3), reaching up. Row 4: walking to the left (3), sitting on a stool, chatting (2), kneeling (2). Keep the character's hairstyle, face, colours, outfit and accessories from image 1 the same in every pose. Pixel art with big square pixels, hard edges, flat colours and a 1-pixel dark outline; no gradients, no anti-aliasing, no shadows. Keep every figure apart from the others. Solid magenta #FF00FF background and nothing else: no furniture, no ground, no text, no grid lines.",
 reqs_title:'Requirements',
-reqs_handle:'Requirements: {n}',
+reqs_handle:'Requirements, {n} in progress',
+reqs_handleWaits:'Requirements, {m} to review, {n} in progress',
 reqs_peekDone:'All done',
 reqs_peekNone:'None in the office now',
 reqs_peekQuiet:'Nothing moving',
+reqs_peekNew:'Not handed out',
 reqs_peekRow:'{name}: {state}. Open it',
 reqs_menu:'{n}',
 reqs_menu_one:'{n}',
-reqs_tip:'Group the tasks and conversations that work on one thing into a requirement: point at one and the others light up.',
+reqs_tip:'Write down what is to be done, hand it to a buddy, a group chat or a conversation, and accept it once it is done. Conversations that work on one thing go together: point at one and the others light up.',
 reqs_tipNow:'Now: {n} requirements',
 reqs_tipNow_one:'Now: {n} requirement',
 reqs_tipClick:'Click: open the requirements',
-reqs_who:'{n} requirements · kept on this computer only',
-reqs_who_one:'{n} requirement · kept on this computer only',
-reqs_whoDemo:'{n} requirements · demo data, not saved',
-reqs_whoDemo_one:'{n} requirement · demo data, not saved',
-reqs_hint:'Put the conversations that work on one thing together: point at one and the rest light up.',
+reqs_kept:'{n} not done · kept on this computer only',
+reqs_kept_one:'{n} not done · kept on this computer only',
+reqs_keptDemo:'{n} not done · demo data, not saved',
+reqs_keptDemo_one:'{n} not done · demo data, not saved',
+reqs_hint:'Write what is to be done and hand it to a buddy, a group chat or a conversation, or add the conversations that work on it already. What is over waits under To review; it is done once you accept it.',
 reqs_newMenu:'+ New requirement…',
 reqs_newForm:'New requirement',
 reqs_namePlaceholder:'Name',
 reqs_nameLabel:'Requirement name',
+reqs_textPlaceholder:'What is to be done, and when it counts as done. Can stay empty for now',
+reqs_textLabel:'What it is about',
+reqs_noText:'Write what it is about…',
+reqs_edit:'Edit',
+reqs_save:'Save',
+reqs_errText:'The text was not kept. Save it once more',
 reqs_create:'Create',
+reqs_createSend:'Create & send',
 reqs_cancel:'Cancel',
 reqs_done:'OK',
-reqs_rename:'Rename',
-reqs_renameLabel:'Rename "{name}"',
 reqs_delete:'Delete',
 reqs_deleteLabel:'Delete "{name}"',
 reqs_confirm:'Confirm delete',
@@ -2349,8 +2420,7 @@ reqs_add:'Add conversations',
 reqs_addLabel:'Add conversations to "{name}"',
 reqs_gone:'{n} more not in the office now',
 reqs_gone_one:'{n} more not in the office now',
-reqs_noMembers:'No conversations yet',
-reqs_empty:'No requirements yet.',
+reqs_empty:'No requirements yet',
 reqs_colors:'Pick a colour',
 reqs_color_teal:'Teal',
 reqs_color_rose:'Rose',
@@ -2368,10 +2438,12 @@ reqs_pickEmpty:'No conversations in the office right now',
 reqs_pickLabel:'Conversations in "{name}"',
 reqs_inOther:'now in "{name}"',
 reqs_full:'Full',
+reqs_fullWhy:'At most {n} that are not done: accept or delete one first',
 reqs_tooBig:"The plugin's storage is full, so this change to the requirements was not saved. Delete some requirements or looks and try again.",
 reqs_saidNew:'Created "{name}"',
 reqs_saidDeleted:'Deleted "{name}"',
 reqs_saidRenamed:'Renamed to "{name}"',
+reqs_saidSaved:'Saved "{name}"',
 reqs_saidMembers:'"{name}" now has {n} conversations',
 reqs_saidMembers_one:'"{name}" now has {n} conversation',
 reqs_saidRemoved:'Removed "{title}" from "{name}"',
@@ -2401,46 +2473,101 @@ reqs_grpHcMore_one:'{n} more group chat',
 reqs_grpHcMoreBoth:'{n} more requirements or group chats',
 reqs_grpHcMoreBoth_one:'{n} more requirement or group chat',
 reqs_grpLaneMore:'{n} group chats, including “{name}”',
-reqs_tabs:'Which requirements',
-reqs_tab_open:'In progress',
-reqs_tab_done:'Done',
-reqs_hintDone:'Finished ones, the last first. Reopened, one goes back to In progress. A group chat comes here by itself half an hour after everything in it is done, and goes back when something new happens.',
-reqs_noneOpen:'Nothing in progress.',
-reqs_inDone:'{n} in Done',
-reqs_finish:'Finish',
-reqs_finishLabel:'Finish “{name}”: move it to Done',
-reqs_allDone:'All done',
-reqs_finishNow:'Finish it',
-reqs_finished:'“{name}” finished',
+reqs_part_review:'To review',
+reqs_part_open:'In progress',
+reqs_part_done:'Done',
+reqs_rest:'Show {n} more',
+reqs_accept:'Accept',
+reqs_acceptLabel:'Accept “{name}”',
+reqs_acceptAll:'Accept all',
+reqs_acceptAllLabel:'Accept these {n}',
+reqs_accepted:'“{name}” accepted',
+reqs_acceptedMany:'{n} accepted',
+reqs_back:'Back to In progress',
+reqs_backGroup:'Back to To review',
+reqs_saidBack:'“{name}” is back',
+reqs_report:'Handed in',
+reqs_reportBy:'Handed in by {who}',
+reqs_send:'Send out',
+reqs_sendLabel:'Send out “{name}”',
+reqs_again:'Keep going',
+reqs_againLabel:'Keep going with “{name}”',
+reqs_say:'Add a word (optional)',
+reqs_sayAgain:'What to change or add (optional)',
+reqs_sayMust:'What to change or add',
+reqs_sayLabel:'Words that go along',
+reqs_to:'To',
+reqs_toAgain:'To',
+reqs_toNobody:'Nobody yet',
+reqs_toPick:'Choose',
+reqs_toNew:'New in {project}',
+reqs_toAt:'sent {when}',
+reqs_someChat:'A conversation',
+reqs_sending:'Sending…',
+reqs_saidSent:'“{name}” went to {who}',
+reqs_unseen:'Not read yet',
+reqs_notSent:'Not sent',
+reqs_notPosted:'Not posted',
+reqs_unsure:'Not sure it arrived',
+reqs_retry:'Send again',
+reqs_retryLabel:'Send it to {who} again',
+reqs_errUnsure:'Not sure it arrived. Look at the conversation before you send it again',
+reqs_errPosted:'It was not posted in the chat. See what the buddy says',
+reqs_errDenied:'Not allowed: let the plugin send work, on its page in Cindy',
+reqs_errGone:'They cannot get it right now. Try somebody else',
+reqs_errLater:'It cannot be sent right now. Try again in a moment',
+reqs_errBox:'Another box of Cindy is open. Answer that one first',
+reqs_errModel:'That model cannot be used now. Choose another one',
+reqs_errStore:'It was not kept. Try once more',
+reqs_errOld:'This Cindy cannot send anything for a plugin yet. Update it to hand work out; you can write it down already',
+reqs_oldForm:'Update Cindy to send it',
+reqs_errOther:'Not sent ({code})',
+reqs_whoLabel:'Who gets it (now: {who})',
+reqs_who_title:'Who gets it',
+reqs_who_buddy:'Buddies',
+reqs_who_group:'Group chats',
+reqs_who_chat:'Conversations',
+reqs_whoNoBuddy:'No buddies yet',
+reqs_whoGroup:'Which chat, and who does it',
+reqs_whoInGroup:'Who in the chat does it',
+reqs_whoGroupHelp:'Whoever is mentioned posts the message in your name. Listed are the chats a buddy has written in; for another one, say a word to a buddy there first.',
+reqs_whoNoGroup:'No buddy has written in a group chat yet',
+reqs_whoNew:'New one in a project',
+reqs_whoProjects:'In which project',
+reqs_findProject:'Filter by name',
+reqs_noProject:'No project matches',
+reqs_noProjects:'No projects yet',
+reqs_model:'Model',
+reqs_modelOwn:"Cindy's default",
+reqs_permission:'Permission',
+reqs_may_ask:'Ask',
+reqs_may_auto:'Auto',
+reqs_may_bypassPermissions:'Full access',
+reqs_mayBe_ask:'asks you first',
+reqs_mayBe_auto:'asks when it is risky',
+reqs_mayBe_bypassPermissions:'does not ask',
+reqs_finish:'Mark as done',
+reqs_finished:'“{name}” is done',
 reqs_undo:'Undo',
-reqs_undoLabel:'Undo: put “{name}” back in progress',
-reqs_saidFinished:'“{name}” finished: moved to Done',
-reqs_doneEmpty:'No finished requirements yet.',
-reqs_reopen:'Reopen',
-reqs_reopenLabel:'Reopen “{name}”: back to In progress',
-reqs_reopenFull:'There are {n} requirements in progress already: finish or delete one first',
-reqs_saidReopened:'“{name}” is in progress again',
-reqs_doneAt:'Finished {when}',
+reqs_undoLabel:'Undo: put “{name}” back where it was',
+reqs_doneAt:'Accepted {when}',
 reqs_doneToday:'today at {time}',
 reqs_doneYesterday:'yesterday at {time}',
 reqs_doneTook:'took {n} days',
 reqs_doneTook_one:'took {n} day',
-reqs_doneTookLess:'took under a day',
+reqs_doneTookLess:'under a day',
 reqs_doneN:'{n} conversations',
 reqs_doneN_one:'{n} conversation',
 reqs_doneNone:'no conversations',
-reqs_grpHint:"Buddies' conversations in group chats, and the tasks sent from there, are grouped by chat when they are in no requirement. Half an hour after all of it is done the chat moves to Done; while something failed or needs you, it stays. To change what is in one, put it in a requirement.",
-reqs_grpDone:'All done; moves to Done at {time}',
-reqs_grpNow:'Move now',
+reqs_grpHint:"Buddies' conversations in group chats, and the tasks sent from there, are grouped by chat when they are in no requirement. Once they are over they wait for you to accept them, and are in progress again when something new happens there. To change what is in one, put it in a requirement.",
 reqs_grpUnavailable:"Group chats can't be read now: Cindy is not signed in, or its group chats are not ready.",
 reqs_grpNone:'No buddy has worked in a group chat in the last 6 hours.',
 reqs_grpAllIn:"Every buddy's conversation in a group chat is in a requirement.",
 reqs_grpMeta:'{names}, plus {n} colleagues',
 reqs_grpMeta_one:'{names}, plus {n} colleague',
-reqs_grpHandle:'Requirements: {n}, {g} from group chats',
 reqs_grpPeekRow:'Group chat “{name}”: {state}. Open it',
 reqs_more:'“{name}”: more',
-reqs_from:'From a group chat',
+reqs_from:'Group chat',
 reqs_desk:'Go to its desk',
 reqs_openLabel:'Open “{title}” in Cindy',
 reqs_is_running:'Busy',
@@ -2500,11 +2627,12 @@ sizeShort_large:'Large',
 size_now:'Office size: {name}',
 parts:'What is shown',
 parts_title:'What the office shows',
-tip_parts:'The names of the projects and each of the four corners, on or off. With the names off, only the area you point at has its name.',
+tip_parts:'The requirements at the left edge, the names of the projects and each of the four corners, on or off. With the names off, only the area you point at has its name.',
 tip_click_parts:'Click to choose',
 parts_all:'All',
 parts_off:'{n} off',
 parts_off_one:'{n} off',
+part_reqs:'Requirements (left edge)',
 part_names:'Project names',
 part_gym:'Gym',
 part_garden:'Garden',
@@ -3104,31 +3232,37 @@ const parts = s.startsWith('群聊·') || s.startsWith('Group') ? s.split(' · '
 return (parts.length > 1 && parts[parts.length - 1].trim()) || s;
 }
 function groupsFromChats(chats){
+const byKey = new Map();
 const byName = new Map();
-for(const c of chats.slice().sort((a,b) => b.at - a.at)){
-const name = cleanGroupName(laneTitle(c.title));
+for(const c of chats.slice().sort((a,b) => Number(Boolean(b.group)) - Number(Boolean(a.group)) || b.at - a.at)){
+const name = cleanGroupName(c.group ? c.group.name : laneTitle(c.title));
 const bot = botId(c.companionId);
 if(!name || !bot) continue;
-let g = byName.get(fold(name));
-if(!g && byName.size >= GROUPS_MAX) continue;
-if(!g) byName.set(fold(name),(g = {key:groupKey('name:' + fold(name)),name,bots:[],colleagues:0}));
+let g = c.group ? byKey.get(c.group.key) : byName.get(fold(name));
+if(!g && byKey.size >= GROUPS_MAX) continue;
+if(!g){
+g = {key:c.group ? c.group.key : groupKey('name:' + fold(name)),name,bots:[],colleagues:0};
+byKey.set(g.key,g);
+if(!byName.has(fold(name))) byName.set(fold(name),g);
+}
 if(!g.bots.includes(bot) && g.bots.length < GROUP_BOTS_MAX) g.bots.push(bot);
 }
-for(const g of byName.values()) g.bots.sort();
-return [...byName.values()].sort((a,b) => (a.key < b.key ? -1 : 1));
+for(const g of byKey.values()) g.bots.sort();
+return [...byKey.values()].sort((a,b) => (a.key < b.key ? -1 : 1));
 }
-function laneGroupKeys(title,buddyId,items){
+const groupNamed = ({key,title,name = title},items) => items.find((g) => g.key === key) || items.find((g) => fold(g.name) === fold(name));
+function laneGroupKeys(title,buddyId,items,own = null){
+if(own) return [groupNamed(own,items || [])].filter(Boolean).map((g) => g.key);
 const mine = (items || []).filter((g) => g.bots.includes(buddyId));
 if(mine.length < 2) return mine.map((g) => g.key);
 const named = fold(cleanGroupName(laneTitle(title)));
-const own = mine.filter((g) => fold(g.name) === named);
-if(own.length) return own.map((g) => g.key);
+const exact = mine.filter((g) => fold(g.name) === named);
+if(exact.length) return exact.map((g) => g.key);
 const t = fold(title);
 const hit = mine.filter((g) => [...g.name].length >= 2 && t.includes(fold(g.name)));
 const best = hit.filter((g) => !hit.some((o) => o !== g && fold(o.name).length > fold(g.name).length && fold(o.name).includes(fold(g.name))));
 return (best.length ? best : mine).map((g) => g.key);
 }
-const groupNamed = ({key,title},items) => items.find((g) => g.key === key) || items.find((g) => fold(g.name) === fold(title));
 function sentGroupKeys(sentIn,buddyId,items){
 if(!sentIn.key) return laneGroupKeys(sentIn.title,buddyId,items);
 const g = groupNamed(sentIn,items || []);
@@ -3136,7 +3270,7 @@ return g ? [g.key] : [];
 }
 function sentGroupName(sentIn,buddyId,items){
 if(!sentIn.key) return laneName(sentIn.title,buddyId,items);
-return groupNamed(sentIn,items || [])?.name || sentIn.title;
+return groupNamed(sentIn,items || [])?.name || sentIn.name || sentIn.title;
 }
 function laneName(title,buddyId,items){
 const keys = laneGroupKeys(title,buddyId,items);
@@ -3150,9 +3284,8 @@ return {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupNam
 const {chatRef,markSent,sentTogether,sentOut,sentWords} = (function(){
 function chatRef(s){
 if(!s) return null;
-const of = s.group ? {key:s.group.key} : {};
-if(s.id && s.chat === 'group') return {id:`session:${s.id}`,title:laneTitle(s.title),group:true,...of};
-if(s.group) return {id:`group:${s.group.key}`,title:s.group.name,group:true,...of};
+if(s.id && s.chat === 'group') return {id:`session:${s.id}`,title:laneTitle(s.title),group:true,...(s.group ? {key:s.group.key,name:s.group.name} : {})};
+if(s.group) return {id:`group:${s.group.key}`,title:s.group.name,group:true,key:s.group.key};
 return s.id && s.chat === 'side' ? {id:`session:${s.id}`,title:s.title || '',group:false} : null;
 }
 function markSent(entities,sources){
@@ -3519,7 +3652,7 @@ const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`compan
 const standalone = !buddy && !(s.companionId && teamById.has(`companion:${s.companionId}`)) && !(s.deviceId && s.deviceId !== 'local');
 if(!isVisibleSession(e,now,standalone ? opts.standaloneKeepMs : opts.recentIdleMs) && status !== 'offline') continue;
 if(buddy){
-buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,group:s.groupLane === true});
+buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,group:s.groupLane === true,...(s.groupLane === true && s.group ? {inGroup:s.group} : {})});
 continue;
 }
 if(s.companionId && teamById.has(`companion:${s.companionId}`)){
@@ -6288,16 +6421,25 @@ return {projectRootOf,foldersUp,ProjectFolders};
 })();
 
 // ---- host/handed.js ----
-const {HANDED_SINCE_MS,HANDED_KEEP_MS,HANDED_ROWS,HANDED_BUDGET,HANDED_AGAIN_MS,messageSender,handedIn,HandedWork} = (function(){
+const {HANDED_SINCE_MS,HANDED_KEEP_MS,HANDED_ROWS,HANDED_BUDGET,HANDED_AGAIN_MS,wordsOf,messageSender,groupMessage,groupMark,isGiven,byPlugin,handedIn,HandedWork} = (function(){
 const HOUR_MS = 3600 * 1000;
 const HANDED_SINCE_MS = 24 * HOUR_MS;
 const HANDED_KEEP_MS = 6 * HOUR_MS;
 const HANDED_ROWS = 12;
 const HANDED_BUDGET = 3;
 const HANDED_AGAIN_MS = 60000;
+const UNSEEN = '[UI_ACTION_TRIGGER]';
+const QUOTED = /<untrusted-data>([^<]*)<\/untrusted-data>/g;
+const plain = (json) => json.replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
+const IN_GROUP = /^bot-group:([^:]{1,200}):/;
 const idOf = (v) => (typeof v === 'string' && v.length <= 200 ? v : '');
 const markOf = (m) => (isObj(m) && isObj(m.agentMeta) ? m.agentMeta : {});
 const originOf = (meta) => (isObj(meta.origin) ? meta.origin : {});
+function wordsOf(m){
+const c = isObj(m) ? m.content : '';
+if(Array.isArray(c)) return c.map((b) => (isObj(b) && typeof b.text === 'string' ? b.text : '')).join('\n');
+return typeof c === 'string' ? c : isObj(c) && typeof c.text === 'string' ? c.text : '';
+}
 function groupOf(meta,origin){
 for(const g of [origin.groupRequest,origin.groupThread,meta.sourceGroup]){
 const id = isObj(g) ? idOf(g.groupId) : '';
@@ -6312,7 +6454,36 @@ const origin = originOf(meta);
 const companionId = idOf(origin.senderBotId) || null;
 return {companionId,sessionId:companionId || origin.kind !== 'scheduler' ? idOf(origin.senderSessionId) : '',group:groupOf(meta,origin)};
 }
+function groupMessage(m){
+const words = wordsOf(m);
+if(!words.startsWith(UNSEEN)) return null;
+for(const [,json] of words.matchAll(QUOTED)){
+let d = null;
+try {
+d = JSON.parse(plain(json));
+} catch(_){}
+const said = isObj(d) && isObj(d.currentRequest) ? d.currentRequest : null;
+if(!said) continue;
+const [,room] = IN_GROUP.exec(m.clientId) || [];
+const name = cleanGroupName(d.group);
+const root = isObj(d.thread) && isObj(d.thread.root) ? idOf(d.thread.root.id) : '';
+return {group:room && name ? {key:groupKey(room),name} : null,id:idOf(d.sourceMessageId) || idOf(said.id),root,text:typeof said.text === 'string' ? said.text : ''};
+}
+return null;
+}
+function groupMark(m){
+const {groupRequest,groupThread} = originOf(markOf(m));
+const g = isObj(groupRequest) ? groupRequest : isObj(groupThread) ? groupThread : {};
+const [id,root] = [idOf(g.messageId),idOf(g.threadRootId)];
+return id || root ? {id,root} : null;
+}
 const noWork = (meta,origin) => Boolean(meta.autoResume || meta.silentInput || origin.reportOutcome || origin.dispatchReceipt || origin.pluginReply);
+function isGiven(m){
+const meta = markOf(m);
+const origin = originOf(meta);
+return origin.kind === 'session' && !noWork(meta,origin);
+}
+const byPlugin = (m) => isObj(markOf(m).sourcePlugin);
 function handedIn(data){
 let last = true;
 for(const m of (data && data.messages) || []){
@@ -6355,7 +6526,19 @@ const w = l && l.work;
 return w && now - w.at <= (w.last ? HANDED_SINCE_MS : HANDED_KEEP_MS) ? w : null;
 }
 }
-return {HANDED_SINCE_MS,HANDED_KEEP_MS,HANDED_ROWS,HANDED_BUDGET,HANDED_AGAIN_MS,messageSender,handedIn,HandedWork};
+return {HANDED_SINCE_MS,HANDED_KEEP_MS,HANDED_ROWS,HANDED_BUDGET,HANDED_AGAIN_MS,wordsOf,messageSender,groupMessage,groupMark,isGiven,byPlugin,handedIn,HandedWork};
+})();
+
+// ---- host/ownwords.js ----
+const {ownWords} = (function(){
+const OTHERS = ['sourcePlugin','sharedTaskAuthor','feishuGuestScope','channelGuestInput'];
+function ownWords(message){
+const meta = isObj(message) && message.role === 'user' && isObj(message.agentMeta) ? message.agentMeta : {};
+const {autoReviewUserText:words,delivery} = meta;
+const own = typeof words === 'string' && (delivery === 'turn' || delivery === 'steer') && !OTHERS.some((k) => meta[k]);
+return own ? words : '';
+}
+return {ownWords};
 })();
 
 // ---- host/sessions.js ----
@@ -6718,6 +6901,7 @@ kind:e.kind,
 ...place,
 companionId:e.kind === 'companionSide' ? r.companion.id : (!remote && e.kind !== 'worker' && this.originOf(id)) || undefined,
 groupLane:e.kind === 'companionSide' && chatOf(r) === 'group' ? true : undefined,
+group:(e.kind === 'companionSide' && senders && senders.roomOf(id)) || undefined,
 lastActivityAt:last,
 phase,
 startedAt:d.startedAt,
@@ -6827,11 +7011,12 @@ return {SESSION_KEEP_MS,STANDALONE_KINDS,ORIGINS_KEPT,sessionsQuery,isLocal,chat
 })();
 
 // ---- requirements/requirements.js ----
-const {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,GROUP_REST_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById} = (function(){
+const {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById} = (function(){
 const REQ_MAX = 20;
 const REQ_DONE_MAX = 50;
 const REQ_NAME_MAX = 40;
 const REQ_MEMBERS_MAX = 50;
+const REQ_OUT_MAX = 20;
 const REQ_COLORS = Object.freeze(['teal','rose','olive','cyan','brown','plum']);
 const GROUP_COLOR = 'violet';
 const REQ_HEX = Object.freeze({
@@ -6845,12 +7030,15 @@ violet:'#8a63d2',
 });
 const GROUP_ID = 'grp-';
 const isGroupId = (id) => typeof id === 'string' && /^grp-g[0-9a-z]{1,7}$/.test(id);
-const GROUP_REST_MS = 30 * 60000;
+const groupOfCard = (id) => (isGroupId(id) ? id.slice(GROUP_ID.length) : '');
+const REST_MS = 2 * 60000;
+const NO_WORD_MS = 10 * 60000;
 const REQ_KINDS = ['task','session'];
 const reqMemberKey = (entityId) => (hashStr(String(entityId)) >>> 0).toString(36);
 const KEY = /^[0-9a-z]{1,7}$/;
 const ID = /^[0-9a-z]{4,12}$/;
 const cleanReqName = (v) => nameLine(v,REQ_NAME_MAX);
+const time = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 function validateRequirements(v){
 if(!Array.isArray(v)) return [];
 const out = [];
@@ -6859,11 +7047,13 @@ const taken = new Set();
 let open = 0;
 for(const item of v){
 if(!item || typeof item !== 'object' || Array.isArray(item)) continue;
-const doneAt = Number.isFinite(item.doneAt) && item.doneAt > 0 ? Math.floor(item.doneAt) : 0;
+const doneAt = time(item.doneAt);
+const reviewAt = doneAt ? 0 : time(item.reviewAt);
 if(isGroupId(item.id)){
-if(!doneAt || ids.has(item.id)) continue;
+const since = time(item.since);
+if(!(doneAt || reviewAt || since) || ids.has(item.id)) continue;
 ids.add(item.id);
-out.push({id:item.id,members:[],doneAt});
+out.push(groupRecord(item.id,doneAt ? {doneAt} : reviewAt ? {reviewAt} : {since}));
 continue;
 }
 const id = typeof item.id === 'string' && ID.test(item.id) ? item.id : null;
@@ -6881,25 +7071,31 @@ if(!doneAt){
 for(const k of members) taken.add(k);
 open++;
 }
-const createdAt = Number.isFinite(item.createdAt) && item.createdAt > 0 ? Math.floor(item.createdAt) : 0;
+const createdAt = time(item.createdAt);
 ids.add(id);
 const card = {id,name,color,members,createdAt};
+const gone = [...new Set(Array.isArray(item.out) ? item.out : [])].filter((k) => typeof k === 'string' && KEY.test(k) && !members.includes(k)).slice(-REQ_OUT_MAX);
+if(gone.length) card.out = gone;
+if(time(item.since) > createdAt) card.since = time(item.since);
 if(item.source === 'multica'){
 card.source = 'multica';
 if(typeof item.originKey === 'string' && KEY.test(item.originKey)) card.originKey = item.originKey;
 }
+if(reviewAt) card.reviewAt = reviewAt;
 if(doneAt) card.doneAt = doneAt;
 out.push(card);
 }
 return keepDone(out);
 }
-const openReqs = (list) => (list || []).filter((q) => !q.doneAt);
-const lastFirst = (a,b) => b.doneAt - a.doneAt;
+const groupRecord = (id,said) => ({id,members:[],...said});
+const openReqs = (list) => (list || []).filter((q) => !q.doneAt && !isGroupId(q.id));
+const saidLast = (q) => q.doneAt || q.reviewAt || q.since || 0;
+const lastFirst = (a,b) => saidLast(b) - saidLast(a);
 const doneReqs = (list) => (list || []).filter((q) => q.doneAt && !isGroupId(q.id)).sort(lastFirst);
 function keepDone(list){
-const put = list.filter((q) => isGroupId(q.id)).sort(lastFirst);
-const keep = new Set([...doneReqs(list).slice(0,REQ_DONE_MAX),...put.slice(0,GROUPS_MAX)]);
-return list.every((q) => !q.doneAt || keep.has(q)) ? list : list.filter((q) => !q.doneAt || keep.has(q));
+const groups = list.filter((q) => isGroupId(q.id)).sort(lastFirst);
+const keep = new Set([...openReqs(list),...doneReqs(list).slice(0,REQ_DONE_MAX),...groups.slice(0,GROUPS_MAX)]);
+return keep.size === list.length ? list : list.filter((q) => keep.has(q));
 }
 function nextReqColor(list){
 const used = new Map(REQ_COLORS.map((c) => [c,0]));
@@ -6910,13 +7106,43 @@ return REQ_COLORS.find((c) => used.get(c) === least);
 function newReqId(now = Date.now(),rnd = Math.random()){
 return (Math.floor(now / 1000).toString(36) + Math.floor(rnd * 36 ** 4).toString(36).padStart(4,'0')).slice(-12);
 }
+function takeOut(q,keys){
+const gone = q.members.filter((k) => keys.includes(k));
+return gone.length ? {...q,members:q.members.filter((k) => !gone.includes(k)),out:[...(q.out || []),...gone].slice(-REQ_OUT_MAX)} : q;
+}
+function putIn(q,members){
+const {out = [],...rest} = q;
+const left = out.filter((k) => !members.includes(k));
+return {...rest,members,...(left.length ? {out:left} : {})};
+}
+function said(q,times){
+const out = {...q,...times};
+for(const k of Object.keys(times)) if(!out[k]) delete out[k];
+return out;
+}
+function turn(list,ids,own,group){
+let out = list;
+for(const id of new Set(Array.isArray(ids) ? ids : [])){
+const q = out.find((x) => x.id === id);
+if(isGroupId(id)){
+const times = group(q);
+if(times) out = [...out.filter((x) => x !== q),...(saidLast(times) ? [groupRecord(id,times)] : [])];
+} else if(q){
+const times = own(q);
+if(times) out = out.map((x) => (x === q ? said(q,times) : x));
+}
+}
+return out === list ? list : keepDone(out);
+}
 function applyReqOp(list,op){
 const cur = list || [];
 if(!op || typeof op !== 'object') return cur;
 const at = cur.findIndex((q) => q.id === op.id);
-const open = (q) => Boolean(q) && !q.doneAt;
+const open = (q) => Boolean(q) && !q.doneAt && !isGroupId(q.id);
 const keysOf = (ids) => [...new Set((ids || []).map(reqMemberKey))];
-const without = (keys) => cur.map((q) => (open(q) && q.members.some((k) => keys.includes(k)) ? {...q,members:q.members.filter((k) => !keys.includes(k))} : q));
+const now = time(op.now) || Date.now();
+const put = (i,card) => cur.map((q,j) => (j === i ? card : q));
+const without = (keys) => cur.map((q) => (open(q) ? takeOut(q,keys) : q));
 switch(op.kind){
 case 'add':{
 const name = cleanReqName(op.name);
@@ -6924,7 +7150,7 @@ if(!name || at >= 0 || openReqs(cur).length >= REQ_MAX || typeof op.id !== 'stri
 const keys = keysOf(op.members).slice(0,REQ_MEMBERS_MAX);
 if(op.onlyUnassigned && cur.some((q) => open(q) && keys.some((k) => q.members.includes(k)))) return cur;
 const color = REQ_COLORS.includes(op.color) ? op.color : nextReqColor(cur);
-const card = {id:op.id,name,color,members:keys,createdAt:Number.isFinite(op.now) ? Math.floor(op.now) : Date.now()};
+const card = {id:op.id,name,color,members:keys,createdAt:now};
 if(op.source === 'multica'){
 card.source = 'multica';
 if(op.originKey) card.originKey = op.originKey;
@@ -6948,7 +7174,7 @@ const key = reqMemberKey(op.entityId);
 const was = cur.find((q) => open(q) && q.members.includes(key));
 if(op.id === null || op.id === undefined) return was ? without([key]) : cur;
 if(!open(cur[at]) || (was && was.id === op.id) || cur[at].members.length >= REQ_MEMBERS_MAX) return cur;
-return without([key]).map((q) => (q.id === op.id ? {...q,members:[...q.members,key]} : q));
+return without([key]).map((q) => (q.id === op.id ? putIn(q,[...q.members,key]) : q));
 }
 case 'members':{
 if(!open(cur[at])) return cur;
@@ -6959,23 +7185,30 @@ const kept = mine.filter((k) => !listed.has(k));
 const next = [...kept,...want].slice(0,REQ_MEMBERS_MAX);
 if(next.length === mine.length && next.every((k) => mine.includes(k))) return cur;
 const moved = next.filter((k) => !mine.includes(k));
-return cur.map((q) => (q.id === op.id ? {...q,members:next} : open(q) && moved.some((k) => q.members.includes(k)) ? {...q,members:q.members.filter((k) => !moved.includes(k))} : q));
+return cur.map((q) => (q.id === op.id ? putIn(takeOut(q,mine.filter((k) => !next.includes(k))),next) : open(q) ? takeOut(q,moved) : q));
 }
-case 'finish':{
-const doneAt = Number.isFinite(op.now) && op.now > 0 ? Math.floor(op.now) : Date.now();
-if(isGroupId(op.id)) return at >= 0 && cur[at].doneAt >= doneAt ? cur : keepDone([...cur.filter((q) => q.id !== op.id),{id:op.id,members:[],doneAt}]);
+case 'join':{
 if(!open(cur[at])) return cur;
-return keepDone(cur.map((q,i) => (i === at ? {...q,doneAt} : q)));
+const taken = new Set([...openReqs(cur).flatMap((q) => q.members),...(cur[at].out || [])]);
+const more = keysOf(op.members).filter((k) => !taken.has(k)).slice(0,REQ_MEMBERS_MAX - cur[at].members.length);
+return more.length ? put(at,{...cur[at],members:[...cur[at].members,...more]}) : cur;
 }
-case 'reopen':{
-if(at >= 0 && isGroupId(op.id)) return cur.filter((_,i) => i !== at);
-if(at < 0 || open(cur[at]) || openReqs(cur).length >= REQ_MAX) return cur;
-const taken = new Set(openReqs(cur).flatMap((q) => q.members));
-const {doneAt:_finished,...was} = cur[at];
-const back = {...was,members:was.members.filter((k) => !taken.has(k))};
-const rest = cur.filter((_,i) => i !== at);
-const to = rest.findIndex((q) => q.id === op.before && open(q));
-return to < 0 ? [...rest,back] : [...rest.slice(0,to),back,...rest.slice(to)];
+case 'review':
+return turn(cur,op.ids,(q) => (q.doneAt || q.reviewAt ? null : {reviewAt:now}),(q) => (q && Math.max(q.doneAt || 0,q.reviewAt || 0) >= now ? null : {reviewAt:now}));
+case 'resume':
+return turn(cur,op.ids,(q) => (q.reviewAt ? {reviewAt:0} : null),(q) => (q ? {} : null));
+case 'accept':
+return turn(cur,op.ids,(q) => (q.doneAt ? null : {doneAt:now,reviewAt:0}),(q) => (q && q.doneAt >= now ? null : {doneAt:now}));
+case 'unaccept':{
+const was = new Map((Array.isArray(op.was) ? op.was : []).filter((w) => w && typeof w === 'object').map((w) => [w.id,time(w.reviewAt)]));
+return turn(cur,[...was.keys()],(q) => (q.doneAt ? {doneAt:0,reviewAt:was.get(q.id)} : null),(q) => (q && q.doneAt ? (was.get(q.id) ? {reviewAt:was.get(q.id)} : {}) : null));
+}
+case 'again':{
+if(isGroupId(op.id)) return turn(cur,[op.id],null,() => ({since:now}));
+if(at < 0 || (cur[at].doneAt && openReqs(cur).length >= REQ_MAX)) return cur;
+const taken = new Set(openReqs(cur).filter((q) => q.id !== op.id).flatMap((q) => q.members));
+const members = [...new Set([...cur[at].members,...keysOf(op.members)])].filter((k) => !taken.has(k)).slice(0,REQ_MEMBERS_MAX);
+return put(at,said(putIn(cur[at],members),{doneAt:0,reviewAt:0,since:now}));
 }
 default:
 return cur;
@@ -7019,9 +7252,10 @@ if(!changed && recorded.size === source.length && source.every(k => recorded.has
 return {...(changed ? {requirements:list} : {}),linkedRequirements:[...recorded]};
 }
 const reqAssignable = (e) => Boolean(e && REQ_KINDS.includes(e.kind));
-function requirementView(list,entities,groups = null,now = Date.now()){
+function requirementView(list,entities,groups = null,now = Date.now(),handouts = null){
 const reqs = openReqs(list);
 const items = groups && Array.isArray(groups.items) ? groups.items : [];
+const records = new Map((list || []).filter((q) => isGroupId(q.id)).map((q) => [q.id,q]));
 const byKey = new Map();
 for(const q of reqs) for(const k of q.members) byKey.set(k,q);
 const byEntity = new Map();
@@ -7029,21 +7263,23 @@ const laneGroups = new Map();
 const buddyReqs = new Map();
 const members = new Map(reqs.map((q) => [q.id,[]]));
 const counts = new Map();
+const last = new Map();
 const zero = () => ({running:0,awaiting:0,error:0,done:0,idle:0,total:0});
 for(const q of reqs) counts.set(q.id,zero());
+const seen = (q,at) => {if(at > (last.get(q.id) || 0)) last.set(q.id,at);};
 const count = (q,status,at) => {
 const c = counts.get(q.id);
 const k = status === 'running' || status === 'awaiting' || status === 'error' || status === 'done' ? status : 'idle';
 c[k]++;
 c.total++;
-if(q.auto && at > q.last) q.last = at;
+seen(q,at);
 };
 const shown = new Map();
 const groupOf = (key) => {
 if(shown.has(key)) return shown.get(key);
 const g = items.find((x) => x.key === key);
 if(!g) return null;
-const q = {id:GROUP_ID + g.key,auto:true,key:g.key,name:g.name,color:GROUP_COLOR,colleagues:g.colleagues,bots:g.bots,last:0,doneAt:0,byHand:false};
+const q = {id:GROUP_ID + g.key,auto:true,key:g.key,name:g.name,color:GROUP_COLOR,colleagues:g.colleagues,bots:g.bots,doneAt:0};
 shown.set(key,q);
 members.set(q.id,[]);
 counts.set(q.id,zero());
@@ -7064,14 +7300,14 @@ for(const x of qs) count(x,status,e.lastActivityAt);
 if(!q) continue;
 byEntity.set(e.id,q);
 members.get(q.id).push(e.id);
-count(q,status);
+count(q,status,e.lastActivityAt);
 } else if(e && e.kind === 'companion'){
 const cid = e.open && e.open.companionId;
 if(cid) buddies.push([e,cid]);
 for(const c of Array.isArray(e.sideChats) ? e.sideChats : []){
 if(!c) continue;
 const q = byKey.get(reqMemberKey(c.id));
-const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title,cid,items).map(groupOf).filter(Boolean) : [];
+const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title,cid,items,c.inGroup).map(groupOf).filter(Boolean) : [];
 if(!qs.length) continue;
 if(q) byEntity.set(c.id,q);
 else laneGroups.set(c.id,qs);
@@ -7084,17 +7320,47 @@ count(x,c.status,c.lastActivityAt);
 }
 }
 }
-let next = Infinity;
-for(const q of shown.values()){
-const c = counts.get(q.id);
-const over = q.last + GROUP_REST_MS;
-const rests = q.last > 0 && !c.running && !c.awaiting && !c.error;
-const put = (list || []).find((x) => x.id === q.id);
-if(rests && now >= over) q.doneAt = q.last;
-else {
-if(rests) next = Math.min(next,over);
-if(put && put.doneAt >= q.last && !c.running) Object.assign(q,{doneAt:put.doneAt,byHand:true});
+for(const q of reqs){
+for(const h of (handouts && handouts.get(q.id)) || []){
+if(h.endAt) seen(q,h.endAt);
+if(h.endAt || h.error || !h.companionId) continue;
+const [e] = buddies.find(([,cid]) => cid === h.companionId) || [];
+const lane = e && h.group && (e.sideChats || []).find((c) => c && c.group && laneGroupKeys(c.title,h.companionId,items,c.inGroup).includes(h.group.key));
+const {status} = (h.group ? lane : e) || {};
+count(q,status === 'awaiting' || status === 'error' ? status : 'running',h.at);
+if(!e) continue;
+if(!members.get(q.id).includes(e.id)) members.get(q.id).push(e.id);
+const mine = buddyReqs.get(e.id) || [];
+if(!mine.includes(q)) buddyReqs.set(e.id,mine.concat(q));
 }
+}
+for(const id of records.keys()) groupOf(id.slice(GROUP_ID.length));
+const state = new Map();
+const turned = {review:[],resume:[]};
+let next = Infinity;
+const settle = (q,at,since) => {
+const c = counts.get(q.id);
+const when = last.get(q.id) || 0;
+let review = Boolean(at);
+if(c.running || c.awaiting || c.error){
+review = Boolean(at) && !q.auto && now < at + REST_MS;
+if(review) next = Math.min(next,at + REST_MS);
+else if(at) turned.resume.push(q.id);
+} else if(!at && (when > since || (q.auto && since))){
+const from = when > since ? when + REST_MS : since + NO_WORD_MS;
+review = now >= from;
+if(review) turned.review.push(q.id);
+else next = Math.min(next,from);
+}
+state.set(q.id,review ? 'review' : 'open');
+};
+for(const q of reqs) settle(q,q.reviewAt || 0,q.since || q.createdAt || 0);
+for(const q of shown.values()){
+const {doneAt = 0,reviewAt = 0,since = 0} = records.get(q.id) || {};
+const c = counts.get(q.id);
+const when = last.get(q.id) || 0;
+if(doneAt >= when && doneAt && !c.running) q.doneAt = doneAt;
+else settle(q,reviewAt >= when ? reviewAt : 0,since);
 }
 const byName = (a,b) => a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1);
 const groupList = [...shown.values()].filter((q) => !q.doneAt).sort(byName);
@@ -7117,7 +7383,7 @@ for(const [e,qs] of sent){
 laneGroups.set(e.id,inOrder(qs));
 for(const q of qs) members.get(q.id).push(e.id);
 }
-return {list:reqs,groups:groupList,past,byEntity,laneGroups,buddyReqs,buddyGroups,members,counts,next};
+return {list:reqs,groups:groupList,past,state,turn:turned,last,byEntity,laneGroups,buddyReqs,buddyGroups,members,counts,next};
 }
 function reqsAt(view,id){
 if(!view || !id) return [];
@@ -7132,11 +7398,15 @@ function reqById(view,id){
 if(!view || !id) return null;
 return [...view.list,...view.groups,...view.past].find((q) => q.id === id) || null;
 }
-return {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,GROUP_REST_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById};
+return {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById};
 })();
 
 // ---- host/senders.js ----
-const {Senders} = (function(){
+const {ROOMS_MAX,ROOMS_SINCE_MS,ROOM_ROWS,Senders} = (function(){
+const ROOMS_MAX = 60;
+const ROOMS_SINCE_MS = 30 * 24 * 3600 * 1000;
+const ROOM_ROWS = 3;
+const ROOM_TRIES = 3;
 const TITLE_MAX = 120;
 const titleOf = (v) => (typeof v === 'string' ? v.slice(0,TITLE_MAX) : '');
 const there = (r) => !r.hiddenAt && (!r.status || r.status === 'active' || r.status === 'archived');
@@ -7144,14 +7414,21 @@ class Senders {
 constructor({tracker,projects,projectOf = () => '',history,handed,now}){
 Object.assign(this,{tracker,projects,projectOf,history,handed,now});
 this.past = null;
+this.rooms = new Map();
+this.roomFails = new Map();
 this.renew();
 }
 renew(){
 this.latest = null;
 this.tasks = null;
+this.inGroups = null;
 }
 find(key){
-if(!key) return null;
+const s = key ? this.listed(key) : null;
+const group = s && this.roomOf(s.id);
+return group ? {...s,group} : s;
+}
+listed(key){
 if(!this.latest){
 this.latest = new Map();
 for(const [id,{row}] of this.tracker.rows) this.latest.set(originKey(id),{id,title:titleOf(row.title),chat:chatOf(row),companionId:chatOf(row) ? row.companion.id : ''});
@@ -7203,18 +7480,49 @@ if(!lead.id || lead.id === id) return alone ? {kind:alone} : project && {project
 if(!lead.companionId) return {role:'worker',alone,project,parentId:lead.id};
 return {role:'worker',alone,project,parentCompanionId:lead.companionId,...(lead.chat === 'main' ? {} : {helps:lead})};
 }
-groups(){
+lanes(){
+const {records,recentAt} = this.history;
+if(this.inGroups && this.inGroups.records === records && this.inGroups.at === recentAt) return this.inGroups.list;
 const chats = new Map();
-for(const r of this.history.records.values()) if(r.chat === 'group') chats.set(r.id,{companionId:r.buddy,title:r.title,at:r.last});
+for(const r of records.values()) if(r.chat === 'group') chats.set(r.id,{id:r.id,companionId:r.buddy,title:r.title,at:r.last});
 for(const [id,{row}] of this.tracker.rows){
 if(chatOf(row) !== 'group') continue;
-if(there(row)) chats.set(id,{companionId:row.companion.id,title:titleOf(row.title),at:Date.parse(row.lastActivityAt || row.updatedAt || '') || 0});
+if(there(row)) chats.set(id,{id,companionId:row.companion.id,title:titleOf(row.title),at:Date.parse(row.lastActivityAt || row.updatedAt || '') || 0});
 else chats.delete(id);
 }
-return groupsFromChats([...chats.values()]);
+const lately = [...chats.values()].filter((c) => this.now() - c.at <= ROOMS_SINCE_MS).sort((a,b) => b.at - a.at);
+this.inGroups = {records,at:recentAt,list:lately.slice(0,ROOMS_MAX)};
+return this.inGroups.list;
+}
+lanesOf(companionId,key){
+const here = ({id}) => !id.includes('::') && this.tracker.rows.has(id) && (!this.roomOf(id) || this.roomOf(id).key === key);
+return this.lanes().filter((c) => c.companionId === companionId && here(c)).map((c) => c.id);
+}
+roomOf(id){
+return this.rooms.get(id);
+}
+unread(budget,remote = false){
+if(budget < 1) return [];
+const due = ({id}) => id.includes('::') === remote && !this.rooms.has(id) && !this.tracker.stillEmpty(id,this.now());
+return this.lanes().filter(due).slice(0,budget).map((c) => c.id);
+}
+noteRoom(id,messages){
+if(messages && !messages.length){
+this.tracker.originUnsaid(id,this.now());
+return;
+}
+const said = (messages || []).map(groupMessage).find((g) => g && g.group);
+if(said) this.rooms.set(id,said.group);
+if(this.rooms.has(id)) return;
+const fails = (this.roomFails.get(id) || 0) + 1;
+if(messages || fails >= ROOM_TRIES) this.rooms.set(id,null);
+else this.roomFails.set(id,fails);
+}
+groups(){
+return groupsFromChats(this.lanes().filter((c) => this.rooms.has(c.id)).map((c) => ({...c,group:this.rooms.get(c.id)})));
 }
 }
-return {Senders};
+return {ROOMS_MAX,ROOMS_SINCE_MS,ROOM_ROWS,Senders};
 })();
 
 // ---- host/stats.js ----
@@ -7518,6 +7826,1130 @@ function pageLocks(){
 return typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function' ? navigator.locks : null;
 }
 return {KV_LOCK,readKv,updateKv,pageLocks};
+})();
+
+// ---- requirements/message.js ----
+const {REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,reqMessage,reqCall,reqContext,relayMessage} = (function(){
+const REQ_TEXT_MAX = 4000;
+const REQ_SAY_MAX = 2000;
+const REQ_REPORT_MAX = 800;
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g;
+function cleanReqText(v,max = REQ_TEXT_MAX){
+if(typeof v !== 'string') return '';
+const lines = v.replace(/\r\n?/g,'\n').replace(CONTROL,' ').replace(/[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
+return [...lines].slice(0,max).join('').trim();
+}
+const reqMark = (id,lang) => (lang === 'en'
+? `Requirement no. ${id} (when you open another conversation for it, put this line into its first message)`
+: `需求编号 ${id}（为它另开会话时，把这一行写进第一条消息）`);
+const MARK = /(?:需求编号|Requirement no\.)[ \u00a0：:]*([0-9a-z]{4,12})(?![0-9A-Za-z])/;
+function markedReq(text){
+const m = typeof text === 'string' ? text.match(MARK) : null;
+return m ? m[1] : '';
+}
+function reqMessage({id,name,text = '',say = '',issue = '',again = false,known = false,lang = 'zh'}){
+const en = lang === 'en';
+const head = (en ? `[Requirement] ${name}` : `【需求】${name}`) + (again ? (en ? ': more to do' : ' · 继续做') : '');
+const parts = [head,again && say,!(again && known) && text,!again && say,issue && `${en ? 'Multica issue: ' : 'Multica 任务：'}${issue}`,reqMark(id,lang)];
+return parts.filter(Boolean).join('\n\n');
+}
+const reqCall = (lang) => (lang === 'en'
+? 'ghost_call with the plugin_id of this message’s source as ghost_id (office-buddies when none is named), tool'
+: '用 ghost_call，ghost_id 填这条消息来源里的 plugin_id（没有就填 office-buddies），tool 填');
+const reqContext = (id,call,lang) => (lang === 'en'
+? `This requirement was handed out from the Office Buddies plugin. Its text and how it stands: ${call} requirement_read { action: "get", id: "${id}" }. ` +
+`When the work is over, hand it in with requirement_update { action: "report", id: "${id}", summary: what was done and where to look at it }. Whether it is done is for the owner to say: never mark it done yourself.`
+: `这是主人从「伙伴办公室」插件派出的需求。看原文和进展：${call} requirement_read { action: "get", id: "${id}" }。` +
+`做完后用 requirement_update { action: "report", id: "${id}", summary: 做了什么、在哪里看 } 交付。算不算完成由主人验收，不要自己标成完成。`);
+const HAND_IN = {
+zh:'做完后用「伙伴办公室」插件的 requirement_update 交付，算不算完成由我验收。',
+en:'When it is done, hand it in with requirement_update of the Office Buddies plugin. Whether it is done is for me to say.',
+};
+function relayMessage({group,message,handIn = true,lang = 'zh'}){
+const posted = handIn ? `${message}\n${HAND_IN[lang] || HAND_IN.zh}` : message;
+return lang === 'en'
+? {
+text:`Please post one message in the group chat “${group}” in my name and mention yourself in it. Its text is exactly what stands between the two lines, nothing added or changed. Then answer here “Posted”, and do the work in the group, not here.\n\n———\n${posted}\n———`,
+context:'How: list_groups finds the group by its name, get_group your own actor_id among its members, then send_group_message with that group_id, the text as it is and mention_actor_ids with yourself alone. Leave as_teammate out: it is sent in the owner’s name. These are tools of cindy_helper (call_tool). If the group is not there or two have the name, say so here and post nothing.',
+}
+: {
+text:`请在群聊「${group}」里用我的身份发一条消息，并 @ 你自己。内容就是下面两条横线之间的原文，不要改，也不要加别的。发好后在这里回一句「已发到群里」；活到群里再做，不要在这里做。\n\n———\n${posted}\n———`,
+context:'做法：用 list_groups 按群名找到群，用 get_group 在成员里找到你自己的 actor_id，再用 send_group_message 发送：group_id 填这个群，text 填原文，mention_actor_ids 只填你自己。不要传 as_teammate，这条是以主人身份发的。这几个都是 cindy_helper 的工具（call_tool）。找不到群或者有重名，就在这里说明，不要发。',
+};
+}
+return {REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,reqMessage,reqCall,reqContext,relayMessage};
+})();
+
+// ---- requirements/book.js ----
+const {REQ_FILE,SENDS_MAX,SEND_KINDS,tellItem,ReqBook} = (function(){
+const REQ_FILE = 'requirements.json';
+const SENDS_MAX = 5;
+const LOST_MS = 24 * 3600 * 1000;
+const VERSION = 1;
+const ID = /^[0-9a-z]{4,12}$/;
+const SEND_KINDS = ['buddy','group','chat','new'];
+const short = (v,max) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : undefined);
+const time = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined);
+const only = (o) => Object.fromEntries(Object.entries(o).filter(([,v]) => v !== undefined));
+function sendOf(v){
+if(!isObj(v) || !SEND_KINDS.includes(v.kind) || !time(v.at)) return null;
+const name = isObj(v.group) ? cleanGroupName(v.group.name) : '';
+return only({
+key:short(v.key,200),kind:v.kind,at:time(v.at),companionId:short(v.companionId,80),entity:short(v.entity,220),
+group:name && short(v.group.key,12) ? {key:v.group.key,name} : undefined,
+project:short(v.project,200),sessionId:short(v.sessionId,200),again:v.again === true || undefined,
+say:cleanReqText(v.say,REQ_SAY_MAX) || undefined,
+seenAt:time(v.seenAt),messageId:short(v.messageId,200),endAt:time(v.endAt),error:short(v.error,60),
+});
+}
+function reportOf(v){
+const text = isObj(v) ? cleanReqText(v.text,REQ_REPORT_MAX) : '';
+if(!text || !time(v.at)) return undefined;
+return only({text,at:time(v.at),companionId:short(v.companionId,80),entity:short(v.entity,220),callId:short(v.callId,200),sessionId:short(v.sessionId,200)});
+}
+function itemOf(v){
+if(!isObj(v)) return null;
+const sends = (Array.isArray(v.sends) ? v.sends : []).map(sendOf).filter(Boolean).slice(-SENDS_MAX);
+return {at:time(v.at) || 0,text:cleanReqText(v.text),sends,...only({textAt:time(v.textAt),report:reportOf(v.report)})};
+}
+const tellItem = ({text,textAt,sends,report}) => ({
+text,...(textAt ? {textAt} : {}),sends:sends.map(({key,sessionId,messageId,...said}) => said),...(report ? {report:(({callId,sessionId,...said}) => said)(report)} : {}),
+});
+class ReqBook {
+constructor({fetchFn,locks = null,file,now = Date.now,changed = () => {}}){
+Object.assign(this,{fetchFn,locks,file,now,changed,rev:0,infoRev:0,items:null,line:Promise.resolve()});
+}
+async list(){
+return this.fetchFn ? validateRequirements((await readKv(this.fetchFn)).requirements) : [];
+}
+async change(...ops){
+let out = {list:[],changed:false};
+await updateKv((stored) => {
+const was = validateRequirements(stored.requirements);
+const list = ops.reduce((cur,op) => applyReqOp(cur,op),was);
+out = {list,changed:list !== was};
+return out.changed ? {requirements:list} : null;
+},{fetchFn:this.fetchFn,locks:this.locks});
+if(out.changed){
+this.rev++;
+this.changed();
+}
+return out;
+}
+inLine(work){
+const done = this.line.then(work);
+this.line = done.catch(() => {});
+return done;
+}
+async load(){
+if(this.items) return;
+let raw = null;
+try {
+raw = await this.file.read();
+} catch(e){
+if(!(e instanceof SyntaxError)) throw e;
+}
+const items = new Map();
+for(const [id,v] of Object.entries(isObj(raw) && raw.v === VERSION && isObj(raw.items) ? raw.items : {})){
+const item = ID.test(id) && itemOf(v);
+if(item) items.set(id,item);
+}
+this.items = items;
+}
+info(){
+return this.inLine(async () => {
+await this.load();
+return new Map(this.items);
+});
+}
+edit(id,edit){
+return this.inLine(async () => {
+await this.load();
+const was = this.items.get(id) || {at:0,text:'',sends:[]};
+const fields = ID.test(id) ? edit(was) : null;
+if(!fields) return was;
+const next = itemOf({...was,...fields,at:this.now()});
+if(next.text !== was.text) next.textAt = next.at;
+if(JSON.stringify({...next,at:0}) === JSON.stringify({...was,at:0})) return was;
+const kept = new Set((await this.list()).map((q) => q.id));
+const items = new Map([...this.items].filter(([k,x]) => k === id || kept.has(k) || this.now() - x.at < LOST_MS));
+items.set(id,next);
+await this.file.write({v:VERSION,items:Object.fromEntries(items)});
+this.items = items;
+this.infoRev++;
+this.changed();
+return next;
+});
+}
+}
+return {REQ_FILE,SENDS_MAX,SEND_KINDS,tellItem,ReqBook};
+})();
+
+// ---- requirements/joined.js ----
+const {saidAt,aboutReq,Joined} = (function(){
+const ROWS = 20;
+const TRIES = 3;
+const AGAIN_MS = 60000;
+const saidAt = (m) => Date.parse((m && m.createdAt) || '') || 0;
+function aboutReq(m){
+const asked = groupMessage(m);
+if(asked) return {req:markedReq(asked.text),id:asked.id,root:asked.root};
+const mark = groupMark(m);
+return mark ? {req:'',...mark} : {req:markedReq(wordsOf(m)),id:'',root:''};
+}
+const inReq = (q,id) => ['task:','session:'].some((kind) => q.members.includes(reqMemberKey(kind + id)));
+class Joined {
+constructor({history,change}){
+Object.assign(this,{history,change});
+this.notes = new Map();
+this.read = new Map();
+this.news = false;
+this.settledAt = 0;
+}
+due(now){
+return this.notes.size > 0 && (this.news || now - this.settledAt >= AGAIN_MS);
+}
+note(id,abouts,opened = {}){
+const told = abouts.filter((a) => a.req || a.id || a.root);
+if(!told.length && !opened.from) return;
+const n = this.notes.get(id) || {at:0,from:'',abouts:[]};
+this.notes.set(id,{...n,...opened,abouts:n.abouts.concat(told)});
+this.news = true;
+}
+first(id,m,from,opened = 0){
+this.note(id,[aboutReq(m)],{at:opened || saidAt(m),from});
+}
+later(id,messages){
+const since = this.read.get(id) || 0;
+const fresh = messages.filter((m) => saidAt(m) > since);
+if(!fresh.length) return;
+this.read.set(id,Math.max(...fresh.map(saidAt)));
+this.note(id,fresh.filter(isGiven).map(aboutReq));
+}
+lane(id,messages){
+const asked = messages.map(groupMessage).find(Boolean);
+if(asked) this.note(id,[{req:'',id:'',root:asked.root}]);
+}
+keep(ids){
+for(const known of [this.notes,this.read]) for(const id of known.keys()) if(!ids.has(id)) known.delete(id);
+}
+async settle(items,list,info,budget,now){
+const ops = [];
+const through = [];
+let used = 0;
+let more = false;
+this.settledAt = now;
+const sends = openReqs(list).flatMap((q) => (info.get(q.id)?.sends || []).map((s) => ({...s,req:q.id})));
+const posted = new Map(sends.filter((s) => s.messageId).map((s) => [s.messageId,s.req]));
+for(const [id,n] of [...this.notes].filter(([key]) => items.has(key)).sort((a,b) => a[1].at - b[1].at)){
+const open = openReqs(list);
+const entity = items.get(id);
+const key = reqMemberKey(entity);
+if(open.some((q) => q.members.includes(key))){
+through.push(id);
+continue;
+}
+const find = () => {
+const named = n.abouts.map((a) => a.req || posted.get(a.root) || posted.get(a.id));
+return named.map((req) => open.find((q) => q.id === req)).find(Boolean) || open.find((q) => n.from && n.at > q.createdAt && inReq(q,n.from));
+};
+let q = find();
+const put = q || n.asked ? [] : sends.filter((s) => ['buddy','group'].includes(s.kind) && s.sessionId === n.from && s.at < n.at);
+if(put.length && used >= budget) more = true;
+else if(put.length){
+used++;
+await this.ask(n,Math.min(...put.map((s) => s.at)));
+q = find();
+}
+if(!q) continue;
+const op = {kind:'join',id:q.id,members:[entity]};
+list = applyReqOp(list,op);
+ops.push(op);
+through.push(id);
+}
+if(ops.length) await this.change(...ops);
+for(const id of through) this.notes.delete(id);
+this.news = more;
+return used;
+}
+async ask(n,since){
+const iso = (ms) => new Date(ms).toISOString();
+try {
+const data = await this.history({session_ids:[n.from],roles:['user'],from:iso(since),to:iso(n.at),order:'desc',limit:ROWS,include_rewound:false,include_full_history:false});
+const m = (data.messages || []).find((x) => groupMessage(x) || ownWords(x) || (byPlugin(x) && markedReq(wordsOf(x))));
+n.asked = true;
+if(m) n.abouts.push(aboutReq(m));
+} catch(_){
+n.tries = (n.tries || 0) + 1;
+n.asked = n.tries >= TRIES;
+}
+}
+}
+return {saidAt,aboutReq,Joined};
+})();
+
+// ---- requirements/handout.js ----
+const {POST_MS,FOLLOW_MS,START_PERMISSIONS,handoutTo,routeOf,startWith,Handouts} = (function(){
+const MIN_MS = 60000;
+const POST_MS = 5 * MIN_MS;
+const FOLLOW_MS = 7 * 24 * 60 * MIN_MS;
+const DOUBT_MS = 60 * MIN_MS;
+const LOOK_MAX_MS = 10 * MIN_MS;
+const ASK_MS = MIN_MS;
+const ROWS = 8;
+const ANSWER_MS = 1500;
+const REFUSED = ['DELIVERY_REJECTED','INVALID_PARAMS','PERMISSION_DENIED','ROUTE_UNAVAILABLE','TARGET_UNAVAILABLE','TASK_BUSY','UNSUPPORTED_CAPABILITY'];
+const HAD = ['DELIVERY_UNCERTAIN','REQUEST_KEY_CONFLICT','SUPERSEDED'];
+const IN_DOUBT = ['DELIVERY_UNCERTAIN','NOT_POSTED'];
+const START_PERMISSIONS = ['ask','auto','bypassPermissions'];
+const FAST = [true,false,'ultrafast'];
+const text = (v,max) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : '');
+const codeOf = (e) => (e && typeof e.code === 'string' && /^[A-Z][A-Z_]{2,58}$/.test(e.code) ? e.code : 'HOST_NOT_READY');
+function handoutTo(to){
+if(!isObj(to)) return null;
+const companionId = text(to.companionId,80);
+if(to.kind === 'buddy') return companionId ? {kind:'buddy',companionId} : null;
+if(to.kind === 'group'){
+const name = isObj(to.group) ? cleanGroupName(to.group.name) : '';
+return companionId && name && /^g[0-9a-z]{1,7}$/.test(to.group.key) ? {kind:'group',companionId,group:{key:to.group.key,name}} : null;
+}
+if(to.kind === 'chat') return /^(?:task|session):[^\s]{1,200}$/.test(to.entity) ? {kind:'chat',entity:to.entity} : null;
+return to.kind === 'new' && text(to.project,4096) ? {kind:'new',project:to.project} : null;
+}
+const targetOf = ({kind,companionId,entity,project}) => (kind === 'chat' ? {kind:'task',id:entity.slice(entity.indexOf(':') + 1)}
+: kind === 'new' ? {kind:'project',id:project} : {kind:'bot',id:companionId});
+function folderOf(path){
+const f = String(path).replace(/\\/g,'/').replace(/\/+$/,'');
+return /^(?:[A-Za-z]:|\/\/)/.test(f) ? f.toLowerCase() : f;
+}
+const samePlace = (a,b) => a.kind === b.kind && a.companionId === b.companionId && a.group?.key === b.group?.key && (a.kind === 'new' ? a.project === b.project : a.entity === b.entity);
+function routeOf(r){
+if(!isObj(r) || r.agentDeviceId !== undefined || r.modelGroup !== undefined || !['cc','codex','pi','acp'].includes(r.agentKind)) return null;
+const {agentKind,providerId,model,effort,fastMode} = r;
+return text(providerId,256) && text(model,256) && typeof effort === 'string' && effort.length <= 32 && FAST.includes(fastMode) ? {agentKind,providerId,model,effort,fastMode} : null;
+}
+function startWith(own,board){
+const [mine,theirs] = [own,board].map((v) => (isObj(v) ? v : {}));
+const of = routeOf(mine.route) ? mine : theirs;
+const route = routeOf(of.route);
+const permission = START_PERMISSIONS.includes(mine.permission) ? mine.permission : theirs.permission === 'auto' ? 'auto' : 'ask';
+return {route,name:route ? text(of.name,120) || route.model : '',permission};
+}
+class Handouts {
+constructor(deps){
+Object.assign(this,deps);
+this.busy = new Set();
+this.flying = new Set();
+this.looks = new Map();
+this.asked = new Map();
+}
+async send({id,to:given,...rest}){
+const to = handoutTo(given);
+const group = groupOfCard(id);
+if(!to || (group && !(to.kind === 'group' && to.group.key === group))) return {ok:false,error:'INVALID_ARGS'};
+const place = JSON.stringify([id,to]);
+if(this.busy.has(place)) return {ok:false,error:'TASK_BUSY'};
+this.busy.add(place);
+try {
+await (group ? this.speak(id,to,rest) : this.deliver(id,to,rest));
+return {ok:true};
+} catch(e){
+return {ok:false,error:codeOf(e)};
+} finally {
+this.busy.delete(place);
+}
+}
+async speak(id,to,{say = ''}){
+this.able();
+const message = cleanReqText(say,REQ_SAY_MAX);
+if(!message) throw coded('INVALID_ARGS');
+const {label,...target} = await this.there(targetOf(to));
+const {text:words,context} = relayMessage({group:to.group.name,message,handIn:false,lang:await this.lang()});
+const what = {target,...this.folded(await this.can(),words,context)};
+const at = this.now();
+try {
+await this.pass(this.key(),what);
+} catch(e){
+throw coded(e.outcome || codeOf(e));
+}
+await this.book.change({kind:'again',id,now:at}).catch(() => {});
+}
+able(){
+if(typeof this.host.targets?.send !== 'function') throw coded('UNSUPPORTED_CAPABILITY');
+}
+async deliver(id,to,{name = '',say:added = '',again = false,known = false,issue = ''}){
+this.able();
+const say = cleanReqText(added,REQ_SAY_MAX);
+const list = await this.book.list();
+const q = list.find((x) => x.id === id);
+if(!q) throw coded('NOT_FOUND');
+if(q.doneAt && openReqs(list).length >= REQ_MAX) throw coded('FULL');
+const {label,...target} = await this.there(targetOf(to));
+const {text:content,sends} = (await this.book.info()).get(id) || {text:'',sends:[]};
+const what = {target,...(await this.words(id,to,{name:cleanReqName(name) || q.name,text:content,say,again,known,issue}))};
+const {project,...place} = to;
+const send = {...place,at:this.now(),...(again ? {again:true} : {}),...(say ? {say} : {}),...(project ? {project:label} : {})};
+const was = sends.findLast((s) => s.error && s.key && samePlace(s,send));
+const sessionId = await this.hand(id,send,was,what);
+await this.arrived(id,send,sessionId);
+}
+async there(target){
+const {targets} = this.host;
+let found = null;
+try {
+found = await targets.resolve({target});
+} catch(e){
+if(target.kind !== 'project' || codeOf(e) !== 'TARGET_UNAVAILABLE' || typeof targets.list !== 'function') throw e;
+found = ((await targets.list({targetKind:'project'})).targets || []).find((t) => folderOf(t.id) === folderOf(target.id));
+}
+if(!found || found.kind !== target.kind || (target.kind !== 'project' && found.id !== target.id)) throw coded('TARGET_UNAVAILABLE');
+return {kind:found.kind,id:found.id,label:found.label};
+}
+folded(caps,words,context){
+return caps.messageContext === true ? {text:words,context} : {text:`${words}\n\n${context}`};
+}
+async words(id,to,said){
+const lang = await this.lang();
+const caps = await this.can();
+const message = reqMessage({id,lang,...said});
+const {text:words,context} = to.kind === 'group' ? relayMessage({group:to.group.name,message,lang}) : {text:message,context:reqContext(id,reqCall(lang),lang)};
+const out = this.folded(caps,words,context);
+if(to.kind !== 'new') return out;
+const {route,permission} = await this.start();
+return {...out,title:said.name,...(route ? {route} : {}),...(caps.createPermissionMode === true ? {permissionMode:permission} : {})};
+}
+async can(){
+const {tasks} = this.host;
+return (typeof tasks?.capabilities === 'function' && await tasks.capabilities()) || {};
+}
+async hand(id,send,was,what){
+if(was && was.error !== 'NOT_POSTED'){
+try {
+return await this.give(id,Object.assign(send,{key:was.key}),what);
+} catch(e){
+if(!HAD.includes(codeOf(e))) throw e;
+const there = await this.takeBack(id,was,codeOf(e) !== 'REQUEST_KEY_CONFLICT').catch(() => {throw coded('DELIVERY_UNCERTAIN');});
+if(there) return there;
+}
+}
+return this.give(id,Object.assign(send,{key:this.key()}),what,was?.key);
+}
+async takeBack(id,was,look){
+await this.host.targets.cancel({requestKey:was.key});
+const {taskId} = look ? await this.receipt(was.key) : {};
+return taskId && (await this.find(taskId,id,was.at)) ? taskId : '';
+}
+async give(id,send,what,former){
+const {key} = send;
+this.flying.add(key);
+if(send.kind === 'group') for(const sid of this.lanes(send.companionId,send.group)) this.looks.set(`${key} ${sid}`,{at:send.at,mark:this.talk(sid).mark,from:send.at});
+try {
+await this.book.edit(id,({sends}) => ({sends:[...sends.filter((s) => ![key,former].includes(s.key)),send]}));
+return await this.pass(key,what);
+} catch(e){
+const code = codeOf(e);
+const error = e.outcome || code;
+await this.set(id,key,{error});
+throw coded(HAD.includes(code) ? code : error);
+} finally {
+this.flying.delete(key);
+}
+}
+async pass(requestKey,what){
+try {
+const r = await this.host.targets.send({requestKey,...what});
+if(r?.accepted !== true || !text(r.taskId,200)) throw coded('DELIVERY_UNCERTAIN');
+return r.taskId;
+} catch(e){
+const code = codeOf(e);
+const got = await this.receipt(requestKey).catch(() => ({}));
+if(got.status === 'accepted' && got.taskId && code !== 'REQUEST_KEY_CONFLICT') return got.taskId;
+throw Object.assign(coded(code),{outcome:REFUSED.includes(code) || got.found === false ? code : 'DELIVERY_UNCERTAIN'});
+}
+}
+async receipt(requestKey){
+const {targets} = this.host;
+return (typeof targets?.get === 'function' && await targets.get({requestKey})) || {};
+}
+set(id,key,fields){
+return this.book.edit(id,({sends}) => ({sends:sends.map((s) => (s.key === key ? {...s,...fields} : s))}));
+}
+async arrived(id,send,sessionId){
+const {key,at,kind} = send;
+const entity = kind === 'new' ? `task:${sessionId}` : send.entity;
+try {
+const q = (await this.book.list()).find((x) => x.id === id);
+if(q && !(q.doneAt > at)) await this.book.change({kind:'again',id,now:at,members:entity ? [entity] : []});
+} catch(_){}
+await this.set(id,key,{sessionId,entity,error:undefined,...(kind === 'group' ? {} : {say:undefined})}).catch(() => {});
+this.given({kind,sessionId});
+}
+async follow(budget){
+let left = budget;
+for(const [id,{sends}] of await this.book.info()){
+for(const s of sends){
+if(s.endAt || !s.key || this.flying.has(s.key) || this.now() - s.at > (s.error === 'DELIVERY_UNCERTAIN' ? DOUBT_MS : FOLLOW_MS) || (s.error && !IN_DOUBT.includes(s.error))) continue;
+try {
+left -= await this.look(id,s,left);
+} catch(_){
+left--;
+}
+}
+}
+return budget - left;
+}
+async look(id,s,budget){
+if(!s.sessionId || s.error === 'DELIVERY_UNCERTAIN') return this.clearUp(id,s,budget);
+if(!s.seenAt) return this.seek(id,s,budget);
+await this.answered(id,s);
+return 0;
+}
+async clearUp(id,s,budget){
+if(!this.mayAsk(s.key)) return 0;
+const {found,status,taskId} = await this.receipt(s.key);
+const used = status === 'pending' && taskId && budget > 0 ? 1 : 0;
+if(status === 'accepted' || (used && (await this.find(taskId,id,s.at)))) await this.arrived(id,s,taskId);
+else if(!s.error) await this.set(id,s.key,{error:found === false ? 'NOT_SENT' : 'DELIVERY_UNCERTAIN'});
+return used;
+}
+mayAsk(key){
+const now = this.now();
+if(now - (this.asked.get(key) || 0) < ASK_MS) return false;
+this.asked.set(key,now);
+return true;
+}
+async seek(id,s,budget){
+const group = s.kind === 'group';
+let used = 0;
+let atWork = false;
+for(const sid of group ? this.lanes(s.companionId,s.group) : [s.sessionId]){
+const {mark,rests} = this.talk(sid);
+atWork ||= rests === false;
+const look = this.looks.get(`${s.key} ${sid}`);
+if(look && (look.mark === mark || this.now() - look.at < Math.min(LOOK_MAX_MS,(look.at - s.at) / 2))) continue;
+if(used >= budget) return used;
+used++;
+const next = {at:this.now(),mark,from:look ? look.from : s.at};
+const hit = await this.find(sid,id,next.from,next).catch(() => {next.mark = null;});
+this.looks.set(`${s.key} ${sid}`,next);
+if(hit){
+await this.set(id,s.key,{seenAt:hit.at,error:undefined,say:undefined,...(group ? {sessionId:sid,messageId:hit.id} : {})});
+return used;
+}
+}
+if(this.now() - s.at >= POST_MS && s.error !== 'NOT_POSTED' && !(group && atWork) && (await this.isOver(s))){
+const at = this.now();
+await this.set(id,s.key,group ? {error:'NOT_POSTED'} : {seenAt:at,endAt:at});
+}
+return used;
+}
+async isOver(s){
+if(typeof this.host.targets?.get === 'function') return this.mayAsk(s.key) && (await this.receipt(s.key)).settled === true;
+const b = s.companionId ? this.buddy(s.companionId) : null;
+return Boolean(b && b.rests && b.at > s.at);
+}
+async answered(id,s){
+const {rests,at} = (s.kind === 'buddy' ? this.buddy(s.companionId) : this.talk(s.sessionId)) || {};
+if(rests && at > s.seenAt + ANSWER_MS) await this.set(id,s.key,{endAt:at});
+}
+async find(sessionId,reqId,from,look = {}){
+const data = await this.history({session_ids:[sessionId],roles:['user'],from:new Date(from).toISOString(),order:'asc',limit:ROWS,include_rewound:false,include_full_history:false});
+const messages = data.messages || [];
+const asked = messages.map(groupMessage);
+if(asked.some(Boolean)) this.laneRead(sessionId,messages);
+for(const [i,m] of messages.entries()){
+if(markedReq(asked[i] ? asked[i].text : wordsOf(m)) === reqId) return {at:saidAt(m),id:asked[i] ? asked[i].id : ''};
+if(data.hasMore) look.from = saidAt(m) + 1;
+}
+return null;
+}
+}
+return {POST_MS,FOLLOW_MS,START_PERMISSIONS,handoutTo,routeOf,startWith,Handouts};
+})();
+
+// ---- requirements/reqcard.js ----
+const {pressedReq,reqCard} = (function(){
+const TEXT_MAX = 240;
+const WORDS = {
+zh:{
+waiting:'待验收',open:'进行中',accepted:'已验收',again:'已交回，继续做',gone:'这个需求已经删掉了',moved:'最新的一张在下面',
+accept:'验收',more:'继续做',ask:'还要改什么？',undo:'撤销',accepting:'正在验收…',sending:'正在发…',
+quote:(s) => `「${s}」`,day:(d,clock) => `${d.getMonth() + 1}月${d.getDate()}日 ${clock}`,
+},
+en:{
+waiting:'To review',open:'In progress',accepted:'Accepted',again:'Sent back to keep going',gone:'This requirement was deleted',moved:'The latest one is further down',
+accept:'Accept',more:'Keep going',ask:'What is still to do?',undo:'Undo',accepting:'Accepting…',sending:'Sending…',
+quote:(s) => `“${s}”`,day:(d,clock) => `${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}, ${clock}`,
+},
+};
+const STATUS = {waiting:'waiting',accepted:'success'};
+const COLOR = {waiting:'color-mix(in srgb,var(--status-bar-accent,#ea6b17) 80%,var(--text-primary,#1f1f1f))',accepted:'var(--status-success,#177c3c)'};
+const ASKS = ['waiting','open'];
+const css = (state,quiet) => `[data-ghost-placement]{box-sizing:border-box;padding:${quiet ? '9px 10px 9px 16px' : '11px 12px 13px 16px'};border:1px solid var(--border-default,#e4e4e0);border-radius:12px;background:var(--surface-elevated,#fdfdf8);color:var(--text-primary,#1f1f1f);font-size:13px;line-height:20px}
+section{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}
+header{display:flex;align-items:center;gap:8px;min-width:0;min-height:32px}
+i{flex:none;width:10px;height:10px;border-radius:3px}
+header span{display:none}
+header div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header div:nth-of-type(1){font-size:14px;font-weight:600}
+header div:nth-of-type(2){flex:none;font-size:12px;font-weight:500;color:${COLOR[state] || 'var(--text-secondary,#707070)'}}
+${state === 'accepted' ? 'header div:nth-of-type(2)::before{content:"✓";margin-right:4px;font-weight:700}\n' : ''}p{grid-column:1/-1;margin:2px 4px 0 18px;color:var(--text-secondary-mid,#4d4d4d);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+footer{grid-row:1;grid-column:2;display:flex;flex-direction:row-reverse;gap:8px}
+button{box-sizing:border-box;height:32px;padding:0 16px;border:1px solid var(--border-default,#e4e4e0);border-radius:16px;background:transparent;color:var(--text-primary,#1f1f1f);font:500 13px system-ui,-apple-system,sans-serif;white-space:nowrap;cursor:pointer}
+button:hover{background:var(--surface-chip,#efefea)}
+button[data-ghost-primary]{min-width:68px;border-color:transparent;background:var(--accent-cta-bg,#3c3f43);color:var(--accent-pure-cta-fg,#fcfcfc)}
+button[data-ghost-primary]:hover{opacity:.88}
+button:focus-visible{outline:2px solid var(--focus-ring,#417cdd);outline-offset:2px}
+${quiet ? 'button{border-color:transparent;color:var(--text-secondary,#707070)}\n' : ''}@media(max-width:480px){${quiet ? '' : '[data-ghost-placement]{padding:10px 14px 14px}section{display:block}p{margin:2px 0 0}footer{margin-top:12px}footer button{flex:1;padding:0 8px}'}}`;
+const esc = (s) => String(s).replace(/[&<>"]/g,(c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+const brief = (s) => {const all = [...String(s).trim()]; return all.length > TEXT_MAX ? all.slice(0,TEXT_MAX - 1).join('').trim() + '…' : all.join('');};
+function whenText(at,now,w){
+const d = new Date(at);
+const clock = [d.getHours(),d.getMinutes()].map((n) => String(n).padStart(2,'0')).join(':');
+return d.toDateString() === new Date(now).toDateString() ? clock : w.day(d,clock);
+}
+function pressedReq(action){
+const m = /^req:(accept|again|undo):([0-9a-z]{4,12})(?::([0-9a-z]{1,10}))?$/.exec(typeof action === 'string' ? action : '');
+return m ? {act:m[1],id:m[2],since:m[3] ? parseInt(m[3],36) : 0} : null;
+}
+function reqCard({state,id = '',name = '',color = '',report = '',line = '',at = 0,since = 0,now = Date.now(),lang = 'zh'}){
+const w = WORDS[lang] || WORDS.zh;
+const text = ASKS.includes(state) ? brief(report) : state === 'again' && line ? w.quote(brief(line)) : '';
+const button = (act,label,more = '') => `<button data-ghost-action="req:${act}"${more} aria-label="${label}">${label}</button>`;
+const buttons = ASKS.includes(state)
+? button(`accept:${id}`,w.accept,` data-ghost-primary data-ghost-pending-label="${w.accepting}"`) + button(`again:${id}`,w.more,` data-ghost-prompt="${w.ask}" data-ghost-pending-label="${w.sending}"`)
+: state === 'accepted' ? button(`undo:${id}${since ? `:${since.toString(36)}` : ''}`,w.undo) : '';
+const quiet = !text && !ASKS.includes(state);
+const said = w[state] + (state === 'accepted' && at ? ` · ${whenText(at,now,w)}` : '');
+const head = (REQ_HEX[color] ? `<i style="background:${REQ_HEX[color]}"></i>` : '') + (STATUS[state] ? `<span data-ghost-status="${STATUS[state]}"></span>` : '');
+const html = `<style>${css(state,quiet)}</style><div data-ghost-placement="turn-end" data-ghost-width="full"><section>` +
+`<header>${head}<div>${esc(name)}</div><div>${esc(said)}</div></header>${text ? `<p>${esc(text)}</p>` : ''}${buttons ? `<footer>${buttons}</footer>` : ''}</section></div>`;
+return {html,height:quiet ? 52 : 58 + 20 * Math.min(3,Math.ceil([...text].length / 50))};
+}
+return {pressedReq,reqCard};
+})();
+
+// ---- requirements/reqtools.js ----
+const {REQ_READ,REQ_WRITE,REQ_TOOLS,takeSession,quoteIn,yesIn,runReqTool,runReqClick} = (function(){
+const REQ_READ = 'requirement_read';
+const REQ_WRITE = 'requirement_update';
+const REQ_TOOLS = [REQ_READ,REQ_WRITE];
+const TURN_ROWS = 8;
+const SAID_ROWS = 30;
+const QUESTIONS_LOOKED = 3;
+const BEFORE_MS = 10 * 60000;
+const DONE_TOLD = 10;
+const CHATS_TOLD = 20;
+const STATES = ['open','review','done'];
+const UNSEEN = '[UI_ACTION_TRIGGER]';
+const WORDS = {
+zh:{
+action:(list) => `action 填 ${list} 其中一个。`,
+state:'state 填 open（进行中）、review（待验收）、done（已完成）或 all。',
+noChat:'这个操作要在一条会话里调用。',
+noId:'带上需求编号 id 再试；先用 requirement_read 的 list 看有哪些。',
+unread:'现在读不到这条会话，什么都没有改，过一会儿再试。',
+notOwner:'这一轮不是主人发起的，只能看派到这里的需求，或者交付它。别的要主人自己来说。',
+notFound:(id) => `没有编号 ${id} 的需求：可能已经删掉了。电脑上装了两份「伙伴办公室」时，也可能在另一份里，带上它的 namespace 再试一次。`,
+notHere:'这里只能看派到这里的需求，这个编号不是。',
+none:'这条会话没有对应的需求。先用 requirement_read 的 list 看有哪些，再带上编号。',
+noneHere:'没有派到这里的需求。',
+several:(list) => `这条会话有几个需求：${list}。带上编号再试。`,
+noName:'需求要有名字（最多 40 个字）。',
+sameName:(id) => `已经有同名的需求，编号 ${id}。要补充内容用 edit，要把这条会话归进去用 join。`,
+full:`没完成的需求已经有 ${REQ_MAX} 个，放不下了。请主人先验收或删掉几个。`,
+fullOne:`这个需求里已经有 ${REQ_MEMBERS_MAX} 条会话，放不下了。`,
+noChange:'写上要改的 name 或 content。',
+cannotJoin:'伙伴和主人的主会话、在群里共用的会话不归到某一个需求里，不用归，直接做就行。',
+unknownChat:'办公室里还没有这条会话，归不进去。请主人在办公室的「需求」里点「添加会话」。',
+isDone:'这个需求已经完成了。要接着做，请主人在办公室的「需求」里点「继续做」。',
+noSummary:'用 summary 写清做了什么、在哪里看。',
+noWords:'先问主人要不要标成完成。主人回了，把那句话整句原样填进 owner_said。',
+no:'没有找到主人在这条会话里说过这句话，没有标成完成。',
+part:'这只是主人那句话的一部分，没有标成完成。把整句原样填进来，开头 @ 了谁也要带上。',
+asks:'主人这句是在问，不是答应，没有标成完成。',
+held:'主人这句还留了话（再改改、先等等，或者有条件），不算答应，没有标成完成。',
+vague:'主人这句看不出是答应标成完成，没有标。先问一句「要标成完成吗？」，主人回了再填。',
+other:'主人这句说的是另一个需求，没有标成完成。',
+byCard:'请主人点卡片上的「验收」，或者明确说一句可以。',
+byWord:'请主人在群里明确说一句可以，再把整句原样填进来。',
+nextList:'要看内容，用 get 带上编号。跟主人说名字，不用念编号。',
+nextListHere:'这里只列派到这个群的需求。',
+nextNone:'现在没有这样的需求。',
+nextOpen:'做完后用 requirement_update 的 report 交付。算不算完成由主人定。',
+nextReview:'已经交付，在等主人验收。主人说了可以，才能用 accept。',
+nextDone:'已经完成了。要接着做，由主人在办公室或卡片上点「继续做」。',
+nextCreated:'建好了，办公室的「需求」里看得到。做完后用 report 交付。',
+nextElsewhere:'这条会话在另一个需求里，没有挪过来；主人要挪再用 join。',
+nextEdited:'告诉主人改了什么。before 是改之前的，要改回去就用它。',
+nextSame:'和原来一样，没有改。',
+nextJoined:'这条会话归到这个需求了。做完后用 report 交付。',
+nextMoved:(name) => `这条会话从「${name}」挪过来了，告诉主人一声。`,
+nextReported:'已经交付，在等主人验收。简单说做了什么、在哪里看。这一轮末尾有张卡片，主人点「验收」才算完成，不要说已经完成。',
+nextReportedHere:'已经交付，在等主人验收。在群里说做完了，问主人要不要标成完成；主人回了，再用 accept 带上那句原话。别人的回复不算。',
+nextAsk:'已经交付，在等主人验收。说清做了什么、在哪里看，问主人要不要标成完成，不要说已经完成。',
+nextWasDone:'主人已经验收过了，没有再改。',
+nextAccepted:'标成完成了，告诉主人一声。要反悔，在办公室的「需求」里点「继续做」。',
+buddy:'一位伙伴',chat:'一条会话',inNew:(project) => `新会话${project ? `（${project}）` : ''}`,inGroup:(name) => `群聊「${name}」`,
+failed:'没有成功，请再试一次。',notSent:'没有发出去，请再试一次。',unreachable:'这条会话现在收不到消息，没有发出去。',unsure:'不确定发出去没有。先看看会话里有没有这句话，没有再发。',
+},
+en:{
+action:(list) => `action is one of ${list}.`,
+state:'state is open (in progress), review (waiting for the owner), done or all.',
+noChat:'This has to be called in a conversation.',
+noId:'Try again with the requirement’s id; list of requirement_read says which there are.',
+unread:'This conversation cannot be read right now. Nothing was changed; try again in a while.',
+notOwner:'The owner did not begin this turn: only what was handed to this place can be read, or handed in. Anything else the owner has to say themselves.',
+notFound:(id) => `There is no requirement ${id}: it may have been deleted. With two copies of Office Buddies on the computer it may be in the other one: try once more with that one’s namespace.`,
+notHere:'Only what was handed to this place can be read here, and this was not.',
+none:'No requirement belongs to this conversation. See which there are with list of requirement_read, then give the id.',
+noneHere:'Nothing was handed to this place.',
+several:(list) => `Several belong to this conversation: ${list}. Try again with the id.`,
+noName:'A requirement needs a name (40 characters at most).',
+sameName:(id) => `There is one of this name already, id ${id}. Use edit to add to it, or join to put this conversation in it.`,
+full:`${REQ_MAX} requirements are not done yet, which is as many as there can be. Ask the owner to accept or delete some first.`,
+fullOne:`${REQ_MEMBERS_MAX} conversations are in it, which is as many as there can be.`,
+noChange:'Give the name or the content to change.',
+cannotJoin:'A buddy’s own conversation with the owner, and their shared one in a group chat, are in no single requirement. They need not be: just do the work.',
+unknownChat:'The office does not know this conversation yet. Ask the owner to add it under Requirements in the office.',
+isDone:'This one is done. To go on with it, ask the owner to press Keep going under Requirements in the office.',
+noSummary:'Say in summary what was done and where to look at it.',
+noWords:'Ask the owner first whether it is done. When they have answered, put their sentence into owner_said exactly as they wrote it.',
+no:'The owner has not said this sentence in this conversation. It was not marked done.',
+part:'This is only a part of the owner’s sentence. It was not marked done. Give the whole sentence as it is, with whoever is mentioned at its start.',
+asks:'The owner was asking there, not agreeing. It was not marked done.',
+held:'Something in this sentence holds it back: a change, a wait or a condition. It was not marked done.',
+vague:'This sentence is no plain yes to being done. It was not marked done. Ask “Shall I mark it done?” first, then give the answer.',
+other:'The owner said this of another requirement. It was not marked done.',
+byCard:'Ask the owner to press Accept on the card, or to say plainly that it is done.',
+byWord:'Ask the owner to say plainly in the group that it is done, then give that whole sentence as it is.',
+nextList:'For what is to be done use get with the id. Call one by its name when you talk to the owner, not by its id.',
+nextListHere:'Only what was handed to this group chat is listed here.',
+nextNone:'There is none like that now.',
+nextOpen:'When the work is over hand it in with report of requirement_update. Whether it is done is for the owner to say.',
+nextReview:'It is handed in and waits for the owner. Use accept only once the owner has said it is done.',
+nextDone:'It is done. To take it up again the owner presses Keep going, in the office or on the card.',
+nextCreated:'It is under Requirements in the office now. When the work is over hand it in with report.',
+nextElsewhere:'This conversation is in another requirement and was left there; use join if the owner wants it moved.',
+nextEdited:'Tell the owner what changed. before is how it was, to put it back.',
+nextSame:'It was like that already; nothing changed.',
+nextJoined:'This conversation belongs to it now. When the work is over hand it in with report.',
+nextMoved:(name) => `This conversation was moved here from “${name}”: tell the owner.`,
+nextReported:'It is handed in and waits for the owner. Say briefly what was done and where to look at it. A card at the end of this turn asks the owner; it is done only when they press Accept, so do not say it is done.',
+nextReportedHere:'It is handed in and waits for the owner. Say in the group that the work is over and ask the owner whether to mark it done; when they have answered, use accept with that sentence as it is. What others answer does not count.',
+nextAsk:'It is handed in and waits for the owner. Say what was done and where to look at it, and ask the owner whether to mark it done; do not say it is done.',
+nextWasDone:'The owner has accepted it already; nothing was changed.',
+nextAccepted:'It is marked done: tell the owner. To take it up again they press Keep going under Requirements in the office.',
+buddy:'a buddy',chat:'a conversation',inNew:(project) => `a new conversation${project ? ` (${project})` : ''}`,inGroup:(name) => `group chat “${name}”`,
+failed:'That did not work. Please try again.',notSent:'It was not sent. Please try again.',unreachable:'This conversation cannot be reached right now. It was not sent.',unsure:'It is not certain that it was sent. Look for it in the conversation before you send it again.',
+},
+};
+async function langOf(deps){
+try {
+return (await deps.lang()) === 'en' ? 'en' : 'zh';
+} catch(_){
+return 'zh';
+}
+}
+class Refusal extends Error {
+constructor(code,text){
+super(text);
+this.code = code;
+}
+}
+const refuse = (code,...text) => {throw new Refusal(code,text.filter(Boolean).join(' '));};
+function takeSession(input){
+if(!isObj(input)) return {args:input,session:''};
+const {session_context:at,...args} = input;
+return {args,session:isObj(at) && typeof at.session_id === 'string' ? at.session_id : ''};
+}
+const markOf = (m) => (isObj(m) && isObj(m.agentMeta) ? m.agentMeta : {});
+const originOf = (m) => (isObj(markOf(m).origin) ? markOf(m).origin : {});
+const byItself = (m) => Boolean(markOf(m).autoResume || markOf(m).silentInput || originOf(m).dispatchReceipt || originOf(m).reportOutcome);
+const byOther = (m) => ['channelGuestInput','feishuGuestScope','sharedTaskAuthor','peerInbox'].some((k) => markOf(m)[k])
+|| [markOf(m).sourcePlugin,originOf(m).pluginReply].some((x) => x?.relay?.sender?.isOwner === false);
+async function callerOf(id,deps,t){
+const none = {id:'',entity:'',chat:'',companionId:'',group:null,shared:false,guest:false};
+if(!id) return none;
+let who;
+let rows;
+try {
+[who,rows] = await Promise.all([deps.who(id),deps.messages(id,{roles:['user'],limit:TURN_ROWS})]);
+} catch(_){
+refuse('TRY_LATER',t.unread);
+}
+const {entity = '',chat = '',companionId = ''} = who || {};
+const first = rows.find((x) => !byItself(x));
+const [m,ask] = rows.map((x) => [x,deps.asked(x)]).find(([,x]) => x) || [];
+if(chat === 'group' || ask){
+const begun = first && ownWords(first) ? first : m;
+return {...none,id,chat:'group',companionId,entity:ask?.root ? entity : '',group:ask?.group || null,shared:true,guest:!begun || byOther(begun)};
+}
+const group = first ? messageSender(first).group : null;
+return {...none,id,chat,companionId,entity:chat === 'main' ? '' : entity,group,shared:Boolean(group),guest:Boolean(first) && byOther(first)};
+}
+function handedHere(caller,s){
+if(s.sessionId && s.sessionId === caller.id) return true;
+if(s.kind === 'group') return Boolean(caller.group) && s.group?.key === caller.group.key;
+if(s.kind === 'buddy') return caller.chat === 'main' && s.companionId === caller.companionId;
+return Boolean(caller.entity) && s.entity === caller.entity;
+}
+const isIn = (caller,q) => Boolean(caller.entity) && q.members.includes(reqMemberKey(caller.entity));
+const joins = (caller,id) => (caller.entity && caller.chat !== 'side' ? [{kind:'join',id,members:[caller.entity]}] : []);
+const sendsOf = (c,q) => c.info.get(q.id)?.sends || [];
+const alone = ({caller}) => !caller.shared && !caller.guest;
+const sendsTold = (c,q) => sendsOf(c,q).filter((s) => alone(c) || handedHere(c.caller,s));
+const isTold = (c,q) => alone(c) || isIn(c.caller,q) || sendsTold(c,q).length > 0;
+function idOf(v){
+if(v === undefined || v === null || v === '') return '';
+const id = String(v).trim().toLowerCase();
+return /^[0-9a-z]{4,12}$/.test(id) ? id : markedReq(String(v)) || id.slice(0,20);
+}
+function pick(c,{waiting = false} = {}){
+const {caller,t} = c;
+const own = c.list.filter((q) => !q.id.includes('-'));
+const id = idOf(c.args.id);
+if(id){
+const q = own.find((x) => x.id === id);
+if(q && isTold(c,q)) return q;
+return refuse('NOT_FOUND',alone(c) ? t.notFound(id) : t.notHere);
+}
+if(!caller.id) refuse('NO_ID',t.noId);
+const mine = (s) => (s.kind === 'group' ? caller.chat === 'group' && (s.seenAt ? s.sessionId === caller.id : handedHere(caller,s) && s.companionId === caller.companionId) : handedHere(caller,s));
+const open = openReqs(own);
+const handed = open.filter((q) => sendsOf(c,q).some(mine));
+const past = doneReqs(own).filter((q) => isIn(caller,q) || sendsOf(c,q).some(mine)).slice(0,1);
+const sets = [open.filter((q) => isIn(caller,q)),waiting && handed.filter((q) => q.reviewAt),handed.filter((q) => sendsOf(c,q).some((s) => mine(s) && !s.endAt && !s.error)),handed,past];
+const found = sets.find((set) => set && set.length) || [];
+if(found.length > 1) refuse('WHICH_ONE',t.several(found.map((q) => `${q.id} ${q.name}`).join(c.lang === 'en' ? ', ' : '、')));
+return found[0] || refuse('NOT_FOUND',alone(c) ? t.none : t.noneHere);
+}
+async function lookAround(c){
+try {
+const o = await c.deps.office();
+if(!o) return null;
+const view = requirementView(c.list,o.entities,o.groups,c.now,new Map([...c.info].map(([id,item]) => [id,item.sends])));
+return {entities:o.entities,view};
+} catch(_){
+return null;
+}
+}
+const stateOf = (q,around) => (q.doneAt ? 'done' : q.reviewAt ? 'review' : around?.view.state.get(q.id) || 'open');
+const titleOf = (e,t) => (e && !e.hideInPhoto && typeof e.title === 'string' && e.title.slice(0,80)) || t.chat;
+function toWhom(c,s,around){
+const {t} = c;
+const name = (id) => around?.entities.get(`companion:${id}`)?.name;
+if(s.kind === 'chat') return titleOf(around?.entities.get(s.entity),t);
+if(s.kind === 'new') return t.inNew(s.project);
+return [name(s.companionId) || t.buddy,s.kind === 'group' && t.inGroup(s.group.name)].filter(Boolean).join(' · ');
+}
+function brief(c,q,around){
+const sends = sendsTold(c,q);
+const n = around?.view.counts.get(q.id) || {};
+return {
+id:q.id,name:q.name,state:stateOf(q,around),
+...(sends.length ? {handed_to:toWhom(c,sends[sends.length - 1],around)} : {}),
+conversations:q.members.length,
+...(n.running ? {at_work:n.running} : {}),...(n.awaiting ? {waiting_for_owner:n.awaiting} : {}),...(n.error ? {failed:n.error} : {}),
+};
+}
+const iso = (ms) => new Date(ms).toISOString();
+async function tellList(c){
+const {state} = c.args;
+if(state !== undefined && state !== 'all' && !STATES.includes(state)) refuse('INVALID_ARGS',c.t.state);
+const want = state === undefined ? ['open','review'] : state === 'all' ? STATES : [state];
+const around = await lookAround(c);
+const past = doneReqs(c.list).filter((q) => isTold(c,q));
+const all = [...openReqs(c.list).filter((q) => isTold(c,q)),...past.slice(0,DONE_TOLD)];
+const requirements = all.map((q) => brief(c,q,around)).filter((x) => want.includes(x.state));
+const more = want.includes('done') ? past.length - DONE_TOLD : 0;
+return {requirements,...(more > 0 ? {more_done:more} : {}),next:requirements.length ? [c.t.nextList,c.caller.shared && c.t.nextListHere].filter(Boolean).join(' ') : c.t.nextNone};
+}
+function chatsOf(q,around,t){
+const out = [];
+for(const [id,x] of around ? around.view.byEntity : []){
+if(x.id !== q.id || out.length >= CHATS_TOLD) continue;
+const e = around.entities.get(id) || [...around.entities.values()].flatMap((b) => b.sideChats || []).find((s) => s.id === id);
+if(e) out.push({title:titleOf(e,t),status:e.quiet ? 'idle' : e.status});
+}
+return out;
+}
+async function tellOne(c){
+const q = pick(c);
+const around = await lookAround(c);
+const item = c.info.get(q.id) || {text:'',sends:[]};
+const {handed_to:last,conversations,...said} = brief(c,q,around);
+const issue = c.deps.issueOf(q);
+const stands = (s) => (s.error ? 'not_sent' : s.endAt ? 'answered' : 'at_work');
+const chats = alone(c) ? chatsOf(q,around,c.t) : [];
+return {
+...said,content:item.text,...(issue ? {multica_issue:issue} : {}),
+...(last ? {handed_to:sendsTold(c,q).map((s) => ({to:toWhom(c,s,around),at:iso(s.at),status:stands(s)}))} : {}),
+conversations:chats.length ? chats : conversations,
+...(item.report ? {report:{text:item.report.text,at:iso(item.report.at)}} : {}),
+next:{open:c.t.nextOpen,review:c.t.nextReview,done:c.t.nextDone}[said.state],
+};
+}
+async function create(c){
+const {args,caller,deps,now,t} = c;
+const name = cleanReqName(args.name);
+if(!name) refuse('INVALID_ARGS',t.noName);
+const open = openReqs(c.list);
+const same = !caller.shared && open.find((q) => q.name === name);
+if(same) refuse('ALREADY_THERE',t.sameName(same.id));
+if(open.length >= REQ_MAX) refuse('FULL',t.full);
+const id = newReqId(now);
+const content = cleanReqText(args.content);
+if(content) await deps.book.edit(id,() => ({text:content}));
+const q = (await deps.book.change({kind:'add',id,name,now},...joins(caller,id))).list.find((x) => x.id === id);
+if(!q) refuse('FULL',t.full);
+const joined = isIn(caller,q);
+return {id,name,state:'open',this_conversation_joined:joined,next:[t.nextCreated,joins(caller,id).length > 0 && !joined && t.nextElsewhere].filter(Boolean).join(' ')};
+}
+async function edit(c){
+const {args,deps,t} = c;
+const q = pick(c);
+if(args.name === undefined && args.content === undefined) refuse('INVALID_ARGS',t.noChange);
+const name = args.name === undefined ? q.name : cleanReqName(args.name);
+if(!name) refuse('INVALID_ARGS',t.noName);
+const text = c.info.get(q.id)?.text || '';
+const content = args.content === undefined ? text : cleanReqText(args.content);
+const before = {...(name === q.name ? {} : {name:q.name}),...(content === text ? {} : {content:text})};
+if('content' in before) await deps.book.edit(q.id,() => ({text:content}));
+if('name' in before) await deps.book.change({kind:'rename',id:q.id,name});
+const changed = Object.keys(before).length > 0;
+return {id:q.id,name,changed,...(changed ? {before} : {}),next:changed ? t.nextEdited : t.nextSame};
+}
+async function join(c){
+const {caller,deps,t} = c;
+const q = pick(c);
+if(q.doneAt) refuse('DONE',t.isDone);
+if(!caller.entity) refuse('CANNOT_JOIN',caller.chat === 'main' || caller.chat === 'group' ? t.cannotJoin : t.unknownChat);
+const was = openReqs(c.list).find((x) => isIn(caller,x));
+const {changed} = await deps.book.change({kind:'assign',entityId:caller.entity,id:q.id});
+if(!changed && !isIn(caller,q)) refuse('FULL',t.fullOne);
+return {id:q.id,name:q.name,changed,next:changed ? [t.nextJoined,was && t.nextMoved(was.name)].filter(Boolean).join(' ') : t.nextSame};
+}
+const cardMessage = (callId,card,more = {}) => ({type:'card-update',callId,v:2,...card,...more});
+async function report(c){
+const {args,caller,callId,deps,lang,now,t} = c;
+const summary = cleanReqText(args.summary,REQ_REPORT_MAX);
+if(!summary) refuse('INVALID_ARGS',t.noSummary);
+const q = pick(c);
+if(q.doneAt) return {id:q.id,name:q.name,state:'done',changed:false,next:t.nextWasDone};
+await deps.book.change(...joins(caller,q.id),{kind:'resume',ids:[q.id]},{kind:'review',ids:[q.id],now});
+const before = c.info.get(q.id)?.report;
+const asks = caller.chat !== 'group' && await shows(deps,cardMessage(callId,reqCard({state:'waiting',id:q.id,name:q.name,color:q.color,report:summary,now,lang})));
+if(asks && before?.callId && before.callId !== callId && before.sessionId === caller.id){
+await shows(deps,cardMessage(before.callId,reqCard({state:'moved',name:q.name,color:q.color,now,lang}),{sourceCallId:callId,supersededBy:callId}));
+}
+const by = caller.companionId ? {companionId:caller.companionId} : caller.entity ? {entity:caller.entity} : {};
+await deps.book.edit(q.id,() => ({report:{text:summary,at:now,...by,...(asks ? {callId,sessionId:caller.id} : {})}}));
+return {id:q.id,name:q.name,state:'review',changed:true,next:caller.shared ? t.nextReportedHere : asks ? t.nextReported : t.nextAsk};
+}
+async function shows(deps,msg){
+try {
+const r = await deps.post(msg);
+return !r || r.ok !== false;
+} catch(_){
+return false;
+}
+}
+function unlisted(text){
+if(!/^\s*\[[\s\S]*\]\s*$/.test(text)) return text;
+try {
+const list = JSON.parse(text);
+return Array.isArray(list) && list.every((x) => typeof x === 'string') ? list.join('\n') : text;
+} catch(_){
+return text;
+}
+}
+function passedOn(m){
+const {autoReviewUserText:r} = markOf(m);
+const {groupRequest,groupThread} = originOf(m);
+if(m.role !== 'user' || byOther(m) || !(groupRequest || groupThread) || !isObj(r) || r.kind !== 'agent-request' || !isObj(r.request) || r.request.plainBody !== true) return '';
+return typeof r.request.delegatedText === 'string' ? r.request.delegatedText : '';
+}
+function repliesIn(m){
+if(m.role === 'ask_user'){
+const card = isObj(m.content) ? m.content : {};
+if(card.status !== 'answered' || card.answeredBy?.kind !== 'owner' || !isObj(card.answers)) return [];
+const questions = Array.isArray(card.questions) ? card.questions.filter(isObj) : [];
+const asked = (key) => questions.find((q) => [q.id,q.question,q.header].includes(key))?.question || key;
+return Object.entries(card.answers).filter(([,v]) => typeof v === 'string').map(([key,v]) => ({text:unlisted(v),ask:asked(key)}));
+}
+const words = ownWords(m) || passedOn(m);
+if(words.startsWith(UNSEEN)) return [];
+const out = [{text:'',ask:''}];
+for(const line of words.split('\n')){
+const part = /^\s*>/.test(line) ? 'ask' : 'text';
+if(part === 'ask' && out[out.length - 1].text.trim()) out.push({text:'',ask:''});
+out[out.length - 1][part] += `${line}\n`;
+}
+return out.map(({text,ask}) => ({text:unlisted(text.trim()),ask}));
+}
+const saidWhen = (m) => (m.role === 'ask_user' && markOf(m).autoReviewUserText?.acceptedAt) || Date.parse(m.createdAt) || 0;
+function textOf(m){
+const {content:x} = isObj(m) ? m : {};
+if(Array.isArray(x)) return x.map((b) => (isObj(b) && typeof b.text === 'string' ? b.text : '')).join('\n');
+return typeof x === 'string' ? x : isObj(x) && typeof x.text === 'string' ? x.text : '';
+}
+const bare = (text) => String(text).normalize('NFKC').toLowerCase().replace(/[\s"'`“”‘’「」『』*_~]+/g,'');
+function sentences(text){
+return String(text).normalize('NFKC').split(/(?<=[。!?;\n]|\.(?=\s|$))/).map(bare)
+.map((s) => ({text:s.replace(/[。!?;.,、]+$/,''),asks:/\?[!?]*$|(?:吗|(?<![这那])么)[。!?;.]*$/.test(s)})).filter((s) => s.text);
+}
+function quoteIn(quote,said){
+const q = sentences(quote);
+const all = sentences(said);
+if(!q.length) return 'no';
+const at = all.findIndex((_,i) => q.every((s,j) => all[i + j]?.text === s.text));
+if(at >= 0) return all.slice(at,at + q.length).every((s) => s.asks) ? 'asks' : 'yes';
+return all.map((s) => s.text).join('').includes(q.map((s) => s.text).join('')) ? 'part' : 'no';
+}
+const OF_DONE = /完成|验收|做完|完工|收工|通过(?![^，。,.!！\s了吧啦])|\b(?:done|accept(?:ed)?|approved?|completed?|finish(?:ed)?|close (?:it|this))\b/i;
+const HELD = new RegExp([
+'不(?!用|错|必|需|改|动|变|客气)','没(?!有?(?:问题|什么|啥|毛病|意见|事))','未','别(?!的|处|人)','还(?:要|得|差|有)','先(?:等|看|改|放|把)','等(?:等|下|一|我|会|到)','(?<!不用|不必|不要|无需|不需要)再',
+'但(?!愿)','只是','除了','除非','如果','要是','什么时候','多久','几点','怎么','为什么','为啥',
+'\\b(?:not?(?! (?:problem|more|further|other|issues?)\\b)|never|but|except|unless|until|if|how|why|what|wait|hold|later|yet|before|first)\\b','n[\'’]t\\b','\\b(?:when|once|after)\\b(?! (?:you|it|they|that|everything|all)\\b)',
+].join('|'),'i');
+const YES = /^(?:(?:可以|没有?问题|没毛病|好|行|是|对|嗯|要|标|过|通过|同意|确认|不错|谢谢|辛苦)[的了啊呀吧哦啦呢哈]*|(?:ok|okay|yes|yep|yeah|sure|fine|agreed|confirmed|good|great|perfect|right|please|thanks|thank you|looks good|all good|go ahead|do it|lgtm)(?![a-z])|[👍👌✅\u{1F3FB}-\u{1F3FF}\uFE0F]|[\s，,、。.!！~]|\((?:推荐|recommended)\)|（推荐）)+$/iu;
+const ASKED = /标[成为记]?.{0,3}完成|验收|算.{0,3}完成|完成了?吗|mark.{0,40}done|accept|is\s*(?:it|this)\s*done/i;
+function yesIn(words,question = ''){
+if(HELD.test(words)) return 'held';
+return OF_DONE.test(words) || (YES.test(words) && ASKED.test(question)) ? 'yes' : 'vague';
+}
+async function unaddressed(c,words){
+if(!words.includes('@')) return words;
+const names = [...((await lookAround(c))?.entities.values() || [])].filter((e) => e.kind === 'companion' && e.name).map((e) => e.name).sort((a,b) => b.length - a.length);
+return names.reduce((text,name) => text.replaceAll(`@${name}`,' '),words).replace(/@\S+/g,' ').trim();
+}
+function isOfAnother(c,q,words){
+const text = bare(words);
+return !text.includes(bare(q.name)) && openReqs(c.list).some((x) => x.id !== q.id && text.includes(bare(x.name)));
+}
+async function askedBefore(c,at){
+const [last] = await c.deps.messages(c.caller.id,{roles:['assistant'],limit:1,to:at});
+return sentences(textOf(last)).filter((s) => s.asks).pop()?.text || '';
+}
+function saidOf(c,q,rows){
+const last = sendsOf(c,q).filter((s) => !s.error).slice(-1)[0];
+const since = Math.max(last?.at || 0,q.since || 0,last ? 0 : q.createdAt);
+const said = rows.flatMap((m) => repliesIn(m).map((x) => ({...x,at:saidWhen(m)}))).filter((x) => x.text);
+const after = said.filter((x) => x.at >= since);
+const for_ = last || q.since ? null : said.find((x) => x.at < since && since - x.at <= BEFORE_MS);
+return for_ ? [...after,for_] : after;
+}
+async function accept(c){
+const {args,caller,callId,deps,lang,now,t} = c;
+const q = pick(c,{waiting:true});
+if(q.doneAt) return {id:q.id,name:q.name,state:'done',changed:false,next:t.nextWasDone};
+const words = typeof args.owner_said === 'string' ? args.owner_said.trim() : '';
+const how = caller.shared ? t.byWord : t.byCard;
+if(!words) refuse('ASK_FIRST',t.noWords);
+const found = new Set();
+try {
+const said = saidOf(c,q,await deps.messages(caller.id,{roles:['user','ask_user'],limit:SAID_ROWS}));
+const plain = await unaddressed(c,words);
+let looks = 0;
+for(const x of said){
+let stands = quoteIn(words,x.text);
+if(stands === 'yes'){
+const question = x.ask || (yesIn(plain) === 'vague' && looks++ < QUESTIONS_LOOKED ? await askedBefore(c,x.at) : '');
+stands = isOfAnother(c,q,`${plain} ${question}`) ? 'other' : yesIn(plain,question);
+}
+found.add(stands);
+if(stands === 'yes') break;
+}
+} catch(_){
+refuse('TRY_LATER',t.unread);
+}
+if(!found.has('yes')) refuse('NOT_SAID',t[['other','held','vague','asks','part'].find((x) => found.has(x)) || 'no'],how);
+await deps.book.change({kind:'accept',ids:[q.id],now});
+const {callId:card,sessionId} = c.info.get(q.id)?.report || {};
+if(card && sessionId === caller.id){
+await shows(deps,cardMessage(card,reqCard({state:'accepted',id:q.id,name:q.name,color:q.color,at:now,since:q.reviewAt || 0,now,lang}),{sourceCallId:callId}));
+}
+return {id:q.id,name:q.name,state:'done',changed:true,owner_said:words.slice(0,200),next:t.nextAccepted};
+}
+const ACTIONS = {
+[REQ_READ]:{list:{run:tellList},get:{run:tellOne,anyone:true}},
+[REQ_WRITE]:{create:{run:create},edit:{run:edit},join:{run:join,chat:true},report:{run:report,chat:true,anyone:true},accept:{run:accept,chat:true}},
+};
+async function runReqTool(tool,args,{session = '',callId = ''},deps){
+const lang = await langOf(deps);
+const t = WORDS[lang];
+const input = isObj(args) ? args : {};
+const actions = ACTIONS[tool] || {};
+const act = Object.hasOwn(actions,String(input.action)) ? actions[input.action] : null;
+try {
+if(!act) refuse('INVALID_ARGS',t.action(Object.keys(actions).join(lang === 'en' ? ', ' : '、')));
+if(act.chat && !session) refuse('NO_CONVERSATION',t.noChat);
+const caller = await callerOf(session,deps,t);
+if(caller.guest && !act.anyone) refuse('NOT_THE_OWNER',t.notOwner);
+const [list,info] = await Promise.all([deps.book.list(),deps.book.info()]);
+return {ok:true,result:await act.run({args:input,caller,callId,deps,info,lang,list,now:deps.now(),t})};
+} catch(e){
+if(e instanceof Refusal) return {ok:false,errorCode:e.code,message:e.message};
+throw e;
+}
+}
+function backTo(who){
+if(who?.chat === 'main' && who.companionId) return {kind:'buddy',companionId:who.companionId};
+return who?.entity ? {kind:'chat',entity:who.entity} : null;
+}
+async function sendBack({q,item,say,session,token,lang,deps}){
+const who = await Promise.resolve(deps.who(session)).catch(() => null);
+const to = backTo(who);
+const issue = deps.issueOf(q);
+const known = item.sends.some((s) => !s.error && s.at > (item.textAt || 0) && (s.sessionId === session || (to?.kind === 'buddy' ? s.kind === 'buddy' && s.companionId === to.companionId : Boolean(to) && s.entity === to.entity)));
+if(to){
+const r = await deps.send({id:q.id,to,say,again:true,known,issue});
+if(r?.ok) return '';
+if(r?.error !== 'TARGET_UNAVAILABLE') return r?.error || 'FAILED';
+}
+const r = await deps.goOn(token,reqMessage({id:q.id,name:q.name,text:item.text,say,issue,again:true,known,lang}));
+if(!r?.ok) return 'TARGET_UNAVAILABLE';
+await deps.book.change({kind:'again',id:q.id,now:deps.now(),...(to?.kind === 'chat' ? {members:[to.entity]} : {})});
+return '';
+}
+async function runReqClick(msg,deps){
+const press = isObj(msg) ? pressedReq(msg.actionId) : null;
+if(!press) return false;
+const answer = (status,note) => (msg.clickId ? shows(deps,{type:'card-action-ack',clickId:msg.clickId,status,...(note ? {note} : {})}) : null);
+await answer('accepted');
+const lang = await langOf(deps);
+const t = WORDS[lang];
+try {
+const [list,info] = await Promise.all([deps.book.list(),deps.book.info()]);
+const now = deps.now();
+const q = list.find((x) => x.id === press.id);
+const item = info.get(press.id) || {text:'',sends:[]};
+const show = (state,more) => shows(deps,cardMessage(msg.callId,reqCard({state,id:press.id,name:q?.name,color:q?.color,report:item.report?.text,now,lang,...more})));
+const stands = (x) => (x.doneAt ? show('accepted',{at:x.doneAt,since:item.report?.at || 0}) : show(x.reviewAt ? 'waiting' : 'open'));
+const full = openReqs(list).length >= REQ_MAX;
+if(!q) await show('gone');
+else if(press.act === 'accept' && q.doneAt) await stands(q);
+else if(press.act === 'accept'){
+await deps.book.change({kind:'accept',ids:[q.id],now});
+await show('accepted',{at:now,since:q.reviewAt || 0});
+} else if(press.act === 'undo'){
+if(q.doneAt && full) await answer('rejected',t.full);
+else if(q.doneAt) await stands((await deps.book.change({kind:'unaccept',was:[{id:q.id,reviewAt:press.since}]})).list.find((x) => x.id === q.id) || q);
+else await stands(q);
+} else if(q.doneAt && full) await answer('rejected',t.full);
+else {
+const say = cleanReqText(msg.prompt,REQ_SAY_MAX);
+const wrong = await sendBack({q,item,say,session:String(msg.sessionId || ''),token:msg.userActionToken,lang,deps});
+if(wrong) await answer('rejected',{TARGET_UNAVAILABLE:t.unreachable,DELIVERY_UNCERTAIN:t.unsure,FULL:t.full}[wrong] || t.notSent);
+else await show('again',{line:say});
+}
+} catch(_){
+await answer('rejected',t.failed);
+}
+return true;
+}
+return {REQ_READ,REQ_WRITE,REQ_TOOLS,takeSession,quoteIn,yesIn,runReqTool,runReqClick};
 })();
 
 // ---- looks/customstore.js ----
@@ -8598,7 +10030,7 @@ return {QUERY_MAX,GROUP_MAX,SNIPPET_CHARS,TITLE_MAX,cleanQuery,fold,queryTerms,m
 })();
 
 // ---- host/viewtool.js ----
-const {VIEW_TOOL,PHOTO_OP,PHOTO_MAX_BYTES,CURSOR_MAX,isId,viewToolArgs,photoArgs,searchArgs,runViewTool,ViewLocks} = (function(){
+const {VIEW_TOOL,PHOTO_OP,PHOTO_MAX_BYTES,REQ_OPS,CURSOR_MAX,isId,viewToolArgs,reqArgs,photoArgs,searchArgs,runViewTool,ViewLocks} = (function(){
 const VIEW_TOOL = 'office_view';
 const BODY_MAX = 60000;
 const LOCK_WAIT_MS = 10000;
@@ -8609,7 +10041,8 @@ const PHOTO_B64_MAX = Math.ceil(PHOTO_MAX_BYTES / 3) * 4;
 const PNG_B64 = 'iVBORw0KGgo';
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const PHOTO_NAME_RE = /^[^\\/:*?"<>|\u0000-\u001f\u007f]{1,76}\.png$/u;
-const OPS = ['hello','bye','open','retry','kv-get','kv-put','lock','unlock','answer','report-check','sound','search','link',PHOTO_OP];
+const REQ_OPS = ['req-info','req-text','req-send','req-start'];
+const OPS = ['hello','bye','open','retry','kv-get','kv-put','lock','unlock','answer','report-check','sound','search','link',...REQ_OPS,PHOTO_OP];
 const QUERY_TEXT_MAX = QUERY_MAX * 4;
 const CURSOR_MAX = 4000;
 const CHAT_KEY_MAX = 330;
@@ -8645,9 +10078,29 @@ return {op,viewId:args.viewId,visible:args.visible,rev:args.rev};
 }
 if(op === 'report-check') return Number.isSafeInteger(args.year) && args.year >= 2000 && args.year <= 2100 ? {op,viewId:args.viewId,year:args.year} : {error:'year must be a whole number from 2000 to 2100'};
 if(op === 'search') return searchArgs(args);
+if(REQ_OPS.includes(op)) return reqArgs(args);
 if(op === 'open' || op === 'link' || op === 'answer') return {op,viewId:args.viewId,target:args.target};
 if(op === 'sound') return SOUND_KINDS.includes(args.name) ? {op,viewId:args.viewId,name:args.name} : {error:`name must be one of ${SOUND_KINDS.join(', ')}`};
 return {op,viewId:args.viewId};
+}
+function reqArgs(args){
+if(!isObj(args) || !REQ_OPS.includes(args.op)) return {error:`op must be one of ${REQ_OPS.join(', ')}`};
+const {op,id} = args;
+if(op === 'req-info') return {op};
+if(op === 'req-start'){
+if(args.set === 'model') return {op,set:'model'};
+return args.set === 'permission' && START_PERMISSIONS.includes(args.permission) ? {op,set:args.set,permission:args.permission} : {error:`set must be model, or permission with one of ${START_PERMISSIONS.join(', ')}`};
+}
+if(typeof id !== 'string' || !(/^[0-9a-z]{4,12}$/.test(id) || (op === 'req-send' && groupOfCard(id)))) return {error:'id must be that of a requirement'};
+const words = (v,max) => (typeof v === 'string' && v.length <= max * 2 ? v : null);
+if(op === 'req-text') return words(args.text,REQ_TEXT_MAX) === null ? {error:`text must be text of at most ${REQ_TEXT_MAX} characters`} : {op,id,text:args.text};
+const {say = '',again = false,known = false,issue = ''} = args;
+const name = cleanReqName(args.name);
+const to = handoutTo(args.to);
+if(!name || !to) return {error:name ? 'to must say whom: a buddy, one in a group chat, a conversation or a project' : 'name must be that of the requirement'};
+if(words(say,REQ_SAY_MAX) === null) return {error:`say must be text of at most ${REQ_SAY_MAX} characters`};
+if(typeof again !== 'boolean' || typeof known !== 'boolean' || typeof issue !== 'string' || !/^[\w.-]{0,40}$/.test(issue)) return {error:'again and known must be true or false, issue the key of one'};
+return {op,id,name,to,say,again,known,issue};
 }
 function photoArgs(args){
 const data = isObj(args) ? args.data : null;
@@ -8722,6 +10175,7 @@ if(a.op === 'open' || a.op === 'link' || a.op === 'answer') return deps[a.op](a.
 if(a.op === 'report-check') return deps.checkReport(a.year);
 if(a.op === 'sound') return deps.sound(a.name);
 if(a.op === 'search') return deps.search(a);
+if(REQ_OPS.includes(a.op)) return deps.requirement(a);
 if(a.op === 'retry'){
 await deps.retry();
 return {ok:true};
@@ -8826,7 +10280,7 @@ this.clearTimeout(h.auto);
 if(!h.writing) h.letGo();
 }
 }
-return {VIEW_TOOL,PHOTO_OP,PHOTO_MAX_BYTES,CURSOR_MAX,isId,viewToolArgs,photoArgs,searchArgs,runViewTool,ViewLocks};
+return {VIEW_TOOL,PHOTO_OP,PHOTO_MAX_BYTES,REQ_OPS,CURSOR_MAX,isId,viewToolArgs,reqArgs,photoArgs,searchArgs,runViewTool,ViewLocks};
 })();
 
 // ---- search/chatsearch.js ----
@@ -14911,6 +16365,7 @@ const REPLY_CHARS = 600;
 const DIGEST_BUDGET = 5;
 const ORIGIN_BUDGET = 4;
 const REMOTE_ORIGIN_BUDGET = 1;
+const REQ_BUDGET = 2;
 const ORIGIN_SAVE_MS = 30000;
 const SPECIALIST_BUDGET = 2;
 const SPECIALIST_ROWS = 40;
@@ -15327,6 +16782,17 @@ this.handed = new HandedWork();
 this.senders = new Senders({
 tracker:this.tracker,projects:() => this.projects.values(),projectOf:(row) => this.folders.nearest(projectRootOf(row.workingDir)),history:this.history,handed:this.handed,now:this.now,
 });
+this.book = new ReqBook({fetchFn:this.fetch,locks:this.locks,file:this.dataFile(REQ_FILE),now:this.now,changed:() => {
+this.joined.news = true;
+this.broadcastSoon();
+}});
+const chatHistory = (args) => this.call('get_chat_history',args);
+this.joined = new Joined({history:chatHistory,change:(...ops) => this.book.change(...ops)});
+this.handouts = new Handouts({
+host:host || {},book:this.book,history:chatHistory,now:this.now,key:() => `req-${crypto.randomUUID()}`,lang:() => this.ownerLang(),start:() => this.startNow(),
+buddy:(id) => this.buddyNow(id),talk:(id) => this.talkNow(id),lanes:(id,group) => this.senders.lanesOf(id,group.key),laneRead:(id,messages) => this.laneRead(id,messages),
+given:() => {if(this.last) this.last.sessions = 0;},
+});
 this.photosKept = new Map();
 this.historyPicks = new Map();
 this.devices = new Map();
@@ -15426,6 +16892,10 @@ else this.photo(a.data,a.fileName,a.replaces,m.viewId).then((r) => ({ok:true,has
 const a = searchArgs(m);
 if(a.error) reply(refused);
 else this.search(a).then(reply);
+} else if(REQ_OPS.includes(m.type)){
+const a = reqArgs({...m,op:m.type});
+if(a.error) reply(refused);
+else this.requirement(a).then(reply);
 } else if(m.type === 'report-check') this.checkReport(m.year).then(reply);
 else if(m.type === 'open') this.open(m.target).then(reply);
 else if(m.type === 'link') this.messageLink(m.target).then(reply);
@@ -15591,6 +17061,10 @@ if(msg && msg.type === 'tool-call'){
 this.onToolCall(msg);
 return;
 }
+if(msg && msg.type === 'event' && msg.name === 'card-action'){
+runReqClick(msg,this.reqDeps());
+return;
+}
 if(!msg || msg.type !== 'companions-changed') return;
 if(this.watchId && msg.subscriptionId !== this.watchId) return;
 if(!this.running || this.timers.companionsSoon) return;
@@ -15601,10 +17075,11 @@ this.refreshCompanions();
 }
 async onToolCall(msg){
 const callId = msg.callId;
+const {args,session} = takeSession(msg.args);
 let out;
 try {
 if(msg.tool === BOARD_READ || msg.tool === BOARD_WRITE){
-out = await runBoardTool(this.multica,msg.tool,msg.args,callId,revoked => {
+out = await runBoardTool(this.multica,msg.tool,args,callId,revoked => {
 if(revoked){
 this.mcSource = '';
 this.mcRev++;
@@ -15612,10 +17087,11 @@ this.mcRev++;
 this.broadcastSoon();
 });
 } else if(msg.tool === MULTICA_TOOL){
-const data = await this.mcRouter.handle(msg.args,'app',callId);
+const data = await this.mcRouter.handle(args,'app',callId);
 out = {ok:true,result:{structuredContent:data,content:[{type:'text',text:JSON.stringify(data)}]}};
-} else if(msg.tool === VIEW_TOOL) out = await runViewTool(msg.args,this.viewDeps());
-else if(TOOL_NAMES.includes(msg.tool)) out = await runLookTool(msg.tool,msg.args,this.lookDeps(callId));
+} else if(msg.tool === VIEW_TOOL) out = await runViewTool(args,this.viewDeps());
+else if(REQ_TOOLS.includes(msg.tool)) out = await runReqTool(msg.tool,args,{session,callId},this.reqDeps());
+else if(TOOL_NAMES.includes(msg.tool)) out = await runLookTool(msg.tool,args,this.lookDeps(callId));
 else out = {ok:false,errorCode:'UNKNOWN_TOOL',message:`Unknown tool ${String(msg.tool).slice(0,40)}`};
 } catch(_){
 out = {ok:false,errorCode:'TOOL_FAILED',message:'Something went wrong in Office Buddies; please try again.'};
@@ -15624,6 +17100,37 @@ const reply = out.ok ? {type:'tool-result',callId,ok:true,result:out.result} : {
 try {
 await this.host.send(reply);
 } catch(_){}
+}
+reqDeps(){
+const known = (id) => this.running && this.companions.state === 'ok' && (!id || this.tracker.rows.has(id));
+let read = null;
+const look = async (id) => {if(!known(id)) await (read ||= this.refreshAll());};
+return {
+book:this.book,now:this.now,lang:() => this.ownerLang(),asked:groupMessage,
+who:async (id) => {
+await look(id);
+const row = this.tracker.rows.get(id)?.row;
+const chat = chatOf(row);
+const entity = this.places().get(id) || (chat === 'side' ? `session:${id}` : '');
+return row || entity ? {entity,chat,companionId:chat ? row.companion.id : ''} : null;
+},
+messages:async (id,{roles,limit,to}) => (await this.hostTool('get_chat_history',{session_ids:[id],roles,limit,order:'desc',...(to ? {to:new Date(to).toISOString()} : {}),include_rewound:false,include_full_history:false},(go) => go(LINK_MS,true))).messages || [],
+office:async () => {
+await look();
+const snapshot = this.snapshot();
+return {entities:buildModel(snapshot,{now:this.now(),standaloneKeepMs:this.tracker.standaloneKeepMs}).entities,groups:validateGroups(snapshot.groups)};
+},
+issueOf:(q) => (this.multica.enabled && q.originKey && this.multica.data.bindings.find((b) => reqMemberKey('binding:' + b.id) === q.originKey)?.key) || '',
+send:(what) => this.handouts.send(what),
+goOn:async (userActionToken,userMessage) => {
+try {
+return {ok:(await this.host.agent.run({mode:'continue',promptTemplate:'{{user_message}}',userMessage,userActionToken}))?.ok !== false};
+} catch(_){
+return {ok:false};
+}
+},
+post:(m) => this.host.send(m),
+};
 }
 lookDeps(callId){
 const kvOpts = {fetchFn:this.fetch,locks:this.locks};
@@ -15710,6 +17217,7 @@ photo:(data,fileName,replaces,viewId) => this.photo(data,fileName,replaces,viewI
 checkReport:(year) => this.checkReport(year),
 search:(a) => this.search(a),
 link:(target) => this.messageLink(target),
+requirement:(a) => this.requirement(a),
 kvChanged:() => this.prefsChanged().catch(() => {}),
 };
 }
@@ -15897,9 +17405,13 @@ this.tracker.setDigest(c.id,digestToSession(d,this.now()),this.now());
 this.tracker.setDigest(c.id,{error:errorCode(e)},this.now());
 }
 }
-await this.attributeDelegations();
+let left = ORIGIN_BUDGET;
+left -= await this.followHandouts(Math.min(REQ_BUDGET,left));
+left -= await this.attributeDelegations(this.originQueue(),left);
+left -= await this.readRooms(left);
 await this.saveOrigins();
 await this.readHandedWork();
+await this.joinRequirements(left);
 await this.readSpecialists();
 await this.readTaskDetails();
 this.sessions = {state:'ok',items:this.sessionItems()};
@@ -16054,26 +17566,29 @@ _mcPrivate(id,folder){
 return this.multica.protectedTask(id) ||
 this.multica.pendingProject(folder || this.history.records.get(id)?.root,{unidentifiedOnly:true});
 }
-summaryDeps(){
+dataFile(path){
 const file = async (req) => {
-const r = await this.host.send({type:'fs-request',root:'data',path:SUMMARY_FILE,...req});
+const r = await this.host.send({type:'fs-request',root:'data',path,...req});
 if(r && r.ok) return r;
 if(r && req.op !== 'write' && (r.errorCode === 'NOT_FOUND' || /不存在/.test(String(r.message)))) return null;
 throw coded((r && r.errorCode) || 'STORE_FAILED');
 };
+return {
+read:async () => {
+const r = await file({op:'read'});
+return r ? JSON.parse(String(r.content)) : null;
+},
+write:(data) => file({op:'write',content:JSON.stringify(data)}),
+};
+}
+summaryDeps(){
 return {
 ask:(prompt,{maxTokens,expectJson}) => this.host.send({type:'cindy-request',kind:'oneshot_text',prompt,maxTokens,expectJson}),
 excluded:(id) => this._mcPrivate(id),
 history:(args) => this.call('get_chat_history',args),
 sessions:() => this.summarySessions(),
 whole:() => this.listRead(),
-store:{
-read:async () => {
-const r = await file({op:'read'});
-return r ? JSON.parse(String(r.content)) : null;
-},
-write:(data) => file({op:'write',content:JSON.stringify(data)}),
-},
+store:this.dataFile(SUMMARY_FILE),
 now:() => this.now(),
 changed:() => this.broadcastSoon(),
 };
@@ -16152,9 +17667,11 @@ this.savingOrigins = false;
 async attributeDelegations(queue = this.originQueue(),budget = ORIGIN_BUDGET,call = (tool,args) => this.call(tool,args)){
 this.tracker.store.touch(queue,this.now());
 this.senders.renew();
-for(const id of this.tracker.originCandidates(queue,budget,this.now())){
+const due = this.tracker.originCandidates(queue,budget,this.now());
+for(const id of due){
 try {
-const o = originFromHistory(await call('get_chat_history',{session_ids:[id],roles:['user'],order:'asc',limit:1,include_rewound:false,include_full_history:false}));
+const data = await call('get_chat_history',{session_ids:[id],roles:['user'],order:'asc',limit:1,include_rewound:false,include_full_history:false});
+const o = originFromHistory(data);
 if(!o){
 this.tracker.originUnsaid(id,this.now());
 continue;
@@ -16166,10 +17683,29 @@ const from = sent && this.senders.idFor(row || {},sent);
 const chat = this.senders.find(from && originKey(from));
 const buddy = chat && (said || chat.chat === 'main') ? chat.companionId : '';
 this.tracker.setOrigin(id,o.companionId || buddy,this.now(),true,said || buddy ? from : '',o.group);
+this.joined.first(id,data.messages[0],said || buddy ? from : '',Date.parse((row && row.createdAt) || '') || 0);
 } catch(_){
 this.tracker.originFailed(id,this.now());
 }
 }
+return due.length;
+}
+async readRooms(budget,remote = false){
+const due = this.senders.unread(budget,remote);
+for(const id of due){
+let messages = null;
+try {
+const data = await (remote ? this.remoteCall : this.call).call(this,'get_chat_history',{session_ids:[id],roles:['user'],order:'desc',limit:ROOM_ROWS,include_rewound:false,include_full_history:false});
+messages = data.messages || [];
+} catch(_){}
+this.laneRead(id,messages);
+}
+if(due.length) this.noteGroups();
+return due.length;
+}
+laneRead(id,messages){
+this.senders.noteRoom(id,messages);
+if(messages) this.joined.lane(id,messages);
 }
 handedQueue(){
 const out = [];
@@ -16187,7 +17723,9 @@ this.handed.keep(new Set(items.map((i) => i.id)));
 for(const i of this.handed.due(items,HANDED_BUDGET,this.now())){
 let work;
 try {
-work = handedIn(await this.call('get_chat_history',{session_ids:[i.id],roles:['user'],from:new Date(this.now() - HANDED_SINCE_MS).toISOString(),order:'desc',limit:HANDED_ROWS,include_rewound:false,include_full_history:false}));
+const data = await this.call('get_chat_history',{session_ids:[i.id],roles:['user'],from:new Date(this.now() - HANDED_SINCE_MS).toISOString(),order:'desc',limit:HANDED_ROWS,include_rewound:false,include_full_history:false});
+work = handedIn(data);
+this.joined.later(i.id,data.messages || []);
 } catch(_){}
 this.handed.note(i,work,this.now());
 }
@@ -16200,7 +17738,10 @@ for(const c of this.companions.items || []){
 if(c.status === 'running' && mains.has(c.id)) out.push({sessionId:mains.get(c.id),parent:{kind:'companion',id:c.id}});
 }
 const here = new Set((this.companions.items || []).filter((c) => c.status !== 'offline').map((c) => c.id));
-for(const {companionId,...helps} of this.tracker.chatsAtWork()) if(here.has(companionId)) out.push({sessionId:helps.id,parent:{kind:'companion',id:companionId,helps}});
+for(const {companionId,...helps} of this.tracker.chatsAtWork()){
+const group = this.senders.roomOf(helps.id);
+if(here.has(companionId)) out.push({sessionId:helps.id,parent:{kind:'companion',id:companionId,helps:group ? {...helps,group} : helps}});
+}
 return out;
 }
 async readSpecialists(){
@@ -16335,7 +17876,8 @@ this.tracker.setDigest(c.id,{...(e && e.digest && !e.digest.error ? e.digest : {
 if(REMOTE_DOWN.has(code) && e) this.remoteFailed(this.devices.get(e.row.deviceId),code);
 }
 }
-await this.attributeDelegations(this.originQueue(true),REMOTE_ORIGIN_BUDGET,(tool,args) => this.remoteCall(tool,args));
+const asked = await this.attributeDelegations(this.originQueue(true),REMOTE_ORIGIN_BUDGET,(tool,args) => this.remoteCall(tool,args));
+await this.readRooms(REMOTE_ORIGIN_BUDGET - asked,true);
 if(this.sessions.state === 'ok') this.sessions = {state:'ok',items:this.sessionItems()};
 } finally {
 this.busy.remote = false;
@@ -17041,13 +18583,13 @@ if(v) projects[p.path] = v;
 return {state:'ok',at:c.at,buddies,projects,reports:c.reports};
 }
 laneBuddies(){
-const out = new Set();
+const out = new Set([...this.groupWork.buddies,...this.senders.lanes().map((c) => c.companionId)]);
 for(const s of this.sessions.items || []) if(s && s.groupLane === true) out.add(typeof s.companionId === 'string' ? s.companionId : '');
 return out;
 }
 readGroups(){
 this.noteGroups();
-return this.groupChats.tick(new Set([...this.laneBuddies(),...this.groupWork.buddies]));
+return this.groupChats.tick(this.laneBuddies());
 }
 async groupsReadable(){
 const h = this.host && this.host.host;
@@ -17056,13 +18598,112 @@ const caps = await withTimeout(Promise.resolve().then(() => h.capabilities()),CA
 return isObj(caps) && caps.ok !== false && Array.isArray(caps.hostTools) && caps.hostTools.some((g) => isObj(g) && g.group === 'groups-read' && g.available === true);
 }
 groupsPart(){
-return withAsked(this.groupChats.part(this.groupWork.buddies.size > 0 || this.laneBuddies().size > 0),this.groupWork.asked);
+return withAsked(this.groupChats.part(this.laneBuddies().size > 0),this.groupWork.asked);
 }
 noteGroups(){
 const json = JSON.stringify(this.groupsPart());
 if(json === this.groupsJson) return;
 this.groupsJson = json;
 this.broadcastSoon();
+}
+async requirement(a){
+try {
+if(a.op === 'req-info'){
+const items = Object.fromEntries([...await this.book.info()].map(([id,item]) => [id,tellItem(item)]));
+return {ok:true,rev:this.book.infoRev,items,start:typeof this.host?.targets?.send === 'function' ? await this.tellStart() : null};
+}
+if(a.op === 'req-start'){
+await this.chooseStart(a);
+return {ok:true,start:await this.tellStart()};
+}
+if(a.op === 'req-text') await this.book.edit(a.id,() => ({text:a.text}));
+const r = a.op === 'req-send' ? await this.handouts.send(a) : {ok:true};
+return r.ok ? {ok:true,rev:this.book.infoRev} : r;
+} catch(e){
+return {ok:false,error:errorCode(e)};
+}
+}
+async followHandouts(budget){
+try {
+return this.fetch ? Math.min(budget,await this.handouts.follow(budget)) : 0;
+} catch(_){
+return 0;
+}
+}
+places(){
+const items = new Map();
+for(const p of this.projects.values()) for(const t of p.tasks || []) items.set(String(t.id),`task:${t.id}`);
+for(const [id,e] of this.tracker.rows){
+if(e.kind === 'worker') items.delete(id);
+else if((STANDALONE_KINDS.includes(e.kind) || (e.kind === 'companionSide' && chatOf(e.row) === 'group')) && !items.has(id)) items.set(id,`session:${id}`);
+}
+return items;
+}
+async joinRequirements(budget){
+const items = this.places();
+this.joined.keep(items);
+if(!this.fetch || !this.joined.due(this.now())) return;
+try {
+await this.joined.settle(items,await this.book.list(),await this.book.info(),budget,this.now());
+} catch(_){}
+}
+buddyNow(id){
+const c = (this.companions.items || []).find((x) => x.id === id);
+return c ? {rests:!['running','awaiting','error','offline'].includes(c.status),at:c.lastReplyAt} : null;
+}
+talkNow(id){
+const e = this.tracker.rows.get(id);
+let task = null;
+for(const p of this.projects.values()) task = task || (p.tasks || []).find((t) => String(t.id) === id);
+const phase = e && !e.moved && e.digest && !e.digest.error ? e.digest.phase : '';
+const rests = task ? ['done','idle'].includes(task.status) : phase ? ['finished','idle'].includes(phase) : undefined;
+return {mark:this.tracker.moveOf(id),at:task ? task.lastActivityAt : Date.parse((e && e.la) || '') || 0,rests};
+}
+async ownerLang(){
+const {lang} = await readKv(this.fetch);
+if(lang === 'en' || lang === 'zh-CN') return lang === 'en' ? 'en' : 'zh';
+try {
+const {context} = await (await this.fetch('/app-context')).json();
+return /^zh/i.test(context.uiLocale || context.locale) ? 'zh' : 'en';
+} catch(_){
+return 'zh';
+}
+}
+async startNow(){
+const {reqStart} = await readKv(this.fetch);
+return startWith(reqStart,this.multica.data?.task);
+}
+async tellStart(){
+const {name,permission} = await this.startNow();
+return {model:name,permission};
+}
+async chooseStart({set,permission}){
+const now = await this.startNow();
+const chosen = set === 'model' ? await this.pickStartModel(now.route) : {permission};
+if(permission === 'bypassPermissions' && now.permission !== permission){
+const en = (await this.ownerLang()) === 'en';
+const r = await this.host.confirm({
+body:en ? 'Give new conversations opened for a requirement full access? They run commands and change files without asking you.' : '以后为需求新开的会话都用完全访问？运行命令、修改文件都不再问你。',
+confirmText:en ? 'Full access' : '用完全访问',danger:true,
+});
+if(!r || !r.ok || r.confirmed !== true) throw coded(r && r.ok ? 'CANCELLED' : (r && r.errorCode) || 'UNSUPPORTED_CAPABILITY');
+}
+await updateKv((kv) => ({reqStart:{...(isObj(kv.reqStart) ? kv.reqStart : {}),...chosen}}),{fetchFn:this.fetch,locks:this.locks});
+}
+async pickStartModel(initial){
+if(typeof this.host.pickModel !== 'function') throw coded('UNSUPPORTED_CAPABILITY');
+let r = await this.host.pickModel({allowRemote:false,...(initial ? {initial} : {})});
+if(initial && r && r.errorCode === 'INVALID_REQUEST') r = await this.host.pickModel({allowRemote:false});
+if(!r || !r.ok) throw coded((r && r.errorCode) || 'UNSUPPORTED_CAPABILITY');
+const route = routeOf(r.route);
+if(!route) throw coded('ROUTE_UNAVAILABLE');
+let name = '';
+try {
+const {models} = await (await this.fetch('/agent-models')).json();
+const agent = route.agentKind === 'cc' ? 'claude-code' : route.agentKind;
+name = models.find((m) => m.id === route.model && m.providerId === route.providerId && m.agent === agent).name;
+} catch(_){}
+return {route,name};
 }
 projectsState(){
 if(!this.hasObserve()) return {state:'unsupported'};
@@ -17111,6 +18752,7 @@ items:this.shownProjects()
 sessions:{state:this.sessions.state,message:this.sessions.message,items:(this.sessions.items || []).map((s) => (isLocal(s) ? {...s,...(this._mcPrivate(s.sessionId || s.id) ? {hideInPhoto:true} : {}),recap:this.recapOf(s.sessionId || s.id)} : s))},
 stats:this.statsPart(),
 groups:this.groupsPart(),
+reqs:{rev:this.book.rev,info:this.book.infoRev},
 summaryRevision:this.summaries?.rev || 0,
 summaries:{...(this.summaries ? this.summaries.status() : {mode:'off',state:'unsupported',done:0,left:0}),...(this.modelLink ? {modelLink:this.modelLink} : {})},
 };

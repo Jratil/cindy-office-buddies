@@ -121,7 +121,7 @@ function picture(source, scroll) {
   const image = source.localName === 'img';
   const node = image ? doc.createElement('span') : doc.createElementNS(source.namespaceURI, source.localName);
   for (const { name, value } of source.attributes) {
-    if (/^(class|style|viewBox|d|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|points|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|width|height|type|open|disabled|aria-pressed|aria-checked|aria-expanded)$/.test(name) && !/url\s*\(/i.test(value)) node.setAttribute(name, value);
+    if (/^(class|style|viewBox|d|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|points|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|width|height|type|open|disabled|aria-pressed|aria-checked|aria-expanded|placeholder)$/.test(name) && !/url\s*\(/i.test(value)) node.setAttribute(name, value);
   }
   if (source.id && /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(source.id)) node.classList.add('co-id-' + source.id);
   if (source.localName === 'input' && source.type === 'checkbox') node.checked = source.checked;
@@ -146,7 +146,7 @@ function picture(source, scroll) {
       if (copy) node.append(copy);
     }
   }
-  if (source.matches('.look-body,.menu,.sidepanel,.search-body,.req-picker-rows,.report-stage,.search-settings,[data-mc-scroll]') && (source.scrollTop || source.scrollLeft)) {
+  if (source.matches('.look-body,.menu,.sidepanel,.search-body,.req-picker-rows,.req-pop-list,.report-stage,.search-settings,[data-mc-scroll]') && (source.scrollTop || source.scrollLeft)) {
     scroll.push([node, source.scrollTop, source.scrollLeft]);
   }
   return node;
@@ -268,7 +268,7 @@ export function expandIn(el, { reduced = false, from = 0 } = {}) {
   const h = el.getBoundingClientRect().height;
   if (!(h > 0)) return null;
   const was = el.style.overflow;
-  el.style.overflow = 'hidden';
+  el.style.overflow = 'clip';
   return playMotion(el, [{ height: px(from), opacity: 0 }, { height: px(Math.round(h)), opacity: 1 }], MOTION.expand,
     { done: () => { el.style.overflow = was || ''; } });
 }
@@ -295,6 +295,58 @@ export function swapContent(root, items, reduced, kind = 'tabs') {
   };
 }
 
+/** A place on the screen as a menu's own `left` and `top` have it: they count from what the menu lies in, which for a fixed one is the window. */
+function placesOf(menu) {
+  const r = menu.getBoundingClientRect();
+  const [x, y] = menu.offsetParent ? [r.left - menu.offsetLeft, r.top - menu.offsetTop] : [0, 0];
+  return (at) => ({ left: px(at.left - x), top: px(at.top - y), width: px(at.width), height: px(at.height) });
+}
+
+// A menu whose contents change takes its new size and place. Its .menu-page has the new size from the start, so that no list in it is
+// squeezed, and shows a scrollbar, on the way. Called before the change, it returns what to call after it.
+export function fitMenu(menu, reduced, timing = MOTION.tab) {
+  if (!measurable(menu, reduced)) return null;
+  const from = menu.getBoundingClientRect();
+  active.get(menu)?.stop();
+  return () => {
+    const page = menu.querySelector('.menu-page');
+    const to = menu.getBoundingClientRect();
+    if (['left', 'top', 'width', 'height'].every((k) => Math.abs(from[k] - to[k]) < 1)) return;
+    const place = placesOf(menu);
+    page.style.height = px(page.offsetHeight);
+    menu.classList.add('is-fitting');
+    playMotion(menu, [place(from), place(to)], timing, { done: () => {
+      page.style.height = '';
+      menu.classList.remove('is-fitting');
+    } });
+  };
+}
+
+// A menu shows another of its tabs: what `list` had leaves a little to one side, what it has now comes in from the other (`dir` 1: from the
+// right), the light of the tab (its ::before) goes over to the new one, and the menu takes its new size. `tab()`: the one that is on. Called
+// before the change, it returns what to call after it.
+export function turnTab(menu, list, tab, dir, reduced) {
+  const fit = fitMenu(menu, reduced);
+  if (!fit) return null;
+  const was = tab()?.getBoundingClientRect().left;
+  const scroll = [];
+  const old = picture(list, scroll);
+  // In the menu itself, whose styles are its own.
+  if (old) Object.assign(old.style, { position: 'absolute', left: px(list.offsetLeft), top: px(list.offsetTop), width: px(list.offsetWidth), height: px(list.offsetHeight), pointerEvents: 'none' });
+  return () => {
+    fit();
+    if (old) {
+      menu.append(old);
+      for (const [copy, y, x] of scroll) { copy.scrollTop = y; copy.scrollLeft = x; }
+      playMotion(old, [here, { opacity: 0, transform: `translateX(${-dir * 14}px)` }], { ...MOTION.fadeOut, fill: 'forwards' }, { owner: menu, done: () => old.remove() });
+    }
+    playMotion(list, [{ opacity: 0, transform: `translateX(${dir * 14}px)` }, here], { ...MOTION.tab, delay: 40, fill: 'backwards' }, { owner: menu });
+    const on = tab();
+    const by = on ? was - on.getBoundingClientRect().left : 0;
+    if (by) playMotion(on, [{ transform: `translateX(${by}px)` }, { transform: 'none' }], { ...MOTION.tab, pseudoElement: '::before' }, { owner: menu });
+  };
+}
+
 const turns = new WeakMap(); // menu → the turn under way: { old (the picture of the page that leaves), back }
 const shiftOf = (el) => Number(/^matrix\((?:[^,]+,){4}([^,]+)/.exec(styleOf(el).transform)?.[1]) || 0;
 
@@ -311,24 +363,29 @@ export function turnPage(menu, back, reduced) {
   const left = shiftOf(page);
   const met = last && last.back !== back ? shiftOf(last.old) : null;
   active.get(menu)?.stop();
-  const old = picture(page, []);
+  const scroll = [];
+  const old = picture(page, scroll);
   if (!old) return null;
   return () => {
     const next = menu.querySelector('.menu-page');
     const to = menu.getBoundingClientRect();
     const [over, under] = back ? [old, next] : [next, old];
     const far = Math.max(from.width, to.width);
+    const tall = px(Math.max(from.height, to.height));
     const turn = { old, back };
-    Object.assign(old.style, { left: px(page.offsetLeft), top: px(top + menu.scrollTop), width: px(wide), minHeight: px(Math.max(from.height, to.height)) });
+    // With a list of its own that scrolls it is no taller than that.
+    Object.assign(old.style, { left: px(page.offsetLeft), top: px(top + menu.scrollTop), width: px(wide), minHeight: tall, ...(scroll.length ? { maxHeight: tall } : {}) });
     old.classList.add('is-leaving');
     old.inert = true;
     old.setAttribute('aria-hidden', 'true');
+    const box = placesOf(menu);
     next.style.width = px(next.offsetWidth);
+    if (next.querySelector('.req-pop-list')) next.style.height = px(next.offsetHeight); // or its list is squeezed on the way
     menu.classList.add('is-turning');
     over.classList.add('is-over');
     menu.append(old);
+    for (const [copy, y, x] of scroll) { copy.scrollTop = y; copy.scrollLeft = x; }
     turns.set(menu, turn);
-    const box = (r) => ({ left: px(r.left), top: px(r.top), width: px(r.width), height: px(r.height) });
     const how = (el) => (el === old ? { ...MOTION.menuPage, fill: 'forwards' } : MOTION.menuPage);
     const x = (n) => `translateX(${Math.round(n)}px)`;
     const aside = -far / 4; // how far the page below makes way
@@ -337,13 +394,30 @@ export function turnPage(menu, back, reduced) {
       turns.delete(menu);
       for (const el of [over, under]) active.get(el)?.stop();
       old.remove();
-      next.style.width = '';
+      Object.assign(next.style, { width: '', height: '' });
       next.classList.remove('is-over');
       menu.classList.remove('is-turning');
     };
     playMotion(over, [{ transform: x(back ? left : met ?? far) }, { transform: x(back ? far : 0) }], how(over), { owner: menu });
     playMotion(under, [{ transform: x(back ? met ?? aside : left), opacity: back ? .4 : 1 }, { transform: x(back ? 0 : aside), opacity: back ? 1 : .4 }], how(under), { owner: menu });
     playMotion(menu, [box(from), box(to)], how(menu), { done });
+  };
+}
+
+// While its height changes a box is clipped, not `hidden`: a field in it that gets the focus would scroll that.
+
+// A box whose contents become others: it grows or shrinks to its new height while they clear. Called before the change, it returns what to
+// call after it; `parts()`: what is new in it.
+export function reshape(box, reduced, parts) {
+  if (!canMove(box, reduced) || !box.offsetHeight) return null;
+  const from = box.getBoundingClientRect().height;
+  active.get(box)?.stop();
+  return () => {
+    const to = box.getBoundingClientRect().height;
+    const { overflow } = box.style;
+    box.style.overflow = 'clip';
+    playMotion(box, [{ height: px(from) }, { height: px(to) }], MOTION.expand, { done: () => { box.style.overflow = overflow; } });
+    for (const el of parts()) playMotion(el, [{ opacity: 0 }, { opacity: 1 }], MOTION.fade, { owner: box });
   };
 }
 
@@ -358,7 +432,7 @@ export function foldPart(box, opening, reduced) {
     const to = box.offsetHeight;
     const timing = opening ? MOTION.expand : MOTION.collapse;
     const overflow = box.style.overflow;
-    box.style.overflow = 'hidden';
+    box.style.overflow = 'clip';
     playMotion(box, [{ height: px(from) }, { height: px(to) }], timing,
       { done: () => { box.style.overflow = overflow; } });
     const child = box.matches('details') ? box.querySelector('.look-manual-body') : box.children[0];
@@ -413,24 +487,24 @@ export function rowMotion(root, selector, keyOf, reduced, kind = 'list') {
       if ((Math.abs(dx) > .5 || Math.abs(dy) > .5) && Math.abs(dy) < viewport.height) changes.push({ el, key, dx, dy });
     }
     if (changes.length > 45 || before.size > 60) return;
-    for (const [key, sample] of before) {
+    // What is folded away is gone at once: the rows below come into its very place, and both could be read over each other.
+    for (const [key, sample] of kind === 'fold' ? [] : before) {
       if (next.has(key)) continue;
       const el = old.get(key);
       if (sample.card && key !== sample.card && !next.has(sample.card)) continue;
       const under = el.matches('.req-card,.req-done-row,.gallery-item,.look-lib-item');
       const ghost = snapshot(el, { owner: root, clip, key: id(key), before: sample, under });
-      if (ghost && kind === 'finish' && el.matches('.req-card')) {
+      const done = kind === 'accept' && el.matches('.req-card');
+      if (ghost && done) {
         // 「撤销」 stands where the first card's head was.
         const head = ghost.node.querySelector('.req-card-head');
         if (head) playMotion(head, [{ opacity: 1 }, { opacity: 0 }], { duration: MOTION.undo.delay, fill: 'forwards' }, { owner: root });
       }
-      const transform = search ? 'translateY(-4px)' : kind === 'finish' && el.matches('.req-card') ? 'translate(8px,-2px) scale(.985)'
-        : kind === 'reopen' ? 'translateX(-8px) scale(.99)' : 'scale(.975)';
-      depart(ghost, { opacity: 0, transform }, search || el.matches('.req-done-hint') ? MOTION.popoverOut : MOTION.rowOut);
+      const transform = search ? 'translateY(-4px)' : done ? 'translate(8px,-2px) scale(.985)' : kind === 'unaccept' || kind === 'again' ? 'translateX(-8px) scale(.99)' : 'scale(.975)';
+      depart(ghost, { opacity: 0, transform }, search ? MOTION.popoverOut : MOTION.rowOut);
     }
     for (const { el, key, dx, dy } of changes) {
-      if (dx === undefined && el.matches('.req-done-hint')) popIn(el);
-      else if (dx === undefined) appear(el, 'translateY(5px) scale(.99)', MOTION.row, false, id(key));
+      if (dx === undefined) appear(el, 'translateY(5px) scale(.99)', MOTION.row, false, id(key));
       else playMotion(el, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], search ? MOTION.tab : MOTION.move);
     }
   };

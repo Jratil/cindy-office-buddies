@@ -3,9 +3,9 @@
   "id": "office-buddies",
   "name": "Cindy Office Buddies",
   "description": "A pixel office of your Cindy buddies and tasks: who is busy, waiting for you, stuck or done.\n· Open chats and answer buddies; it replies only when you click\n· Search chats and group related ones\n· Use your own characters\n· Optional Multica board\nOpen source: github.com/Jratil/cindy-office-buddies",
-  "whenToUse": "See which buddies and tasks are working, waiting, done or in trouble in a pixel office, customize their characters, or read, search, edit and comment on Multica issues using the active Office Buddies connection.",
-  "version": "0.2.0",
-  "releaseNotes": "更新时 Cindy 会请你确认一次新权限，都给可选的 Multica 看板用：运行附带的 Node 程序（高风险，用来调用你电脑上的 multica）、选文件夹、弹确认框、和 Multica 工作台交接设置。看板默认关闭，不开就不会用到；新建会话要不要完全访问，也由你在看板里选。另外声明的「读取群聊」要等 Cindy 开放才生效。\n相较 0.1.9：\n1. 需求：把做同一件事的会话归到一起，从左边缘的把手看进展。群聊里派出去的活自动归好。\n2. Multica 看板：在办公室里看任务、改状态、写评论，或者交给 Cindy 开一个会话去做。Mac 和 Windows 都能用；Windows 没有沙箱，multica 以你的账户权限运行，新建分支和工作树要装 Git for Windows。\n3. 一屏看到更多：项目按窗口宽度铺开，名字印在地毯上，办公室大小也能调。名字后面的「+2」点开，是没排上工位的任务。\n4. 会议室和四个小角落：一起做事的人不时来开个短会，你也可以叫人来；角落可以逐个关掉。\n5. 看得出活是谁派的：鼠标停在谁身上，他派出去的一起亮。\n6. 右键菜单：只看某个人或项目、归到需求、叫人开会。双击小人直接打开对话。\n7. 还有白板便签、扫地机器人，按 ⌘F（Windows 上是 Ctrl+F）搜索。更新后第一次打开会提示改了什么。\n8. AI 总结改用 Cindy 的辅助模型（设置 → 模型供应商 → 智能路由），在插件页单独选过的模型不再生效。",
+  "whenToUse": "See which buddies and tasks are working, waiting, done or in trouble in a pixel office, customize their characters, or read, search, edit and comment on Multica issues using the active Office Buddies connection. Also: a message with \"Requirement no. …\", or a requirement to read, make or hand in.",
+  "version": "0.2.1",
+  "releaseNotes": "「需求」改版：写下要做的事，派给伙伴、群聊里的一位或某个会话，他们为它新开的会话自动归进来。AI 做完先到「待验收」，你点「验收」才算完成；没做好就点「继续做」写一句，直接发回去；已完成的也能继续做。左边缘的「需求」现在一直在，不想要的在「更多」→「显示哪些」里关掉。AI 在对话里也能查需求、新建需求和交付，做完后在对话末尾出一张卡片问你。另外，群聊改按编号认，不再把话题当成群。更新时 Cindy 会请你确认一次新权限：需求用的两个工具（调用时不弹框）、对话里的卡片，以及让这两个工具知道是哪条对话在调用；Cindy 会一起给出那条对话的项目文件夹，插件不用它。",
   "minCindyVersion": "0.1.168",
   "entry": "main.js",
   "launch": "on-demand",
@@ -29,6 +29,8 @@
       "storage"
     ]
   },
+  "sessionContext": true,
+  "card": {},
   "tools": [
     {
       "name": "look_template",
@@ -126,6 +128,93 @@
         ]
       },
       "approval": "each-call"
+    },
+    {
+      "name": "requirement_read",
+      "description": "Read the owner's requirements in Office Buddies: what they want done, and how each stands. list: which there are, with id, name, state (open: in progress; review: handed in, waiting for the owner; done), whom each was handed to and how many conversations are in it. get: one in full: what is to be done, whom it was handed to, its conversations, and what was said when it was handed in. Use it when a message has a line \"Requirement no. …\", or the owner asks about a requirement. In a group chat it only tells what was handed to that group. Reads what the plugin keeps on this computer; changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "get"
+            ],
+            "description": "list: which there are. get: one in full."
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "For get: the requirement's number, as in the line \"Requirement no. …\". Left out: the one this conversation works on."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "review",
+              "done",
+              "all"
+            ],
+            "description": "For list: only those in this state. Left out: all that are not done."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "approval": "auto"
+    },
+    {
+      "name": "requirement_update",
+      "description": "Write down, hand in or settle a requirement in Office Buddies. create: a new one, when the owner asks for it. edit: its name or what is to be done; the answer has how it was before. join: this conversation works on it. report: the work is over; summary says what was done and where to look at it. It then waits for the owner, whom a card at the end of the turn asks. accept: mark it done, only after the owner has said so in this conversation; owner_said is their whole sentence exactly as they wrote it, and is checked against the conversation. Never agree in their place. In a group chat, a turn that somebody else began can only hand in. Changes only what the plugin keeps on this computer; sends no message and starts no conversation.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "edit",
+              "join",
+              "report",
+              "accept"
+            ],
+            "description": "create a new one, edit one, join: put this conversation in it, report: hand it in when the work is over, accept: mark it done after the owner said so."
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The requirement's number. Not for create; left out otherwise: the one this conversation works on."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "For create and edit: a short name."
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "For create and edit: what is to be done, and when it counts as done. In edit it replaces the whole text."
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 800,
+            "description": "For report: what was done and where to look at it, in a few plain sentences. The owner reads it on the card and in the office."
+          },
+          "owner_said": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "For accept: the owner's whole sentence from this conversation, word for word, with whoever is mentioned at its start. Not your own words, and no part of a sentence."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "approval": "auto"
     },
     {
       "name": "multica_read",
@@ -601,7 +690,7 @@
     },
     {
       "name": "office_view",
-      "description": "Used only by the Office Buddies page opened from its icon in Cindy's title bar, to read the office's data, search, keep its settings and looks, and keep its group photos. Not for the AI.",
+      "description": "Used only by the Office Buddies page opened from its icon in Cindy's title bar, to read the office's data, search, keep its settings, looks and requirements, hand a requirement out on your click, and keep its group photos. Not for the AI.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -621,7 +710,11 @@
               "sound",
               "report-check",
               "search",
-              "link"
+              "link",
+              "req-info",
+              "req-text",
+              "req-send",
+              "req-start"
             ]
           },
           "viewId": {
@@ -710,6 +803,46 @@
           "cursor": {
             "type": "string",
             "maxLength": 4000
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 12
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "say": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "to": {
+            "type": "object"
+          },
+          "again": {
+            "type": "boolean"
+          },
+          "known": {
+            "type": "boolean"
+          },
+          "issue": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "set": {
+            "type": "string",
+            "enum": [
+              "model",
+              "permission"
+            ]
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "auto",
+              "bypassPermissions"
+            ]
           }
         },
         "required": [

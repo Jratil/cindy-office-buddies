@@ -1,16 +1,16 @@
 // Work that was sent out: by a buddy from one of their conversations, by a task or conversation that handed something on, or
 // by a group chat itself (its own Cindy works in a task). Every entity of the model has sentBy, the entity id of who sent it
 // (null: nobody, or not in the office), and sentIn, the chat it was sent from, { id, title, group } (null: none, or a
-// buddy's own with the owner); `key` with it is that of the group when Cindy named the group itself (requirements/groups.js).
+// buddy's own with the owner); `key` with it is that of the group when it is known which that is, and `name` what it is called where
+// the title is that of the conversation (requirements/groups.js).
 
 import { laneTitle } from '../requirements/groups.js';
 
 /** The conversation the logic page named (host/senders.js) as the office has it, when it is a chat of a buddy's, or else the group chat named with it: sentIn. */
 export function chatRef(s) {
   if (!s) return null;
-  const of = s.group ? { key: s.group.key } : {};
-  if (s.id && s.chat === 'group') return { id: `session:${s.id}`, title: laneTitle(s.title), group: true, ...of };
-  if (s.group) return { id: `group:${s.group.key}`, title: s.group.name, group: true, ...of };
+  if (s.id && s.chat === 'group') return { id: `session:${s.id}`, title: laneTitle(s.title), group: true, ...(s.group ? { key: s.group.key, name: s.group.name } : {}) };
+  if (s.group) return { id: `group:${s.group.key}`, title: s.group.name, group: true, key: s.group.key };
   return s.id && s.chat === 'side' ? { id: `session:${s.id}`, title: s.title || '', group: false } : null;
 }
 

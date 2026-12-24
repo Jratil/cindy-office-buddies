@@ -52,6 +52,7 @@ export function office({ width = 1200, reduced = true } = {}) {
   logic.views.set('window', { visible: true, lastSeen: Date.now() });
   app.bridge = {
     viewId: 'window',
+    request: async () => ({ ok: false, error: 'UNSUPPORTED' }), // what these tests are not about
     app: { async callServerTool({ name, arguments: args }) {
       const callId = String(calls.push(args.op));
       await logic.onToolCall({ type: 'tool-call', tool: name, callId, args });

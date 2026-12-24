@@ -9,7 +9,7 @@ import { Office } from '../../src/office/behavior.js';
 import { Renderer } from '../../src/office/render.js';
 import { planHelpers } from '../../src/office/helpers.js';
 import { sentTogether } from '../../src/office/sentwork.js';
-import { SENT_SHOWN, CHATS_SHOWN } from '../../src/ui/sentlist.js';
+import { SENT_SHOWN, CHATS_SHOWN, sentLine } from '../../src/ui/sentlist.js';
 import { THEMES } from '../../src/office/palette.js';
 import { REQ_HEX, reqMemberKey, requirementView } from '../../src/requirements/requirements.js';
 import { validateGroups } from '../../src/requirements/groups.js';
@@ -193,6 +193,20 @@ test('a task sent from a group chat has the two little people in its tag instead
   // In no group photo.
   const photo = drawn({ camera: true });
   for (const id of ['task:grp1', 'task:grp2']) assert.equal(violetIn(photo, photo.sentRects.get(id)) + violetIn(photo, corner(photo.sentRects.get(id))), 0);
+});
+
+test('sent from a thread of a group: the thread is the chat it came from, and the group what it is named after', () => {
+  const thread = { ...GROUP, title: '群聊·阿杏 · 集合时间', companionId: 'a', group: { key: 'g1', name: '春游' } };
+  const snap = snapshot(NOW);
+  snap.projects.items[0].tasks[0].sender = thread;
+  Object.assign(snap.sessions.items[0], { title: thread.title, group: thread.group });
+  const { entities } = buildModel(snap, { now: NOW });
+  const e = entities.get('task:grp1');
+  assert.deepEqual(e.sentIn, { id: 'session:grp-a', title: '集合时间', group: true, key: 'g1', name: '春游' });
+  assert.deepEqual(entities.get('companion:a').sideChats.filter((c) => c.group).map((c) => [c.title, c.inGroup]), [['集合时间', { key: 'g1', name: '春游' }]]);
+  const line = (groups) => sentLine(e, entities, makeT('zh-CN'), groups);
+  assert.ok(line(null).includes('春游') && !line(null).includes('集合时间'), line(null));
+  assert.ok(line({ items: [{ key: 'g1', name: '秋游', bots: ['a'] }] }).includes('秋游'), 'as it is called by now');
 });
 
 test('a task the group chat itself gave out has the group\'s name in its tag, and lights with the group; work given to someone who was there has the giver\'s', () => {

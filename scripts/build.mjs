@@ -39,6 +39,7 @@ export const VIEW_MODULES = [
   'office/sentwork',
   'office/model',
   'requirements/requirements',
+  'requirements/message',
   'office/only',
   'office/oneliner',
   'office/corners',
@@ -77,6 +78,7 @@ export const VIEW_MODULES = [
   'search/search',
   'summaries/sumsettings',
   'demo/demo',
+  'demo/demohandouts',
   'host/opening',
   'ui/placement',
   'search/searchui',
@@ -91,6 +93,7 @@ export const VIEW_MODULES = [
   'multica/page',
   'workbench/parts',
   'ui/sentlist',
+  'workbench/reqform',
   'workbench/reqs',
   'workbench/handle',
   'workbench/frame',
@@ -98,7 +101,7 @@ export const VIEW_MODULES = [
   'ui/notespanel',
   'app',
 ];
-export const LOGIC_MODULES = ['shared/util', 'office/arrange', 'shared/i18n', 'office/answers', 'office/sounds', 'office/history', 'office/newcomers', 'requirements/groups', 'office/sentwork', 'office/model', 'office/palette', 'office/sprites', 'looks/custom', 'looks/lookpresets', 'host/origins', 'host/folders', 'host/handed', 'host/sessions', 'requirements/requirements', 'host/senders', 'host/stats', 'host/kvstore', 'looks/customstore', 'looks/customui', 'shared/png', 'looks/looktools', 'search/search', 'host/viewtool', 'search/chatsearch', 'summaries/sumsettings', 'summaries/summaries', 'multica/logic', 'logic'];
+export const LOGIC_MODULES = ['shared/util', 'office/arrange', 'shared/i18n', 'office/answers', 'office/sounds', 'office/history', 'office/newcomers', 'requirements/groups', 'office/sentwork', 'office/model', 'office/palette', 'office/sprites', 'looks/custom', 'looks/lookpresets', 'host/origins', 'host/folders', 'host/handed', 'host/ownwords', 'host/sessions', 'requirements/requirements', 'host/senders', 'host/stats', 'host/kvstore', 'requirements/message', 'requirements/book', 'requirements/joined', 'requirements/handout', 'requirements/reqcard', 'requirements/reqtools', 'looks/customstore', 'looks/customui', 'shared/png', 'looks/looktools', 'search/search', 'host/viewtool', 'search/chatsearch', 'summaries/sumsettings', 'summaries/summaries', 'multica/logic', 'logic'];
 
 function transform(name, MODULES, from = src) {
   const file = path.join(from, `${name}.js`);

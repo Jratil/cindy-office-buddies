@@ -4,6 +4,21 @@
 /** Newest first, the first being this version: [a few words, a sentence] each, the same in both languages. */
 export const CHANGES = [
   {
+    version: '0.2.1',
+    zh: [
+      ['需求能派出去了', '写下要做的事，派给伙伴、群聊里的一位或某个会话。他们为它新开的会话会自动归进来。'],
+      ['做完由你验收', 'AI 做完先到「待验收」，你点「验收」才算完成。没做好就点「继续做」写一句，直接发回去。'],
+      ['在对话里也能用', 'AI 能查需求、新建需求。做完后，对话末尾会有一张卡片问你。'],
+      ['左边缘的「需求」一直在', '不想要的，在「更多」→「显示哪些」里关掉。'],
+    ],
+    en: [
+      ['Requirements go out', 'Write down what is to be done and hand it to a buddy, to one in a group chat or to a conversation. What they open for it is sorted in by itself.'],
+      ['Done when you accept', 'When the work is over it waits for you: Accept marks it done, Keep going sends a line back.'],
+      ['In your chats too', 'Agents can look requirements up and write new ones down. When the work is over, a card at the end of the chat asks you.'],
+      ['Always at the left edge', 'Switch it off under More → What is shown if you do not want it.'],
+    ],
+  },
+  {
     version: '0.2.0',
     zh: [
       ['需求', '把做同一件事的会话归到一起，从左边缘的小把手随时看进展。群聊里派出去的活会自动归好。'],

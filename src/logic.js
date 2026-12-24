@@ -1,6 +1,7 @@
 // The logic page (main.js): reads the buddies, the project tasks and the other sessions through Cindy's APIs and sends
 // the office's pages snapshots of them, over a channel or through the office_view tool (host/viewtool.js). A buddy's
-// answer is sent only on a click. Never stored: replies, what a request asks, what is searched and found, group chats.
+// answer is sent only on a click, and so is a requirement handed out (requirements/handout.js), the one thing written to a
+// conversation. Never stored: replies, what a request asks, what is searched and found, group chats.
 // Only with the summaries on (summaries/summaries.js) does Cindy's auxiliary model read conversations. The board (multica/)
 // has a channel, a store and approvals of its own; nothing that polls here runs its CLI.
 /* global cindy */
@@ -15,20 +16,26 @@ import {
   phaseForTool,
   SessionTracker,
   SpecialistTracker,
+  STANDALONE_KINDS,
+  chatOf,
   sessionGone,
   isLocal,
 } from './host/sessions.js';
 import { originKey } from './host/origins.js';
-import { Senders } from './host/senders.js';
-import { HANDED_BUDGET, HANDED_ROWS, HANDED_SINCE_MS, HandedWork, handedIn } from './host/handed.js';
+import { ROOM_ROWS, Senders } from './host/senders.js';
+import { HANDED_BUDGET, HANDED_ROWS, HANDED_SINCE_MS, HandedWork, groupMessage, handedIn } from './host/handed.js';
 import { projectRootOf, foldersUp, ProjectFolders } from './host/folders.js';
 import { readKv, updateKv, pageLocks } from './host/kvstore.js';
-import { linkedRequirements } from './requirements/requirements.js';
+import { linkedRequirements, reqMemberKey } from './requirements/requirements.js';
+import { REQ_FILE, ReqBook, tellItem } from './requirements/book.js';
+import { Joined } from './requirements/joined.js';
+import { Handouts, routeOf, startWith } from './requirements/handout.js';
+import { REQ_TOOLS, runReqClick, runReqTool, takeSession } from './requirements/reqtools.js';
 import { buildModel, standaloneKeepMs, companionOfWorkspace } from './office/model.js';
 import { saveLook, keepLook, looksFromStore } from './looks/customstore.js';
 import { toBase64 } from './shared/png.js';
 import { runLookTool, TOOL_NAMES } from './looks/looktools.js';
-import { VIEW_TOOL, CURSOR_MAX, runViewTool, ViewLocks, photoArgs, searchArgs, isId } from './host/viewtool.js';
+import { VIEW_TOOL, CURSOR_MAX, REQ_OPS, runViewTool, ViewLocks, photoArgs, reqArgs, searchArgs, isId } from './host/viewtool.js';
 import { requestDetail, answerTarget, checkAnswer } from './office/answers.js';
 import { justMade } from './office/newcomers.js';
 import { SOUND_KINDS, SoundGate } from './office/sounds.js';
@@ -38,7 +45,7 @@ import { POOL, chatHits, oneHit, poolFull } from './search/chatsearch.js';
 import { Summaries, summaryMode } from './summaries/summaries.js';
 import { BOARD_READ, BOARD_WRITE, MULTICA_TOOL, MulticaRouter, MulticaService, runBoardTool } from './multica/logic.js';
 import { summaryRules, summaryExcept, exceptKeys } from './summaries/sumsettings.js';
-import { GROUPS_MAX, groupFromDetail, withAsked } from './requirements/groups.js';
+import { GROUPS_MAX, groupFromDetail, validateGroups, withAsked } from './requirements/groups.js';
 
 const LOGIC_CHANNEL = 'office-buddies-v1';
 
@@ -65,6 +72,7 @@ const REPLY_CHARS = 600;
 const DIGEST_BUDGET = 5;
 const ORIGIN_BUDGET = 4; // "who sent this task" lookups per round (one first user message each)
 const REMOTE_ORIGIN_BUDGET = 1; // the same for what is on other computers
+const REQ_BUDGET = 2; // of ORIGIN_BUDGET, those that look whether what was handed out was read; what is left at the end is for what came of it
 const ORIGIN_SAVE_MS = 30000; // new answers are written to /kv at most this often (and on stop)
 const SPECIALIST_BUDGET = 2;
 const SPECIALIST_ROWS = 40;
@@ -592,6 +600,19 @@ export class LogicPage {
     this.senders = new Senders({
       tracker: this.tracker, projects: () => this.projects.values(), projectOf: (row) => this.folders.nearest(projectRootOf(row.workingDir)), history: this.history, handed: this.handed, now: this.now,
     });
+    // The requirements: their list is in /kv, which the pages write too, the rest in a file of the plugin's. Handed out on a click, and
+    // what others open for one goes into it.
+    this.book = new ReqBook({ fetchFn: this.fetch, locks: this.locks, file: this.dataFile(REQ_FILE), now: this.now, changed: () => {
+      this.joined.news = true;
+      this.broadcastSoon();
+    } });
+    const chatHistory = (args) => this.call('get_chat_history', args);
+    this.joined = new Joined({ history: chatHistory, change: (...ops) => this.book.change(...ops) });
+    this.handouts = new Handouts({
+      host: host || {}, book: this.book, history: chatHistory, now: this.now, key: () => `req-${crypto.randomUUID()}`, lang: () => this.ownerLang(), start: () => this.startNow(),
+      buddy: (id) => this.buddyNow(id), talk: (id) => this.talkNow(id), lanes: (id, group) => this.senders.lanesOf(id, group.key), laneRead: (id, messages) => this.laneRead(id, messages),
+      given: () => { if (this.last) this.last.sessions = 0; }, // look soon whether it was read
+    });
     // The group photos kept this run, each with the view it was kept for: only that view may have it replaced, and nothing
     // else is ever let go.
     this.photosKept = new Map(); // hash → { kind: 'group photo', viewId }
@@ -716,6 +737,10 @@ export class LogicPage {
       const a = searchArgs(m);
       if (a.error) reply(refused);
       else this.search(a).then(reply);
+    } else if (REQ_OPS.includes(m.type)) {
+      const a = reqArgs({ ...m, op: m.type });
+      if (a.error) reply(refused);
+      else this.requirement(a).then(reply);
     } else if (m.type === 'report-check') this.checkReport(m.year).then(reply);
     else if (m.type === 'open') this.open(m.target).then(reply);
     else if (m.type === 'link') this.messageLink(m.target).then(reply);
@@ -910,6 +935,10 @@ export class LogicPage {
       this.onToolCall(msg);
       return;
     }
+    if (msg && msg.type === 'event' && msg.name === 'card-action') {
+      runReqClick(msg, this.reqDeps()); // answers by itself, and takes only the buttons of its own cards
+      return;
+    }
     if (!msg || msg.type !== 'companions-changed') return;
     if (this.watchId && msg.subscriptionId !== this.watchId) return;
     if (!this.running || this.timers.companionsSoon) return;
@@ -924,10 +953,11 @@ export class LogicPage {
   /** A tool call: run it and hand in the result (always answered, even when something breaks). */
   async onToolCall(msg) {
     const callId = msg.callId;
+    const { args, session } = takeSession(msg.args);
     let out;
     try {
       if (msg.tool === BOARD_READ || msg.tool === BOARD_WRITE) {
-        out = await runBoardTool(this.multica, msg.tool, msg.args, callId, revoked => {
+        out = await runBoardTool(this.multica, msg.tool, args, callId, revoked => {
           // Access loss closes the view. A board change only signals a refresh
           // so a concurrent draft or active selection is not discarded.
           if (revoked) {
@@ -937,10 +967,11 @@ export class LogicPage {
           this.broadcastSoon();
         });
       } else if (msg.tool === MULTICA_TOOL) {
-        const data = await this.mcRouter.handle(msg.args, 'app', callId);
+        const data = await this.mcRouter.handle(args, 'app', callId);
         out = { ok: true, result: { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] } };
-      } else if (msg.tool === VIEW_TOOL) out = await runViewTool(msg.args, this.viewDeps());
-      else if (TOOL_NAMES.includes(msg.tool)) out = await runLookTool(msg.tool, msg.args, this.lookDeps(callId));
+      } else if (msg.tool === VIEW_TOOL) out = await runViewTool(args, this.viewDeps());
+      else if (REQ_TOOLS.includes(msg.tool)) out = await runReqTool(msg.tool, args, { session, callId }, this.reqDeps());
+      else if (TOOL_NAMES.includes(msg.tool)) out = await runLookTool(msg.tool, args, this.lookDeps(callId));
       else out = { ok: false, errorCode: 'UNKNOWN_TOOL', message: `Unknown tool ${String(msg.tool).slice(0, 40)}` };
     } catch (_) {
       out = { ok: false, errorCode: 'TOOL_FAILED', message: 'Something went wrong in Office Buddies; please try again.' };
@@ -949,6 +980,42 @@ export class LogicPage {
     try {
       await this.host.send(reply);
     } catch (_) { /* the call is gone */ }
+  }
+
+  /** What the requirements' tools and the buttons of their cards need (requirements/reqtools.js). */
+  reqDeps() {
+    const known = (id) => this.running && this.companions.state === 'ok' && (!id || this.tracker.rows.has(id));
+    let read = null;
+    // Read now when no office is open, or the conversation has only just begun: once for a call.
+    const look = async (id) => { if (!known(id)) await (read ||= this.refreshAll()); };
+    return {
+      book: this.book, now: this.now, lang: () => this.ownerLang(), asked: groupMessage,
+      who: async (id) => {
+        await look(id);
+        const row = this.tracker.rows.get(id)?.row;
+        const chat = chatOf(row);
+        // A buddy's in a chat app goes in only when it is asked for.
+        const entity = this.places().get(id) || (chat === 'side' ? `session:${id}` : '');
+        return row || entity ? { entity, chat, companionId: chat ? row.companion.id : '' } : null;
+      },
+      // In no line: a chat waits for the answer, and it is one small look.
+      messages: async (id, { roles, limit, to }) => (await this.hostTool('get_chat_history', { session_ids: [id], roles, limit, order: 'desc', ...(to ? { to: new Date(to).toISOString() } : {}), include_rewound: false, include_full_history: false }, (go) => go(LINK_MS, true))).messages || [],
+      office: async () => {
+        await look();
+        const snapshot = this.snapshot();
+        return { entities: buildModel(snapshot, { now: this.now(), standaloneKeepMs: this.tracker.standaloneKeepMs }).entities, groups: validateGroups(snapshot.groups) };
+      },
+      issueOf: (q) => (this.multica.enabled && q.originKey && this.multica.data.bindings.find((b) => reqMemberKey('binding:' + b.id) === q.originKey)?.key) || '',
+      send: (what) => this.handouts.send(what),
+      goOn: async (userActionToken, userMessage) => {
+        try {
+          return { ok: (await this.host.agent.run({ mode: 'continue', promptTemplate: '{{user_message}}', userMessage, userActionToken }))?.ok !== false };
+        } catch (_) {
+          return { ok: false };
+        }
+      },
+      post: (m) => this.host.send(m),
+    };
   }
 
   /** What runLookTool needs. */
@@ -1050,6 +1117,7 @@ export class LogicPage {
       checkReport: (year) => this.checkReport(year),
       search: (a) => this.search(a),
       link: (target) => this.messageLink(target),
+      requirement: (a) => this.requirement(a),
       kvChanged: () => this.prefsChanged().catch(() => {}),
     };
   }
@@ -1261,9 +1329,14 @@ export class LogicPage {
           this.tracker.setDigest(c.id, { error: errorCode(e) }, this.now());
         }
       }
-      await this.attributeDelegations();
+      // One budget for all that says who sent what; nothing of a requirement is asked before there is something handed out, or opened.
+      let left = ORIGIN_BUDGET;
+      left -= await this.followHandouts(Math.min(REQ_BUDGET, left));
+      left -= await this.attributeDelegations(this.originQueue(), left);
+      left -= await this.readRooms(left);
       await this.saveOrigins();
       await this.readHandedWork();
+      await this.joinRequirements(left);
       await this.readSpecialists();
       await this.readTaskDetails();
       this.sessions = { state: 'ok', items: this.sessionItems() };
@@ -1453,27 +1526,32 @@ export class LogicPage {
       this.multica.pendingProject(folder || this.history.records.get(id)?.root, { unidentifiedOnly: true });
   }
 
-  summaryDeps() {
+  /** A file of the plugin's own data folder with JSON in it: { read() → that, null when there is none; write(data) }. */
+  dataFile(path) {
     const file = async (req) => {
-      const r = await this.host.send({ type: 'fs-request', root: 'data', path: SUMMARY_FILE, ...req });
+      const r = await this.host.send({ type: 'fs-request', root: 'data', path, ...req });
       if (r && r.ok) return r;
       // A file that is not there is an empty store (an older Cindy says it in words only).
       if (r && req.op !== 'write' && (r.errorCode === 'NOT_FOUND' || /不存在/.test(String(r.message)))) return null;
       throw coded((r && r.errorCode) || 'STORE_FAILED');
     };
     return {
+      read: async () => {
+        const r = await file({ op: 'read' });
+        return r ? JSON.parse(String(r.content)) : null; // a broken one: a SyntaxError, taken as empty
+      },
+      write: (data) => file({ op: 'write', content: JSON.stringify(data) }),
+    };
+  }
+
+  summaryDeps() {
+    return {
       ask: (prompt, { maxTokens, expectJson }) => this.host.send({ type: 'cindy-request', kind: 'oneshot_text', prompt, maxTokens, expectJson }),
       excluded: (id) => this._mcPrivate(id),
       history: (args) => this.call('get_chat_history', args),
       sessions: () => this.summarySessions(),
       whole: () => this.listRead(),
-      store: {
-        read: async () => {
-          const r = await file({ op: 'read' });
-          return r ? JSON.parse(String(r.content)) : null; // a broken one: a SyntaxError, taken as empty
-        },
-        write: (data) => file({ op: 'write', content: JSON.stringify(data) }),
-      },
+      store: this.dataFile(SUMMARY_FILE),
       now: () => this.now(),
       changed: () => this.broadcastSoon(),
     };
@@ -1570,13 +1648,16 @@ export class LogicPage {
     }
   }
 
+  /** Looks up who sent what is in `queue`, at most `budget` of it; how many that were. */
   async attributeDelegations(queue = this.originQueue(), budget = ORIGIN_BUDGET, call = (tool, args) => this.call(tool, args)) {
     this.tracker.store.touch(queue, this.now()); // still on the floor: keep their answers fresh
     this.senders.renew();
     // The first user message says it (agentMeta.origin); its text is not kept. The answer never changes.
-    for (const id of this.tracker.originCandidates(queue, budget, this.now())) {
+    const due = this.tracker.originCandidates(queue, budget, this.now());
+    for (const id of due) {
       try {
-        const o = originFromHistory(await call('get_chat_history', { session_ids: [id], roles: ['user'], order: 'asc', limit: 1, include_rewound: false, include_full_history: false }));
+        const data = await call('get_chat_history', { session_ids: [id], roles: ['user'], order: 'asc', limit: 1, include_rewound: false, include_full_history: false });
+        const o = originFromHistory(data);
         if (!o) {
           this.tracker.originUnsaid(id, this.now());
           continue;
@@ -1589,10 +1670,36 @@ export class LogicPage {
         const chat = this.senders.find(from && originKey(from));
         const buddy = chat && (said || chat.chat === 'main') ? chat.companionId : '';
         this.tracker.setOrigin(id, o.companionId || buddy, this.now(), true, said || buddy ? from : '', o.group);
+        this.joined.first(id, data.messages[0], said || buddy ? from : '', Date.parse((row && row.createdAt) || '') || 0);
       } catch (_) {
         this.tracker.originFailed(id, this.now());
       }
     }
+    return due.length;
+  }
+
+  /**
+   * Which group chats the buddies' conversations in such are in: a message of each says it, read once (host/senders.js), at most `budget` of
+   * them; how many that were.
+   */
+  async readRooms(budget, remote = false) {
+    const due = this.senders.unread(budget, remote);
+    for (const id of due) {
+      let messages = null;
+      try {
+        const data = await (remote ? this.remoteCall : this.call).call(this, 'get_chat_history', { session_ids: [id], roles: ['user'], order: 'desc', limit: ROOM_ROWS, include_rewound: false, include_full_history: false });
+        messages = data.messages || [];
+      } catch (_) { /* asked again */ }
+      this.laneRead(id, messages);
+    }
+    if (due.length) this.noteGroups();
+    return due.length;
+  }
+
+  /** The latest messages of a buddy's conversation in a group chat were read, null when they could not be: which chat it is in, and for what it was opened. */
+  laneRead(id, messages) {
+    this.senders.noteRoom(id, messages);
+    if (messages) this.joined.lane(id, messages);
   }
 
   /** The tasks and conversations of this computer that somebody may have given more work (host/handed.js). */
@@ -1614,7 +1721,9 @@ export class LogicPage {
     for (const i of this.handed.due(items, HANDED_BUDGET, this.now())) {
       let work;
       try {
-        work = handedIn(await this.call('get_chat_history', { session_ids: [i.id], roles: ['user'], from: new Date(this.now() - HANDED_SINCE_MS).toISOString(), order: 'desc', limit: HANDED_ROWS, include_rewound: false, include_full_history: false }));
+        const data = await this.call('get_chat_history', { session_ids: [i.id], roles: ['user'], from: new Date(this.now() - HANDED_SINCE_MS).toISOString(), order: 'desc', limit: HANDED_ROWS, include_rewound: false, include_full_history: false });
+        work = handedIn(data);
+        this.joined.later(i.id, data.messages || []);
       } catch (_) { /* asked again later */ }
       this.handed.note(i, work, this.now());
     }
@@ -1629,7 +1738,10 @@ export class LogicPage {
       if (c.status === 'running' && mains.has(c.id)) out.push({ sessionId: mains.get(c.id), parent: { kind: 'companion', id: c.id } });
     }
     const here = new Set((this.companions.items || []).filter((c) => c.status !== 'offline').map((c) => c.id));
-    for (const { companionId, ...helps } of this.tracker.chatsAtWork()) if (here.has(companionId)) out.push({ sessionId: helps.id, parent: { kind: 'companion', id: companionId, helps } });
+    for (const { companionId, ...helps } of this.tracker.chatsAtWork()) {
+      const group = this.senders.roomOf(helps.id);
+      if (here.has(companionId)) out.push({ sessionId: helps.id, parent: { kind: 'companion', id: companionId, helps: group ? { ...helps, group } : helps } });
+    }
     return out;
   }
 
@@ -1779,7 +1891,8 @@ export class LogicPage {
           if (REMOTE_DOWN.has(code) && e) this.remoteFailed(this.devices.get(e.row.deviceId), code);
         }
       }
-      await this.attributeDelegations(this.originQueue(true), REMOTE_ORIGIN_BUDGET, (tool, args) => this.remoteCall(tool, args));
+      const asked = await this.attributeDelegations(this.originQueue(true), REMOTE_ORIGIN_BUDGET, (tool, args) => this.remoteCall(tool, args));
+      await this.readRooms(REMOTE_ORIGIN_BUDGET - asked, true);
       if (this.sessions.state === 'ok') this.sessions = { state: 'ok', items: this.sessionItems() };
     } finally {
       this.busy.remote = false;
@@ -2657,16 +2770,19 @@ export class LogicPage {
   }
 
   // ── Group chats ──
-  /** The buddies with a conversation in a group chat on the floor now (host/sessions.js groupLane), by id: the groups are read for them. */
+  /**
+   * The buddies the groups are read for, by id: those with a conversation in a group chat, on the floor (host/sessions.js groupLane) or
+   * quiet since, as a requirement can be handed out there, and those who sent something from one.
+   */
   laneBuddies() {
-    const out = new Set();
+    const out = new Set([...this.groupWork.buddies, ...this.senders.lanes().map((c) => c.companionId)]);
     for (const s of this.sessions.items || []) if (s && s.groupLane === true) out.add(typeof s.companionId === 'string' ? s.companionId : '');
     return out;
   }
 
   readGroups() {
     this.noteGroups(); // a buddy's last conversation in a group may have just gone
-    return this.groupChats.tick(new Set([...this.laneBuddies(), ...this.groupWork.buddies]));
+    return this.groupChats.tick(this.laneBuddies());
   }
 
   /** Whether Cindy gives the plugin its group chats now; one that cannot say does not. */
@@ -2678,7 +2794,7 @@ export class LogicPage {
   }
 
   groupsPart() {
-    return withAsked(this.groupChats.part(this.groupWork.buddies.size > 0 || this.laneBuddies().size > 0), this.groupWork.asked);
+    return withAsked(this.groupChats.part(this.laneBuddies().size > 0), this.groupWork.asked);
   }
 
   /** The views get a snapshot when the group chats in it would not be the ones they last heard of. */
@@ -2687,6 +2803,130 @@ export class LogicPage {
     if (json === this.groupsJson) return;
     this.groupsJson = json;
     this.broadcastSoon();
+  }
+
+  // ── Requirements (requirements/) ──
+  /** What the requirements' page asks (host/viewtool.js reqArgs). Never rejects. */
+  async requirement(a) {
+    try {
+      if (a.op === 'req-info') {
+        const items = Object.fromEntries([...await this.book.info()].map(([id, item]) => [id, tellItem(item)]));
+        return { ok: true, rev: this.book.infoRev, items, start: typeof this.host?.targets?.send === 'function' ? await this.tellStart() : null };
+      }
+      if (a.op === 'req-start') {
+        await this.chooseStart(a);
+        return { ok: true, start: await this.tellStart() };
+      }
+      if (a.op === 'req-text') await this.book.edit(a.id, () => ({ text: a.text }));
+      const r = a.op === 'req-send' ? await this.handouts.send(a) : { ok: true };
+      return r.ok ? { ok: true, rev: this.book.infoRev } : r;
+    } catch (e) {
+      return { ok: false, error: errorCode(e) };
+    }
+  }
+
+  /** Looks whether what was handed out was read and answered (requirements/handout.js), at most `budget` lookups; how many it took. */
+  async followHandouts(budget) {
+    try {
+      return this.fetch ? Math.min(budget, await this.handouts.follow(budget)) : 0;
+    } catch (_) {
+      return 0; // the file is out of reach: in the next round
+    }
+  }
+
+  /**
+   * What can go into a requirement by itself, session id → its name in the office: the projects' tasks, the conversations, and the
+   * buddies' own in group chats. A team's worker goes with its lead.
+   */
+  places() {
+    const items = new Map();
+    for (const p of this.projects.values()) for (const t of p.tasks || []) items.set(String(t.id), `task:${t.id}`);
+    for (const [id, e] of this.tracker.rows) {
+      if (e.kind === 'worker') items.delete(id);
+      else if ((STANDALONE_KINDS.includes(e.kind) || (e.kind === 'companionSide' && chatOf(e.row) === 'group')) && !items.has(id)) items.set(id, `session:${id}`);
+    }
+    return items;
+  }
+
+  /** Puts what was opened for a requirement into it (requirements/joined.js), with at most `budget` lookups. */
+  async joinRequirements(budget) {
+    const items = this.places();
+    this.joined.keep(items);
+    if (!this.fetch || !this.joined.due(this.now())) return;
+    try {
+      await this.joined.settle(items, await this.book.list(), await this.book.info(), budget, this.now());
+    } catch (_) { /* …the same */ }
+  }
+
+  /** A buddy as they were last listed: { rests: not at work, waiting for the owner or stuck; at: when they last answered }, or null. */
+  buddyNow(id) {
+    const c = (this.companions.items || []).find((x) => x.id === id);
+    return c ? { rests: !['running', 'awaiting', 'error', 'offline'].includes(c.status), at: c.lastReplyAt } : null;
+  }
+
+  /** The same of a conversation of this computer's, `at` its last activity; `mark`: another one after whatever is said in it. `rests` undefined: nobody has said since. */
+  talkNow(id) {
+    const e = this.tracker.rows.get(id);
+    let task = null;
+    for (const p of this.projects.values()) task = task || (p.tasks || []).find((t) => String(t.id) === id);
+    const phase = e && !e.moved && e.digest && !e.digest.error ? e.digest.phase : '';
+    const rests = task ? ['done', 'idle'].includes(task.status) : phase ? ['finished', 'idle'].includes(phase) : undefined;
+    return { mark: this.tracker.moveOf(id), at: task ? task.lastActivityAt : Date.parse((e && e.la) || '') || 0, rests };
+  }
+
+  /** The owner's language, 'zh' or 'en': as set in the pages (app.js _loadLang), else Cindy's. */
+  async ownerLang() {
+    const { lang } = await readKv(this.fetch);
+    if (lang === 'en' || lang === 'zh-CN') return lang === 'en' ? 'en' : 'zh';
+    try {
+      const { context } = await (await this.fetch('/app-context')).json();
+      return /^zh/i.test(context.uiLocale || context.locale) ? 'zh' : 'en';
+    } catch (_) {
+      return 'zh';
+    }
+  }
+
+  /** What a new conversation for a requirement begins with (requirements/handout.js startWith). */
+  async startNow() {
+    const { reqStart } = await readKv(this.fetch);
+    return startWith(reqStart, this.multica.data?.task);
+  }
+
+  async tellStart() {
+    const { name, permission } = await this.startNow();
+    return { model: name, permission };
+  }
+
+  /** Another model, picked in Cindy's own window, or another permission; full access once Cindy's box was agreed to. */
+  async chooseStart({ set, permission }) {
+    const now = await this.startNow();
+    const chosen = set === 'model' ? await this.pickStartModel(now.route) : { permission };
+    if (permission === 'bypassPermissions' && now.permission !== permission) {
+      const en = (await this.ownerLang()) === 'en';
+      const r = await this.host.confirm({
+        body: en ? 'Give new conversations opened for a requirement full access? They run commands and change files without asking you.' : '以后为需求新开的会话都用完全访问？运行命令、修改文件都不再问你。',
+        confirmText: en ? 'Full access' : '用完全访问', danger: true,
+      });
+      if (!r || !r.ok || r.confirmed !== true) throw coded(r && r.ok ? 'CANCELLED' : (r && r.errorCode) || 'UNSUPPORTED_CAPABILITY');
+    }
+    await updateKv((kv) => ({ reqStart: { ...(isObj(kv.reqStart) ? kv.reqStart : {}), ...chosen } }), { fetchFn: this.fetch, locks: this.locks });
+  }
+
+  async pickStartModel(initial) {
+    if (typeof this.host.pickModel !== 'function') throw coded('UNSUPPORTED_CAPABILITY');
+    let r = await this.host.pickModel({ allowRemote: false, ...(initial ? { initial } : {}) });
+    // One that Cindy no longer has cannot be where the picker begins.
+    if (initial && r && r.errorCode === 'INVALID_REQUEST') r = await this.host.pickModel({ allowRemote: false });
+    if (!r || !r.ok) throw coded((r && r.errorCode) || 'UNSUPPORTED_CAPABILITY');
+    const route = routeOf(r.route);
+    if (!route) throw coded('ROUTE_UNAVAILABLE');
+    let name = '';
+    try {
+      const { models } = await (await this.fetch('/agent-models')).json();
+      const agent = route.agentKind === 'cc' ? 'claude-code' : route.agentKind;
+      name = models.find((m) => m.id === route.model && m.providerId === route.providerId && m.agent === agent).name;
+    } catch (_) { /* its id says it as well */ }
+    return { route, name };
   }
 
   // ── Snapshot ──
@@ -2744,6 +2984,7 @@ export class LogicPage {
       sessions: { state: this.sessions.state, message: this.sessions.message, items: (this.sessions.items || []).map((s) => (isLocal(s) ? { ...s, ...(this._mcPrivate(s.sessionId || s.id) ? { hideInPhoto: true } : {}), recap: this.recapOf(s.sessionId || s.id) } : s)) },
       stats: this.statsPart(),
       groups: this.groupsPart(),
+      reqs: { rev: this.book.rev, info: this.book.infoRev }, // the list, and the rest of them, as last changed here
       summaryRevision: this.summaries?.rev || 0,
       // modelLink: where in Cindy the model that writes them is picked.
       summaries: { ...(this.summaries ? this.summaries.status() : { mode: 'off', state: 'unsupported', done: 0, left: 0 }), ...(this.modelLink ? { modelLink: this.modelLink } : {}) },

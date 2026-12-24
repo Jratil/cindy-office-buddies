@@ -1,15 +1,19 @@
-// Requirements: the owner's own grouping of the conversations and tasks that work on one thing. Kept in /kv as
-// `requirements`, a conversation or task named there by a short hash of its id, never by its id, title or folder. It is in
-// one requirement in progress at most. A finished one keeps when (doneAt) and what was in it. A group chat that was put away
-// by hand is in the list as well, { id: 'grp-…', members: [], doneAt }: the office makes its card by itself (requirementView).
+// Requirements: what the owner wants done, with the conversations and tasks that work on it. Kept in /kv as `requirements`, a
+// conversation or task named there by a short hash of its id, never by its id, title or folder; what is to be done and whom it was
+// handed to is in a file of its own (requirements/handouts.js). A conversation is in one requirement that is not done at most.
+//
+// One is in progress until its work is over; then it waits for the owner (`reviewAt`), who alone accepts it (`doneAt`). Work that
+// goes on takes it back by itself. The office makes the card of a group chat by itself (requirementView), and only what the owner has yet
+// to say about it, or said, is in the list: { id: 'grp-…', members: [], reviewAt }, { …, doneAt } or, asked to go on, { …, since }.
 
 import { hashStr } from '../shared/util.js';
 import { GROUPS_MAX, laneGroupKeys, nameLine, sentGroupKeys } from './groups.js';
 
-export const REQ_MAX = 20; // requirements in progress
-export const REQ_DONE_MAX = 50; // finished ones kept: the most recently finished
+export const REQ_MAX = 20; // requirements not done: in progress, or waiting to be accepted
+export const REQ_DONE_MAX = 50; // done ones kept: the most recently accepted
 export const REQ_NAME_MAX = 40; // characters of a name
 export const REQ_MEMBERS_MAX = 50; // conversations and tasks in one: with REQ_MAX at most about 9 KB of /kv
+const REQ_OUT_MAX = 20; // of those taken out of one, the latest are remembered
 
 // In the order new ones take them. None is a status colour, nor the violet of the group chats.
 export const REQ_COLORS = Object.freeze(['teal', 'rose', 'olive', 'cyan', 'brown', 'plum']);
@@ -25,9 +29,13 @@ export const REQ_HEX = Object.freeze({
 });
 const GROUP_ID = 'grp-'; // and its key: the id of a group chat in the view; no requirement's has a dash
 const isGroupId = (id) => typeof id === 'string' && /^grp-g[0-9a-z]{1,7}$/.test(id);
+/** The key of the group chat a card is of, '' for a requirement. */
+export const groupOfCard = (id) => (isGroupId(id) ? id.slice(GROUP_ID.length) : '');
 
-/** A group chat is over when nothing of it has gone on for this long: as long as whoever is done wears a check mark (office/model.js countPeople). */
-export const GROUP_REST_MS = 30 * 60000;
+/** Work is over when nothing of it has gone on for this long: a talk with a step in between does not send its card back and forth. */
+export const REST_MS = 2 * 60000;
+/** A group chat that was to go on waits for the owner again when nobody has said a word there by then. */
+export const NO_WORD_MS = 10 * 60000;
 
 const REQ_KINDS = ['task', 'session']; // no buddy as such, nor a specialist, who goes with the desk they help
 
@@ -39,7 +47,9 @@ const ID = /^[0-9a-z]{4,12}$/;
 
 export const cleanReqName = (v) => nameLine(v, REQ_NAME_MAX);
 
-/** The stored list, checked. A key in an earlier one in progress is dropped from a later one; finished ones keep theirs. */
+const time = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+/** The stored list, checked. A key in an earlier one that is not done is dropped from a later one; done ones keep theirs. */
 export function validateRequirements(v) {
   if (!Array.isArray(v)) return [];
   const out = [];
@@ -48,11 +58,13 @@ export function validateRequirements(v) {
   let open = 0;
   for (const item of v) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-    const doneAt = Number.isFinite(item.doneAt) && item.doneAt > 0 ? Math.floor(item.doneAt) : 0;
+    const doneAt = time(item.doneAt);
+    const reviewAt = doneAt ? 0 : time(item.reviewAt);
     if (isGroupId(item.id)) {
-      if (!doneAt || ids.has(item.id)) continue;
+      const since = time(item.since);
+      if (!(doneAt || reviewAt || since) || ids.has(item.id)) continue;
       ids.add(item.id);
-      out.push({ id: item.id, members: [], doneAt });
+      out.push(groupRecord(item.id, doneAt ? { doneAt } : reviewAt ? { reviewAt } : { since }));
       continue;
     }
     const id = typeof item.id === 'string' && ID.test(item.id) ? item.id : null;
@@ -70,32 +82,39 @@ export function validateRequirements(v) {
       for (const k of members) taken.add(k);
       open++;
     }
-    const createdAt = Number.isFinite(item.createdAt) && item.createdAt > 0 ? Math.floor(item.createdAt) : 0;
+    const createdAt = time(item.createdAt);
     ids.add(id);
     const card = { id, name, color, members, createdAt };
+    const gone = [...new Set(Array.isArray(item.out) ? item.out : [])].filter((k) => typeof k === 'string' && KEY.test(k) && !members.includes(k)).slice(-REQ_OUT_MAX);
+    if (gone.length) card.out = gone;
+    if (time(item.since) > createdAt) card.since = time(item.since);
     if (item.source === 'multica') {
       card.source = 'multica';
       if (typeof item.originKey === 'string' && KEY.test(item.originKey)) card.originKey = item.originKey;
     }
+    if (reviewAt) card.reviewAt = reviewAt;
     if (doneAt) card.doneAt = doneAt;
     out.push(card);
   }
   return keepDone(out);
 }
 
-/** The requirements in progress, in their order. */
-export const openReqs = (list) => (list || []).filter((q) => !q.doneAt);
+const groupRecord = (id, said) => ({ id, members: [], ...said });
 
-const lastFirst = (a, b) => b.doneAt - a.doneAt;
+/** The owner's requirements that are not done, in their order: in progress, or waiting to be accepted. */
+export const openReqs = (list) => (list || []).filter((q) => !q.doneAt && !isGroupId(q.id));
 
-/** The finished ones, the last finished first. */
+const saidLast = (q) => q.doneAt || q.reviewAt || q.since || 0;
+const lastFirst = (a, b) => saidLast(b) - saidLast(a);
+
+/** The done ones, the last accepted first. */
 export const doneReqs = (list) => (list || []).filter((q) => q.doneAt && !isGroupId(q.id)).sort(lastFirst);
 
-/** REQ_DONE_MAX finished ones at most, and as many group chats put away as there can be: those from longest ago go. */
+/** REQ_DONE_MAX done ones at most, and as many records of group chats as there can be groups: those from longest ago go. */
 function keepDone(list) {
-  const put = list.filter((q) => isGroupId(q.id)).sort(lastFirst);
-  const keep = new Set([...doneReqs(list).slice(0, REQ_DONE_MAX), ...put.slice(0, GROUPS_MAX)]);
-  return list.every((q) => !q.doneAt || keep.has(q)) ? list : list.filter((q) => !q.doneAt || keep.has(q));
+  const groups = list.filter((q) => isGroupId(q.id)).sort(lastFirst);
+  const keep = new Set([...openReqs(list), ...doneReqs(list).slice(0, REQ_DONE_MAX), ...groups.slice(0, GROUPS_MAX)]);
+  return keep.size === list.length ? list : list.filter((q) => keep.has(q));
 }
 
 /** The first of the colours used least by the ones in progress. */
@@ -110,6 +129,45 @@ export function newReqId(now = Date.now(), rnd = Math.random()) {
   return (Math.floor(now / 1000).toString(36) + Math.floor(rnd * 36 ** 4).toString(36).padStart(4, '0')).slice(-12);
 }
 
+/** One without these conversations. The owner took them out: they do not go in by themselves again (`join`). */
+function takeOut(q, keys) {
+  const gone = q.members.filter((k) => keys.includes(k));
+  return gone.length ? { ...q, members: q.members.filter((k) => !gone.includes(k)), out: [...(q.out || []), ...gone].slice(-REQ_OUT_MAX) } : q;
+}
+
+/** One with these members, by the owner's word: whichever was taken out before is in again. */
+function putIn(q, members) {
+  const { out = [], ...rest } = q;
+  const left = out.filter((k) => !members.includes(k));
+  return { ...rest, members, ...(left.length ? { out: left } : {}) };
+}
+
+/** A requirement with its times set anew (`reviewAt`, `doneAt`, `since`); 0 takes one off. */
+function said(q, times) {
+  const out = { ...q, ...times };
+  for (const k of Object.keys(times)) if (!out[k]) delete out[k];
+  return out;
+}
+
+/**
+ * The state of several at once: `own(q)` and `group(record)` say which times one gets, null for none to change. A group chat with no
+ * times left has no record. The same list when nothing changes.
+ */
+function turn(list, ids, own, group) {
+  let out = list;
+  for (const id of new Set(Array.isArray(ids) ? ids : [])) {
+    const q = out.find((x) => x.id === id);
+    if (isGroupId(id)) {
+      const times = group(q);
+      if (times) out = [...out.filter((x) => x !== q), ...(saidLast(times) ? [groupRecord(id, times)] : [])];
+    } else if (q) {
+      const times = own(q);
+      if (times) out = out.map((x) => (x === q ? said(q, times) : x));
+    }
+  }
+  return out === list ? list : keepDone(out);
+}
+
 /**
  * One change to the list, as the page makes it and as it is merged into what is stored, so that two pages' changes both
  * land. Returns a new list, or the same one when nothing changes (the requirement is gone, the list full, …).
@@ -119,16 +177,26 @@ export function newReqId(now = Date.now(), rnd = Math.random()) {
  *  { kind: 'rename', id, name }, { kind: 'color', id, color }, { kind: 'remove', id }
  *  { kind: 'assign', entityId, id }                   out of any other; id null: in none
  *  { kind: 'members', id, want, listed }              of those `listed` it has `want`; others, gone from the office, stay
- *  { kind: 'finish', id, now? }                       a group chat (its id in the view) as well
- *  { kind: 'reopen', id, before? }                    before that one in progress, or last; without what is in another by now
+ *  { kind: 'join', id, members }                      conversations that came out of its work: those that are in none, and that
+ *                                                     the owner did not take out of it (`out`)
+ *  { kind: 'review', ids, now }                       the work is over: they wait to be accepted
+ *  { kind: 'resume', ids }                            it goes on after all
+ *  { kind: 'accept', ids, now }                       the owner's word: done
+ *  { kind: 'unaccept', was: [{ id, reviewAt }] }      taken back at once: as they were, waiting since then or (0) in progress
+ *  { kind: 'again', id, now, members? }               there is more to do, on one waiting or done as well: from `now` on its work
+ *                                                     counts anew, `members` with it; without what is in another by now. Of a
+ *                                                     group chat as well
+ * `ids` of group chats are those of the view.
  */
 export function applyReqOp(list, op) {
   const cur = list || [];
   if (!op || typeof op !== 'object') return cur;
   const at = cur.findIndex((q) => q.id === op.id);
-  const open = (q) => Boolean(q) && !q.doneAt;
+  const open = (q) => Boolean(q) && !q.doneAt && !isGroupId(q.id);
   const keysOf = (ids) => [...new Set((ids || []).map(reqMemberKey))];
-  const without = (keys) => cur.map((q) => (open(q) && q.members.some((k) => keys.includes(k)) ? { ...q, members: q.members.filter((k) => !keys.includes(k)) } : q));
+  const now = time(op.now) || Date.now();
+  const put = (i, card) => cur.map((q, j) => (j === i ? card : q));
+  const without = (keys) => cur.map((q) => (open(q) ? takeOut(q, keys) : q));
   switch (op.kind) {
     case 'add': {
       const name = cleanReqName(op.name);
@@ -136,7 +204,7 @@ export function applyReqOp(list, op) {
       const keys = keysOf(op.members).slice(0, REQ_MEMBERS_MAX);
       if (op.onlyUnassigned && cur.some((q) => open(q) && keys.some((k) => q.members.includes(k)))) return cur;
       const color = REQ_COLORS.includes(op.color) ? op.color : nextReqColor(cur);
-      const card = { id: op.id, name, color, members: keys, createdAt: Number.isFinite(op.now) ? Math.floor(op.now) : Date.now() };
+      const card = { id: op.id, name, color, members: keys, createdAt: now };
       if (op.source === 'multica') {
         card.source = 'multica';
         if (op.originKey) card.originKey = op.originKey;
@@ -160,7 +228,7 @@ export function applyReqOp(list, op) {
       const was = cur.find((q) => open(q) && q.members.includes(key));
       if (op.id === null || op.id === undefined) return was ? without([key]) : cur;
       if (!open(cur[at]) || (was && was.id === op.id) || cur[at].members.length >= REQ_MEMBERS_MAX) return cur;
-      return without([key]).map((q) => (q.id === op.id ? { ...q, members: [...q.members, key] } : q));
+      return without([key]).map((q) => (q.id === op.id ? putIn(q, [...q.members, key]) : q));
     }
     case 'members': {
       if (!open(cur[at])) return cur;
@@ -171,23 +239,30 @@ export function applyReqOp(list, op) {
       const next = [...kept, ...want].slice(0, REQ_MEMBERS_MAX);
       if (next.length === mine.length && next.every((k) => mine.includes(k))) return cur;
       const moved = next.filter((k) => !mine.includes(k)); // only those that got in (REQ_MEMBERS_MAX) leave where they were
-      return cur.map((q) => (q.id === op.id ? { ...q, members: next } : open(q) && moved.some((k) => q.members.includes(k)) ? { ...q, members: q.members.filter((k) => !moved.includes(k)) } : q));
+      return cur.map((q) => (q.id === op.id ? putIn(takeOut(q, mine.filter((k) => !next.includes(k))), next) : open(q) ? takeOut(q, moved) : q));
     }
-    case 'finish': {
-      const doneAt = Number.isFinite(op.now) && op.now > 0 ? Math.floor(op.now) : Date.now();
-      if (isGroupId(op.id)) return at >= 0 && cur[at].doneAt >= doneAt ? cur : keepDone([...cur.filter((q) => q.id !== op.id), { id: op.id, members: [], doneAt }]);
+    case 'join': {
       if (!open(cur[at])) return cur;
-      return keepDone(cur.map((q, i) => (i === at ? { ...q, doneAt } : q)));
+      const taken = new Set([...openReqs(cur).flatMap((q) => q.members), ...(cur[at].out || [])]);
+      const more = keysOf(op.members).filter((k) => !taken.has(k)).slice(0, REQ_MEMBERS_MAX - cur[at].members.length);
+      return more.length ? put(at, { ...cur[at], members: [...cur[at].members, ...more] }) : cur;
     }
-    case 'reopen': {
-      if (at >= 0 && isGroupId(op.id)) return cur.filter((_, i) => i !== at);
-      if (at < 0 || open(cur[at]) || openReqs(cur).length >= REQ_MAX) return cur;
-      const taken = new Set(openReqs(cur).flatMap((q) => q.members));
-      const { doneAt: _finished, ...was } = cur[at];
-      const back = { ...was, members: was.members.filter((k) => !taken.has(k)) };
-      const rest = cur.filter((_, i) => i !== at);
-      const to = rest.findIndex((q) => q.id === op.before && open(q));
-      return to < 0 ? [...rest, back] : [...rest.slice(0, to), back, ...rest.slice(to)];
+    case 'review':
+      return turn(cur, op.ids, (q) => (q.doneAt || q.reviewAt ? null : { reviewAt: now }), (q) => (q && Math.max(q.doneAt || 0, q.reviewAt || 0) >= now ? null : { reviewAt: now }));
+    case 'resume':
+      return turn(cur, op.ids, (q) => (q.reviewAt ? { reviewAt: 0 } : null), (q) => (q ? {} : null));
+    case 'accept':
+      return turn(cur, op.ids, (q) => (q.doneAt ? null : { doneAt: now, reviewAt: 0 }), (q) => (q && q.doneAt >= now ? null : { doneAt: now }));
+    case 'unaccept': {
+      const was = new Map((Array.isArray(op.was) ? op.was : []).filter((w) => w && typeof w === 'object').map((w) => [w.id, time(w.reviewAt)]));
+      return turn(cur, [...was.keys()], (q) => (q.doneAt ? { doneAt: 0, reviewAt: was.get(q.id) } : null), (q) => (q && q.doneAt ? (was.get(q.id) ? { reviewAt: was.get(q.id) } : {}) : null));
+    }
+    case 'again': {
+      if (isGroupId(op.id)) return turn(cur, [op.id], null, () => ({ since: now }));
+      if (at < 0 || (cur[at].doneAt && openReqs(cur).length >= REQ_MAX)) return cur;
+      const taken = new Set(openReqs(cur).filter((q) => q.id !== op.id).flatMap((q) => q.members));
+      const members = [...new Set([...cur[at].members, ...keysOf(op.members)])].filter((k) => !taken.has(k)).slice(0, REQ_MEMBERS_MAX);
+      return put(at, said(putIn(cur[at], members), { doneAt: 0, reviewAt: 0, since: now }));
     }
     default:
       return cur;
@@ -240,26 +315,32 @@ export function linkedRequirements(stored, data, now) {
 export const reqAssignable = (e) => Boolean(e && REQ_KINDS.includes(e.kind));
 
 /**
- * The requirements in progress over the office as it is now: which task or conversation is in which, and who to light for
- * each. A buddy's chat in a group that is in none goes with its group (`groups`: validateGroups), which is then shown as one
- * more made by itself ({ id 'grp-…', auto: true, name, color, colleagues, last }) and lights every buddy of it in the office. So
+ * The requirements that are not done over the office as it is now: which task or conversation is in which, how each stands, and who
+ * to light for each. A buddy's chat in a group that is in none goes with its group (`groups`: validateGroups), which is then shown as
+ * one more made by itself ({ id 'grp-…', auto: true, name, color, colleagues, last }) and lights every buddy of it in the office. So
  * does what was sent from such a chat, by a buddy or by the group itself (sentIn: office/sentwork.js), wherever the chat itself is.
- * A group chat is finished by itself: GROUP_REST_MS after the last thing in it, unless something there runs, waits or failed; or
- * at once when it was put away by hand, until something new happens in it. `doneAt` says since when, `byHand` that only that keeps it so.
+ * Whom one was handed to (`handouts`: requirement id → what requirements/handouts.js tells the pages of it) is at it until they answered.
+ *
+ * One is in progress, or waits to be accepted: from REST_MS after the last thing in it, unless something there runs, waits or
+ * failed, and until something new happens. What was over before the owner made it, or took it up again (`since`), does not count.
  *  list         the owner's, in their order
- *  groups       the group chats in progress, by name
- *  past         and the finished ones, the last first
+ *  groups       the group chats that are not done, by name
+ *  past         and the done ones, the last first
+ *  state        a requirement or group of those two → 'open' | 'review'
+ *  turn         what /kv does not say yet: { review: [ids], resume: [ids] }, for the ops of these names
+ *  last         a requirement or group → when something last went on in it (ms)
  *  byEntity     a task, a conversation or a buddy's chat (ids) → its requirement
- *  laneGroups   a buddy's chat, or a task or conversation sent from one → the groups it goes with, those in progress first
- *  buddyReqs    a buddy → the requirements, then the groups in progress, of its chats
- *  buddyGroups  a buddy → the groups in progress it is in, with a chat in them now or not
+ *  laneGroups   a buddy's chat, or a task or conversation sent from one → the groups it goes with, those not done first
+ *  buddyReqs    a buddy → the requirements, then the groups that are not done, of its chats and of what was handed to it
+ *  buddyGroups  a buddy → the groups not done it is in, with a chat in them now or not
  *  members      a requirement or group → who to light, in office order; of a group its buddies first
  *  counts       a requirement or group → { running, awaiting, error, done, idle, total } of what is in it here
- *  next         when the next group chat is finished if nothing happens until then (ms; Infinity for none)
+ *  next         when the next one begins to wait if nothing happens until then (ms; Infinity for none)
  */
-export function requirementView(list, entities, groups = null, now = Date.now()) {
+export function requirementView(list, entities, groups = null, now = Date.now(), handouts = null) {
   const reqs = openReqs(list);
   const items = groups && Array.isArray(groups.items) ? groups.items : [];
+  const records = new Map((list || []).filter((q) => isGroupId(q.id)).map((q) => [q.id, q]));
   const byKey = new Map();
   for (const q of reqs) for (const k of q.members) byKey.set(k, q);
   const byEntity = new Map();
@@ -267,21 +348,23 @@ export function requirementView(list, entities, groups = null, now = Date.now())
   const buddyReqs = new Map();
   const members = new Map(reqs.map((q) => [q.id, []]));
   const counts = new Map();
+  const last = new Map();
   const zero = () => ({ running: 0, awaiting: 0, error: 0, done: 0, idle: 0, total: 0 });
   for (const q of reqs) counts.set(q.id, zero());
+  const seen = (q, at) => { if (at > (last.get(q.id) || 0)) last.set(q.id, at); };
   const count = (q, status, at) => {
     const c = counts.get(q.id);
     const k = status === 'running' || status === 'awaiting' || status === 'error' || status === 'done' ? status : 'idle';
     c[k]++;
     c.total++;
-    if (q.auto && at > q.last) q.last = at;
+    seen(q, at);
   };
   const shown = new Map();
   const groupOf = (key) => {
     if (shown.has(key)) return shown.get(key);
     const g = items.find((x) => x.key === key);
     if (!g) return null;
-    const q = { id: GROUP_ID + g.key, auto: true, key: g.key, name: g.name, color: GROUP_COLOR, colleagues: g.colleagues, bots: g.bots, last: 0, doneAt: 0, byHand: false };
+    const q = { id: GROUP_ID + g.key, auto: true, key: g.key, name: g.name, color: GROUP_COLOR, colleagues: g.colleagues, bots: g.bots, doneAt: 0 };
     shown.set(key, q);
     members.set(q.id, []);
     counts.set(q.id, zero());
@@ -302,14 +385,14 @@ export function requirementView(list, entities, groups = null, now = Date.now())
       if (!q) continue;
       byEntity.set(e.id, q);
       members.get(q.id).push(e.id);
-      count(q, status);
+      count(q, status, e.lastActivityAt);
     } else if (e && e.kind === 'companion') {
       const cid = e.open && e.open.companionId;
       if (cid) buddies.push([e, cid]);
       for (const c of Array.isArray(e.sideChats) ? e.sideChats : []) {
         if (!c) continue;
         const q = byKey.get(reqMemberKey(c.id));
-        const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title, cid, items).map(groupOf).filter(Boolean) : [];
+        const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title, cid, items, c.inGroup).map(groupOf).filter(Boolean) : [];
         if (!qs.length) continue;
         if (q) byEntity.set(c.id, q);
         else laneGroups.set(c.id, qs);
@@ -322,17 +405,51 @@ export function requirementView(list, entities, groups = null, now = Date.now())
       }
     }
   }
-  let next = Infinity;
-  for (const q of shown.values()) {
-    const c = counts.get(q.id);
-    const over = q.last + GROUP_REST_MS;
-    const rests = q.last > 0 && !c.running && !c.awaiting && !c.error;
-    const put = (list || []).find((x) => x.id === q.id);
-    if (rests && now >= over) q.doneAt = q.last;
-    else {
-      if (rests) next = Math.min(next, over);
-      if (put && put.doneAt >= q.last && !c.running) Object.assign(q, { doneAt: put.doneAt, byHand: true });
+  // Whom one was handed to is at it until they answered, or stuck in it. A conversation is one of its own, counted above.
+  for (const q of reqs) {
+    for (const h of (handouts && handouts.get(q.id)) || []) {
+      if (h.endAt) seen(q, h.endAt);
+      if (h.endAt || h.error || !h.companionId) continue;
+      const [e] = buddies.find(([, cid]) => cid === h.companionId) || [];
+      const lane = e && h.group && (e.sideChats || []).find((c) => c && c.group && laneGroupKeys(c.title, h.companionId, items, c.inGroup).includes(h.group.key));
+      const { status } = (h.group ? lane : e) || {};
+      count(q, status === 'awaiting' || status === 'error' ? status : 'running', h.at);
+      if (!e) continue;
+      if (!members.get(q.id).includes(e.id)) members.get(q.id).push(e.id);
+      const mine = buddyReqs.get(e.id) || [];
+      if (!mine.includes(q)) buddyReqs.set(e.id, mine.concat(q));
     }
+  }
+  // A group chat the owner has yet to accept is there as well once its conversations left the office.
+  for (const id of records.keys()) groupOf(id.slice(GROUP_ID.length));
+  const state = new Map();
+  const turned = { review: [], resume: [] };
+  let next = Infinity;
+  /** How one stands: `at` when it began to wait as far as /kv says (0: it does not), `since` when what counts began. */
+  const settle = (q, at, since) => {
+    const c = counts.get(q.id);
+    const when = last.get(q.id) || 0;
+    let review = Boolean(at);
+    if (c.running || c.awaiting || c.error) {
+      // An agent hands one in before the answer it says so in is over: it goes on only when somebody is at it for longer than that.
+      review = Boolean(at) && !q.auto && now < at + REST_MS;
+      if (review) next = Math.min(next, at + REST_MS);
+      else if (at) turned.resume.push(q.id);
+    } else if (!at && (when > since || (q.auto && since))) {
+      const from = when > since ? when + REST_MS : since + NO_WORD_MS;
+      review = now >= from;
+      if (review) turned.review.push(q.id);
+      else next = Math.min(next, from);
+    }
+    state.set(q.id, review ? 'review' : 'open');
+  };
+  for (const q of reqs) settle(q, q.reviewAt || 0, q.since || q.createdAt || 0);
+  for (const q of shown.values()) {
+    const { doneAt = 0, reviewAt = 0, since = 0 } = records.get(q.id) || {};
+    const c = counts.get(q.id);
+    const when = last.get(q.id) || 0;
+    if (doneAt >= when && doneAt && !c.running) q.doneAt = doneAt;
+    else settle(q, reviewAt >= when ? reviewAt : 0, since);
   }
   const byName = (a, b) => a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1);
   const groupList = [...shown.values()].filter((q) => !q.doneAt).sort(byName);
@@ -355,10 +472,10 @@ export function requirementView(list, entities, groups = null, now = Date.now())
     laneGroups.set(e.id, inOrder(qs));
     for (const q of qs) members.get(q.id).push(e.id);
   }
-  return { list: reqs, groups: groupList, past, byEntity, laneGroups, buddyReqs, buddyGroups, members, counts, next };
+  return { list: reqs, groups: groupList, past, state, turn: turned, last, byEntity, laneGroups, buddyReqs, buddyGroups, members, counts, next };
 }
 
-/** The requirements to light while the pointer is on `id`, or the groups it was sent from; for a buddy the groups in progress it is in as well. */
+/** The requirements to light while the pointer is on `id`, or the groups it was sent from; for a buddy the groups not done it is in as well. */
 export function reqsAt(view, id) {
   if (!view || !id) return [];
   const own = view.byEntity.get(id);

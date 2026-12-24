@@ -1,7 +1,8 @@
 // The page's shared motion (src/ui/motion.js), on elements that note what animate() is asked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOTION, EASE_OUT, canMove, originIn, windowIn, popIn, edgeIn, expandIn, stopMotion, withoutMotion, windowOut, playMotion, statusText } from '../../src/ui/motion.js';
+import { styles } from '../../scripts/build.mjs';
+import { MOTION, EASE_OUT, canMove, originIn, windowIn, popIn, edgeIn, expandIn, stopMotion, withoutMotion, windowOut, playMotion, rowMotion, statusText } from '../../src/ui/motion.js';
 
 /** An element at a box (client px) whose animate() calls are noted in `calls`. */
 function el(box = { left: 0, top: 0, width: 100, height: 50 }) {
@@ -97,7 +98,7 @@ test('a part opening in place grows down from nothing to its height as it clears
   const a = expandIn(part);
   assert.deepEqual(a.keyframes, [{ height: '0px', opacity: 0 }, { height: '180px', opacity: 1 }]);
   assert.equal(a.timing, MOTION.expand);
-  assert.equal(part.style.overflow, 'hidden', 'while it grows');
+  assert.equal(part.style.overflow, 'clip', 'while it grows');
   a.onfinish();
   assert.equal(part.style.overflow, 'auto', 'as it was, once grown');
   const plain = el({ left: 0, top: 0, width: 300, height: 40 });
@@ -155,7 +156,7 @@ test('changing the source clears in-flight motion and suppresses old visuals thr
   const box = el();
   const note = el();
   expandIn(box);
-  assert.equal(box.style.overflow, 'hidden');
+  assert.equal(box.style.overflow, 'clip');
   withoutMotion(() => {
     assert.equal(box.style.overflow, '');
     withoutMotion(() => assert.equal(popIn(box), null));
@@ -175,4 +176,25 @@ test('a runtime that rejects keyframes still releases temporary layout styles', 
   assert.equal(box.style.overflow, '');
   assert.equal(windowIn(null, box, { from: { left: 0, top: 0, width: 20, height: 10 } }), null);
   assert.equal(box.style.transformOrigin, '');
+});
+
+test('a row that goes leaves a picture of itself, but not one that is folded away: the rows below come into its very place', () => {
+  for (const [kind, pictures] of [['list', 1], ['fold', 0]]) {
+    let made = 0;
+    // Only the host of a picture is made here: the picture itself needs a real page, and without one there is none.
+    const doc = { defaultView: { getComputedStyle: () => ({ opacity: '1' }) }, createElement: () => { made++; return { classList: { add() {} }, setAttribute() {}, append() {}, remove() {}, style: {} }; } };
+    const row = (key, top) => ({ ...el({ left: 0, top, width: 300, height: 40 }), key, isConnected: true, ownerDocument: doc, getClientRects: () => [1], closest: () => null, matches: () => false });
+    let rows = [row('head', 0), row('card', 50), row('below', 100)];
+    const root = { ...el({ left: 0, top: 0, width: 300, height: 400 }), id: 'list', isConnected: true, ownerDocument: doc, scrollTop: 0, getClientRects: () => [1], closest: () => null, querySelectorAll: () => rows };
+    const move = rowMotion(root, '.row', (x) => x.key, false, kind);
+    const below = row('below', 50);
+    rows = [rows[0], below];
+    move();
+    assert.equal(made, pictures, kind);
+    assert.deepEqual(below.calls.map((c) => c.keyframes[0].transform), ['translate(0px,50px)'], 'what is below moves up');
+  }
+});
+
+test('a row of a list keeps no bullet in its picture, which lies outside of the list', () => {
+  assert.match(styles(), /\.co-copy \{[^}]*list-style: none/);
 });

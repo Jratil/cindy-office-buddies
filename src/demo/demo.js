@@ -176,9 +176,20 @@ const EN = {
   '工作室 Mac': 'Studio Mac',
   渲染宣传视频: 'Render the promo video',
   批量转码: 'Batch transcode',
-  // The demo's requirements (DEMO_REQS).
+  // The demo's requirements (DEMO_REQS), and what each is about (demo/demohandouts.js).
   暗色主题上线: 'Dark theme launch',
   宣传视频: 'Promo video',
+  构建日志周报: 'Weekly build report',
+  订单导出支持筛选: 'Filters for the order export',
+  首页骨架屏: 'Home page skeleton',
+  登录页文案统一: 'One wording for the sign-in page',
+  图标只留三档大小: 'Icons in three sizes only',
+  报表加上表头: 'Headers for the reports',
+  '每周一把上周的构建整理成一页：成功率、失败原因、最慢的三步。': 'Every Monday, last week’s builds on one page: how many passed, why the others failed, and the three slowest steps.',
+  '这周共构建 128 次，失败 3 次，原因都列在表里。最慢的三步也排出来了：第一步可以拆成并行，大约省 4 分钟。表格放在 docs/builds.md，下周一会自动更新。': '128 builds this week, 3 failed; the reasons are in the table. The three slowest steps are listed too: the first could run in parallel, which saves about 4 minutes. The table is in docs/builds.md and updates itself next Monday.',
+  '所有页面的深色模式都对得上设计稿，对比度达标，截图也一起换掉。': 'Every page matches the mock-up in dark mode, the contrast passes, and the screenshots are replaced as well.',
+  '60 秒以内，讲清楚三件事：谁在忙、谁在等你、怎么派活。配字幕，竖版和横版各一份。': 'Under 60 seconds, on three things: who is busy, who waits for you, how to hand out work. With subtitles, upright and wide.',
+  '办公室从 12 月起自动挂上彩灯和圣诞树，不想要可以关掉。': 'From December on the office puts up lights and a tree by itself; they can be switched off.',
   备份照片库: 'Back up the photo library',
   '照片库已备份到外置硬盘，共 1.2 万张。': 'Photo library backed up to the external drive: 12,000 photos.',
   检查动画帧: 'Check animation frames',
@@ -443,7 +454,7 @@ export function demoSnapshot(t, now, lang = 'zh') {
 }
 
 /** The demo's words in a language: each text as it is, or its English (EN). */
-function wordsIn(lang) {
+export function wordsIn(lang) {
   return (text) => (lang === 'en' && text != null && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text);
 }
 
@@ -559,7 +570,7 @@ function rawSnapshot(t, now) {
     { id: 'demo-s3', title: '整理读书笔记', phase: 'running', kind: 'dialogue', companionId: 'demo-buddy-apricot', lastActivityAt: now - 5000 },
     { id: 'demo-s4', title: '照片按日期归档', phase: photosWait ? 'waiting-permission' : 'running', kind: 'dialogue', companionId: 'demo-buddy-xiaoman', lastActivityAt: now - (photosWait ? waited('demo-s4', t) || 3 * MIN : 3 * MIN), interactions: [{ ref: null, kind: 'question', title: '这次整理哪些文件夹？' }, { ref: null, kind: 'permission', title: 'Bash' }] },
     // A buddy's IM group chat: listed on 豆豆; finished, so that 豆豆 can still rest in the lounge.
-    { id: 'demo-s7', title: '家庭群：周末聚餐提醒', phase: 'finished', kind: 'companionSide', companionId: 'demo-buddy-doudou', groupLane: true, lastActivityAt: now - 8 * MIN, replyText: '已在群里提醒大家周六中午聚餐。' },
+    { id: 'demo-s7', title: '家庭群：周末聚餐提醒', phase: 'finished', kind: 'companionSide', companionId: 'demo-buddy-doudou', groupLane: true, lastActivityAt: now - t - 8 * MIN, replyText: '已在群里提醒大家周六中午聚餐。' },
     // Three buddies at work in one group chat (DEMO_GROUPS). 豆豆 is in two groups; the title of the last one has the group's name
     // (requirements/groups.js laneGroupKeys).
     { id: 'demo-s21', title: '报名页表单的校验提示', phase: 'running', kind: 'companionSide', companionId: 'demo-buddy-apricot', groupLane: true, lastActivityAt: now - 40000 },
@@ -712,25 +723,39 @@ export function demoRecap(id, lang = 'zh', now = Date.now()) {
 }
 
 // ── The demo's requirements (requirements/requirements.js) ────────────────────────────────────
-// In page memory only (app.js never stores them).
+// In page memory only (app.js never stores them). What each is about, and whom it was handed to, is in demo/demohandouts.js.
 const HOUR = 3600 * 1000;
-// [id, name, colour, members (entity ids), finished: { ago, took }]. The finished 圣诞装饰 has a task still in the office, which comes back
-// when it is reopened.
+const gone = (...n) => n.map((i) => `session:demo-gone-${i}`);
+// [id, name, colour, members (entity ids), how it stands: { review or done: ms ago, took }]. Without the last it is in progress. 圣诞装饰 has a task
+// still in the office, which comes back when there is more to do.
 const DEMO_REQS = [
+  ['demologs', '构建日志周报', 'cyan', ['task:demo-t8'], { review: 7 * MIN, took: 5 * HOUR }],
   ['demodark', '暗色主题上线', 'teal', ['task:demo-t10', 'task:demo-t3', 'task:demo-t15']],
   ['demopromo', '宣传视频', 'rose', ['session:demo-dev2::s5', 'session:demo-dev2::s8', 'task:demo-t1']],
-  ['demoxmas', '圣诞装饰', 'olive', ['task:demo-t4'], { ago: 2 * HOUR, took: 3 * DAY }],
-  ['demoguide', '新手引导改版', 'cyan', [1, 2, 3, 4, 5, 6].map((i) => `session:demo-gone-${i}`), { ago: 2 * DAY + 5 * HOUR, took: 6 * DAY }],
-  ['demoperf', '天气卡片性能排查', 'brown', [7, 8, 9].map((i) => `session:demo-gone-${i}`), { ago: 5 * DAY + 3 * HOUR, took: 9 * HOUR }],
+  ['demoexport', '订单导出支持筛选', 'olive', []],
+  ['demoxmas', '圣诞装饰', 'olive', ['task:demo-t4'], { done: 2 * HOUR, took: 3 * DAY }],
+  ['demoguide', '新手引导改版', 'cyan', gone(1, 2, 3, 4, 5, 6), { done: 2 * DAY + 5 * HOUR, took: 6 * DAY }],
+  ['demoperf', '天气卡片性能排查', 'brown', gone(7, 8, 9), { done: 5 * DAY + 3 * HOUR, took: 9 * HOUR }],
+  ['demohome', '首页骨架屏', 'plum', gone(10, 11, 12), { done: 6 * DAY + 4 * HOUR, took: 2 * DAY }],
+  ['demologin', '登录页文案统一', 'brown', gone(13), { done: 9 * DAY, took: 5 * HOUR }],
+  ['demoicons', '图标只留三档大小', 'teal', gone(14, 15), { done: 12 * DAY, took: DAY }],
+  ['demohead', '报表加上表头', 'rose', gone(16, 17), { done: 15 * DAY, took: 4 * HOUR }],
 ];
 
-/** The demo's requirements as it starts: validated, as applyReqOp makes them; the finished ones dated from `now`. */
+/** The demo's requirements as it starts: as applyReqOp makes them, dated from `now`. */
 export function demoRequirements(lang = 'zh', now = Date.now()) {
   const tr = wordsIn(lang);
-  return DEMO_REQS.reduce((list, [id, name, color, members, fin]) => {
-    const made = applyReqOp(list, { kind: 'add', id, name: tr(name), color, members, now: fin ? now - fin.ago - fin.took : 0 });
-    return fin ? applyReqOp(made, { kind: 'finish', id, now: now - fin.ago }) : made;
+  return DEMO_REQS.reduce((list, [id, name, color, members, at = {}]) => {
+    const { review, done, took = DAY } = at;
+    const made = applyReqOp(list, { kind: 'add', id, name: tr(name), color, members, now: now - (review || done || 0) - took });
+    return done ? applyReqOp(made, { kind: 'accept', ids: [id], now: now - done }) : review ? applyReqOp(made, { kind: 'review', ids: [id], now: now - review }) : made;
   }, []);
+}
+
+/** The same requirements with the demo's clock moved by so many ms: as long ago as they were. */
+export function shiftDemoRequirements(list, by) {
+  const moved = (q) => Object.fromEntries(['createdAt', 'since', 'reviewAt', 'doneAt'].filter((k) => q[k]).map((k) => [k, q[k] + by]));
+  return by ? list.map((q) => ({ ...q, ...moved(q) })) : list;
 }
 
 const DEMO_NOTES = [['demonote1', '周五前定下首页配色'], ['demonote2', '给奶茶买猫粮']];

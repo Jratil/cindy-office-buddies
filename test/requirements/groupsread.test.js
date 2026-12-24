@@ -88,12 +88,18 @@ const groupCalls = (fake) => fake.calls.filter(([n]) => n === 'list_groups' || n
 const asked = (fake) => fake.calls.map(([n, a]) => (n === 'get_group' ? `get_group ${a.group_id}` : n));
 
 const LANE_GROUP = '报名页改版';
-/** The office's session items: a conversation in a group for each of `lanes` (buddy ids), and an IM chat of another buddy. */
+/**
+ * The office's session items: a conversation in a group for each of `lanes` (buddy ids), and an IM chat of another buddy. Those there
+ * before are deleted. No message in them says which group it is in, as with an older Cindy.
+ */
 function onTheFloor(p, lanes) {
+  p.tracker.rows.clear();
   const items = lanes.map((b, i) => ({ id: `lane-${b}-${i}`, sessionId: `lane-${b}-${i}`, kind: 'companionSide', companionId: b, groupLane: true, title: '核对名额', phase: 'running', lastActivityAt: NOW }));
   items.push({ id: 'im-1', sessionId: 'im-1', kind: 'companionSide', companionId: 'bot-im', title: '频道', phase: 'finished', lastActivityAt: NOW });
   p.sessions = { state: 'ok', items };
   p.tracker.ingest(lanes.map((b, i) => ({ id: `lane-${b}-${i}`, status: 'active', companion: { id: b, role: 'group' }, title: `群聊·伙伴 · ${LANE_GROUP}`, messageCount: 1, lastActivityAt: iso(NOW) })), { projectPaths: new Set() }, NOW);
+  p.senders.renew();
+  lanes.forEach((b, i) => p.senders.noteRoom(`lane-${b}-${i}`, [{ agentMeta: {} }]));
 }
 /** What the snapshot has while Cindy does not give the plugin its groups: the group `lanes` are at work in, as their chats' titles name it. */
 const named = (lanes) => ({ state: 'ok', items: groupsFromChats(lanes.map((b) => ({ companionId: b, title: LANE_GROUP, at: NOW }))) });

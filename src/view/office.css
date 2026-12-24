@@ -49,6 +49,8 @@ body {
 }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--co-focus); outline-offset: 2px; border-radius: 8px; }
+/* After a press with the pointer (app.js): a field still shows where one types. */
+.by-pointer :focus-visible:not(input, textarea, select, [contenteditable]) { outline: none; }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 /* Its transitions tell the script that Cindy's theme changed. */
@@ -1156,7 +1158,7 @@ html[data-surface="app"][data-host-theme="dark"] {
   }
 }
 /* Pictures of what is on its way out (ui/motion.js); an id of the original is a class here. */
-.co-copy { position: fixed; inset: 0; }
+.co-copy { position: fixed; inset: 0; list-style: none; }
 .co-copy, .co-copy *, .co-copy *::before, .co-copy *::after {
   pointer-events: none !important; user-select: none; transition: none !important; animation: none !important;
 }

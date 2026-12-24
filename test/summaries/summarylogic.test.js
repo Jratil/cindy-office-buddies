@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { LogicPage } from '../../src/logic.js';
+import { REQ_FILE } from '../../src/requirements/book.js';
 import { historyRecord } from '../../src/host/stats.js';
 import { partsText, searchSince } from '../../src/search/search.js';
 import { DEFAULT_RULES } from '../../src/summaries/sumsettings.js';
@@ -439,7 +440,7 @@ test('closing the office stops them: an answer still to come is kept, no other i
   assert.equal(JSON.parse(fake.file).items.a.stages[0].s, '答完了');
 });
 
-test('the two permissions they need are used for nothing else: one file in the plugin\'s own folder, one question to the auxiliary model', () => {
+test('the two permissions they need are used for little else: their file in the plugin\'s own folder, beside the one of the requirements, and one question to the auxiliary model', () => {
   const uses = { 'fs-request': [], oneshot_text: [] };
   const dir = new URL('../../src/', import.meta.url);
   for (const f of fs.readdirSync(dir, { recursive: true }).map((x) => x.replaceAll('\\', '/')).filter((x) => x.endsWith('.js'))) {
@@ -448,11 +449,13 @@ test('the two permissions they need are used for nothing else: one file in the p
       for (const k of Object.keys(uses)) if (code.includes(k)) uses[k].push(`${f}: ${code.trim()}`);
     }
   }
-  assert.deepEqual(uses['fs-request'], ["logic.js: const r = await this.host.send({ type: 'fs-request', root: 'data', path: SUMMARY_FILE, ...req });"]);
+  assert.deepEqual(uses['fs-request'], ["logic.js: const r = await this.host.send({ type: 'fs-request', root: 'data', path, ...req });"]);
   assert.equal(uses.oneshot_text.length, 1);
-  // What `req` may be: reading and writing it, never another path or root.
+  // Which files, and what `req` may be: reading and writing one, never another path or root.
   const logic = fs.readFileSync(new URL('logic.js', dir), 'utf8');
   assert.match(logic, /const SUMMARY_FILE = 'summaries\.json';/);
+  assert.equal(REQ_FILE, 'requirements.json');
+  assert.deepEqual(logic.match(/\bdataFile\(\w*\)/g), ['dataFile(REQ_FILE)', 'dataFile(path)', 'dataFile(SUMMARY_FILE)'], 'the middle one is what makes them');
   assert.deepEqual(logic.match(/\bfile\(\{[^}]*\}\)/g), ["file({ op: 'read' })", "file({ op: 'write', content: JSON.stringify(data) })"]);
 });
 

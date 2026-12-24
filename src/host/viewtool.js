@@ -11,12 +11,19 @@
 //   photo            the group photo, kept in Cindy's media library and handed back as a link;
 //   report-check     the sessions a year in review names by their title, looked at again;
 //   search           by name, from memory, or in what was said, a page at a time;
-//   link             the cindy:// link of a message the search found.
+//   link             the cindy:// link of a message the search found;
+//   req-info         the requirements' texts, whom they were handed to and how that stands (requirements/book.js);
+//   req-text         what is to be done, as the owner wrote it;
+//   req-send         one is handed out, on the owner's click (requirements/handout.js); lasts until Cindy has it;
+//   req-start        the model and the permission of new conversations, asked for in a box of Cindy's.
 
 import { isObj, coded } from '../shared/util.js';
 import { KV_LOCK } from './kvstore.js';
 import { SOUND_KINDS } from '../office/sounds.js';
 import { QUERY_MAX, cleanQuery } from '../search/search.js';
+import { cleanReqName, groupOfCard } from '../requirements/requirements.js';
+import { REQ_SAY_MAX, REQ_TEXT_MAX } from '../requirements/message.js';
+import { START_PERMISSIONS, handoutTo } from '../requirements/handout.js';
 
 export const VIEW_TOOL = 'office_view';
 
@@ -34,7 +41,9 @@ const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 // A file name, no folders: what the owner's save dialog offers.
 const PHOTO_NAME_RE = /^[^\\/:*?"<>|\u0000-\u001f\u007f]{1,76}\.png$/u;
 
-const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock', 'answer', 'report-check', 'sound', 'search', 'link', PHOTO_OP];
+/** What the requirements' page asks of the logic page: by the same names on the channel. */
+export const REQ_OPS = ['req-info', 'req-text', 'req-send', 'req-start'];
+const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock', 'answer', 'report-check', 'sound', 'search', 'link', ...REQ_OPS, PHOTO_OP];
 
 // What was typed, before it is cleaned (search/search.js cleanQuery), is a little longer than what is searched for.
 const QUERY_TEXT_MAX = QUERY_MAX * 4;
@@ -81,10 +90,36 @@ export function viewToolArgs(args) {
   }
   if (op === 'report-check') return Number.isSafeInteger(args.year) && args.year >= 2000 && args.year <= 2100 ? { op, viewId: args.viewId, year: args.year } : { error: 'year must be a whole number from 2000 to 2100' };
   if (op === 'search') return searchArgs(args);
+  if (REQ_OPS.includes(op)) return reqArgs(args);
   // A target is checked by what takes it, as one from a page on the channel.
   if (op === 'open' || op === 'link' || op === 'answer') return { op, viewId: args.viewId, target: args.target };
   if (op === 'sound') return SOUND_KINDS.includes(args.name) ? { op, viewId: args.viewId, name: args.name } : { error: `name must be one of ${SOUND_KINDS.join(', ')}` };
   return { op, viewId: args.viewId };
+}
+
+/**
+ * What the requirements' page asks, checked (from the view, or a page on the channel), or { error }: req-info; req-text { id, text };
+ * req-send { id (or that of a group chat's card), name, to (requirements/handout.js handoutTo), say?, again?, known?, issue? }; req-start { set: 'model' } or
+ * { set: 'permission', permission }. Text is cut to its length where it is kept (requirements/message.js).
+ */
+export function reqArgs(args) {
+  if (!isObj(args) || !REQ_OPS.includes(args.op)) return { error: `op must be one of ${REQ_OPS.join(', ')}` };
+  const { op, id } = args;
+  if (op === 'req-info') return { op };
+  if (op === 'req-start') {
+    if (args.set === 'model') return { op, set: 'model' };
+    return args.set === 'permission' && START_PERMISSIONS.includes(args.permission) ? { op, set: args.set, permission: args.permission } : { error: `set must be model, or permission with one of ${START_PERMISSIONS.join(', ')}` };
+  }
+  if (typeof id !== 'string' || !(/^[0-9a-z]{4,12}$/.test(id) || (op === 'req-send' && groupOfCard(id)))) return { error: 'id must be that of a requirement' };
+  const words = (v, max) => (typeof v === 'string' && v.length <= max * 2 ? v : null); // twice: with what is cleaned away
+  if (op === 'req-text') return words(args.text, REQ_TEXT_MAX) === null ? { error: `text must be text of at most ${REQ_TEXT_MAX} characters` } : { op, id, text: args.text };
+  const { say = '', again = false, known = false, issue = '' } = args;
+  const name = cleanReqName(args.name);
+  const to = handoutTo(args.to);
+  if (!name || !to) return { error: name ? 'to must say whom: a buddy, one in a group chat, a conversation or a project' : 'name must be that of the requirement' };
+  if (words(say, REQ_SAY_MAX) === null) return { error: `say must be text of at most ${REQ_SAY_MAX} characters` };
+  if (typeof again !== 'boolean' || typeof known !== 'boolean' || typeof issue !== 'string' || !/^[\w.-]{0,40}$/.test(issue)) return { error: 'again and known must be true or false, issue the key of one' };
+  return { op, id, name, to, say, again, known, issue };
 }
 
 /** The group photo's arguments, checked (from the view, or a page on the channel), or { error }. */
@@ -178,6 +213,7 @@ async function runOp(a, deps) {
   if (a.op === 'report-check') return deps.checkReport(a.year);
   if (a.op === 'sound') return deps.sound(a.name);
   if (a.op === 'search') return deps.search(a);
+  if (REQ_OPS.includes(a.op)) return deps.requirement(a);
   if (a.op === 'retry') {
     await deps.retry();
     return { ok: true };
@@ -214,7 +250,7 @@ async function runOp(a, deps) {
  * deps, from the logic page: hello(viewId, visible) → true for a new view, false for one already there, null without room for
  * another; bye(viewId); revs() → { rev, looksRev }; snapshot(viewId, none) → { snapshot, pictures? }; fetch and locks (a
  * ViewLocks) for /kv, and kvChanged() after a write; retry(); photo(data, fileName, replaces, viewId) → { hash, url, fileName };
- * and open, answer, sound, search, link and checkReport, which answer as to a page on the channel.
+ * and open, answer, sound, search, link, requirement and checkReport, which answer as to a page on the channel.
  */
 export async function runViewTool(args, deps) {
   const a = viewToolArgs(args);

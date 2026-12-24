@@ -864,7 +864,7 @@ test('Esc ends it, the details first; Tab goes through those looked at and whoev
   assert.ok(app.only && !app.searchOpen, 'so does a window');
 });
 
-test('it ends when nothing of it is left: the area gone, the requirement finished; and with other data. It is not kept', () => {
+test('it ends when nothing of it is left: the area gone, the requirement done; and with other data. It is not kept', () => {
   const o = office();
   const { app } = o;
   app._setOnly({ kind: 'area', id: 'remote:dev' });
@@ -877,7 +877,7 @@ test('it ends when nothing of it is left: the area gone, the requirement finishe
   app._setOnly({ kind: 'req', id: 'reqa0001' });
   app._reqOp({ kind: 'rename', id: 'reqa0001', name: '放大风筝' });
   assert.equal(o.stat('only').querySelector('.stat-label').textContent, '只看 放大风筝');
-  app._reqOp({ kind: 'finish', id: 'reqa0001', now: 5 });
+  app._reqOp({ kind: 'accept', ids: ['reqa0001'], now: Date.now() });
   assert.deepEqual([app.only, o.stat('only')], [null, null]);
   app._setOnly({ kind: 'area', id: 'standalone' });
   app._toggleDemo();

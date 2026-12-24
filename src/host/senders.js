@@ -1,12 +1,19 @@
 // Where what is on the floor was sent from: the latest work somebody gave it (host/handed.js), else what it was opened for. Of
 // the conversation a task was opened from only a short hash is kept (host/origins.js): what it is, the logic page looks up
-// among the sessions it knows. From the titles of the buddies' chats in group chats it also tells which groups there are, for
-// a Cindy that does not give the plugin its groups. In memory only.
+// among the sessions it knows. Also which group chat each of the buddies' conversations in such is in, by a message there, and so
+// which groups there are, for a Cindy that does not give the plugin its groups. In memory only.
 
 import { originKey } from './origins.js';
 import { STANDALONE_KINDS, chatOf, isLocal } from './sessions.js';
+import { groupMessage } from './handed.js';
 import { groupsFromChats } from '../requirements/groups.js';
 
+/** Of the buddies' conversations in group chats, the latest that are looked at, active this lately. */
+export const ROOMS_MAX = 60;
+export const ROOMS_SINCE_MS = 30 * 24 * 3600 * 1000;
+/** Messages asked for: Cindy may have put a line of its own after the group's. */
+export const ROOM_ROWS = 3;
+const ROOM_TRIES = 3;
 const TITLE_MAX = 120;
 const titleOf = (v) => (typeof v === 'string' ? v.slice(0, TITLE_MAX) : '');
 /** A row that Cindy still has: an archived one is only put away. */
@@ -20,6 +27,8 @@ export class Senders {
   constructor({ tracker, projects, projectOf = () => '', history, handed, now }) {
     Object.assign(this, { tracker, projects, projectOf, history, handed, now });
     this.past = null; // the whole session list by key, and which reading of it that is
+    this.rooms = new Map(); // a buddy's conversation in a group chat → the chat, { key, name }; null when no message there says
+    this.roomFails = new Map(); // …and → how often one could not be read
     this.renew();
   }
 
@@ -27,11 +36,20 @@ export class Senders {
   renew() {
     this.latest = null; // what the polls know, by key
     this.tasks = null; // and the projects' tasks
+    this.inGroups = null; // the buddies' conversations in group chats (lanes)
   }
 
-  /** The session of a key: { id, title, chat (chatOf), companionId }, or null. The latest lists first; the projects, until the whole list was read. */
+  /**
+   * The session of a key: { id, title, chat (chatOf), companionId, group (roomOf, when it is known) }, or null. The latest lists first; the
+   * projects, until the whole list was read.
+   */
   find(key) {
-    if (!key) return null;
+    const s = key ? this.listed(key) : null;
+    const group = s && this.roomOf(s.id);
+    return group ? { ...s, group } : s;
+  }
+
+  listed(key) {
     if (!this.latest) {
       this.latest = new Map();
       for (const [id, { row }] of this.tracker.rows) this.latest.set(originKey(id), { id, title: titleOf(row.title), chat: chatOf(row), companionId: chatOf(row) ? row.companion.id : '' });
@@ -104,15 +122,59 @@ export class Senders {
     return { role: 'worker', alone, project, parentCompanionId: lead.companionId, ...(lead.chat === 'main' ? {} : { helps: lead }) };
   }
 
-  /** The group chats the buddies have been in, as their chats' titles name them (requirements/groups.js groupsFromChats). */
-  groups() {
+  /** The buddies' conversations in group chats, the latest first: [{ id, companionId, title, at }]. */
+  lanes() {
+    const { records, recentAt } = this.history;
+    if (this.inGroups && this.inGroups.records === records && this.inGroups.at === recentAt) return this.inGroups.list;
     const chats = new Map();
-    for (const r of this.history.records.values()) if (r.chat === 'group') chats.set(r.id, { companionId: r.buddy, title: r.title, at: r.last });
+    for (const r of records.values()) if (r.chat === 'group') chats.set(r.id, { id: r.id, companionId: r.buddy, title: r.title, at: r.last });
     for (const [id, { row }] of this.tracker.rows) {
       if (chatOf(row) !== 'group') continue;
-      if (there(row)) chats.set(id, { companionId: row.companion.id, title: titleOf(row.title), at: Date.parse(row.lastActivityAt || row.updatedAt || '') || 0 });
+      if (there(row)) chats.set(id, { id, companionId: row.companion.id, title: titleOf(row.title), at: Date.parse(row.lastActivityAt || row.updatedAt || '') || 0 });
       else chats.delete(id);
     }
-    return groupsFromChats([...chats.values()]);
+    const lately = [...chats.values()].filter((c) => this.now() - c.at <= ROOMS_SINCE_MS).sort((a, b) => b.at - a.at);
+    this.inGroups = { records, at: recentAt, list: lately.slice(0, ROOMS_MAX) };
+    return this.inGroups.list;
+  }
+
+  /** A buddy's conversations here in a group chat, by id, the latest first: those active lately, also when it is not known which chat they are in. */
+  lanesOf(companionId, key) {
+    const here = ({ id }) => !id.includes('::') && this.tracker.rows.has(id) && (!this.roomOf(id) || this.roomOf(id).key === key);
+    return this.lanes().filter((c) => c.companionId === companionId && here(c)).map((c) => c.id);
+  }
+
+  /** The group chat a buddy's conversation is in, { key, name }: null when no message there says so, undefined until one was read. */
+  roomOf(id) {
+    return this.rooms.get(id);
+  }
+
+  /** The conversations to read a message of, each once, at most `budget`: this computer's, or those of the others that answer. */
+  unread(budget, remote = false) {
+    if (budget < 1) return [];
+    const due = ({ id }) => id.includes('::') === remote && !this.rooms.has(id) && !this.tracker.stillEmpty(id, this.now());
+    return this.lanes().filter(due).slice(0, budget).map((c) => c.id);
+  }
+
+  /** What the latest messages of one say (get_chat_history's rows; null when they could not be read). */
+  noteRoom(id, messages) {
+    if (messages && !messages.length) {
+      this.tracker.originUnsaid(id, this.now()); // nothing said there yet: read once something is
+      return;
+    }
+    const said = (messages || []).map(groupMessage).find((g) => g && g.group);
+    if (said) this.rooms.set(id, said.group);
+    if (this.rooms.has(id)) return;
+    const fails = (this.roomFails.get(id) || 0) + 1;
+    if (messages || fails >= ROOM_TRIES) this.rooms.set(id, null);
+    else this.roomFails.set(id, fails);
+  }
+
+  /**
+   * The group chats the buddies have been in (requirements/groups.js groupsFromChats): as a message in each of their conversations there
+   * says, or else its title. One that none was read of yet is left out.
+   */
+  groups() {
+    return groupsFromChats(this.lanes().filter((c) => this.rooms.has(c.id)).map((c) => ({ ...c, group: this.rooms.get(c.id) })));
   }
 }

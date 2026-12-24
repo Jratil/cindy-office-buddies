@@ -64,7 +64,7 @@ function office({ full = false, link = true, demo = false, ...snap } = {}) {
   app._renderChrome();
   const { $ } = page;
   const chat = (id) => $('spFields').querySelectorAll('[data-chat]').find((b) => b.dataset.chat === id) || null;
-  const row = (id, role) => $('reqList').querySelectorAll(`[data-role="${role}"]`).find((b) => b.dataset.member === id) || null;
+  const row = (id, role) => $('reqBody').querySelectorAll(`[data-role="${role}"]`).find((b) => b.dataset.member === id) || null;
   return { ...page, ...v, app, chat, row, press: async (el) => { page.click(el); await settle(); }, chats: () => $('spFields').querySelectorAll('.sp-lane') };
 }
 

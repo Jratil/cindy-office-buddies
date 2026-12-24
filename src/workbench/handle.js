@@ -1,11 +1,9 @@
-// The workbench folded away: a handle at the office's left edge with a part for the requirements and one for the board's
-// issues, and the quick list beside it while it is pointed at (a first touch shows the list, the next one opens the window).
-import { openReqs } from '../requirements/requirements.js';
+// The workbench folded away: a handle at the office's left edge with a part for the requirements, unless it is switched off, and one for the
+// board's issues, and the quick list beside it while it is pointed at (a first touch shows the list, the next one opens the window).
 import { issueLabel, mcStatusIcon, mcStatusKind } from '../multica/page.js';
 import { popIn, popOut, edgeIn, edgeOut, stopMotion } from '../ui/motion.js';
 import { escHtml, setHtml, setPart, setAttrs, reqStyle, reqSwatch, wbIcon } from './parts.js';
 
-const MARKS = 4; // requirements shown by their mark on the handle
 const REQS = 6; // rows of the quick list: requirements
 const ISSUES = 4; // and issues
 const LINGER_MS = 240; // the list stays this long without the pointer, to be reached from the handle
@@ -114,30 +112,32 @@ export class WorkbenchHandle {
     this.host.paint();
   }
 
-  all() {
-    return [...openReqs(this.host.reqs), ...(this.host.view?.groups || [])];
-  }
+  /** Those that wait for the owner to accept them, and those in progress: { review, open }. */
+  lists() { return this.bench.reqs.lists(); }
 
   draw() {
     const box = $('wbHandle');
     const { host, bench } = this;
     const { t } = host;
-    const list = this.all();
-    const shown = Boolean(host.model && (list.length || bench.board) && !host.arranging && !bench.size);
+    const { review, open: going } = this.lists();
+    const shown = Boolean(host.model && (host.reqHandle || bench.board) && !host.arranging && !bench.size);
     const coming = shown && box.hidden;
     if (!shown && !box.hidden && !bench.size) edgeOut(box, host.reduced);
     this.there = shown;
     box.hidden = !shown;
     if (!shown) return this.hide(false);
-    const groups = list.filter((q) => q.auto).length;
     const reqs = $('reqHandle');
-    setHtml(reqs, `${wbIcon('flag', 15)}${list.length ? `<em>${list.length}</em>` : ''}<span class="wb-marks">${list.slice(0, MARKS).map((q) => reqSwatch(q, true)).join('')}</span>`);
+    // How many of each kind are in progress, by the mark of the first of them, and in orange how many wait for the owner.
+    const count = (list) => (list.length ? `<span class="wb-n">${reqSwatch(list[0], true)}<em>${list.length}</em></span>` : '');
+    const waits = (n) => (n ? `<i>${n}</i>` : '');
+    reqs.hidden = !host.reqHandle;
+    setHtml(reqs, wbIcon('flag', 15) + count(going.filter((q) => !q.auto)) + count(going.filter((q) => q.auto)) + waits(review.length));
     const open = { 'aria-expanded': String(this.open) };
-    setAttrs(reqs, { ...open, 'aria-label': t(groups ? 'reqs_grpHandle' : 'reqs_handle', { n: list.length, g: groups }) });
+    setAttrs(reqs, { ...open, 'aria-label': t(review.length ? 'reqs_handleWaits' : 'reqs_handle', { n: going.length, m: review.length }) });
     const issues = $('mcHandle');
     const n = bench.seen?.waiting || 0;
     issues.hidden = !bench.board;
-    setHtml(issues, `${wbIcon('issue', 15)}${n ? `<em class="wb-hot">${n}</em>` : ''}`);
+    setHtml(issues, wbIcon('issue', 15) + waits(n));
     setAttrs(issues, { ...open, 'aria-label': n ? t('wb_waiting', { name: t('wb_issues'), n }) : t('wb_issues') });
     if (this.open) this.drawList();
     if (coming) edgeIn(box, { reduced: host.reduced });
@@ -178,7 +178,7 @@ export class WorkbenchHandle {
     document.removeEventListener('pointerdown', this.away, true);
     const list = $('wbQuick');
     if (!instant && !this.still) popOut(list, this.host.reduced, -4, 0);
-    const part = $(list.contains(document.activeElement) && document.activeElement.closest('[data-of="issues"]') ? 'mcHandle' : 'reqHandle');
+    const part = $((list.contains(document.activeElement) && document.activeElement.closest('[data-of="issues"]')) || $('reqHandle').hidden ? 'mcHandle' : 'reqHandle');
     list.hidden = true;
     for (const id of ['reqHandle', 'mcHandle']) $(id).setAttribute('aria-expanded', 'false');
     if (refocus && !$('wbHandle').hidden) part.focus();
@@ -188,32 +188,37 @@ export class WorkbenchHandle {
   drawList() {
     const { bench, host } = this;
     const { t } = host;
-    const all = this.all();
-    const head = (key, name, n) => `<h4>${escHtml(name)}<span>${n || ''}</span><button type="button" class="wb-more" data-peek-all="${key}" aria-label="${escHtml(t('wb_allOf_' + key))}">${escHtml(t('wb_all'))}</button></h4>`;
+    const { review, open: going } = this.lists();
+    const all = [...review, ...going];
+    // `more`: how many there are when not all of them are listed.
+    const head = (key, name, n, more) => `<h4>${escHtml(name)}<span>${n || ''}</span><button type="button" class="wb-more" data-peek-all="${key}" aria-label="${escHtml(t('wb_allOf_' + key))}">${escHtml(t('wb_all') + (more ? ' ' + more : ''))}</button></h4>`;
     const none = (text) => `<p class="wb-none">${escHtml(text)}</p>`;
-    let html = `<section data-of="reqs">${head('reqs', t('reqs_title'), all.length)}${all.slice(0, REQS).map((q) => this.reqRow(q)).join('') || none(t('reqs_empty'))}</section>`;
+    const parts = [];
+    if (host.reqHandle) parts.push(`<section data-of="reqs">${head('reqs', t('reqs_title'), 0, all.length > REQS && all.length)}${all.slice(0, REQS).map((q) => this.reqRow(q, review.includes(q))).join('') || none(t('reqs_empty'))}</section>`);
     if (bench.board) {
       const { seen } = bench;
       const rows = (seen?.rows || []).filter((x) => ['review', 'blocked', 'ip'].includes(mcStatusKind(x.status)) || DESKS[this.desk(x)]).slice(0, ISSUES);
       const empty = bench.reading ? 'wb_reading' : seen?.at ? 'wb_noneWaits' : 'wb_unread';
-      html += `<hr><section data-of="issues">${head('issues', t('wb_issues'), seen?.total)}${rows.map((x) => this.issueRow(x)).join('') || none(t(empty))}</section>`;
+      parts.push(`<section data-of="issues">${head('issues', t('wb_issues'), seen?.total)}${rows.map((x) => this.issueRow(x)).join('') || none(t(empty))}</section>`);
     }
     const act = (what, icon, text) => `<button type="button" class="wb-act" data-peek-do="${what}">${wbIcon(icon, 14)}<span>${escHtml(text)}</span></button>`;
-    html += `<hr><footer${bench.board ? ' data-of="issues"' : ''}>${act('find', 'search', t('search'))}${act('new', 'plus', t(this.makes === 'issues' ? 'wb_newIssue' : 'reqs_newForm'))}</footer>`;
+    // Without a requirement there is nothing to search in yet.
+    parts.push(`<footer${bench.board ? ' data-of="issues"' : ''}>${bench.board || all.length ? act('find', 'search', t('search')) : ''}${act('new', 'plus', t(this.makes === 'issues' ? 'wb_newIssue' : 'reqs_newForm'))}</footer>`);
     const list = $('wbQuick');
     setAttrs(list, { 'aria-label': t('wb_name') });
-    setPart(list, html);
+    setPart(list, parts.join('<hr>'));
   }
 
-  reqRow(q) {
+  /** `waits`: for the owner to accept it. */
+  reqRow(q, waits) {
     const { host } = this;
     const { t } = host;
     const c = host.view?.counts.get(q.id) || { done: 0, total: 0 };
-    const busy = ['running', 'awaiting', 'error'].filter((k) => c[k]);
-    const quiet = t(c.total === 0 ? 'reqs_peekNone' : c.done === c.total ? 'reqs_peekDone' : 'reqs_peekQuiet');
-    const state = busy.length ? busy.map((k) => t('reqs_n_' + k, { n: c[k] })).join(host.lang === 'en' ? ', ' : '、') : quiet;
+    const busy = ['running', 'awaiting', 'error'].filter((k) => c[k]).map((k) => t('reqs_n_' + k, { n: c[k] }));
+    const given = q.auto || q.members.length > 0 || (host.info.sends.get(q.id) || []).length > 0;
+    const state = waits ? t('reqs_part_review') : busy.length ? busy.join(host.lang === 'en' ? ', ' : '、') : t(!given ? 'reqs_peekNew' : c.total === 0 ? 'reqs_peekNone' : c.done === c.total ? 'reqs_peekDone' : 'reqs_peekQuiet');
     return `<button type="button" class="wb-qr" data-req-peek="${escHtml(q.id)}" style="${reqStyle(q.color)}" aria-label="${escHtml(t(q.auto ? 'reqs_grpPeekRow' : 'reqs_peekRow', { name: q.name, state }))}">` +
-      `${reqSwatch(q)}<span class="wb-name">${escHtml(q.name)}</span>${busy.length ? busy.map((k) => `<span class="wb-dot"><span class="req-dot ${k}"></span>${c[k]}</span>`).join('') : `<small>${escHtml(quiet)}</small>`}</button>`;
+      `${reqSwatch(q)}<span class="wb-name">${escHtml(q.name)}</span><small${waits ? ' class="wb-hot"' : ''}>${escHtml(state)}</small></button>`;
   }
 
   /** What 「新建」 makes: an issue when the board's program can, else a requirement. */

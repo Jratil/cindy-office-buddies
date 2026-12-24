@@ -3,12 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LogicPage } from '../../src/logic.js';
-import { HANDED_AGAIN_MS, HANDED_BUDGET, HANDED_KEEP_MS, HANDED_ROWS, HANDED_SINCE_MS, HandedWork, handedIn, messageSender } from '../../src/host/handed.js';
+import { HANDED_AGAIN_MS, HANDED_BUDGET, HANDED_KEEP_MS, HANDED_ROWS, HANDED_SINCE_MS, HandedWork, groupMessage, handedIn, messageSender } from '../../src/host/handed.js';
 import { originFromHistory } from '../../src/host/sessions.js';
 import { originKey } from '../../src/host/origins.js';
 import { buildModel } from '../../src/office/model.js';
 import { groupKey, validateGroups } from '../../src/requirements/groups.js';
 import { requirementView } from '../../src/requirements/requirements.js';
+import { ROOM_ROWS, ROOMS_SINCE_MS } from '../../src/host/senders.js';
+import { inGroup as askedInGroup } from '../helpers/chatrows.js';
 
 const NOW = Date.parse('2026-12-23T09:00:00Z');
 const MIN = 60000;
@@ -53,6 +55,19 @@ test('the group a message names itself: a request in it, a thread of it, or the 
   }
   assert.ok(!JSON.stringify([thread, lane, found(inGroup(MIN))]).match(/room-1|小周|正文/), 'neither its id, nor who spoke, nor what was said');
   assert.deepEqual(originFromHistory({ messages: [inGroup(0)] }), { companionId: null, sessionId: '', group }, 'a first message too');
+});
+
+test('what a buddy is asked in a group chat, out of the words Cindy puts it in: the group, by its id, the message, its thread, and what is asked now', () => {
+  const group = { key: groupKey('room-1'), name: '春游' };
+  const asked = askedInGroup(NOW, '几点 <集合> & 在哪', { id: 'm-2', thread: 'm-1', before: [['m-1', '春游安排']] });
+  assert.deepEqual(groupMessage(asked), { group, id: 'm-2', root: 'm-1', text: '几点 <集合> & 在哪' });
+  assert.deepEqual(groupMessage(askedInGroup(NOW, '早', { before: [['m-0', '晚安']] })), { group, id: 'm-1', root: '', text: '早' });
+  assert.equal(groupMessage(askedInGroup(NOW, '早', { name: 'R&D <&lt;组>' })).group.name, 'R&D <&lt;组>', 'a name as it is, for the buddy to find it by');
+  assert.deepEqual(groupMessage({ ...asked, content: [{ type: 'text', text: asked.content }] }).id, 'm-2', 'in blocks as well');
+  assert.equal(groupMessage({ ...asked, clientId: 'client-1' }).group, null, 'which group is nowhere else');
+  // The same words from somebody who put them there, words that are something else, and none.
+  for (const content of [`看看这段：${asked.content}`, asked.content.replace('currentRequest"', 'x"'), asked.content.replaceAll('{', '['), '[UI_ACTION_TRIGGER] Continue.', '几点集合', null]) assert.equal(groupMessage({ ...asked, content }), null, String(content).slice(0, 40));
+  for (const odd of [null, undefined, 7, {}]) assert.equal(groupMessage(odd), null);
 });
 
 // ── When to look ──
@@ -106,7 +121,10 @@ const chat = (id, buddy, role, title) => row(id, { companion: { id: buddy, role 
 const at = (id, over = {}) => row(id, { workspaceKind: 'project', workingDir: '/p/app', ...over });
 const task = (id, over = {}) => ({ id, title: `任务 ${id}`, status: 'running', lastActivityAt: NOW - MIN, ...over });
 
-/** The logic page over a Cindy with two buddies and one project; `messages`: session id → its user messages, the latest first. */
+/**
+ * The logic page over a Cindy with two buddies and one project; `messages`: session id → its user messages, the latest first. In a
+ * buddy's conversation in a group there is one that says which group that is: the one it is named after.
+ */
 function office({ sessions, tasks = [], messages = {}, phases = {}, kv = null }) {
   const calls = [];
   const clock = { now: NOW };
@@ -124,7 +142,9 @@ function office({ sessions, tasks = [], messages = {}, phases = {}, kv = null })
         if (name === 'get_chat_history' && args.roles[0] === 'user') {
           const id = args.session_ids[0];
           if (failing.has(id)) return tool({ ok: false, errorCode: 'TIMEOUT' });
-          const list = (messages[id] || []).filter((m) => !args.from || m.createdAt >= args.from);
+          const { title = '' } = sessions.find((s) => s.id === id && s.companion && s.companion.role === 'group') || {};
+          const name = title.split(' · ').pop();
+          const list = (messages[id] || (name ? [askedInGroup(NOW - HOUR, '看一下', { room: name === '春游' ? 'room-1' : `room-${name}`, name })] : [])).filter((m) => !args.from || m.createdAt >= args.from);
           return tool({ ok: true, messages: (args.order === 'asc' ? list.slice().reverse() : list).slice(0, args.limit) });
         }
         if (name === 'get_chat_history') return tool({ ok: true, messages: [] });
@@ -145,7 +165,7 @@ function office({ sessions, tasks = [], messages = {}, phases = {}, kv = null })
   const start = async () => { await p.loadOrigins(); await p.refreshCompanions(); await p.pollSessions(true); await poll(3); };
   const person = (id) => buildModel(p.snapshot(), { now: clock.now }).entities.get(id);
   const from = (id) => { const e = person(id); return [e.sentBy, e.sentIn && e.sentIn.title, e.delegatedBy || null]; };
-  const looks = () => calls.filter(([n, a]) => n === 'get_chat_history' && a.roles[0] === 'user' && a.order === 'desc').map(([, a]) => a);
+  const looks = () => calls.filter(([n, a]) => n === 'get_chat_history' && a.roles[0] === 'user' && a.order === 'desc' && a.limit !== ROOM_ROWS).map(([, a]) => a);
   const groups = () => {
     const snap = p.snapshot();
     const v = requirementView([], buildModel(snap, { now: clock.now }).entities, validateGroups(snap.groups), clock.now);
@@ -257,7 +277,7 @@ test('work the group\'s own Cindy does: the task is in the group, with no buddy 
   assert.deepEqual(both.groups(), { 春游: ['companion:bot-b', 'task:asked', 'task:later', 'task:of'] });
 });
 
-test('the group chats are read for work on the floor too, when no buddy is in one any more', async () => {
+test('the group chats are read for a buddy whose conversation in one has left the floor too, and for work on the floor: not once both are gone', async () => {
   const messages = { own: [byBuddy(MIN, 'bot-a', 'grp-a')] };
   const sessions = [chat('grp-a', 'bot-a', 'group', '群聊·阿杏 · 春游'), at('own')];
   sessions[0].lastActivityAt = iso(NOW - 20 * HOUR); // its chat has left the floor
@@ -273,6 +293,10 @@ test('the group chats are read for work on the floor too, when no buddy is in on
   o.p.handed.looks.clear();
   o.p.tracker.setOrigin('own', null, NOW);
   await o.poll();
+  o.p.snapshot();
+  await o.p.readGroups();
+  assert.deepEqual(lanes.pop(), ['bot-a'], 'a requirement can still be handed out there');
+  o.clock.now += ROOMS_SINCE_MS;
   o.p.snapshot();
   await o.p.readGroups();
   assert.deepEqual(lanes.pop(), []);

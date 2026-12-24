@@ -218,39 +218,51 @@ The classic style, a room for each buddy, is one click away in the top bar's **M
   conversation, the buddies, projects and models you used most, and a group photo to end; save it as
   one picture. It uses only times, counts and titles from this computer's session list, never what
   was said, and keeps the counts in memory only.
-- **Requirements** (top bar, under **More**): put the tasks and conversations that work on one thing
-  together, across projects, buddies and other computers. Give it a name (and a colour, if you like
-  another), then tick its conversations, or use **Add to a requirement…** in anyone's details; a
-  buddy's group and IM chats can each go in one too. Each of them gets a small square of that colour
-  beside its name, and resting the mouse on one lights every place of that requirement in its colour.
-  A small handle on the office's left edge shows them all: point at it for a short list (how many of
-  each are busy, waiting or in error; pointing at a row lights that requirement). Click it, or a row,
-  and they open in a panel beside the office, which goes on working there: pointing at a card lights
+- **Requirements** (the handle on the office's left edge, or under **More**): write down what you want done and
+  hand it out: to a buddy, to a buddy in a group chat (who posts it there in your name, as a plugin cannot
+  speak in one), to a conversation that is there, or to a new one in a project. Or put together what works on it
+  already, across projects, buddies and other computers: **Add conversations** on its card, or **Add to a
+  requirement…** in anyone's details; a buddy's group and IM chats can each go in one too. Conversations that
+  are opened for it join it by themselves. Each of them gets a small square of the requirement's colour beside
+  its name, and resting the mouse on one lights every place of that requirement in its colour.
+  Its card says whom it went to, whether they have read it and are done, and how each of its conversations
+  stands; what did not arrive can be sent again.
+  Once everything in it is over and has been quiet for two minutes it waits under **To review**, with what the agent
+  said when it handed the work in. It is done only when you press **Accept**, with **Undo** for a few seconds; **Keep
+  going** sends whoever had it a few more words, and it is in progress again.
+  The page has three parts that fold: **To review**, **In progress** and **Done**, the last accepted first
+  (when that was, how long it took, how many conversations it had), five of them until you ask for more. One that
+  is done can go on from there as well. The 50 accepted last are kept.
+  The handle is there before you have a requirement, and counts them: grey in progress, requirements and
+  group chats each behind their own mark, orange to review.
+  Point at it for a short list, those to review first; pointing at a row lights that requirement. Click it, or a
+  row, and they open in a panel beside the office, which goes on working there: pointing at a card lights
   its desks, a conversation on it leads to its desk, the arrow at the end of its row opens it in Cindy,
-  and **⋯** has its name, colours and **Delete**.
+  and **⋯** has **Edit**, its colours, **Mark as done** and **Delete**.
   **Expand** turns the panel into a window over the office, the way **More** opens it. Cmd/Ctrl + F in it
-  looks for one. With Multica on, the handle, the list and the panel have your issues too. Kept only on
-  this computer.
-  When everything in a requirement is done, its card says so and finishes it in one click (or use
-  **Finish** on it any time); it moves to **Done**, with **Undo** for a few seconds. **Done** lists the
-  finished ones, the last first: when each was finished, how long it took and how many conversations it
-  had; **Reopen** puts one back in progress (with its conversations still in the office), **Delete**
-  removes it. The 50 finished last are kept.
+  looks for one. With Multica on, the handle, the list and the panel have your issues too. The requirements can
+  be taken off the edge under **More**, in **What is shown**. Kept only on this computer.
   A buddy's conversations in a Cindy group chat that are in no requirement go with their group by
   themselves: a buddy at work in one has a violet mark with two little people beside its plate (with
   a number when it is in several), resting the mouse on any buddy of the group lights all their seats
   in violet, and the card names the group and who else is in it (your other buddies by name, everyone
   else only as a count). The handle's list and the panel have these groups after your
-  requirements, marked **From a group chat**, to look at only; to change one, put its conversation in a
-  requirement. Half an hour after everything in a group is done its card moves to **Done** by itself (it
-  says at what time, and has a button to do it now), the marks beside its buddies go too, and it comes
-  back when something new happens there. While something in it failed or needs you it stays, unless you pick
-  **Finish** under its **⋯**. In **Done** it shows its conversations when you press it, and is gone when
+  requirements, marked **Group chat**; to change what is in one, put its conversation in a
+  requirement. Once everything in a group is over its card waits under **To review** too. Accepted, it moves to
+  **Done** and the marks beside its buddies go; it comes back when something new happens there. While something
+  in it failed or needs you it stays in progress, unless you pick **Mark as done** under its **⋯**. In **Done** it
+  shows its conversations when you press it, and is gone when
   they have left the office, after seven days at most. What the buddies send out from the group belongs to it too, whichever project it is in,
   and so do the tasks they give more work from there and those Cindy itself does for the group: they
   light up and are listed with the group, and the two little people are in their tags. The groups are
-  known by the names of your buddies' chats in them; with a Cindy that lets plugins read group
+  known from your buddies' chats in them; with a Cindy that lets plugins read group
   chats, the card also says how many other people are in one.
+- **Requirements in a chat**: whoever works on one can look up what is to be done, and hands it in when
+  the work is over. A card at the end of that turn then asks you: **Accept** marks it done (with
+  **Undo**), **Keep going** sends the line you write there back into the conversation. Saying so will do
+  as well: the plugin looks for your own sentence in that conversation first, and what an agent or
+  anybody else says never counts. In any chat you can also have one written down or changed, or ask how
+  they stand. In a group chat only what was handed to that group is told.
 - **Arrange** (top bar, under **More**): drag buddies and areas to change their order, each
   within its own band, or use the keyboard (Tab to pick, arrow keys to move). Places are kept once
   rooms and areas are on the floor: one that turns up later goes last (into the first place still
@@ -314,17 +326,19 @@ into the office.
 | `mainView`, `mcpApps` (a `window.titlebar` button and the view it opens) | Where the office shows: a full page from the left navigation (`main-view.html`), and a page in the right sidebar opened from an icon in the window's title bar (`app-view.html`, the same office in Cindy's sandbox for plugin pages). Places to show it, no data access of their own; Cindy lists them in the plugin's details and asks once when they are added |
 | `tools`: `office_view` (only the title-bar page can call it) | How that page gets the office's data and keeps its settings, looks and group photos: the same snapshot, the same open, the same storage and the same media library as the full page, through the plugin's logic page. Hidden from the AI |
 | `agent.companions` | Buddy list, status, working phase, pending requests (their titles, and what a question or tool approval asks, read only to answer it in the office), latest reply, avatar; opening a buddy's conversation |
-| `agent.tasks` | Buddy answers and checking task capabilities before a confirmed Multica handoff. |
-| `agent.targets` | List and verify local targets. A handoff you have checked sends one instruction you wrote to a new project task, with the model and permission chosen in the window. Existing tasks can be linked and opened. |
+| `agent.tasks` | Buddy answers, and checking what a new task can begin with before a confirmed Multica handoff or a requirement you hand out. |
+| `agent.targets` | List and verify local targets. A handoff you have checked sends one instruction you wrote to a new project task, with the model and permission chosen in the window. Existing tasks can be linked and opened. A requirement goes to the buddy, conversation or project you picked, only on your click; Cindy is then asked whether it arrived, and what may not have is taken back before you send it again. |
 | `agent.observe` | Read-only task list per project, and how a task that runs in one of a project's folders stands; opening a task or session; whether a conversation the search found can still be opened |
-| `agent.hostTools: ["history"]` | Only `list_history_devices`, `list_sessions`, `get_task_digest`, `get_chat_history`, `search_chat_history` (hard-coded, all read-only): finding projects from recent sessions, standalone chats, other computers, task status and last line, who sent a task and from which conversation, specialists, also those called in a buddy's chats; finding what was said when you search; and, with summaries on, reading the conversations to summarise |
-| `agent.hostTools: ["groups-read"]` | Only `list_groups` and `get_group` (hard-coded, read-only), and only while one of your buddies has a conversation in a Cindy group chat, or something on the floor was sent from one: which group chats you are in and who is in each, only to tell which of your buddies are in a group and how many other people, so that the conversation goes with its group. Never reads, searches or sends a message, never reacts; kept in memory only. On a Cindy that does not offer it nothing is read, and the groups go by the names of the buddies' own chats in them |
+| `agent.hostTools: ["history"]` | Only `list_history_devices`, `list_sessions`, `get_task_digest`, `get_chat_history`, `search_chat_history` (hard-coded, all read-only): finding projects from recent sessions, standalone chats, other computers, task status and last line, who sent a task and from which conversation, specialists, also those called in a buddy's chats; which group chat a buddy's conversation is in; finding what was said when you search; for a requirement you handed out, looking for its number in messages, to see whether it was read and what was opened for it (nothing else in them is kept); and, with summaries on, reading the conversations to summarise |
+| `agent.hostTools: ["groups-read"]` | Only `list_groups` and `get_group` (hard-coded, read-only), and only while one of your buddies has had a conversation in a Cindy group chat within 30 days, or something on the floor was sent from one: which group chats you are in and who is in each, only to tell which of your buddies are in a group and how many other people, so that the conversation goes with its group. Never reads, searches or sends a message, never reacts; kept in memory only, but for the name of a group you hand a requirement to. On a Cindy that does not offer it nothing is read, and the groups go by what the buddies' own conversations in them say |
 | `agent.hostTools: ["storage"]` | Only `storage_request`, and only while you have Multica on: handing your Multica Workbench plugin a copy of the links to conversations, the choices for new tasks and chats and the protected task IDs, and taking the copy it hands over, which is deleted then. Data of other plugins cannot be read |
 | `cindy.text: ["oneshot"]` | Asking Cindy's auxiliary model (the one that names your tasks) for the summaries, only while you have them on. Cindy lists it as "Can ask Cindy's fast lane a question and receive a text answer" |
-| `node`, `pick`, `confirm`, `multica_page` (app only) | On-demand system program checks, a native directory picker and confirmation dialogs for optional Multica operations. Only the office page can post, change, follow, rerun or cancel runs, or create issues, and change the other records of the workspace, on a click, read the CLI's help tree, and run one scanned command at a time: reading commands directly, others after an in-page confirmation of the exact command line, never sign-in, setup, update or daemon commands. Programs named by an extension you enabled run the same way, on a Mac only, limited to its listed addresses and folder. No terminal or inherited host environment. |
+| `node`, `pick`, `confirm`, `multica_page` (app only) | On-demand system program checks, a native directory picker and confirmation dialogs for optional Multica operations. Only the office page can post, change, follow, rerun or cancel runs, or create issues, and change the other records of the workspace, on a click, read the CLI's help tree, and run one scanned command at a time: reading commands directly, others after an in-page confirmation of the exact command line, never sign-in, setup, update or daemon commands. Programs named by an extension you enabled run the same way, on a Mac only, limited to its listed addresses and folder. No terminal or inherited host environment. Of these the requirements use `confirm` alone: Cindy's box asks once before the conversations opened for them get full access. |
 | `showTaskPreferences: false` | Cindy shows no model and permission of its own for the plugin's tasks. For those started from a Multica issue both are chosen in its window, full access included; the summaries go by Cindy's auxiliary model |
 | `tools`: `multica_read` (read-only), `multica_update` | The two tools for Multica in a chat, only while you have it on. The first finds and reads issues and data of the board over the active connection, and the help of the CLI. The second makes one change to an issue you asked for. A native dialog comes first for other people's issues, new issues, assignments, mentions, agent runs and deletions, and for the rest as the Settings of the Multica window say; it names who is notified and which agent starts working. Both follow the chat's permission mode |
 | `fs` | The private data folder holds summaries and optional Multica state (including protected task IDs and pending receipts), the CLI's command names and summaries per program fingerprint, the commands you have seen of each program, approved extension files with their settings, the values you typed for them on issues, the model and permission of tasks started from an issue, and when a chat asks before a change. |
+| `tools`: `requirement_read` (read-only), `requirement_update` (`approval: "auto"`) | The two tools for requirements in a chat. The first tells which there are and what is to be done; the second writes one down, changes it, puts the conversation in it, hands it in and marks it done. They change only what the plugin keeps on this computer and send nothing, so no box asks each time; done needs your click, or your own sentence in that conversation |
+| `sessionContext`, `card` | For those two tools only: which conversation calls (Cindy names its folder too; it is not used), and the card in the chat that asks whether a requirement is done |
 | `tools`: `look_template` (read-only) | A tool Cindy's agent can call in a chat: finds the buddy, project or area you named among those the office already shows, draws its template picture (the built-in Raincoat girl in three views or 28 poses), puts it into your media library and returns its address, the prompt, the next steps and the names of your saved looks. Follows the chat's permission mode |
 | `tools`: `check_look` (read-only) | The second tool: takes the picture Cindy drew (PNG, JPEG or WebP; only its pixels are read), converts and checks it like the **Custom look** window and returns a small preview of how it would look, so you can say whether to put it on. Saves nothing. Follows the chat's permission mode |
 | `tools`: `set_look` (`approval: "each-call"`) | The third tool, once you agree: puts the picture Cindy drew (checked the same way) on that buddy or area and keeps its look in the look library, or with `save_only` only keeps it in the library, on nobody, or puts on a saved look by its name, or removes the look with `restore`; returns a small preview. Cindy asks you to confirm every call, whatever the chat's permission mode |
@@ -335,7 +349,7 @@ search for and what is found stay in the page's memory. Summaries (never the con
 themselves) are kept for 30 days in a file in the plugin's data folder on this computer, as plain text, also
 after you turn them off; you can delete them all in the search window. Saved
 in the plugin's own storage on this computer: the switches (demo data, decorations, hide
-quiet projects, sounds, summaries with your own rules for them and what they leave out, the office's style and size, where the lounge goes, how long standalone chats stay and where their row goes, each once you pick it, what you switched off under **What is shown**, the version whose changes you were told of, language), your order of buddies and areas (as short hashes), your requirements (their names and colours, and which conversations are in each as short hashes), your notes on the whiteboard (as you wrote them, eight at most), who sent each task and from which conversation (short hashes of both and the buddy's id, at most 500,
+quiet projects, sounds, summaries with your own rules for them and what they leave out, the office's style and size, where the lounge goes, how long standalone chats stay and where their row goes, each once you pick it, what you switched off under **What is shown**, the parts of the requirements' page you folded, the version whose changes you were told of, language), your order of buddies and areas (as short hashes), your requirements (their names and colours, and which conversations are in each as short hashes; what you wrote in them, whom you handed them to and what came back are in a file in the plugin's data folder, as plain text), your notes on the whiteboard (as you wrote them, eight at most), who sent each task and from which conversation (short hashes of both and the buddy's id, at most 500,
 dropped after 30 days unseen) so the "sent by" tags show as soon as the office opens, and the
 little people made for custom looks, kept in the look library with their names (small frames, never
 the picture itself), and which of them is you in your office. Put into your media library under the plugin's name, for drawing a look in a chat:
@@ -531,22 +545,29 @@ uses none of its code or art, and is not an official project of it. See
 - **年度报告**（顶栏「更多」里）：九页像素小报：今年开了多少任务和对话、最忙的一天和一个月、最晚一次开工、聊得最长的对话、
   最常找的伙伴、项目和模型，最后一页是全员合影，可以存成一张图片。只用这台电脑上会话列表里的时间、数量和标题，不读对话内容，
   统计只放在内存里。
-- **需求**（顶栏「更多」里）：把做同一件事的任务和会话归到一起，不管在哪个项目、哪位伙伴那里、哪台电脑上。起个名字（颜色可以换），
-  再勾选哪些会话在做；也能在任何人的详情里点「归到需求…」，伙伴的群聊和频道对话也能一条条归。归进去的会话名字旁边有一枚这个颜色的小方片，
-  鼠标停在其中一个上，这个需求的所有工位一起亮起这个颜色的框。办公室左边缘有个小把手：鼠标移上去列出各个需求，写着在忙、等你、出错各几个，
-  停在某一行上，这个需求的工位一起亮。点把手或某一行，在办公室旁边打开侧栏，办公室照常走动：鼠标停在一张卡片上，它的工位一起亮；点一个会话，
-  去它的工位，点行尾的箭头直接在 Cindy 里打开；改名、换颜色和删除在卡片的「⋯」里。点「展开」变成盖住办公室的整个窗口，从「更多」打开的也是它。在里面按 Cmd/Ctrl + F 可以搜。开启 Multica 后，把手、列表和侧栏里
-  还有你的 Multica 任务。只存在这台电脑上。
-  一个需求里的会话都做完了，卡片上会提示「都做完了」，点一下就完成（随时也能点卡片上的「完成」）；完成的需求放进「已完成」，几秒内可以撤销。
-  「已完成」里最近完成的在前，写着什么时候完成、进行了几天、几个会话；可以恢复（当时的会话还在办公室里的会一起回来）或删除。最多留最近完成的 50 个。
+- **需求**（办公室左边缘的小把手，或者顶栏「更多」里）：写下要做的事，派出去：给一位伙伴、给群聊里的某位伙伴（插件不能在群里说话，由他以你的身份发到群里）、
+  给一条已有的会话，或者在某个项目里新开一条。也可以把已经在做它的任务和会话归进来，不管在哪个项目、哪位伙伴那里、哪台电脑上：点卡片上的「添加会话」，
+  或者在任何人的详情里点「归到需求…」，伙伴的群聊和频道对话也能一条条归。为它新开的会话会自动归进来。归进去的会话名字旁边有一枚这个颜色的小方片，
+  鼠标停在其中一个上，这个需求的所有工位一起亮起这个颜色的框。
+  卡片上写着派给了谁、对方看到没有、做完没有，还有每条会话现在怎样；没发出去的可以再发一次。
+  里面的事都做完、又安静了两分钟，就进「待验收」，AI 交付时说的话也在卡片上。你点了「验收」才算完成，几秒内可以撤销；点「继续做」给上次那位补几句话，发出去就回到「进行中」。
+  页面分三段，都能折叠：「待验收」「进行中」「已完成」。已完成的按验收时间排，最近的在前，写着什么时候验收、用了几天、几个会话，先列 5 个，可以再看更多；
+  完成了的也能继续做。最多留最近验收的 50 个。
+  小把手一直在，还没有需求时也在：灰色数字是进行中的，前面的小图标分出需求和群聊；橙色数字是等你验收的。鼠标移上去列出各个需求，待验收的排前面，停在某一行上，这个需求的工位一起亮。
+  点把手或某一行，在办公室旁边打开侧栏，办公室照常走动：鼠标停在一张卡片上，它的工位一起亮；点一个会话，
+  去它的工位，点行尾的箭头直接在 Cindy 里打开；编辑、换颜色、直接完成和删除在卡片的「⋯」里。点「展开」变成盖住办公室的整个窗口，从「更多」打开的也是它。在里面按 Cmd/Ctrl + F 可以搜。开启 Multica 后，把手、列表和侧栏里
+  还有你的 Multica 任务。左边缘不想放需求，就在「更多」→「显示哪些」里关掉。只存在这台电脑上。
   伙伴在 Cindy 群聊里的对话，没归到需求的，自动按群归在一起：在群里干活的伙伴，名牌旁边有一枚紫色的两个小人（同时在几个群就带数字），
   鼠标停在群里任何一位伙伴身上，同群伙伴的座位一起亮紫框，卡片里写着群名和还有谁（你的其他伙伴写名字，别的人只给人数）。
-  小把手的列表和侧栏里，这些群排在你写的需求后面，标着「来自群聊」，只能看；要改，就把对话归到需求里。
-  群里的事都做完半小时后，它的卡片自动收进「已完成」（卡片上写着几点收，也能点一下马上收），伙伴名牌旁边的标记也一起收掉；群里有新动静再自己回来。
-  有出错或等你的会一直留着，不想留就在卡片的「⋯」里点「完成」。在「已完成」里点它能看到里面的会话，会话都离开办公室以后（最多 7 天）就不再列出。
+  小把手的列表和侧栏里，这些群排在你写的需求后面，标着「来自群聊」；要改里面有谁，就把对话归到需求里。
+  群里的事都做完后，它的卡片也进「待验收」；验收后放进「已完成」，伙伴名牌旁边的标记一起收掉，群里有新动静再自己回来。
+  有出错或等你的会一直留在「进行中」，不想留就在卡片的「⋯」里点「直接完成」。在「已完成」里点它能看到里面的会话，会话都离开办公室以后（最多 7 天）就不再列出。
   伙伴从群里派出去的任务也算这个群的，不管坐在哪个项目；从群里派给已有任务的活、在群里直接交代 Cindy 做的任务也算：
   和群一起亮、一起列出来，牌子上也有那两个小人。
-  有哪些群，是从伙伴在群里那段对话的标题认出来的；等 Cindy 允许插件读群聊以后，还会写出群里另外有几个人。
+  有哪些群，是从伙伴在群里的对话认出来的；等 Cindy 允许插件读群聊以后，还会写出群里另外有几个人。
+- **在对话里用需求**：干活的一方能查到要做什么，做完了来交付。这一轮末尾会有一张卡片问你：点「验收」才算完成（可以「撤销」），
+  点「继续做」写一句话，就发回这条会话接着做。直接在对话里说一句「可以，标成完成」也行：插件会先在聊天记录里找到你这句话，
+  agent 或别人说的都不算。在任何对话里也能让它记下一个需求、改内容，或者说说有哪些、到哪一步了。在群聊里只说派到这个群的需求。
 - **整理布局**（顶栏「更多」里）：拖动伙伴和区域调整先后顺序，各在自己那一段里调，也能用键盘（Tab
   选中，方向键移动）。各区排好后位置就固定：后来出现的排在最后（放进还空着的第一个位置，没有就从下面新起一排），
   不会因为谁忙谁闲挪动。独立对话那一排和休息区不用拖，放在哪在「更多」里选。楼层仍按窗口宽度自动换行，窗口拉宽时并排多放几个，不会放大。
@@ -596,17 +617,19 @@ npm test        # 单元测试
 | `mainView`、`mcpApps`（一个 `window.titlebar` 按钮和它打开的视图） | 办公室显示在哪里：左侧导航进的整页（`main-view.html`），以及从窗口标题栏图标打开、在右侧栏里的页面（`app-view.html`，同一个办公室，运行在 Cindy 给插件页面的沙箱里）。只是显示的位置，本身不读任何数据；Cindy 会把它们列在插件详情里，加上时请你确认一次 |
 | `tools`：`office_view`（只有标题栏页面能调用） | 这个页面怎么拿到办公室的数据、保存设置、形象和合影：和整页同一份快照、同样的打开、同一份存储、同一个媒体库，都经过插件的逻辑页。AI 看不到 |
 | `agent.companions` | 伙伴名单、状态、工作阶段、待处理请求（标题，以及提问和工具确认的具体内容，只为在办公室里答复时用）、最后一条回复、头像；打开伙伴对话 |
-| `agent.tasks` | 用于答复伙伴、确认投递前查询任务能力。 |
-| `agent.targets` | 列出并核对本机目标。只有你核对并点了以后，才向新项目任务投递手写指令，模型和权限用你在窗口里选的。已有任务仅关联和打开。 |
+| `agent.tasks` | 用于答复伙伴，以及确认投递 Multica 任务或派出需求之前，查询新任务能带哪些设置。 |
+| `agent.targets` | 列出并核对本机目标。只有你核对并点了以后，才向新项目任务投递手写指令，模型和权限用你在窗口里选的。已有任务仅关联和打开。需求只在你点了以后，才发给你选的伙伴、会话或项目；之后问 Cindy 送到没有，说不准的，你再发之前先撤回。 |
 | `agent.observe` | 按项目只读列任务，以及在项目子文件夹里干活的任务是什么状态；打开任务或会话；搜到的会话还能不能打开 |
-| `agent.hostTools: ["history"]` | 只调用 `list_history_devices`、`list_sessions`、`get_task_digest`、`get_chat_history`、`search_chat_history`（代码里写死，都是只读）：从最近的会话推出项目、独立对话、其他电脑、任务状态和最后一句、任务是谁从哪个会话派的、专家（包括在伙伴的群聊和频道里叫来的）；你搜索时找会话里说过的话；打开会话总结后读要总结的会话 |
-| `agent.hostTools: ["groups-read"]` | 只调用 `list_groups`、`get_group`（代码里写死，都是只读），而且只在有伙伴在 Cindy 群聊里有对话、或者办公室里有从群聊派出来的活时才用：你在哪些群聊里、每个群里有谁，只为看出你的哪几位伙伴在群里、另外还有几个人，好让这条对话跟着那个群。从不读、不搜、不发群消息，也不表态；只放在内存里。不支持它的 Cindy 上什么都不读，有哪些群从伙伴自己在群里的对话标题认 |
+| `agent.hostTools: ["history"]` | 只调用 `list_history_devices`、`list_sessions`、`get_task_digest`、`get_chat_history`、`search_chat_history`（代码里写死，都是只读）：从最近的会话推出项目、独立对话、其他电脑、任务状态和最后一句、任务是谁从哪个会话派的、专家（包括在伙伴的群聊和频道里叫来的）；伙伴的一段对话在哪个群里；你搜索时找会话里说过的话；派出需求后，在消息里找它的编号，看对方看到没有、为它开了哪些会话（消息里别的都不留）；打开会话总结后读要总结的会话 |
+| `agent.hostTools: ["groups-read"]` | 只调用 `list_groups`、`get_group`（代码里写死，都是只读），而且只在 30 天内有伙伴在 Cindy 群聊里有过对话、或者办公室里有从群聊派出来的活时才用：你在哪些群聊里、每个群里有谁，只为看出你的哪几位伙伴在群里、另外还有几个人，好让这条对话跟着那个群。从不读、不搜、不发群消息，也不表态；只放在内存里，除了你派过需求的群会记下群名。不支持它的 Cindy 上什么都不读，有哪些群从伙伴自己在群里的对话认 |
 | `agent.hostTools: ["storage"]` | 只调用 `storage_request`，而且只在你启用 Multica 时：把绑定的会话、新会话和对话的那几项选择、受保护的会话标识做成一份副本，交给你的 Multica 工作台插件，并收下它交来的副本，收下后就删掉。读不到其他插件的数据 |
 | `cindy.text: ["oneshot"]` | 请 Cindy 的辅助模型（平时给任务起名的那个）写总结，只在你打开会话总结时用。插件详情里显示为「可向 Cindy 的快速通道提问并获得文字回答」 |
-| `node`、`pick`、`confirm`、`multica_page`（只有页面能调用） | 仅页面入口可请求 Multica 操作。按需执行本机程序检查，由系统选择目录并弹窗确认。只有办公室页面能点选后直接发评论、改任务、关注、重跑或取消运行、新建任务、修改工作区的其他记录，读取 CLI 的帮助树，并一次运行一条扫描到的命令：只读命令直接运行，其他命令先在页面确认完整命令行，登录、配置、更新和守护进程命令不能运行。已启用的扩展所写的程序同样受限运行（只在 Mac 上），只能用它写明的地址和文件夹。不申请通用终端或完整宿主环境。 |
+| `node`、`pick`、`confirm`、`multica_page`（只有页面能调用） | 仅页面入口可请求 Multica 操作。按需执行本机程序检查，由系统选择目录并弹窗确认。只有办公室页面能点选后直接发评论、改任务、关注、重跑或取消运行、新建任务、修改工作区的其他记录，读取 CLI 的帮助树，并一次运行一条扫描到的命令：只读命令直接运行，其他命令先在页面确认完整命令行，登录、配置、更新和守护进程命令不能运行。已启用的扩展所写的程序同样受限运行（只在 Mac 上），只能用它写明的地址和文件夹。不申请通用终端或完整宿主环境。需求只用到其中的 `confirm`：让为需求新开的会话用「完全访问」之前，Cindy 弹框确认一次。 |
 | `showTaskPreferences: false` | Cindy 不再为插件新建的会话另外显示模型和权限。从 Multica 任务新建的会话，两项都在它的窗口里选，包括完全访问；会话总结跟随 Cindy 的辅助模型 |
 | `tools`：`multica_read`（只读）、`multica_update` | 在对话里操作 Multica 用的两个工具，只在你开启 Multica 后可用。前一个通过当前连接查找、读取任务和看板数据，以及 CLI 的帮助；后一个按你的要求对一个任务做一项修改。改别人的任务、新建、指派、提及别人、启动或取消智能体、删除评论前都弹原生确认框，其余的按 Multica 窗口「设置」里选的询问；确认框写明会通知谁、会叫醒哪个智能体。两个工具都沿用对话的权限模式 |
 | `fs` | 插件私有数据目录保存总结及 Multica 连接、绑定、保护标记和未决记录，按程序指纹缓存的 CLI 命令名和简介、每个程序你看过的命令，已确认的扩展文件、设置和你在任务上为扩展填的值，以及从任务新建会话用的模型和权限、对话里改任务时什么时候问你。 |
+| `tools`：`requirement_read`（只读）、`requirement_update`（`approval: "auto"`） | 在对话里用需求的两个工具。前一个说有哪些需求、要做什么；后一个记下一个、改内容、把这条会话归进去、交付、标成完成。只改插件存在这台电脑上的内容，什么都不发，所以不会每次弹框；标成完成要你点按钮，或者你在那条会话里亲口答应 |
+| `sessionContext`、`card` | 只给上面两个工具用：是哪条会话在调用（Cindy 会一起给出它的文件夹，不用），以及对话里问你需求算不算完成的那张卡片 |
 | `tools`：`look_template`「取模板图」（只读） | Cindy 的 agent 在对话里可以调用的工具：按你说的名字，在办公室里已有的伙伴、项目和区域中找到对象，画出它的模板图（自带的雨衣女孩，三视图或 28 个动作），存进你的媒体库，返回地址、提示词、下一步和形象库里已有形象的名字。沿用对话的权限模式 |
 | `tools`：`check_look`「检查效果」（只读） | 第二个工具：收下 Cindy 画好的图（PNG、JPEG 或 WebP，只读像素），按「换形象」窗口一样的规则转换、检查，返回一张换上后的效果小图，你看了再说换不换。什么都不存。沿用对话的权限模式 |
 | `tools`：`set_look`「换上形象」（`approval: "each-call"`） | 第三个工具，你同意以后才用：把 Cindy 画好的图（同样检查一遍）换到那位伙伴或那个区域身上，形象留在形象库里；带 `save_only` 时只存进形象库、谁也不换；也可以按名字换上形象库里已有的形象，带 `restore` 时取下形象；返回一张效果小预览图。不管对话是什么权限模式，每次都要你确认 |
@@ -614,7 +637,7 @@ npm test        # 单元测试
 
 答复伙伴需要你点选。会话总结仅在开启时使用辅助模型。回复、标题、请求的具体内容、你搜的词和搜到的结果只在页面内存里。
 总结（不是对话原文）以明文存在这台电脑上插件自己的数据目录里，保留 30 天，关掉会话总结后也在，可以在搜索窗口里全部删除。此外，插件在这台电脑上保存几个开关（演示数据、圣诞装饰、春节装饰、
-隐藏安静的项目、提示音、会话总结（连同你写的规则和排除了哪些）、选过的办公室样式、大小、休息区位置、独立对话保留时长和位置、「显示哪些」里关掉的、提示过更新的版本号、界面语言）、你排的伙伴和区域顺序（存成短哈希）、你写的需求（名字、颜色，每个需求里有哪些会话也存成短哈希）、你贴在白板上的便签（原文，最多 8 张）、每个任务是谁派的、从哪个会话派的（任务和会话编号的哈希短键，加伙伴编号，最多 500 条，30 天没出现就清掉；这样重开
+隐藏安静的项目、提示音、会话总结（连同你写的规则和排除了哪些）、选过的办公室样式、大小、休息区位置、独立对话保留时长和位置、「显示哪些」里关掉的、需求页里折叠了哪几段、提示过更新的版本号、界面语言）、你排的伙伴和区域顺序（存成短哈希）、你写的需求（名字、颜色，每个需求里有哪些会话也存成短哈希；内容、派给了谁、对方交付的话，以明文存在插件自己的数据目录里）、你贴在白板上的便签（原文，最多 8 张）、每个任务是谁派的、从哪个会话派的（任务和会话编号的哈希短键，加伙伴编号，最多 500 条，30 天没出现就清掉；这样重开
 办公室时「X派」牌子立刻就有），以及换形象转换出的小人，连同名字放在形象库里（小画面，不存原图），还有你在自己办公室里穿哪一个。在对话里画形象时，模板图（几 KB 到几十 KB）和效果小预览图会存进你的媒体库，
 记在插件名下（同一位伙伴或同一个区域有了新预览，或者又检查了一次，旧的就释放）；你拍的每张合影（几百 KB）也存在那里。卸下插件时一起清除。详见 [SECURITY.md](SECURITY.md)。
 

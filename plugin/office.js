@@ -128,7 +128,7 @@ return {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,forma
 })();
 
 // ---- ui/motion.js ----
-const {EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,turnPage,foldPart,rowMotion,toggleSurface,statusText,resizeWindow} = (function(){
+const {EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,fitMenu,turnTab,turnPage,reshape,foldPart,rowMotion,toggleSurface,statusText,resizeWindow} = (function(){
 const EASE_OUT = 'cubic-bezier(.2,.8,.2,1)';
 const exit = 'cubic-bezier(.4,0,1,1)';
 const shift = 'cubic-bezier(.3,0,.2,1)';
@@ -234,7 +234,7 @@ if(source.nodeType !== 1 || source.hidden || source.matches('script,style,iframe
 const image = source.localName === 'img';
 const node = image ? doc.createElement('span') : doc.createElementNS(source.namespaceURI,source.localName);
 for(const {name,value} of source.attributes){
-if(/^(class|style|viewBox|d|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|points|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|width|height|type|open|disabled|aria-pressed|aria-checked|aria-expanded)$/.test(name) && !/url\s*\(/i.test(value)) node.setAttribute(name,value);
+if(/^(class|style|viewBox|d|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|points|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|width|height|type|open|disabled|aria-pressed|aria-checked|aria-expanded|placeholder)$/.test(name) && !/url\s*\(/i.test(value)) node.setAttribute(name,value);
 }
 if(source.id && /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(source.id)) node.classList.add('co-id-' + source.id);
 if(source.localName === 'input' && source.type === 'checkbox') node.checked = source.checked;
@@ -258,7 +258,7 @@ const copy = picture(child,scroll);
 if(copy) node.append(copy);
 }
 }
-if(source.matches('.look-body,.menu,.sidepanel,.search-body,.req-picker-rows,.report-stage,.search-settings,[data-mc-scroll]') && (source.scrollTop || source.scrollLeft)){
+if(source.matches('.look-body,.menu,.sidepanel,.search-body,.req-picker-rows,.req-pop-list,.report-stage,.search-settings,[data-mc-scroll]') && (source.scrollTop || source.scrollLeft)){
 scroll.push([node,source.scrollTop,source.scrollLeft]);
 }
 return node;
@@ -368,7 +368,7 @@ active.get(el)?.stop();
 const h = el.getBoundingClientRect().height;
 if(!(h > 0)) return null;
 const was = el.style.overflow;
-el.style.overflow = 'hidden';
+el.style.overflow = 'clip';
 return playMotion(el,[{height:px(from),opacity:0},{height:px(Math.round(h)),opacity:1}],MOTION.expand,
 {done:() => {el.style.overflow = was || '';}});
 }
@@ -392,6 +392,48 @@ playMotion(el,[{opacity:0,transform:'none'},here],{...(panel ? MOTION.panelPage 
 }
 };
 }
+function placesOf(menu){
+const r = menu.getBoundingClientRect();
+const [x,y] = menu.offsetParent ? [r.left - menu.offsetLeft,r.top - menu.offsetTop] : [0,0];
+return (at) => ({left:px(at.left - x),top:px(at.top - y),width:px(at.width),height:px(at.height)});
+}
+function fitMenu(menu,reduced,timing = MOTION.tab){
+if(!measurable(menu,reduced)) return null;
+const from = menu.getBoundingClientRect();
+active.get(menu)?.stop();
+return () => {
+const page = menu.querySelector('.menu-page');
+const to = menu.getBoundingClientRect();
+if(['left','top','width','height'].every((k) => Math.abs(from[k] - to[k]) < 1)) return;
+const place = placesOf(menu);
+page.style.height = px(page.offsetHeight);
+menu.classList.add('is-fitting');
+playMotion(menu,[place(from),place(to)],timing,{done:() => {
+page.style.height = '';
+menu.classList.remove('is-fitting');
+}});
+};
+}
+function turnTab(menu,list,tab,dir,reduced){
+const fit = fitMenu(menu,reduced);
+if(!fit) return null;
+const was = tab()?.getBoundingClientRect().left;
+const scroll = [];
+const old = picture(list,scroll);
+if(old) Object.assign(old.style,{position:'absolute',left:px(list.offsetLeft),top:px(list.offsetTop),width:px(list.offsetWidth),height:px(list.offsetHeight),pointerEvents:'none'});
+return () => {
+fit();
+if(old){
+menu.append(old);
+for(const [copy,y,x] of scroll){copy.scrollTop = y; copy.scrollLeft = x;}
+playMotion(old,[here,{opacity:0,transform:`translateX(${-dir * 14}px)`}],{...MOTION.fadeOut,fill:'forwards'},{owner:menu,done:() => old.remove()});
+}
+playMotion(list,[{opacity:0,transform:`translateX(${dir * 14}px)`},here],{...MOTION.tab,delay:40,fill:'backwards'},{owner:menu});
+const on = tab();
+const by = on ? was - on.getBoundingClientRect().left : 0;
+if(by) playMotion(on,[{transform:`translateX(${by}px)`},{transform:'none'}],{...MOTION.tab,pseudoElement:'::before'},{owner:menu});
+};
+}
 const turns = new WeakMap();
 const shiftOf = (el) => Number(/^matrix\((?:[^,]+,){4}([^,]+)/.exec(styleOf(el).transform)?.[1]) || 0;
 function turnPage(menu,back,reduced){
@@ -404,24 +446,28 @@ const last = turns.get(menu);
 const left = shiftOf(page);
 const met = last && last.back !== back ? shiftOf(last.old) : null;
 active.get(menu)?.stop();
-const old = picture(page,[]);
+const scroll = [];
+const old = picture(page,scroll);
 if(!old) return null;
 return () => {
 const next = menu.querySelector('.menu-page');
 const to = menu.getBoundingClientRect();
 const [over,under] = back ? [old,next] : [next,old];
 const far = Math.max(from.width,to.width);
+const tall = px(Math.max(from.height,to.height));
 const turn = {old,back};
-Object.assign(old.style,{left:px(page.offsetLeft),top:px(top + menu.scrollTop),width:px(wide),minHeight:px(Math.max(from.height,to.height))});
+Object.assign(old.style,{left:px(page.offsetLeft),top:px(top + menu.scrollTop),width:px(wide),minHeight:tall,...(scroll.length ? {maxHeight:tall} : {})});
 old.classList.add('is-leaving');
 old.inert = true;
 old.setAttribute('aria-hidden','true');
+const box = placesOf(menu);
 next.style.width = px(next.offsetWidth);
+if(next.querySelector('.req-pop-list')) next.style.height = px(next.offsetHeight);
 menu.classList.add('is-turning');
 over.classList.add('is-over');
 menu.append(old);
+for(const [copy,y,x] of scroll){copy.scrollTop = y; copy.scrollLeft = x;}
 turns.set(menu,turn);
-const box = (r) => ({left:px(r.left),top:px(r.top),width:px(r.width),height:px(r.height)});
 const how = (el) => (el === old ? {...MOTION.menuPage,fill:'forwards'} : MOTION.menuPage);
 const x = (n) => `translateX(${Math.round(n)}px)`;
 const aside = -far / 4;
@@ -430,13 +476,25 @@ if(turns.get(menu) !== turn) return;
 turns.delete(menu);
 for(const el of [over,under]) active.get(el)?.stop();
 old.remove();
-next.style.width = '';
+Object.assign(next.style,{width:'',height:''});
 next.classList.remove('is-over');
 menu.classList.remove('is-turning');
 };
 playMotion(over,[{transform:x(back ? left : met ?? far)},{transform:x(back ? far : 0)}],how(over),{owner:menu});
 playMotion(under,[{transform:x(back ? met ?? aside : left),opacity:back ? .4 : 1},{transform:x(back ? 0 : aside),opacity:back ? 1 : .4}],how(under),{owner:menu});
 playMotion(menu,[box(from),box(to)],how(menu),{done});
+};
+}
+function reshape(box,reduced,parts){
+if(!canMove(box,reduced) || !box.offsetHeight) return null;
+const from = box.getBoundingClientRect().height;
+active.get(box)?.stop();
+return () => {
+const to = box.getBoundingClientRect().height;
+const {overflow} = box.style;
+box.style.overflow = 'clip';
+playMotion(box,[{height:px(from)},{height:px(to)}],MOTION.expand,{done:() => {box.style.overflow = overflow;}});
+for(const el of parts()) playMotion(el,[{opacity:0},{opacity:1}],MOTION.fade,{owner:box});
 };
 }
 function foldPart(box,opening,reduced){
@@ -449,7 +507,7 @@ return () => {
 const to = box.offsetHeight;
 const timing = opening ? MOTION.expand : MOTION.collapse;
 const overflow = box.style.overflow;
-box.style.overflow = 'hidden';
+box.style.overflow = 'clip';
 playMotion(box,[{height:px(from)},{height:px(to)}],timing,
 {done:() => {box.style.overflow = overflow;}});
 const child = box.matches('details') ? box.querySelector('.look-manual-body') : box.children[0];
@@ -500,23 +558,22 @@ else if(moved.has(card)){dx -= moved.get(card).dx; dy -= moved.get(card).dy;}
 if((Math.abs(dx) > .5 || Math.abs(dy) > .5) && Math.abs(dy) < viewport.height) changes.push({el,key,dx,dy});
 }
 if(changes.length > 45 || before.size > 60) return;
-for(const [key,sample] of before){
+for(const [key,sample] of kind === 'fold' ? [] : before){
 if(next.has(key)) continue;
 const el = old.get(key);
 if(sample.card && key !== sample.card && !next.has(sample.card)) continue;
 const under = el.matches('.req-card,.req-done-row,.gallery-item,.look-lib-item');
 const ghost = snapshot(el,{owner:root,clip,key:id(key),before:sample,under});
-if(ghost && kind === 'finish' && el.matches('.req-card')){
+const done = kind === 'accept' && el.matches('.req-card');
+if(ghost && done){
 const head = ghost.node.querySelector('.req-card-head');
 if(head) playMotion(head,[{opacity:1},{opacity:0}],{duration:MOTION.undo.delay,fill:'forwards'},{owner:root});
 }
-const transform = search ? 'translateY(-4px)' : kind === 'finish' && el.matches('.req-card') ? 'translate(8px,-2px) scale(.985)'
-: kind === 'reopen' ? 'translateX(-8px) scale(.99)' : 'scale(.975)';
-depart(ghost,{opacity:0,transform},search || el.matches('.req-done-hint') ? MOTION.popoverOut : MOTION.rowOut);
+const transform = search ? 'translateY(-4px)' : done ? 'translate(8px,-2px) scale(.985)' : kind === 'unaccept' || kind === 'again' ? 'translateX(-8px) scale(.99)' : 'scale(.975)';
+depart(ghost,{opacity:0,transform},search ? MOTION.popoverOut : MOTION.rowOut);
 }
 for(const {el,key,dx,dy} of changes){
-if(dx === undefined && el.matches('.req-done-hint')) popIn(el);
-else if(dx === undefined) appear(el,'translateY(5px) scale(.99)',MOTION.row,false,id(key));
+if(dx === undefined) appear(el,'translateY(5px) scale(.99)',MOTION.row,false,id(key));
 else playMotion(el,[{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],search ? MOTION.tab : MOTION.move);
 }
 };
@@ -554,7 +611,7 @@ veilMotion(old.host,1,0,{...MOTION.veilOut,fill:'forwards'},layer);
 playMotion(old.node,[open,{...shut,opacity:1,offset:.7},shut],{...MOTION.collapse,fill:'forwards'},{owner:layer,done:old.remove});
 }
 }
-return {EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,turnPage,foldPart,rowMotion,toggleSurface,statusText,resizeWindow};
+return {EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,fitMenu,turnTab,turnPage,reshape,foldPart,rowMotion,toggleSurface,statusText,resizeWindow};
 })();
 
 // ---- demo/democlock.js ----
@@ -1757,31 +1814,38 @@ custom_warn_clipped_one:'有 {n} 个姿势超出了格子，超出部分被裁�
 custom_prompt_three:'图 1 是我的角色，图 2 是像素小人模板。把图 1 的角色画成游戏里的像素小人，版式和图 2 完全一样：一排三个站着的全身像，依次是正面、背面、朝左的侧面，顺序、大小、比例和姿势都照图 2。保留图 1 角色的发型、脸、颜色、衣服和配饰。像素画：大方块像素、硬边、平涂颜色、1 像素深色描边，不要渐变、抗锯齿和阴影。每个小人大约 24 像素宽、36 像素高，三个小人之间留开空隙。背景用纯品红色 #FF00FF，除此之外什么都不要：没有地面、文字和网格线。',
 custom_prompt_full:'图 1 是我的角色，图 2 是像素小人动作模板：4 排共 28 个姿势（每排 8、5、7、8 个）。把图 1 的角色画成游戏里的像素小人，版式和图 2 完全一样：同样的 28 个姿势，排数、顺序、大小和比例都照图 2。第 1 排：面朝前走路（4 步），坐在桌前打字（4）。第 2 排：坐在沙发上，举手聊天（2），在沙发上打盹，睡着。第 3 排：背对着走路（3），背对着坐在桌前（3），伸手够东西。第 4 排：朝左走路（3），坐在凳子上，聊天（2），蹲下（2）。每个姿势里角色的发型、脸、颜色、衣服和配饰都和图 1 一样。像素画：大方块像素、硬边、平涂颜色、1 像素深色描边，不要渐变、抗锯齿和阴影。每个小人之间都留开空隙。背景用纯品红色 #FF00FF，除此之外什么都不要：没有家具、地面、文字和网格线。',
 reqs_title:'需求',
-reqs_handle:'需求，{n} 个',
+reqs_handle:'需求，进行中 {n} 个',
+reqs_handleWaits:'需求，待验收 {m} 个，进行中 {n} 个',
 reqs_peekDone:'都做完了',
 reqs_peekNone:'现在都不在办公室里',
 reqs_peekQuiet:'都没在动',
+reqs_peekNew:'还没派',
 reqs_peekRow:'{name}：{state}。点开看这个需求',
 reqs_menu:'{n} 个',
 reqs_menu_one:'{n} 个',
-reqs_tip:'把做同一件事的任务和对话归到一个需求里：鼠标停在其中一个上，其余的一起亮。',
+reqs_tip:'写下要做的事，派给伙伴、群聊或会话，做完由你验收。做同一件事的会话归在一起：鼠标停在其中一个上，其余的一起亮。',
 reqs_tipNow:'现在：{n} 个需求',
 reqs_tipNow_one:'现在：{n} 个需求',
 reqs_tipClick:'点一下：打开需求',
-reqs_who:'{n} 个需求 · 只存在这台电脑上',
-reqs_who_one:'{n} 个需求 · 只存在这台电脑上',
-reqs_whoDemo:'{n} 个需求 · 演示数据，不会保存',
-reqs_whoDemo_one:'{n} 个需求 · 演示数据，不会保存',
-reqs_hint:'把做同一件事的会话归到一起：鼠标停在其中一个上，其余的一起亮。',
+reqs_kept:'{n} 个没完成 · 只存在这台电脑上',
+reqs_kept_one:'{n} 个没完成 · 只存在这台电脑上',
+reqs_keptDemo:'{n} 个没完成 · 演示数据，不会保存',
+reqs_keptDemo_one:'{n} 个没完成 · 演示数据，不会保存',
+reqs_hint:'写清楚要做什么，派给伙伴、群聊或会话，也可以把正在做它的会话归进来。做完的先到「待验收」，你点了「验收」才算完成。',
 reqs_newMenu:'＋ 新建需求…',
 reqs_newForm:'新建需求',
 reqs_namePlaceholder:'需求名字',
 reqs_nameLabel:'需求的名字',
+reqs_textPlaceholder:'写清楚要做什么、做到什么样算完。可以先空着',
+reqs_textLabel:'需求的内容',
+reqs_noText:'写需求内容…',
+reqs_edit:'编辑',
+reqs_save:'保存',
+reqs_errText:'内容没存上，再保存一次',
 reqs_create:'建好',
+reqs_createSend:'建好并派出',
 reqs_cancel:'取消',
 reqs_done:'确定',
-reqs_rename:'改名',
-reqs_renameLabel:'给「{name}」改名',
 reqs_delete:'删除',
 reqs_deleteLabel:'删除「{name}」',
 reqs_confirm:'确认删除',
@@ -1792,8 +1856,7 @@ reqs_add:'添加会话',
 reqs_addLabel:'往「{name}」添加会话',
 reqs_gone:'另有 {n} 个现在不在办公室里',
 reqs_gone_one:'另有 {n} 个现在不在办公室里',
-reqs_noMembers:'还没有会话',
-reqs_empty:'还没有需求。',
+reqs_empty:'还没有需求',
 reqs_colors:'选颜色',
 reqs_color_teal:'青绿',
 reqs_color_rose:'玫红',
@@ -1811,10 +1874,12 @@ reqs_pickEmpty:'办公室里现在没有能放进需求的会话',
 reqs_pickLabel:'放进「{name}」的会话',
 reqs_inOther:'现在在「{name}」',
 reqs_full:'满了',
+reqs_fullWhy:'没完成的最多 {n} 个，先验收或删掉一个',
 reqs_tooBig:'插件的存储满了，这次的需求改动没有保存。删掉一些需求或形象再试。',
 reqs_saidNew:'建好了需求「{name}」',
 reqs_saidDeleted:'删掉了需求「{name}」',
 reqs_saidRenamed:'改名为「{name}」',
+reqs_saidSaved:'「{name}」保存好了',
 reqs_saidMembers:'「{name}」里现在有 {n} 个会话',
 reqs_saidMembers_one:'「{name}」里现在有 {n} 个会话',
 reqs_saidRemoved:'「{title}」移出了「{name}」',
@@ -1844,43 +1909,98 @@ reqs_grpHcMore_one:'还有 {n} 个群聊',
 reqs_grpHcMoreBoth:'还有 {n} 个需求或群聊',
 reqs_grpHcMoreBoth_one:'还有 {n} 个需求或群聊',
 reqs_grpLaneMore:'群聊「{name}」等 {n} 个群',
-reqs_tabs:'看哪些需求',
-reqs_tab_open:'进行中',
-reqs_tab_done:'已完成',
-reqs_hintDone:'做完的在这里，最近的在前；恢复后回到「进行中」。群聊里的事都做完半小时后会自动收进来，有新动静再自动回去。',
-reqs_noneOpen:'没有进行中的。',
-reqs_inDone:'「已完成」里有 {n} 个',
-reqs_finish:'完成',
-reqs_finishLabel:'完成「{name}」，放进「已完成」',
-reqs_allDone:'都做完了',
-reqs_finishNow:'完成需求',
+reqs_part_review:'待验收',
+reqs_part_open:'进行中',
+reqs_part_done:'已完成',
+reqs_rest:'再看 {n} 个',
+reqs_accept:'验收',
+reqs_acceptLabel:'验收「{name}」',
+reqs_acceptAll:'全部验收',
+reqs_acceptAllLabel:'验收这 {n} 个',
+reqs_accepted:'「{name}」已验收',
+reqs_acceptedMany:'{n} 个已验收',
+reqs_back:'放回「进行中」',
+reqs_backGroup:'放回「待验收」',
+reqs_saidBack:'「{name}」放回去了',
+reqs_report:'交付',
+reqs_reportBy:'{who}交付',
+reqs_send:'派出去',
+reqs_sendLabel:'把「{name}」派出去',
+reqs_again:'继续做',
+reqs_againLabel:'让「{name}」继续做',
+reqs_say:'补充一句（可以不填）',
+reqs_sayAgain:'要改什么、补什么（可以不填）',
+reqs_sayMust:'要改什么、补什么',
+reqs_sayLabel:'一起发过去的话',
+reqs_to:'派给',
+reqs_toAgain:'发给',
+reqs_toNobody:'先不派',
+reqs_toPick:'选一个',
+reqs_toNew:'{project} · 新会话',
+reqs_toAt:'{when} 派的',
+reqs_someChat:'一个会话',
+reqs_sending:'正在发…',
+reqs_saidSent:'「{name}」派给了{who}',
+reqs_unseen:'还没看到',
+reqs_notSent:'没发出去',
+reqs_notPosted:'没发到群里',
+reqs_unsure:'不确定送到没有',
+reqs_retry:'再发一次',
+reqs_retryLabel:'再发一次给{who}',
+reqs_errUnsure:'不确定有没有送到，先去对话里看一眼再重发',
+reqs_errPosted:'没发到群里，去看看伙伴怎么说',
+reqs_errDenied:'没有权限：在 Cindy 的插件页里允许它派活',
+reqs_errGone:'对方现在收不到，换一个试试',
+reqs_errLater:'现在发不出去，过一会儿再试',
+reqs_errBox:'Cindy 里还开着一个框，先处理完它',
+reqs_errModel:'选的模型现在用不了，换一个再发',
+reqs_errStore:'没存上，再试一次',
+reqs_errOld:'这个 Cindy 还不能替插件发消息，更新以后就能派。内容可以先写着',
+reqs_oldForm:'更新 Cindy 后才能派',
+reqs_errOther:'没发出去（{code}）',
+reqs_whoLabel:'派给谁（现在：{who}）',
+reqs_who_title:'派给谁',
+reqs_who_buddy:'伙伴',
+reqs_who_group:'群聊',
+reqs_who_chat:'会话',
+reqs_whoNoBuddy:'还没有伙伴',
+reqs_whoGroup:'派到哪个群，让谁来做',
+reqs_whoInGroup:'让群里的谁来做',
+reqs_whoGroupHelp:'消息由被 @ 的那位以你的身份发到群里。这里列的是伙伴说过话的群；没列出来的，先在群里和伙伴说一句话就有了。',
+reqs_whoNoGroup:'还没有伙伴在群里说过话',
+reqs_whoNew:'在项目里新开一个',
+reqs_whoProjects:'在哪个项目里新开',
+reqs_findProject:'按名字筛选',
+reqs_noProject:'没有对得上的项目',
+reqs_noProjects:'还没有项目',
+reqs_model:'模型',
+reqs_modelOwn:'Cindy 的默认模型',
+reqs_permission:'权限',
+reqs_may_ask:'默认权限',
+reqs_may_auto:'自动审批',
+reqs_may_bypassPermissions:'完全访问',
+reqs_mayBe_ask:'先问你',
+reqs_mayBe_auto:'有风险才问',
+reqs_mayBe_bypassPermissions:'不再问',
+reqs_finish:'直接完成',
 reqs_finished:'「{name}」已完成',
 reqs_undo:'撤销',
-reqs_undoLabel:'撤销：把「{name}」放回「进行中」',
-reqs_saidFinished:'「{name}」已完成，放进了「已完成」',
-reqs_doneEmpty:'还没有完成的需求。',
-reqs_reopen:'恢复',
-reqs_reopenLabel:'恢复「{name}」，放回「进行中」',
-reqs_reopenFull:'进行中已经有 {n} 个需求，先完成或删掉一个再恢复',
-reqs_saidReopened:'「{name}」回到了「进行中」',
-reqs_doneAt:'完成于{when}',
+reqs_undoLabel:'撤销：把「{name}」放回原处',
+reqs_doneAt:'{when}验收',
 reqs_doneToday:'今天 {time}',
 reqs_doneYesterday:'昨天 {time}',
-reqs_doneTook:'进行了 {n} 天',
-reqs_doneTook_one:'进行了 {n} 天',
-reqs_doneTookLess:'不到 1 天',
+reqs_doneTook:'用了 {n} 天',
+reqs_doneTook_one:'用了 {n} 天',
+reqs_doneTookLess:'不到一天',
 reqs_doneN:'{n} 个会话',
 reqs_doneN_one:'{n} 个会话',
 reqs_doneNone:'没有会话',
-reqs_grpHint:'伙伴在群里的对话和从群里派出去的任务，没归到哪个需求的，按群自动归在这里；都做完半小时后自动收进「已完成」，出错和等你的会留着。要改里面有谁，就归到需求里。',
-reqs_grpDone:'都做完了，{time} 收进「已完成」',
-reqs_grpNow:'现在收',
+reqs_grpHint:'伙伴在群里的对话和从群里派出去的任务，没归到哪个需求的，按群自动归在这里。做完后等你验收；验收后群里有新动静，会自己回到「进行中」。要改里面有谁，就把会话归到需求里。',
 reqs_grpUnavailable:'现在读不到群聊：Cindy 还没登录，或者群聊还没准备好。',
 reqs_grpNone:'最近 6 小时没有伙伴在群里干活。',
 reqs_grpAllIn:'伙伴在群里的对话都归到需求里了。',
 reqs_grpMeta:'{names}，另有 {n} 位同事',
 reqs_grpMeta_one:'{names}，另有 {n} 位同事',
-reqs_grpHandle:'需求，{n} 个，其中 {g} 个来自群聊',
 reqs_grpPeekRow:'群聊「{name}」：{state}。点开看这个群',
 reqs_more:'「{name}」：更多',
 reqs_from:'来自群聊',
@@ -1943,11 +2063,12 @@ sizeShort_large:'大',
 size_now:'办公室大小：{name}',
 parts:'显示哪些',
 parts_title:'办公室里显示哪些',
-tip_parts:'项目名字和四个小角落，可以各自打开或关掉。名字关掉后，鼠标停在哪个区，才写出那个区的名字。',
+tip_parts:'左边缘的需求、项目名字和四个小角落，可以各自打开或关掉。名字关掉后，鼠标停在哪个区，才写出那个区的名字。',
 tip_click_parts:'点开逐个选',
 parts_all:'全部',
 parts_off:'关了 {n} 项',
 parts_off_one:'关了 {n} 项',
+part_reqs:'需求（左边缘）',
 part_names:'项目名字',
 part_gym:'健身角',
 part_garden:'小花园',
@@ -2908,31 +3029,38 @@ custom_warn_clipped_one:'{n} pose went past its cell and was cut.',
 custom_prompt_three:"Image 1 is my character. Image 2 is a pixel-art sprite template. Redraw the character from image 1 as a tiny pixel-art game sprite in exactly the layout of image 2: three full-body standing views in one row — front, back, and facing left — in the same order, size, proportions and pose as image 2. Keep the character's hairstyle, face, colours, outfit and accessories from image 1. Pixel art with big square pixels, hard edges, flat colours and a 1-pixel dark outline; no gradients, no anti-aliasing, no shadows. Each figure is about 24 pixels wide and 36 pixels tall. Keep the three figures apart. Solid magenta #FF00FF background and nothing else: no ground, no text, no grid lines.",
 custom_prompt_full:"Image 1 is my character. Image 2 is a pixel-art sprite sheet template: 28 poses in 4 rows (8, 5, 7 and 8 figures). Redraw the character from image 1 as a tiny pixel-art game sprite in exactly the layout of image 2 — the same 28 poses in the same rows, order, size and proportions. Row 1: walking toward the viewer (4 steps), then sitting at a desk typing (4). Row 2: sitting on a sofa, talking with a raised hand (2), dozing on the sofa, asleep. Row 3: walking away from the viewer (3), sitting at a desk seen from behind (3), reaching up. Row 4: walking to the left (3), sitting on a stool, chatting (2), kneeling (2). Keep the character's hairstyle, face, colours, outfit and accessories from image 1 the same in every pose. Pixel art with big square pixels, hard edges, flat colours and a 1-pixel dark outline; no gradients, no anti-aliasing, no shadows. Keep every figure apart from the others. Solid magenta #FF00FF background and nothing else: no furniture, no ground, no text, no grid lines.",
 reqs_title:'Requirements',
-reqs_handle:'Requirements: {n}',
+reqs_handle:'Requirements, {n} in progress',
+reqs_handleWaits:'Requirements, {m} to review, {n} in progress',
 reqs_peekDone:'All done',
 reqs_peekNone:'None in the office now',
 reqs_peekQuiet:'Nothing moving',
+reqs_peekNew:'Not handed out',
 reqs_peekRow:'{name}: {state}. Open it',
 reqs_menu:'{n}',
 reqs_menu_one:'{n}',
-reqs_tip:'Group the tasks and conversations that work on one thing into a requirement: point at one and the others light up.',
+reqs_tip:'Write down what is to be done, hand it to a buddy, a group chat or a conversation, and accept it once it is done. Conversations that work on one thing go together: point at one and the others light up.',
 reqs_tipNow:'Now: {n} requirements',
 reqs_tipNow_one:'Now: {n} requirement',
 reqs_tipClick:'Click: open the requirements',
-reqs_who:'{n} requirements · kept on this computer only',
-reqs_who_one:'{n} requirement · kept on this computer only',
-reqs_whoDemo:'{n} requirements · demo data, not saved',
-reqs_whoDemo_one:'{n} requirement · demo data, not saved',
-reqs_hint:'Put the conversations that work on one thing together: point at one and the rest light up.',
+reqs_kept:'{n} not done · kept on this computer only',
+reqs_kept_one:'{n} not done · kept on this computer only',
+reqs_keptDemo:'{n} not done · demo data, not saved',
+reqs_keptDemo_one:'{n} not done · demo data, not saved',
+reqs_hint:'Write what is to be done and hand it to a buddy, a group chat or a conversation, or add the conversations that work on it already. What is over waits under To review; it is done once you accept it.',
 reqs_newMenu:'+ New requirement…',
 reqs_newForm:'New requirement',
 reqs_namePlaceholder:'Name',
 reqs_nameLabel:'Requirement name',
+reqs_textPlaceholder:'What is to be done, and when it counts as done. Can stay empty for now',
+reqs_textLabel:'What it is about',
+reqs_noText:'Write what it is about…',
+reqs_edit:'Edit',
+reqs_save:'Save',
+reqs_errText:'The text was not kept. Save it once more',
 reqs_create:'Create',
+reqs_createSend:'Create & send',
 reqs_cancel:'Cancel',
 reqs_done:'OK',
-reqs_rename:'Rename',
-reqs_renameLabel:'Rename "{name}"',
 reqs_delete:'Delete',
 reqs_deleteLabel:'Delete "{name}"',
 reqs_confirm:'Confirm delete',
@@ -2943,8 +3071,7 @@ reqs_add:'Add conversations',
 reqs_addLabel:'Add conversations to "{name}"',
 reqs_gone:'{n} more not in the office now',
 reqs_gone_one:'{n} more not in the office now',
-reqs_noMembers:'No conversations yet',
-reqs_empty:'No requirements yet.',
+reqs_empty:'No requirements yet',
 reqs_colors:'Pick a colour',
 reqs_color_teal:'Teal',
 reqs_color_rose:'Rose',
@@ -2962,10 +3089,12 @@ reqs_pickEmpty:'No conversations in the office right now',
 reqs_pickLabel:'Conversations in "{name}"',
 reqs_inOther:'now in "{name}"',
 reqs_full:'Full',
+reqs_fullWhy:'At most {n} that are not done: accept or delete one first',
 reqs_tooBig:"The plugin's storage is full, so this change to the requirements was not saved. Delete some requirements or looks and try again.",
 reqs_saidNew:'Created "{name}"',
 reqs_saidDeleted:'Deleted "{name}"',
 reqs_saidRenamed:'Renamed to "{name}"',
+reqs_saidSaved:'Saved "{name}"',
 reqs_saidMembers:'"{name}" now has {n} conversations',
 reqs_saidMembers_one:'"{name}" now has {n} conversation',
 reqs_saidRemoved:'Removed "{title}" from "{name}"',
@@ -2995,46 +3124,101 @@ reqs_grpHcMore_one:'{n} more group chat',
 reqs_grpHcMoreBoth:'{n} more requirements or group chats',
 reqs_grpHcMoreBoth_one:'{n} more requirement or group chat',
 reqs_grpLaneMore:'{n} group chats, including “{name}”',
-reqs_tabs:'Which requirements',
-reqs_tab_open:'In progress',
-reqs_tab_done:'Done',
-reqs_hintDone:'Finished ones, the last first. Reopened, one goes back to In progress. A group chat comes here by itself half an hour after everything in it is done, and goes back when something new happens.',
-reqs_noneOpen:'Nothing in progress.',
-reqs_inDone:'{n} in Done',
-reqs_finish:'Finish',
-reqs_finishLabel:'Finish “{name}”: move it to Done',
-reqs_allDone:'All done',
-reqs_finishNow:'Finish it',
-reqs_finished:'“{name}” finished',
+reqs_part_review:'To review',
+reqs_part_open:'In progress',
+reqs_part_done:'Done',
+reqs_rest:'Show {n} more',
+reqs_accept:'Accept',
+reqs_acceptLabel:'Accept “{name}”',
+reqs_acceptAll:'Accept all',
+reqs_acceptAllLabel:'Accept these {n}',
+reqs_accepted:'“{name}” accepted',
+reqs_acceptedMany:'{n} accepted',
+reqs_back:'Back to In progress',
+reqs_backGroup:'Back to To review',
+reqs_saidBack:'“{name}” is back',
+reqs_report:'Handed in',
+reqs_reportBy:'Handed in by {who}',
+reqs_send:'Send out',
+reqs_sendLabel:'Send out “{name}”',
+reqs_again:'Keep going',
+reqs_againLabel:'Keep going with “{name}”',
+reqs_say:'Add a word (optional)',
+reqs_sayAgain:'What to change or add (optional)',
+reqs_sayMust:'What to change or add',
+reqs_sayLabel:'Words that go along',
+reqs_to:'To',
+reqs_toAgain:'To',
+reqs_toNobody:'Nobody yet',
+reqs_toPick:'Choose',
+reqs_toNew:'New in {project}',
+reqs_toAt:'sent {when}',
+reqs_someChat:'A conversation',
+reqs_sending:'Sending…',
+reqs_saidSent:'“{name}” went to {who}',
+reqs_unseen:'Not read yet',
+reqs_notSent:'Not sent',
+reqs_notPosted:'Not posted',
+reqs_unsure:'Not sure it arrived',
+reqs_retry:'Send again',
+reqs_retryLabel:'Send it to {who} again',
+reqs_errUnsure:'Not sure it arrived. Look at the conversation before you send it again',
+reqs_errPosted:'It was not posted in the chat. See what the buddy says',
+reqs_errDenied:'Not allowed: let the plugin send work, on its page in Cindy',
+reqs_errGone:'They cannot get it right now. Try somebody else',
+reqs_errLater:'It cannot be sent right now. Try again in a moment',
+reqs_errBox:'Another box of Cindy is open. Answer that one first',
+reqs_errModel:'That model cannot be used now. Choose another one',
+reqs_errStore:'It was not kept. Try once more',
+reqs_errOld:'This Cindy cannot send anything for a plugin yet. Update it to hand work out; you can write it down already',
+reqs_oldForm:'Update Cindy to send it',
+reqs_errOther:'Not sent ({code})',
+reqs_whoLabel:'Who gets it (now: {who})',
+reqs_who_title:'Who gets it',
+reqs_who_buddy:'Buddies',
+reqs_who_group:'Group chats',
+reqs_who_chat:'Conversations',
+reqs_whoNoBuddy:'No buddies yet',
+reqs_whoGroup:'Which chat, and who does it',
+reqs_whoInGroup:'Who in the chat does it',
+reqs_whoGroupHelp:'Whoever is mentioned posts the message in your name. Listed are the chats a buddy has written in; for another one, say a word to a buddy there first.',
+reqs_whoNoGroup:'No buddy has written in a group chat yet',
+reqs_whoNew:'New one in a project',
+reqs_whoProjects:'In which project',
+reqs_findProject:'Filter by name',
+reqs_noProject:'No project matches',
+reqs_noProjects:'No projects yet',
+reqs_model:'Model',
+reqs_modelOwn:"Cindy's default",
+reqs_permission:'Permission',
+reqs_may_ask:'Ask',
+reqs_may_auto:'Auto',
+reqs_may_bypassPermissions:'Full access',
+reqs_mayBe_ask:'asks you first',
+reqs_mayBe_auto:'asks when it is risky',
+reqs_mayBe_bypassPermissions:'does not ask',
+reqs_finish:'Mark as done',
+reqs_finished:'“{name}” is done',
 reqs_undo:'Undo',
-reqs_undoLabel:'Undo: put “{name}” back in progress',
-reqs_saidFinished:'“{name}” finished: moved to Done',
-reqs_doneEmpty:'No finished requirements yet.',
-reqs_reopen:'Reopen',
-reqs_reopenLabel:'Reopen “{name}”: back to In progress',
-reqs_reopenFull:'There are {n} requirements in progress already: finish or delete one first',
-reqs_saidReopened:'“{name}” is in progress again',
-reqs_doneAt:'Finished {when}',
+reqs_undoLabel:'Undo: put “{name}” back where it was',
+reqs_doneAt:'Accepted {when}',
 reqs_doneToday:'today at {time}',
 reqs_doneYesterday:'yesterday at {time}',
 reqs_doneTook:'took {n} days',
 reqs_doneTook_one:'took {n} day',
-reqs_doneTookLess:'took under a day',
+reqs_doneTookLess:'under a day',
 reqs_doneN:'{n} conversations',
 reqs_doneN_one:'{n} conversation',
 reqs_doneNone:'no conversations',
-reqs_grpHint:"Buddies' conversations in group chats, and the tasks sent from there, are grouped by chat when they are in no requirement. Half an hour after all of it is done the chat moves to Done; while something failed or needs you, it stays. To change what is in one, put it in a requirement.",
-reqs_grpDone:'All done; moves to Done at {time}',
-reqs_grpNow:'Move now',
+reqs_grpHint:"Buddies' conversations in group chats, and the tasks sent from there, are grouped by chat when they are in no requirement. Once they are over they wait for you to accept them, and are in progress again when something new happens there. To change what is in one, put it in a requirement.",
 reqs_grpUnavailable:"Group chats can't be read now: Cindy is not signed in, or its group chats are not ready.",
 reqs_grpNone:'No buddy has worked in a group chat in the last 6 hours.',
 reqs_grpAllIn:"Every buddy's conversation in a group chat is in a requirement.",
 reqs_grpMeta:'{names}, plus {n} colleagues',
 reqs_grpMeta_one:'{names}, plus {n} colleague',
-reqs_grpHandle:'Requirements: {n}, {g} from group chats',
 reqs_grpPeekRow:'Group chat “{name}”: {state}. Open it',
 reqs_more:'“{name}”: more',
-reqs_from:'From a group chat',
+reqs_from:'Group chat',
 reqs_desk:'Go to its desk',
 reqs_openLabel:'Open “{title}” in Cindy',
 reqs_is_running:'Busy',
@@ -3094,11 +3278,12 @@ sizeShort_large:'Large',
 size_now:'Office size: {name}',
 parts:'What is shown',
 parts_title:'What the office shows',
-tip_parts:'The names of the projects and each of the four corners, on or off. With the names off, only the area you point at has its name.',
+tip_parts:'The requirements at the left edge, the names of the projects and each of the four corners, on or off. With the names off, only the area you point at has its name.',
 tip_click_parts:'Click to choose',
 parts_all:'All',
 parts_off:'{n} off',
 parts_off_one:'{n} off',
+part_reqs:'Requirements (left edge)',
 part_names:'Project names',
 part_gym:'Gym',
 part_garden:'Garden',
@@ -3868,31 +4053,37 @@ const parts = s.startsWith('群聊·') || s.startsWith('Group') ? s.split(' · '
 return (parts.length > 1 && parts[parts.length - 1].trim()) || s;
 }
 function groupsFromChats(chats){
+const byKey = new Map();
 const byName = new Map();
-for(const c of chats.slice().sort((a,b) => b.at - a.at)){
-const name = cleanGroupName(laneTitle(c.title));
+for(const c of chats.slice().sort((a,b) => Number(Boolean(b.group)) - Number(Boolean(a.group)) || b.at - a.at)){
+const name = cleanGroupName(c.group ? c.group.name : laneTitle(c.title));
 const bot = botId(c.companionId);
 if(!name || !bot) continue;
-let g = byName.get(fold(name));
-if(!g && byName.size >= GROUPS_MAX) continue;
-if(!g) byName.set(fold(name),(g = {key:groupKey('name:' + fold(name)),name,bots:[],colleagues:0}));
+let g = c.group ? byKey.get(c.group.key) : byName.get(fold(name));
+if(!g && byKey.size >= GROUPS_MAX) continue;
+if(!g){
+g = {key:c.group ? c.group.key : groupKey('name:' + fold(name)),name,bots:[],colleagues:0};
+byKey.set(g.key,g);
+if(!byName.has(fold(name))) byName.set(fold(name),g);
+}
 if(!g.bots.includes(bot) && g.bots.length < GROUP_BOTS_MAX) g.bots.push(bot);
 }
-for(const g of byName.values()) g.bots.sort();
-return [...byName.values()].sort((a,b) => (a.key < b.key ? -1 : 1));
+for(const g of byKey.values()) g.bots.sort();
+return [...byKey.values()].sort((a,b) => (a.key < b.key ? -1 : 1));
 }
-function laneGroupKeys(title,buddyId,items){
+const groupNamed = ({key,title,name = title},items) => items.find((g) => g.key === key) || items.find((g) => fold(g.name) === fold(name));
+function laneGroupKeys(title,buddyId,items,own = null){
+if(own) return [groupNamed(own,items || [])].filter(Boolean).map((g) => g.key);
 const mine = (items || []).filter((g) => g.bots.includes(buddyId));
 if(mine.length < 2) return mine.map((g) => g.key);
 const named = fold(cleanGroupName(laneTitle(title)));
-const own = mine.filter((g) => fold(g.name) === named);
-if(own.length) return own.map((g) => g.key);
+const exact = mine.filter((g) => fold(g.name) === named);
+if(exact.length) return exact.map((g) => g.key);
 const t = fold(title);
 const hit = mine.filter((g) => [...g.name].length >= 2 && t.includes(fold(g.name)));
 const best = hit.filter((g) => !hit.some((o) => o !== g && fold(o.name).length > fold(g.name).length && fold(o.name).includes(fold(g.name))));
 return (best.length ? best : mine).map((g) => g.key);
 }
-const groupNamed = ({key,title},items) => items.find((g) => g.key === key) || items.find((g) => fold(g.name) === fold(title));
 function sentGroupKeys(sentIn,buddyId,items){
 if(!sentIn.key) return laneGroupKeys(sentIn.title,buddyId,items);
 const g = groupNamed(sentIn,items || []);
@@ -3900,7 +4091,7 @@ return g ? [g.key] : [];
 }
 function sentGroupName(sentIn,buddyId,items){
 if(!sentIn.key) return laneName(sentIn.title,buddyId,items);
-return groupNamed(sentIn,items || [])?.name || sentIn.title;
+return groupNamed(sentIn,items || [])?.name || sentIn.name || sentIn.title;
 }
 function laneName(title,buddyId,items){
 const keys = laneGroupKeys(title,buddyId,items);
@@ -3914,9 +4105,8 @@ return {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupNam
 const {chatRef,markSent,sentTogether,sentOut,sentWords} = (function(){
 function chatRef(s){
 if(!s) return null;
-const of = s.group ? {key:s.group.key} : {};
-if(s.id && s.chat === 'group') return {id:`session:${s.id}`,title:laneTitle(s.title),group:true,...of};
-if(s.group) return {id:`group:${s.group.key}`,title:s.group.name,group:true,...of};
+if(s.id && s.chat === 'group') return {id:`session:${s.id}`,title:laneTitle(s.title),group:true,...(s.group ? {key:s.group.key,name:s.group.name} : {})};
+if(s.group) return {id:`group:${s.group.key}`,title:s.group.name,group:true,key:s.group.key};
 return s.id && s.chat === 'side' ? {id:`session:${s.id}`,title:s.title || '',group:false} : null;
 }
 function markSent(entities,sources){
@@ -4283,7 +4473,7 @@ const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`compan
 const standalone = !buddy && !(s.companionId && teamById.has(`companion:${s.companionId}`)) && !(s.deviceId && s.deviceId !== 'local');
 if(!isVisibleSession(e,now,standalone ? opts.standaloneKeepMs : opts.recentIdleMs) && status !== 'offline') continue;
 if(buddy){
-buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,group:s.groupLane === true});
+buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,group:s.groupLane === true,...(s.groupLane === true && s.group ? {inGroup:s.group} : {})});
 continue;
 }
 if(s.companionId && teamById.has(`companion:${s.companionId}`)){
@@ -4431,11 +4621,12 @@ return {NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,ST
 })();
 
 // ---- requirements/requirements.js ----
-const {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,GROUP_REST_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById} = (function(){
+const {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById} = (function(){
 const REQ_MAX = 20;
 const REQ_DONE_MAX = 50;
 const REQ_NAME_MAX = 40;
 const REQ_MEMBERS_MAX = 50;
+const REQ_OUT_MAX = 20;
 const REQ_COLORS = Object.freeze(['teal','rose','olive','cyan','brown','plum']);
 const GROUP_COLOR = 'violet';
 const REQ_HEX = Object.freeze({
@@ -4449,12 +4640,15 @@ violet:'#8a63d2',
 });
 const GROUP_ID = 'grp-';
 const isGroupId = (id) => typeof id === 'string' && /^grp-g[0-9a-z]{1,7}$/.test(id);
-const GROUP_REST_MS = 30 * 60000;
+const groupOfCard = (id) => (isGroupId(id) ? id.slice(GROUP_ID.length) : '');
+const REST_MS = 2 * 60000;
+const NO_WORD_MS = 10 * 60000;
 const REQ_KINDS = ['task','session'];
 const reqMemberKey = (entityId) => (hashStr(String(entityId)) >>> 0).toString(36);
 const KEY = /^[0-9a-z]{1,7}$/;
 const ID = /^[0-9a-z]{4,12}$/;
 const cleanReqName = (v) => nameLine(v,REQ_NAME_MAX);
+const time = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 function validateRequirements(v){
 if(!Array.isArray(v)) return [];
 const out = [];
@@ -4463,11 +4657,13 @@ const taken = new Set();
 let open = 0;
 for(const item of v){
 if(!item || typeof item !== 'object' || Array.isArray(item)) continue;
-const doneAt = Number.isFinite(item.doneAt) && item.doneAt > 0 ? Math.floor(item.doneAt) : 0;
+const doneAt = time(item.doneAt);
+const reviewAt = doneAt ? 0 : time(item.reviewAt);
 if(isGroupId(item.id)){
-if(!doneAt || ids.has(item.id)) continue;
+const since = time(item.since);
+if(!(doneAt || reviewAt || since) || ids.has(item.id)) continue;
 ids.add(item.id);
-out.push({id:item.id,members:[],doneAt});
+out.push(groupRecord(item.id,doneAt ? {doneAt} : reviewAt ? {reviewAt} : {since}));
 continue;
 }
 const id = typeof item.id === 'string' && ID.test(item.id) ? item.id : null;
@@ -4485,25 +4681,31 @@ if(!doneAt){
 for(const k of members) taken.add(k);
 open++;
 }
-const createdAt = Number.isFinite(item.createdAt) && item.createdAt > 0 ? Math.floor(item.createdAt) : 0;
+const createdAt = time(item.createdAt);
 ids.add(id);
 const card = {id,name,color,members,createdAt};
+const gone = [...new Set(Array.isArray(item.out) ? item.out : [])].filter((k) => typeof k === 'string' && KEY.test(k) && !members.includes(k)).slice(-REQ_OUT_MAX);
+if(gone.length) card.out = gone;
+if(time(item.since) > createdAt) card.since = time(item.since);
 if(item.source === 'multica'){
 card.source = 'multica';
 if(typeof item.originKey === 'string' && KEY.test(item.originKey)) card.originKey = item.originKey;
 }
+if(reviewAt) card.reviewAt = reviewAt;
 if(doneAt) card.doneAt = doneAt;
 out.push(card);
 }
 return keepDone(out);
 }
-const openReqs = (list) => (list || []).filter((q) => !q.doneAt);
-const lastFirst = (a,b) => b.doneAt - a.doneAt;
+const groupRecord = (id,said) => ({id,members:[],...said});
+const openReqs = (list) => (list || []).filter((q) => !q.doneAt && !isGroupId(q.id));
+const saidLast = (q) => q.doneAt || q.reviewAt || q.since || 0;
+const lastFirst = (a,b) => saidLast(b) - saidLast(a);
 const doneReqs = (list) => (list || []).filter((q) => q.doneAt && !isGroupId(q.id)).sort(lastFirst);
 function keepDone(list){
-const put = list.filter((q) => isGroupId(q.id)).sort(lastFirst);
-const keep = new Set([...doneReqs(list).slice(0,REQ_DONE_MAX),...put.slice(0,GROUPS_MAX)]);
-return list.every((q) => !q.doneAt || keep.has(q)) ? list : list.filter((q) => !q.doneAt || keep.has(q));
+const groups = list.filter((q) => isGroupId(q.id)).sort(lastFirst);
+const keep = new Set([...openReqs(list),...doneReqs(list).slice(0,REQ_DONE_MAX),...groups.slice(0,GROUPS_MAX)]);
+return keep.size === list.length ? list : list.filter((q) => keep.has(q));
 }
 function nextReqColor(list){
 const used = new Map(REQ_COLORS.map((c) => [c,0]));
@@ -4514,13 +4716,43 @@ return REQ_COLORS.find((c) => used.get(c) === least);
 function newReqId(now = Date.now(),rnd = Math.random()){
 return (Math.floor(now / 1000).toString(36) + Math.floor(rnd * 36 ** 4).toString(36).padStart(4,'0')).slice(-12);
 }
+function takeOut(q,keys){
+const gone = q.members.filter((k) => keys.includes(k));
+return gone.length ? {...q,members:q.members.filter((k) => !gone.includes(k)),out:[...(q.out || []),...gone].slice(-REQ_OUT_MAX)} : q;
+}
+function putIn(q,members){
+const {out = [],...rest} = q;
+const left = out.filter((k) => !members.includes(k));
+return {...rest,members,...(left.length ? {out:left} : {})};
+}
+function said(q,times){
+const out = {...q,...times};
+for(const k of Object.keys(times)) if(!out[k]) delete out[k];
+return out;
+}
+function turn(list,ids,own,group){
+let out = list;
+for(const id of new Set(Array.isArray(ids) ? ids : [])){
+const q = out.find((x) => x.id === id);
+if(isGroupId(id)){
+const times = group(q);
+if(times) out = [...out.filter((x) => x !== q),...(saidLast(times) ? [groupRecord(id,times)] : [])];
+} else if(q){
+const times = own(q);
+if(times) out = out.map((x) => (x === q ? said(q,times) : x));
+}
+}
+return out === list ? list : keepDone(out);
+}
 function applyReqOp(list,op){
 const cur = list || [];
 if(!op || typeof op !== 'object') return cur;
 const at = cur.findIndex((q) => q.id === op.id);
-const open = (q) => Boolean(q) && !q.doneAt;
+const open = (q) => Boolean(q) && !q.doneAt && !isGroupId(q.id);
 const keysOf = (ids) => [...new Set((ids || []).map(reqMemberKey))];
-const without = (keys) => cur.map((q) => (open(q) && q.members.some((k) => keys.includes(k)) ? {...q,members:q.members.filter((k) => !keys.includes(k))} : q));
+const now = time(op.now) || Date.now();
+const put = (i,card) => cur.map((q,j) => (j === i ? card : q));
+const without = (keys) => cur.map((q) => (open(q) ? takeOut(q,keys) : q));
 switch(op.kind){
 case 'add':{
 const name = cleanReqName(op.name);
@@ -4528,7 +4760,7 @@ if(!name || at >= 0 || openReqs(cur).length >= REQ_MAX || typeof op.id !== 'stri
 const keys = keysOf(op.members).slice(0,REQ_MEMBERS_MAX);
 if(op.onlyUnassigned && cur.some((q) => open(q) && keys.some((k) => q.members.includes(k)))) return cur;
 const color = REQ_COLORS.includes(op.color) ? op.color : nextReqColor(cur);
-const card = {id:op.id,name,color,members:keys,createdAt:Number.isFinite(op.now) ? Math.floor(op.now) : Date.now()};
+const card = {id:op.id,name,color,members:keys,createdAt:now};
 if(op.source === 'multica'){
 card.source = 'multica';
 if(op.originKey) card.originKey = op.originKey;
@@ -4552,7 +4784,7 @@ const key = reqMemberKey(op.entityId);
 const was = cur.find((q) => open(q) && q.members.includes(key));
 if(op.id === null || op.id === undefined) return was ? without([key]) : cur;
 if(!open(cur[at]) || (was && was.id === op.id) || cur[at].members.length >= REQ_MEMBERS_MAX) return cur;
-return without([key]).map((q) => (q.id === op.id ? {...q,members:[...q.members,key]} : q));
+return without([key]).map((q) => (q.id === op.id ? putIn(q,[...q.members,key]) : q));
 }
 case 'members':{
 if(!open(cur[at])) return cur;
@@ -4563,23 +4795,30 @@ const kept = mine.filter((k) => !listed.has(k));
 const next = [...kept,...want].slice(0,REQ_MEMBERS_MAX);
 if(next.length === mine.length && next.every((k) => mine.includes(k))) return cur;
 const moved = next.filter((k) => !mine.includes(k));
-return cur.map((q) => (q.id === op.id ? {...q,members:next} : open(q) && moved.some((k) => q.members.includes(k)) ? {...q,members:q.members.filter((k) => !moved.includes(k))} : q));
+return cur.map((q) => (q.id === op.id ? putIn(takeOut(q,mine.filter((k) => !next.includes(k))),next) : open(q) ? takeOut(q,moved) : q));
 }
-case 'finish':{
-const doneAt = Number.isFinite(op.now) && op.now > 0 ? Math.floor(op.now) : Date.now();
-if(isGroupId(op.id)) return at >= 0 && cur[at].doneAt >= doneAt ? cur : keepDone([...cur.filter((q) => q.id !== op.id),{id:op.id,members:[],doneAt}]);
+case 'join':{
 if(!open(cur[at])) return cur;
-return keepDone(cur.map((q,i) => (i === at ? {...q,doneAt} : q)));
+const taken = new Set([...openReqs(cur).flatMap((q) => q.members),...(cur[at].out || [])]);
+const more = keysOf(op.members).filter((k) => !taken.has(k)).slice(0,REQ_MEMBERS_MAX - cur[at].members.length);
+return more.length ? put(at,{...cur[at],members:[...cur[at].members,...more]}) : cur;
 }
-case 'reopen':{
-if(at >= 0 && isGroupId(op.id)) return cur.filter((_,i) => i !== at);
-if(at < 0 || open(cur[at]) || openReqs(cur).length >= REQ_MAX) return cur;
-const taken = new Set(openReqs(cur).flatMap((q) => q.members));
-const {doneAt:_finished,...was} = cur[at];
-const back = {...was,members:was.members.filter((k) => !taken.has(k))};
-const rest = cur.filter((_,i) => i !== at);
-const to = rest.findIndex((q) => q.id === op.before && open(q));
-return to < 0 ? [...rest,back] : [...rest.slice(0,to),back,...rest.slice(to)];
+case 'review':
+return turn(cur,op.ids,(q) => (q.doneAt || q.reviewAt ? null : {reviewAt:now}),(q) => (q && Math.max(q.doneAt || 0,q.reviewAt || 0) >= now ? null : {reviewAt:now}));
+case 'resume':
+return turn(cur,op.ids,(q) => (q.reviewAt ? {reviewAt:0} : null),(q) => (q ? {} : null));
+case 'accept':
+return turn(cur,op.ids,(q) => (q.doneAt ? null : {doneAt:now,reviewAt:0}),(q) => (q && q.doneAt >= now ? null : {doneAt:now}));
+case 'unaccept':{
+const was = new Map((Array.isArray(op.was) ? op.was : []).filter((w) => w && typeof w === 'object').map((w) => [w.id,time(w.reviewAt)]));
+return turn(cur,[...was.keys()],(q) => (q.doneAt ? {doneAt:0,reviewAt:was.get(q.id)} : null),(q) => (q && q.doneAt ? (was.get(q.id) ? {reviewAt:was.get(q.id)} : {}) : null));
+}
+case 'again':{
+if(isGroupId(op.id)) return turn(cur,[op.id],null,() => ({since:now}));
+if(at < 0 || (cur[at].doneAt && openReqs(cur).length >= REQ_MAX)) return cur;
+const taken = new Set(openReqs(cur).filter((q) => q.id !== op.id).flatMap((q) => q.members));
+const members = [...new Set([...cur[at].members,...keysOf(op.members)])].filter((k) => !taken.has(k)).slice(0,REQ_MEMBERS_MAX);
+return put(at,said(putIn(cur[at],members),{doneAt:0,reviewAt:0,since:now}));
 }
 default:
 return cur;
@@ -4623,9 +4862,10 @@ if(!changed && recorded.size === source.length && source.every(k => recorded.has
 return {...(changed ? {requirements:list} : {}),linkedRequirements:[...recorded]};
 }
 const reqAssignable = (e) => Boolean(e && REQ_KINDS.includes(e.kind));
-function requirementView(list,entities,groups = null,now = Date.now()){
+function requirementView(list,entities,groups = null,now = Date.now(),handouts = null){
 const reqs = openReqs(list);
 const items = groups && Array.isArray(groups.items) ? groups.items : [];
+const records = new Map((list || []).filter((q) => isGroupId(q.id)).map((q) => [q.id,q]));
 const byKey = new Map();
 for(const q of reqs) for(const k of q.members) byKey.set(k,q);
 const byEntity = new Map();
@@ -4633,21 +4873,23 @@ const laneGroups = new Map();
 const buddyReqs = new Map();
 const members = new Map(reqs.map((q) => [q.id,[]]));
 const counts = new Map();
+const last = new Map();
 const zero = () => ({running:0,awaiting:0,error:0,done:0,idle:0,total:0});
 for(const q of reqs) counts.set(q.id,zero());
+const seen = (q,at) => {if(at > (last.get(q.id) || 0)) last.set(q.id,at);};
 const count = (q,status,at) => {
 const c = counts.get(q.id);
 const k = status === 'running' || status === 'awaiting' || status === 'error' || status === 'done' ? status : 'idle';
 c[k]++;
 c.total++;
-if(q.auto && at > q.last) q.last = at;
+seen(q,at);
 };
 const shown = new Map();
 const groupOf = (key) => {
 if(shown.has(key)) return shown.get(key);
 const g = items.find((x) => x.key === key);
 if(!g) return null;
-const q = {id:GROUP_ID + g.key,auto:true,key:g.key,name:g.name,color:GROUP_COLOR,colleagues:g.colleagues,bots:g.bots,last:0,doneAt:0,byHand:false};
+const q = {id:GROUP_ID + g.key,auto:true,key:g.key,name:g.name,color:GROUP_COLOR,colleagues:g.colleagues,bots:g.bots,doneAt:0};
 shown.set(key,q);
 members.set(q.id,[]);
 counts.set(q.id,zero());
@@ -4668,14 +4910,14 @@ for(const x of qs) count(x,status,e.lastActivityAt);
 if(!q) continue;
 byEntity.set(e.id,q);
 members.get(q.id).push(e.id);
-count(q,status);
+count(q,status,e.lastActivityAt);
 } else if(e && e.kind === 'companion'){
 const cid = e.open && e.open.companionId;
 if(cid) buddies.push([e,cid]);
 for(const c of Array.isArray(e.sideChats) ? e.sideChats : []){
 if(!c) continue;
 const q = byKey.get(reqMemberKey(c.id));
-const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title,cid,items).map(groupOf).filter(Boolean) : [];
+const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title,cid,items,c.inGroup).map(groupOf).filter(Boolean) : [];
 if(!qs.length) continue;
 if(q) byEntity.set(c.id,q);
 else laneGroups.set(c.id,qs);
@@ -4688,17 +4930,47 @@ count(x,c.status,c.lastActivityAt);
 }
 }
 }
-let next = Infinity;
-for(const q of shown.values()){
-const c = counts.get(q.id);
-const over = q.last + GROUP_REST_MS;
-const rests = q.last > 0 && !c.running && !c.awaiting && !c.error;
-const put = (list || []).find((x) => x.id === q.id);
-if(rests && now >= over) q.doneAt = q.last;
-else {
-if(rests) next = Math.min(next,over);
-if(put && put.doneAt >= q.last && !c.running) Object.assign(q,{doneAt:put.doneAt,byHand:true});
+for(const q of reqs){
+for(const h of (handouts && handouts.get(q.id)) || []){
+if(h.endAt) seen(q,h.endAt);
+if(h.endAt || h.error || !h.companionId) continue;
+const [e] = buddies.find(([,cid]) => cid === h.companionId) || [];
+const lane = e && h.group && (e.sideChats || []).find((c) => c && c.group && laneGroupKeys(c.title,h.companionId,items,c.inGroup).includes(h.group.key));
+const {status} = (h.group ? lane : e) || {};
+count(q,status === 'awaiting' || status === 'error' ? status : 'running',h.at);
+if(!e) continue;
+if(!members.get(q.id).includes(e.id)) members.get(q.id).push(e.id);
+const mine = buddyReqs.get(e.id) || [];
+if(!mine.includes(q)) buddyReqs.set(e.id,mine.concat(q));
 }
+}
+for(const id of records.keys()) groupOf(id.slice(GROUP_ID.length));
+const state = new Map();
+const turned = {review:[],resume:[]};
+let next = Infinity;
+const settle = (q,at,since) => {
+const c = counts.get(q.id);
+const when = last.get(q.id) || 0;
+let review = Boolean(at);
+if(c.running || c.awaiting || c.error){
+review = Boolean(at) && !q.auto && now < at + REST_MS;
+if(review) next = Math.min(next,at + REST_MS);
+else if(at) turned.resume.push(q.id);
+} else if(!at && (when > since || (q.auto && since))){
+const from = when > since ? when + REST_MS : since + NO_WORD_MS;
+review = now >= from;
+if(review) turned.review.push(q.id);
+else next = Math.min(next,from);
+}
+state.set(q.id,review ? 'review' : 'open');
+};
+for(const q of reqs) settle(q,q.reviewAt || 0,q.since || q.createdAt || 0);
+for(const q of shown.values()){
+const {doneAt = 0,reviewAt = 0,since = 0} = records.get(q.id) || {};
+const c = counts.get(q.id);
+const when = last.get(q.id) || 0;
+if(doneAt >= when && doneAt && !c.running) q.doneAt = doneAt;
+else settle(q,reviewAt >= when ? reviewAt : 0,since);
 }
 const byName = (a,b) => a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1);
 const groupList = [...shown.values()].filter((q) => !q.doneAt).sort(byName);
@@ -4721,7 +4993,7 @@ for(const [e,qs] of sent){
 laneGroups.set(e.id,inOrder(qs));
 for(const q of qs) members.get(q.id).push(e.id);
 }
-return {list:reqs,groups:groupList,past,byEntity,laneGroups,buddyReqs,buddyGroups,members,counts,next};
+return {list:reqs,groups:groupList,past,state,turn:turned,last,byEntity,laneGroups,buddyReqs,buddyGroups,members,counts,next};
 }
 function reqsAt(view,id){
 if(!view || !id) return [];
@@ -4736,7 +5008,59 @@ function reqById(view,id){
 if(!view || !id) return null;
 return [...view.list,...view.groups,...view.past].find((q) => q.id === id) || null;
 }
-return {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,GROUP_REST_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById};
+return {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById};
+})();
+
+// ---- requirements/message.js ----
+const {REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,reqMessage,reqCall,reqContext,relayMessage} = (function(){
+const REQ_TEXT_MAX = 4000;
+const REQ_SAY_MAX = 2000;
+const REQ_REPORT_MAX = 800;
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g;
+function cleanReqText(v,max = REQ_TEXT_MAX){
+if(typeof v !== 'string') return '';
+const lines = v.replace(/\r\n?/g,'\n').replace(CONTROL,' ').replace(/[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
+return [...lines].slice(0,max).join('').trim();
+}
+const reqMark = (id,lang) => (lang === 'en'
+? `Requirement no. ${id} (when you open another conversation for it, put this line into its first message)`
+: `需求编号 ${id}（为它另开会话时，把这一行写进第一条消息）`);
+const MARK = /(?:需求编号|Requirement no\.)[ \u00a0：:]*([0-9a-z]{4,12})(?![0-9A-Za-z])/;
+function markedReq(text){
+const m = typeof text === 'string' ? text.match(MARK) : null;
+return m ? m[1] : '';
+}
+function reqMessage({id,name,text = '',say = '',issue = '',again = false,known = false,lang = 'zh'}){
+const en = lang === 'en';
+const head = (en ? `[Requirement] ${name}` : `【需求】${name}`) + (again ? (en ? ': more to do' : ' · 继续做') : '');
+const parts = [head,again && say,!(again && known) && text,!again && say,issue && `${en ? 'Multica issue: ' : 'Multica 任务：'}${issue}`,reqMark(id,lang)];
+return parts.filter(Boolean).join('\n\n');
+}
+const reqCall = (lang) => (lang === 'en'
+? 'ghost_call with the plugin_id of this message’s source as ghost_id (office-buddies when none is named), tool'
+: '用 ghost_call，ghost_id 填这条消息来源里的 plugin_id（没有就填 office-buddies），tool 填');
+const reqContext = (id,call,lang) => (lang === 'en'
+? `This requirement was handed out from the Office Buddies plugin. Its text and how it stands: ${call} requirement_read { action: "get", id: "${id}" }. ` +
+`When the work is over, hand it in with requirement_update { action: "report", id: "${id}", summary: what was done and where to look at it }. Whether it is done is for the owner to say: never mark it done yourself.`
+: `这是主人从「伙伴办公室」插件派出的需求。看原文和进展：${call} requirement_read { action: "get", id: "${id}" }。` +
+`做完后用 requirement_update { action: "report", id: "${id}", summary: 做了什么、在哪里看 } 交付。算不算完成由主人验收，不要自己标成完成。`);
+const HAND_IN = {
+zh:'做完后用「伙伴办公室」插件的 requirement_update 交付，算不算完成由我验收。',
+en:'When it is done, hand it in with requirement_update of the Office Buddies plugin. Whether it is done is for me to say.',
+};
+function relayMessage({group,message,handIn = true,lang = 'zh'}){
+const posted = handIn ? `${message}\n${HAND_IN[lang] || HAND_IN.zh}` : message;
+return lang === 'en'
+? {
+text:`Please post one message in the group chat “${group}” in my name and mention yourself in it. Its text is exactly what stands between the two lines, nothing added or changed. Then answer here “Posted”, and do the work in the group, not here.\n\n———\n${posted}\n———`,
+context:'How: list_groups finds the group by its name, get_group your own actor_id among its members, then send_group_message with that group_id, the text as it is and mention_actor_ids with yourself alone. Leave as_teammate out: it is sent in the owner’s name. These are tools of cindy_helper (call_tool). If the group is not there or two have the name, say so here and post nothing.',
+}
+: {
+text:`请在群聊「${group}」里用我的身份发一条消息，并 @ 你自己。内容就是下面两条横线之间的原文，不要改，也不要加别的。发好后在这里回一句「已发到群里」；活到群里再做，不要在这里做。\n\n———\n${posted}\n———`,
+context:'做法：用 list_groups 按群名找到群，用 get_group 在成员里找到你自己的 actor_id，再用 send_group_message 发送：group_id 填这个群，text 填原文，mention_actor_ids 只填你自己。不要传 as_teammate，这条是以主人身份发的。这几个都是 cindy_helper 的工具（call_tool）。找不到群或者有重名，就在这里说明，不要发。',
+};
+}
+return {REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,reqMessage,reqCall,reqContext,relayMessage};
 })();
 
 // ---- office/only.js ----
@@ -20886,7 +21210,7 @@ return {RULES_MAX,EXCEPT_MAX,DEFAULT_RULES,summaryRules,summaryExcept,exceptKeys
 })();
 
 // ---- demo/demo.js ----
-const {demoSnapshot,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,demoNotes,relabelDemoRequirements} = (function(){
+const {demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements} = (function(){
 const MIN = 60000;
 const DAY = 24 * 60 * MIN;
 const PHASES = ['thinking','replying','reading-file','saving-file','searching','searching-files','reading-web','testing','checking','compacting','processing'];
@@ -21037,6 +21361,17 @@ const EN = {
 批量转码:'Batch transcode',
 暗色主题上线:'Dark theme launch',
 宣传视频:'Promo video',
+构建日志周报:'Weekly build report',
+订单导出支持筛选:'Filters for the order export',
+首页骨架屏:'Home page skeleton',
+登录页文案统一:'One wording for the sign-in page',
+图标只留三档大小:'Icons in three sizes only',
+报表加上表头:'Headers for the reports',
+'每周一把上周的构建整理成一页：成功率、失败原因、最慢的三步。':'Every Monday, last week’s builds on one page: how many passed, why the others failed, and the three slowest steps.',
+'这周共构建 128 次，失败 3 次，原因都列在表里。最慢的三步也排出来了：第一步可以拆成并行，大约省 4 分钟。表格放在 docs/builds.md，下周一会自动更新。':'128 builds this week, 3 failed; the reasons are in the table. The three slowest steps are listed too: the first could run in parallel, which saves about 4 minutes. The table is in docs/builds.md and updates itself next Monday.',
+'所有页面的深色模式都对得上设计稿，对比度达标，截图也一起换掉。':'Every page matches the mock-up in dark mode, the contrast passes, and the screenshots are replaced as well.',
+'60 秒以内，讲清楚三件事：谁在忙、谁在等你、怎么派活。配字幕，竖版和横版各一份。':'Under 60 seconds, on three things: who is busy, who waits for you, how to hand out work. With subtitles, upright and wide.',
+'办公室从 12 月起自动挂上彩灯和圣诞树，不想要可以关掉。':'From December on the office puts up lights and a tree by itself; they can be switched off.',
 备份照片库:'Back up the photo library',
 '照片库已备份到外置硬盘，共 1.2 万张。':'Photo library backed up to the external drive: 12,000 photos.',
 检查动画帧:'Check animation frames',
@@ -21361,7 +21696,7 @@ const sessions = [
 {id:'demo-s2',title:'翻译产品说明',phase:'idle',agentKind:'codex',lastActivityAt:now - 50 * MIN},
 {id:'demo-s3',title:'整理读书笔记',phase:'running',kind:'dialogue',companionId:'demo-buddy-apricot',lastActivityAt:now - 5000},
 {id:'demo-s4',title:'照片按日期归档',phase:photosWait ? 'waiting-permission' : 'running',kind:'dialogue',companionId:'demo-buddy-xiaoman',lastActivityAt:now - (photosWait ? waited('demo-s4',t) || 3 * MIN : 3 * MIN),interactions:[{ref:null,kind:'question',title:'这次整理哪些文件夹？'},{ref:null,kind:'permission',title:'Bash'}]},
-{id:'demo-s7',title:'家庭群：周末聚餐提醒',phase:'finished',kind:'companionSide',companionId:'demo-buddy-doudou',groupLane:true,lastActivityAt:now - 8 * MIN,replyText:'已在群里提醒大家周六中午聚餐。'},
+{id:'demo-s7',title:'家庭群：周末聚餐提醒',phase:'finished',kind:'companionSide',companionId:'demo-buddy-doudou',groupLane:true,lastActivityAt:now - t - 8 * MIN,replyText:'已在群里提醒大家周六中午聚餐。'},
 {id:'demo-s21',title:'报名页表单的校验提示',phase:'running',kind:'companionSide',companionId:'demo-buddy-apricot',groupLane:true,lastActivityAt:now - 40000},
 {id:'demo-s22',title:'统计报名转化率',phase:'finished',kind:'companionSide',companionId:'demo-buddy-xiaoman',groupLane:true,lastActivityAt:now - 12 * MIN,replyText:'上周报名转化率 18%，比前一周高 3 个点。'},
 {id:'demo-s23',title:'活动报名页改版：核对场地名额',phase:'finished',kind:'companionSide',companionId:'demo-buddy-doudou',groupLane:true,lastActivityAt:now - 20 * MIN,replyText:'场地还剩 40 个名额，已更新到报名页。'},
@@ -21483,19 +21818,31 @@ const ago = SAID.find(([key,role]) => key === id && role === 'user')?.[2];
 return {text:wordsIn(lang)(s[1]),made:now - 6 * MIN,at:now - (ago || 6) * MIN,count:id === 'demo-t1' ? 4 : 1};
 }
 const HOUR = 3600 * 1000;
+const gone = (...n) => n.map((i) => `session:demo-gone-${i}`);
 const DEMO_REQS = [
+['demologs','构建日志周报','cyan',['task:demo-t8'],{review:7 * MIN,took:5 * HOUR}],
 ['demodark','暗色主题上线','teal',['task:demo-t10','task:demo-t3','task:demo-t15']],
 ['demopromo','宣传视频','rose',['session:demo-dev2::s5','session:demo-dev2::s8','task:demo-t1']],
-['demoxmas','圣诞装饰','olive',['task:demo-t4'],{ago:2 * HOUR,took:3 * DAY}],
-['demoguide','新手引导改版','cyan',[1,2,3,4,5,6].map((i) => `session:demo-gone-${i}`),{ago:2 * DAY + 5 * HOUR,took:6 * DAY}],
-['demoperf','天气卡片性能排查','brown',[7,8,9].map((i) => `session:demo-gone-${i}`),{ago:5 * DAY + 3 * HOUR,took:9 * HOUR}],
+['demoexport','订单导出支持筛选','olive',[]],
+['demoxmas','圣诞装饰','olive',['task:demo-t4'],{done:2 * HOUR,took:3 * DAY}],
+['demoguide','新手引导改版','cyan',gone(1,2,3,4,5,6),{done:2 * DAY + 5 * HOUR,took:6 * DAY}],
+['demoperf','天气卡片性能排查','brown',gone(7,8,9),{done:5 * DAY + 3 * HOUR,took:9 * HOUR}],
+['demohome','首页骨架屏','plum',gone(10,11,12),{done:6 * DAY + 4 * HOUR,took:2 * DAY}],
+['demologin','登录页文案统一','brown',gone(13),{done:9 * DAY,took:5 * HOUR}],
+['demoicons','图标只留三档大小','teal',gone(14,15),{done:12 * DAY,took:DAY}],
+['demohead','报表加上表头','rose',gone(16,17),{done:15 * DAY,took:4 * HOUR}],
 ];
 function demoRequirements(lang = 'zh',now = Date.now()){
 const tr = wordsIn(lang);
-return DEMO_REQS.reduce((list,[id,name,color,members,fin]) => {
-const made = applyReqOp(list,{kind:'add',id,name:tr(name),color,members,now:fin ? now - fin.ago - fin.took : 0});
-return fin ? applyReqOp(made,{kind:'finish',id,now:now - fin.ago}) : made;
+return DEMO_REQS.reduce((list,[id,name,color,members,at = {}]) => {
+const {review,done,took = DAY} = at;
+const made = applyReqOp(list,{kind:'add',id,name:tr(name),color,members,now:now - (review || done || 0) - took});
+return done ? applyReqOp(made,{kind:'accept',ids:[id],now:now - done}) : review ? applyReqOp(made,{kind:'review',ids:[id],now:now - review}) : made;
 },[]);
+}
+function shiftDemoRequirements(list,by){
+const moved = (q) => Object.fromEntries(['createdAt','since','reviewAt','doneAt'].filter((k) => q[k]).map((k) => [k,q[k] + by]));
+return by ? list.map((q) => ({...q,...moved(q)})) : list;
 }
 const DEMO_NOTES = [['demonote1','周五前定下首页配色'],['demonote2','给奶茶买猫粮']];
 function demoNotes(lang = 'zh',list = DEMO_NOTES.map(([id]) => ({id}))){
@@ -21514,7 +21861,105 @@ return {...q,name:tr(d[1])};
 });
 return changed ? out : list;
 }
-return {demoSnapshot,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,demoNotes,relabelDemoRequirements};
+return {demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements};
+})();
+
+// ---- demo/demohandouts.js ----
+const {DemoHandouts} = (function(){
+const MIN = 60000;
+const HOUR = 60 * MIN;
+const KEPT = 5;
+const SEEN_MS = 4000;
+const DONE_MS = 40000;
+const BEAN = 'demo-buddy-doudou';
+const ABOUT = {
+demologs:{
+text:'每周一把上周的构建整理成一页：成功率、失败原因、最慢的三步。',
+sends:[{kind:'buddy',companionId:BEAN,ago:52 * MIN,went:43 * MIN}],
+report:{text:'这周共构建 128 次，失败 3 次，原因都列在表里。最慢的三步也排出来了：第一步可以拆成并行，大约省 4 分钟。表格放在 docs/builds.md，下周一会自动更新。',ago:9 * MIN,companionId:BEAN},
+},
+demodark:{text:'所有页面的深色模式都对得上设计稿，对比度达标，截图也一起换掉。'},
+demopromo:{
+text:'60 秒以内，讲清楚三件事：谁在忙、谁在等你、怎么派活。配字幕，竖版和横版各一份。',
+sends:[{kind:'group',companionId:'demo-buddy-apricot',group:{key:'gdemo1',name:'活动报名页改版'},ago:35 * MIN}],
+},
+demoxmas:{text:'办公室从 12 月起自动挂上彩灯和圣诞树，不想要可以关掉。',report:{text:'圣诞装饰开关加好了，选择会记在插件存储里。',ago:2 * HOUR + 5 * MIN}},
+};
+class DemoHandouts {
+constructor(lang = 'zh',now = Date.now()){
+this.lang = lang;
+this.start = {model:'',permission:'ask'};
+this.items = new Map(Object.entries(ABOUT).map(([id,{text,sends = [],report}]) => [id,this.said({
+text,
+sends:sends.map(({ago,went,...h}) => ({...h,at:now - ago,seenAt:now - ago + SEEN_MS,...(went ? {endAt:now - ago + went} : {goes:true})})),
+...(report ? {report:{text:report.text,at:now - report.ago,...(report.companionId ? {companionId:report.companionId} : {})}} : {}),
+})]));
+this.map();
+}
+said(item){
+const tr = wordsIn(this.lang);
+const {text,sends,report} = item;
+return {
+...item,text:tr(text),
+sends:sends.map((h) => (h.group ? {...h,group:{...h.group,name:tr(h.group.name)}} : h)),
+...(report ? {report:{...report,text:tr(report.text)}} : {}),
+};
+}
+map(){
+this.sends = new Map([...this.items].map(([id,x]) => [id,x.sends]));
+}
+put(id,fields){
+this.items.set(id,{text:'',sends:[],...this.items.get(id),...fields});
+this.map();
+}
+relabel(lang){
+if(lang === this.lang) return;
+this.lang = lang;
+this.items = new Map([...this.items].map(([id,x]) => [id,this.said(ABOUT[id] ? this.original(id,x) : x)]));
+this.map();
+}
+original(id,x){
+const {text,sends = [],report} = ABOUT[id];
+const same = (a,b) => a === b || a === wordsIn('en')(b);
+return {
+...x,...(same(x.text,text) ? {text} : {}),
+sends:x.sends.map((h,i) => (h.group && sends[i]?.group && same(h.group.name,sends[i].group.name) ? {...h,group:sends[i].group} : h)),
+...(x.report && report && same(x.report.text,report.text) ? {report:{...x.report,text:report.text}} : {}),
+};
+}
+shift(by){
+if(!by) return;
+const moved = (o,...keys) => ({...o,...Object.fromEntries(keys.filter((k) => o[k]).map((k) => [k,o[k] + by]))});
+this.items = new Map([...this.items].map(([id,x]) => [id,{...x,sends:x.sends.map((h) => moved(h,'at','seenAt','endAt')),...(x.report ? {report:moved(x.report,'at')} : {})}]));
+this.map();
+}
+goOn(now){
+let changed = false;
+for(const [id,x] of this.items){
+const sends = x.sends.map((h) => {
+if(h.goes || h.endAt || now < h.at + (h.seenAt ? DONE_MS : SEEN_MS)) return h;
+changed = true;
+return h.seenAt ? {...h,endAt:now} : {...h,seenAt:now};
+});
+if(sends.some((h,i) => h !== x.sends[i])) this.items.set(id,{...x,sends});
+}
+if(changed) this.map();
+}
+write(id,text){this.put(id,{text});}
+send({id,to},now){
+if(groupOfCard(id)) return {kind:'again',id,now};
+const {kind,companionId,group,entity} = to;
+const project = kind === 'new' ? to.project.split('/').pop() : undefined;
+const sent = Object.fromEntries(Object.entries({kind,companionId,group,entity,project,at:now}).filter(([,v]) => v !== undefined));
+this.put(id,{sends:[...(this.items.get(id)?.sends || []),sent].slice(-KEPT)});
+return {kind:'again',id,now,...(entity ? {members:[entity]} : {})};
+}
+choose({set,permission}){
+this.start = set === 'permission' ? {...this.start,permission} : {...this.start,model:this.start.model ? '' : 'claude-sonnet-5-6'};
+return this.start;
+}
+}
+return {DemoHandouts};
 })();
 
 // ---- host/opening.js ----
@@ -22525,6 +22970,21 @@ return {NAMES_AFTER_MS,MESSAGES_AFTER_MS,TITLES_AGAIN_MS,TITLES_TRIES,MORE_ROW,E
 const {CHANGES,THIS_VERSION,isVersion,isLater,updatedFrom,newsNames} = (function(){
 const CHANGES = [
 {
+version:'0.2.1',
+zh:[
+['需求能派出去了','写下要做的事，派给伙伴、群聊里的一位或某个会话。他们为它新开的会话会自动归进来。'],
+['做完由你验收','AI 做完先到「待验收」，你点「验收」才算完成。没做好就点「继续做」写一句，直接发回去。'],
+['在对话里也能用','AI 能查需求、新建需求。做完后，对话末尾会有一张卡片问你。'],
+['左边缘的「需求」一直在','不想要的，在「更多」→「显示哪些」里关掉。'],
+],
+en:[
+['Requirements go out','Write down what is to be done and hand it to a buddy, to one in a group chat or to a conversation. What they open for it is sorted in by itself.'],
+['Done when you accept','When the work is over it waits for you: Accept marks it done, Keep going sends a line back.'],
+['In your chats too','Agents can look requirements up and write new ones down. When the work is over, a card at the end of the chat asks you.'],
+['Always at the left edge','Switch it off under More → What is shown if you do not want it.'],
+],
+},
+{
 version:'0.2.0',
 zh:[
 ['需求','把做同一件事的会话归到一起，从左边缘的小把手随时看进展。群聊里派出去的活会自动归好。'],
@@ -22586,7 +23046,7 @@ return standaloneAtId(s && s.standaloneAt) || STANDALONE_AT_DEFAULT;
 const many = (t,key,n) => t(n === 1 ? key + '_one' : key,{n});
 function partsOf(s){
 const corners = s.open ? CORNER_NAMES.map((id) => ({id,on:!(s.cornersOff || []).includes(id)})) : [];
-return [{id:'names',on:s.areaNames !== false},...corners];
+return [{id:'reqs',on:s.reqHandle !== false},{id:'names',on:s.areaNames !== false},...corners];
 }
 function partsWord(s,t){
 const off = partsOf(s).filter((x) => !x.on).length;
@@ -22765,7 +23225,7 @@ const standaloneAtItems = (current,t) => choices('at',STANDALONE_AT_IDS,standalo
 const loungeItems = (current,t) => choices('lounge',LOUNGE_PLACES,loungeAtId(current) || 'middle','loungeAt_',t);
 function partsItems(s,t){
 const items = partsOf(s).map(({id,on}) => ({id:`part:${id}`,label:t('part_' + id),role:'menuitemcheckbox',checked:on,state:t(on ? 'menu_on' : 'menu_off'),title:''}));
-return items.length > 1 ? [items[0],{role:'separator'},...items.slice(1)] : items;
+return items.length > 2 ? [...items.slice(0,2),{role:'separator'},...items.slice(2)] : items;
 }
 const sizeItems = (ids,current,t) => choices('size',ids,ids.includes(current) ? current : 'normal','size_',t);
 const STAT_CLICK = {waiting:'tip_click_waiting',errors:'tip_click_errors',busy:'tip_click_busy',done:'tip_click_done'};
@@ -23431,7 +23891,9 @@ const CALL_TIMEOUT_MS = {hello:15000,bye:5000,'kv-get':20000,'kv-put':20000,lock
 const REQUESTS = {
 open:['target'],retry:[],answer:['target'],sound:['name'],'report-check':['year'],link:['target'],
 search:['q','scope','days','timeline','stageSession','chats','chat','cursor'],
+'req-info':[],'req-text':['id','text'],'req-send':['id','name','say','to','again','known','issue'],'req-start':['set','permission'],
 };
+const LONG = ['req-send','req-start'];
 const SEARCH_ERRORS = ['PERMISSION_DENIED','UNSUPPORTED','HOST_NOT_READY','TIMEOUT','INVALID_ARGS'];
 const LINK_RE = /^cindy:\/\/(?:session\/[^/?#\s]+(?:\?[^#\s]+)?|settings-link\/model-groups\?device=[A-Za-z0-9_-]{1,128}&section=auxiliaryModels)$/;
 function textOf(result){
@@ -23652,7 +24114,7 @@ this.looksRev = data.looksRev;
 if(last !== null && last !== data.looksRev && this.onLooks) this.onLooks();
 }
 }
-async request(type,payload = {},timeoutMs = type === 'search' && payload.scope === 'messages' ? SEARCH_TIMEOUT_MS : 15000){
+async request(type,payload = {},timeoutMs = type === 'search' && payload.scope === 'messages' ? SEARCH_TIMEOUT_MS : LONG.includes(type) ? ANSWER_TIMEOUT_MS : 15000){
 if(!REQUESTS[type]) return {ok:false,error:'UNSUPPORTED'};
 const args = {op:type,viewId:this.viewId};
 for(const k of REQUESTS[type]) if(payload[k] !== undefined) args[k] = payload[k];
@@ -23662,7 +24124,7 @@ return await callViewTool(this.app,args,timeoutMs);
 const code = (e && e.code) || 'TOOL_FAILED';
 return {ok:false,error:(type === 'search' || type === 'link') && !SEARCH_ERRORS.includes(code) ? 'FAILED' : code};
 } finally {
-if(type === 'retry' || type === 'answer') this._hello();
+if(type === 'retry' || type === 'answer' || type === 'req-send') this._hello();
 }
 }
 async openLink(url){
@@ -35706,7 +36168,7 @@ return {MulticaPanel,MulticaLink,PLACE_FOOT,issueLabel,issueWaits,mcStatusIcon,m
 })();
 
 // ---- workbench/parts.js ----
-const {escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu} = (function(){
+const {escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu} = (function(){
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g,(c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 function setHtml(el,html){
 if(!el || el.__html === html) return false;
@@ -35719,14 +36181,17 @@ const MENU_MORE = chevron('menu-more','M6 3.5 10.5 8 6 12.5');
 const menuBack = (name,t,help = false) => `<div class="menu-head" role="none"><button type="button" class="menu-item menu-back" role="menuitem" tabindex="-1"${help ? ' aria-describedby="menuTip"' : ''} aria-label="${escHtml(t('menu_back',{name}))}" title="${escHtml(t('sumset_back'))}">${chevron('','M10 3.5 5.5 8 10 12.5')}<span class="menu-label">${escHtml(name)}</span></button>${help ? '<span class="menu-help" aria-hidden="true">?</span>' : ''}</div>`;
 const reqFormHtml = (t) => `<div class="req-menu-form"><input type="text" class="req-name-input" data-req-form="name" maxlength="${REQ_NAME_MAX}" placeholder="${escHtml(t('reqs_namePlaceholder'))}" aria-label="${escHtml(t('reqs_nameLabel'))}" autocomplete="off" spellcheck="false">` +
 `<button type="button" class="primary is-small" data-req-form="create">${escHtml(t('reqs_create'))}</button></div>`;
-const KEYS = ['role','req','member','color','tab','where','place','wb','reqPeek','issuePeek','peekAll','peekDo','note'];
+const KEYS = ['role','req','member','color','tab','where','sec','at','to','place','wb','reqPeek','issuePeek','peekAll','peekDo','note'];
 function setPart(el,html){
 const sig = (x) => KEYS.map((k) => x.dataset[k] || '').join('|');
 const a = document.activeElement;
 const was = a && a !== el && el.contains(a) && a.dataset ? sig(a) : null;
 if(!setHtml(el,html)) return false;
-if(was !== null) [...el.querySelectorAll('button, input')].find((x) => sig(x) === was && !x.disabled)?.focus({preventScroll:true});
+if(was !== null) [...el.querySelectorAll('button, input, textarea')].find((x) => sig(x) === was && !x.disabled)?.focus({preventScroll:true});
 return true;
+}
+function setHidden(el,on){
+if(el.hidden !== on) el.hidden = on;
 }
 function setAttrs(el,attrs){
 for(const [name,value] of Object.entries(attrs)){
@@ -35774,27 +36239,28 @@ const PATHS = {
 flag:'M4 14V2.2M4 3h8l-1.8 3L12 9H4',issue:'M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2M8 6.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2',
 search:'M7 2.6a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 0 0 0-8.8M10.3 10.3l3.2 3.2',plus:'M8 3v10M3 8h10',
 close:'M4 4l8 8M12 4l-8 8',expand:'M9.4 2.6h4v4M13.2 2.8 9 7M6.6 13.4h-4v-4M2.8 13.2 7 9',dock:'M2.6 3.2h10.8v9.6H2.6zM6.4 3.2v9.6',fold:'M9.6 4 5.6 8l4 4',
-out:'M5.5 4h6.5v6.5M11.6 4.4 4 12',down:'m4 6 4 4 4-4',dots:'M3.4 8h.01M8 8h.01M12.6 8h.01',
+out:'M5.5 4h6.5v6.5M11.6 4.4 4 12',down:'m4 6 4 4 4-4',right:'m6 4 4 4-4 4',dots:'M3.4 8h.01M8 8h.01M12.6 8h.01',
+send:'M13.4 2.8 2.8 7l4.3 1.9 1.9 4.3zM7.1 8.9l3-3',again:'M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.7h2.7',
 };
 const wbIcon = (name,size = 16,width = name === 'dots' ? 2.4 : 0) =>
 `<svg class="wb-i" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true"${width ? ` style="stroke-width:${width}"` : ''}><path d="${PATHS[name] || name}"/></svg>`;
 class WbMenu {
 constructor(root,still){
-Object.assign(this,{root,still,el:null,key:''});
+Object.assign(this,{root,still,el:null,key:'',keys:null,back:null});
 this.away = (ev) => {
 if(!this.el.contains(ev.target) && !this.from()?.contains(ev.target)) this.close(false);
 };
 }
-show({key,from,html,label,pick,right = false,role = 'menu'}){
+show({key,from,html,label,pick,right = false,role = 'menu',look = '',keys = null,back = null}){
 const again = this.key === key;
 this.close(again);
 if(again) return;
 const el = document.createElement('div');
-el.className = 'wb wb-pop';
+el.className = `wb wb-pop${look && ' ' + look}`;
 el.setAttribute('role',role);
 el.setAttribute('aria-label',label);
 el.tabIndex = -1;
-Object.assign(this,{key,from,pick,right,el});
+Object.assign(this,{key,from,pick,right,keys,back,el});
 this.root().append(el);
 setHtml(el,html);
 this.place();
@@ -35825,6 +36291,7 @@ el.style.left = Math.round(Math.max(8,Math.min(left,box.width - el.offsetWidth -
 el.style.top = Math.round(top) + 'px';
 }
 move(ev){
+if(this.keys?.(ev)) return;
 if(ev.key === 'Tab') return this.close();
 const all = [...this.el.querySelectorAll('button')].filter((b) => !b.disabled);
 const at = all.indexOf(document.activeElement);
@@ -35836,7 +36303,7 @@ all[(to + all.length) % all.length].focus({preventScroll:true});
 close(refocus = true){
 const {el,from} = this;
 if(!el) return;
-Object.assign(this,{el:null,key:''});
+Object.assign(this,{el:null,key:'',keys:null,back:null});
 document.removeEventListener('pointerdown',this.away,true);
 popOut(el,this.still());
 el.remove();
@@ -35845,7 +36312,7 @@ button?.setAttribute('aria-expanded','false');
 if(refocus) button?.focus({preventScroll:true});
 }
 }
-return {escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu};
+return {escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu};
 })();
 
 // ---- ui/sentlist.js ----
@@ -35870,7 +36337,7 @@ return t(w.key,go ? {name:w.id ? goTo(w.id,name) : escHtml(name),chat:escHtml(ch
 function helpsIn(w,t,groups){
 if(!w.helpsIn) return '';
 const {title,group} = w.helpsIn;
-const chat = group ? laneName(title,w.parentCompanion,groups?.items) : title;
+const chat = group ? sentGroupName(w.helpsIn,w.parentCompanion,groups?.items) : title;
 return t(group ? 'sent_helpGroup' : 'sent_helpChat',{chat:cut(chat || t('untitled'),CHAT_CHARS)});
 }
 const dot = (e) => `<span class="req-dot ${pillClass(e)}" aria-hidden="true"></span>`;
@@ -35921,19 +36388,260 @@ return `${here ? dot(chat) : ''}<span class="sp-chat">${mark}${head}${here ? ' �
 return {SENT_SHOWN,CHATS_SHOWN,goTo,OWN_CHAT,sentLine,helpsIn,peopleList,workList};
 })();
 
+// ---- workbench/reqform.js ----
+const {toKey,toOf,faceHtml,groupNameOf,toWords,sendError,formHtml,sayHtml,whoHtml,WhoMenu} = (function(){
+const FILTER_FROM = 9;
+const TABS = ['buddy','group','chat'];
+const VIEWS = ['','projects','permission'];
+const GROUP_MARK = `<span class="req-group-mark" style="--req:${REQ_HEX.violet}">${reqSwatch({auto:true})}</span>`;
+function toKey(to){
+if(!to) return '';
+if(to.kind === 'group') return `group:${to.group.key}:${to.companionId}`;
+return to.kind === 'buddy' ? `buddy:${to.companionId}` : to.kind === 'chat' ? `chat:${to.entity}` : `new:${to.project}`;
+}
+function toOf({kind,companionId,group,entity}){
+if(entity) return {kind:'chat',entity};
+if(!companionId) return null;
+return kind === 'group' && group ? {kind,companionId,group} : kind === 'buddy' ? {kind,companionId} : null;
+}
+const faceHtml = (companionId) => `<canvas data-face="companion:${escHtml(companionId)}" width="40" height="40" aria-hidden="true"></canvas>`;
+const groupNameOf = (group,groups) => (groups?.items || []).find((g) => g.key === group.key)?.name || group.name;
+const first = (el,selector) => [...el.querySelectorAll(selector)].find((b) => !b.disabled);
+const isHere = (e) => !e.device || e.device.isSelf !== false;
+function toWords(to,{model,groups,projects,t}){
+if(!to) return null;
+if(to.kind === 'new'){
+const p = projects.find((x) => x.path === to.project);
+return p ? {mark:wbIcon('plus',13,1.7),text:t('reqs_toNew',{project:p.name})} : null;
+}
+const e = model?.entities.get(to.kind === 'chat' ? to.entity : `companion:${to.companionId}`);
+if(!e || !isHere(e)) return null;
+if(to.kind === 'chat') return {mark:`<span class="req-dot ${escHtml(e.quiet ? 'quiet' : e.status)}" aria-hidden="true"></span>`,text:e.title || t('untitled')};
+if(to.kind === 'group') return {mark:GROUP_MARK,text:`${groupNameOf(to.group,groups)} @${e.name}`,at:` @${e.name}`};
+return {mark:faceHtml(to.companionId),text:e.name};
+}
+const ERRORS = {
+TARGET_UNAVAILABLE:'reqs_errGone',DELIVERY_REJECTED:'reqs_errGone',TASK_BUSY:'reqs_errLater',HOST_NOT_READY:'reqs_errLater',BUSY:'reqs_errBox',
+DELIVERY_UNCERTAIN:'reqs_errUnsure',TIMEOUT:'reqs_errUnsure',NOT_POSTED:'reqs_errPosted',NOT_SENT:'reqs_notSent',PERMISSION_DENIED:'reqs_errDenied',
+ROUTE_UNAVAILABLE:'reqs_errModel',UNSUPPORTED_CAPABILITY:'reqs_errOld',STORE_FAILED:'reqs_errStore',FULL:'reqs_fullWhy',
+};
+const sendError = (code = 'UNKNOWN',t) => t(ERRORS[code] || 'reqs_errOther',{code,n:REQ_MAX});
+const field = (role,attrs,label,more = '') => `data-role="${role}"${attrs} aria-label="${escHtml(label)}" autocomplete="off"${more}`;
+const formHtml = (t,of = '') => `<input type="text" class="f-name" maxlength="${REQ_NAME_MAX}" placeholder="${escHtml(t('reqs_namePlaceholder'))}" ${field('form-name',of,t('reqs_nameLabel'),' spellcheck="false"')}>` +
+`<textarea class="f-text" rows="3" maxlength="${REQ_TEXT_MAX}" placeholder="${escHtml(t('reqs_textPlaceholder'))}" ${field('form-text',of,t('reqs_textLabel'))}></textarea>` +
+'<div class="req-form-foot"></div><p class="req-form-error" role="alert" hidden></p>';
+const sayHtml = (t,of,again,must) => `<div class="req-send" role="group" aria-label="${escHtml(t(again ? 'reqs_again' : 'reqs_send'))}">` +
+`<textarea class="f-text" rows="2" maxlength="${REQ_SAY_MAX}" placeholder="${escHtml(t(must ? 'reqs_sayMust' : again ? 'reqs_sayAgain' : 'reqs_say'))}" ${field('say',of,t('reqs_sayLabel'))}></textarea>` +
+'<div class="req-form-foot"></div><p class="req-form-error" role="alert" hidden></p></div>';
+function whoHtml(words,none,of,open,t){
+const {mark = '',text = none,at = ''} = words || {};
+return `<button type="button" class="req-who${words ? '' : ' is-none'}" data-role="who"${of} aria-haspopup="dialog" aria-expanded="${open}" aria-label="${escHtml(t('reqs_whoLabel',{who:text}))}">` +
+`${mark}<span>${escHtml(text.slice(0,text.length - at.length))}</span>${at && `<span class="req-who-at">${escHtml(at)}</span>`}${wbIcon('down',11,2)}</button>`;
+}
+class WhoMenu {
+constructor(page){
+Object.assign(this,{page,form:null,tab:'buddy',view:'',q:'',help:false,all:new Map()});
+}
+get menu(){return this.page.bench.menu;}
+get isOpen(){return Boolean(this.form) && this.menu.key === 'who';}
+get parts(){return this.menu.el.querySelector('.menu-page').children;}
+open(form,from,group = null){
+const {t} = this.page.host;
+const tab = {group:'group',chat:'chat',new:'chat'}[form.to?.kind] || 'buddy';
+Object.assign(this,{form,from,group,tab:group ? 'group' : tab,view:'',q:'',help:false});
+this.menu.show({
+key:'who',from,role:'dialog',look:'req-pop',label:t('reqs_who_title'),
+html:'<div class="menu-page"><div class="req-pop-head"></div><div class="req-pop-list"></div><div class="req-pop-foot"></div></div>',
+pick:(b) => this.pick(b),keys:(ev) => this.key(ev),back:() => this.back(),
+});
+if(!this.isOpen) return;
+this.draw();
+const at = this.menu.el;
+(first(at,'[data-role="to"][aria-pressed="true"]') || first(at,'[data-role="to"]') || first(at,'button'))?.focus({preventScroll:true});
+}
+draw(){
+if(!this.isOpen) return;
+const {host} = this.page;
+const {t} = host;
+const [head,list,foot] = this.parts;
+this.all = new Map();
+const {projects} = host;
+const chats = this.tab === 'chat' && !this.view ? this.page.chats() : [];
+const many = this.view === 'projects' ? projects.length : chats.reduce((n,g) => n + g.rows.length,0);
+const find = many >= FILTER_FROM ? `<input type="search" class="req-picker-search" data-role="who-find" maxlength="100" placeholder="${escHtml(t(this.view ? 'reqs_findProject' : 'reqs_search'))}" aria-label="${escHtml(t(this.view ? 'reqs_findProject' : 'reqs_searchLabel'))}" autocomplete="off" spellcheck="false">` : '';
+const back = (name) => `<button type="button" class="req-pop-back" data-role="who-back">${wbIcon('fold',14,1.7)}<span>${escHtml(name)}</span></button>`;
+const tabs = () => `<div class="mc-seg" role="group" aria-label="${escHtml(t('reqs_who_title'))}">${TABS.map((k) => `<button type="button" data-role="who-tab" data-tab="${k}" aria-pressed="${k === this.tab}">${escHtml(t('reqs_who_' + k))}</button>`).join('')}</div>`;
+if(setPart(head,(this.view ? back(t(this.view === 'projects' ? 'reqs_whoProjects' : 'reqs_permission')) : this.group ? '' : tabs()) + find) && find) head.querySelector('input').value = this.q;
+head.hidden = !head.children.length;
+setPart(list,this.view === 'projects' ? this.projectsHtml(projects) : this.view === 'permission' ? this.permissionHtml() :
+{buddy:() => this.buddiesHtml(),group:() => this.groupsHtml(),chat:() => this.chatsHtml(chats)}[this.tab]());
+setPart(foot,this.view === 'projects' ? this.startHtml() : '');
+setHidden(foot,!foot.children.length);
+host.faces(this.menu.el);
+this.menu.place();
+}
+follow(page){
+const a = this.from()?.getBoundingClientRect(),p = page.getBoundingClientRect();
+if(a && a.bottom > p.top && a.top < p.bottom) this.menu.place();
+else this.menu.close(false);
+}
+to(to){
+const key = toKey(to);
+this.all.set(key,to);
+return ` data-role="to" data-to="${escHtml(key)}" aria-pressed="${key === toKey(this.form.to)}"`;
+}
+none(key){return `<p class="req-pop-none">${escHtml(this.page.host.t(key))}</p>`;}
+buddies(){
+const {model} = this.page.host;
+const all = model ? [...model.entities.values()].filter((e) => e.kind === 'companion') : [];
+return [...all.filter(isHere),...all.filter((e) => !isHere(e))];
+}
+buddiesHtml(){
+const {t} = this.page.host;
+const state = (e) => (!isHere(e) ? e.device.name || t('status_offline') : ['running','awaiting','error','offline'].includes(e.status) ? t('reqs_is_' + e.status) : t('status_idle'));
+return this.buddies().map((e) => `<button type="button" class="req-opt"${this.to({kind:'buddy',companionId:e.open.companionId})}${isHere(e) && e.status !== 'offline' ? '' : ' disabled'}>` +
+`${faceHtml(e.open.companionId)}<span class="wb-name">${escHtml(e.name)}</span><small>${escHtml(state(e))}</small></button>`).join('') || this.none('reqs_whoNoBuddy');
+}
+groupsHtml(){
+const {t,model,groups} = this.page.host;
+const has = (g,cid) => model?.entities.get(`companion:${cid}`);
+const all = (groups?.items || []).filter((g) => (!this.group || g.key === this.group.key) && g.bots.some((cid) => has(g,cid)));
+const help = `<p class="req-pop-help">${escHtml(t('reqs_whoGroupHelp'))}</p>`;
+if(!all.length) return this.none('reqs_whoNoGroup') + help;
+return `<div class="req-pop-say"><span>${escHtml(t(this.group ? 'reqs_whoInGroup' : 'reqs_whoGroup'))}</span><button type="button" class="req-q" data-role="who-help" aria-expanded="${this.help}" aria-label="${escHtml(t('reqs_whoGroupHelp'))}">?</button></div>${this.help ? help : ''}` +
+all.map((g) => `<div class="req-group" role="group" aria-label="${escHtml(g.name)}"><div>${GROUP_MARK}<span class="wb-name">${escHtml(g.name)}</span></div><div class="req-ats">` +
+g.bots.map((cid) => has(g,cid)).filter(Boolean).map((e) => `<button type="button"${this.to({kind:'group',companionId:e.open.companionId,group:{key:g.key,name:g.name}})}${isHere(e) && e.status !== 'offline' ? '' : ' disabled'}>@ ${escHtml(e.name)}</button>`).join('') + '</div></div>').join('');
+}
+chatsHtml(groups){
+const {t} = this.page.host;
+const row = (r) => `<button type="button" class="req-opt"${this.to({kind:'chat',entity:r.id})}><span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span><span class="wb-name">${escHtml(r.title)}</span>` +
+`<small>${escHtml(t('reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status)))}</small></button>`;
+const shown = this.sift(groups.flatMap((g) => g.rows.map((r) => ({...r,label:g.label}))),(r) => r.title);
+const by = groups.map((g) => [g.label,shown.filter((r) => r.label === g.label)]).filter(([,rows]) => rows.length);
+return (this.q.trim() ? '' : `<button type="button" class="req-opt" data-role="who-projects">${wbIcon('plus',14,1.7)}<span class="wb-name">${escHtml(t('reqs_whoNew'))}</span>${wbIcon('right',13,1.7)}</button>${by.length ? '<hr>' : ''}`) +
+by.map(([label,rows]) => `<div role="group" aria-label="${escHtml(label)}"><h5 aria-hidden="true">${escHtml(label)}</h5>${rows.map(row).join('')}</div>`).join('') + (this.q.trim() && !by.length ? this.none('reqs_pickNone') : '');
+}
+projectsHtml(projects){
+const shown = this.sift(projects,(p) => p.name);
+return shown.map((p) => `<button type="button" class="req-opt" title="${escHtml(p.path)}"${this.to({kind:'new',project:p.path})}><span class="wb-name">${escHtml(p.name)}</span></button>`).join('') ||
+this.none(projects.length ? 'reqs_noProject' : 'reqs_noProjects');
+}
+sift(list,name){
+const term = this.q.trim().toLowerCase();
+return term ? list.filter((x) => name(x).toLowerCase().includes(term)) : list;
+}
+startHtml(){
+const {t,info:{start}} = this.page.host;
+if(!start) return '';
+const pick = (role,name,value) => `<button type="button" class="req-start" data-role="${role}"><small>${escHtml(name)}</small><span>${escHtml(value)}</span>${wbIcon('right',11,1.9)}</button>`;
+return pick('who-model',t('reqs_model'),start.model || t('reqs_modelOwn')) + pick('who-permission',t('reqs_permission'),t('reqs_may_' + (start.permission || 'ask')));
+}
+permissionHtml(){
+const {t,info:{start}} = this.page.host;
+return ['ask','auto','bypassPermissions'].map((k) => `<button type="button" class="req-opt" data-role="who-set" data-to="${k}" aria-pressed="${(start?.permission || 'ask') === k}"><span class="wb-name">${escHtml(t('reqs_may_' + k))}</span><small>${escHtml(t('reqs_mayBe_' + k))}</small></button>`).join('');
+}
+pick(b){
+const {role,tab,to} = b.dataset;
+if(role === 'to'){
+this.form.to = this.all.get(to) || null;
+this.form.error = '';
+this.menu.close(false);
+this.page.draw();
+this.from()?.focus({preventScroll:true});
+return true;
+}
+if(role === 'who-tab' && tab !== this.tab) this.turn({tab});
+else if(role === 'who-projects') this.turn({view:'projects'});
+else if(role === 'who-permission') this.turn({view:'permission'});
+else if(role === 'who-back') this.back();
+else if(role === 'who-help'){
+const still = this.page.host.reduced;
+const fit = fitMenu(this.menu.el,still);
+this.help = !this.help;
+this.draw();
+fit?.();
+const said = this.parts[1].querySelector('.req-pop-help');
+if(said) appear(said,'translateY(-4px)',MOTION.row,still);
+} else if(role === 'who-set') this.set({set:'permission',permission:to});
+else if(role === 'who-model') this.set({set:'model'});
+return true;
+}
+async set(what){
+if(what.set === 'permission') this.turn({view:'projects'},'who-permission');
+const r = await this.page.host.startWith(what);
+if(!r.ok && !/^CANCEL/.test(r.error || '')) this.page.note(sendError(r.error,this.page.host.t));
+this.draw();
+}
+turn({tab = this.tab,view = ''},role = ''){
+const {el} = this.menu;
+const {reduced} = this.page.host;
+const [deeper,along] = [VIEWS.indexOf(view) - VIEWS.indexOf(this.view),TABS.indexOf(tab) - TABS.indexOf(this.tab)];
+const done = deeper ? turnPage(el,deeper < 0,reduced) :
+along ? turnTab(el,this.parts[1],() => this.parts[0].querySelector('[aria-pressed="true"]'),Math.sign(along),reduced) : null;
+Object.assign(this,{tab,view,q:'',help:false});
+this.draw();
+const [head,list] = this.parts;
+((role && first(el,`[data-role="${role}"]`)) || (!view && first(head,`[data-tab="${tab}"]`)) || first(list,'[aria-pressed="true"]') || first(list,'button') || first(el,'button'))?.focus({preventScroll:true});
+done?.();
+}
+back(){
+if(!this.view) return false;
+if(this.view === 'permission') this.turn({view:'projects'},'who-permission');
+else this.turn({view:''},'who-projects');
+return true;
+}
+typed(value){
+this.q = value;
+this.draw();
+}
+key(ev){
+const on = document.activeElement;
+const {el} = this.menu;
+const at = on?.dataset?.role;
+if(at === 'who-tab' && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')){
+this.turn({tab:TABS[(TABS.indexOf(this.tab) + (ev.key === 'ArrowLeft' ? 2 : 1)) % 3]});
+} else if(at === 'who-find' && ev.key === 'Enter' && !ev.isComposing) first(this.parts[1],'[data-role="to"]')?.click();
+else if(at === 'who-find' && !/^(?:Arrow(?:Up|Down)|Tab)$/.test(ev.key)) return true;
+else if(ev.key === 'ArrowDown' || ev.key === 'ArrowUp'){
+const all = [...el.querySelectorAll('button, input')].filter((b) => !b.disabled && (b.dataset.role !== 'who-tab' || b.getAttribute('aria-pressed') === 'true'));
+all[(all.indexOf(on) + (ev.key === 'ArrowUp' ? all.length - 1 : 1)) % all.length]?.focus();
+} else return false;
+ev.preventDefault();
+return true;
+}
+}
+return {toKey,toOf,faceHtml,groupNameOf,toWords,sendError,formHtml,sayHtml,whoHtml,WhoMenu};
+})();
+
 // ---- workbench/reqs.js ----
 const {RequirementsPage} = (function(){
 const CONFIRM_MS = 4000;
 const UNDO_MS = 8000;
 const SOUGHT_MS = 1600;
+const DONE_SHOWN = 5;
+const SENT_SHOWN = 3;
+const PARTS = {review:'reqReviewPart',open:'reqOpenPart',done:'reqDonePart'};
 const $ = (id) => document.getElementById(id);
 const button = (role,cls,inner,label = '',attrs = '') =>
 `<button type="button" class="${cls}" data-role="${role}"${attrs}${label && ` aria-label="${escHtml(label)}"`}>${inner}</button>`;
 const of = (q) => ` data-req="${escHtml(q.id)}"`;
-const fresh = () => ({tab:'open',undo:null,adding:null,rename:null,confirm:null,pick:null,q:'',top:0,shown:new Set()});
+const fresh = () => ({
+adding:null,
+edit:null,
+send:null,
+pick:null,
+undo:null,
+confirm:null,
+shown:new Set(),
+whole:new Set(),
+unfolded:new Set(),
+all:false,
+q:'',top:0,
+});
 class RequirementsPage {
 constructor(bench){
-Object.assign(this,{bench,host:bench.host,ui:fresh(),lit:null});
+Object.assign(this,{bench,host:bench.host,ui:fresh(),lit:null,drafts:new Map(),written:new Map(),texted:new Map(),drawn:false});
+this.who = new WhoMenu(this);
 }
 bind(){
 const dialog = $('reqDialog');
@@ -35956,11 +36664,13 @@ else P.ticked.delete(box.dataset.member);
 });
 dialog.addEventListener('keydown',(ev) => {
 if(ev.key !== 'Enter' || ev.isComposing) return;
-const role = ev.target.dataset ? ev.target.dataset.role : '';
-const enter = {'new-name':() => this.create(),name:() => this.renamed(true),search:() => {}}[role];
-if(!enter) return;
+const {role} = ev.target.dataset || {};
+const send = ev.metaKey || ev.ctrlKey;
+if(role === 'search') ev.preventDefault();
+else if(['form-name','form-text','say'].includes(role) && (send || role === 'form-name')){
 ev.preventDefault();
-enter();
+this.enter(ev.target,send);
+}
 });
 body.addEventListener('pointerover',(ev) => this.light(ev.target));
 body.addEventListener('pointerleave',() => this.light(null));
@@ -35968,7 +36678,7 @@ body.addEventListener('focusin',(ev) => this.light(ev.target));
 body.addEventListener('focusout',(ev) => {
 if(!body.contains(ev.relatedTarget)) this.light(null);
 });
-body.addEventListener('scroll',() => this.bench.menu.close(false),{passive:true});
+body.addEventListener('scroll',() => (this.who.isOpen ? this.who.follow(body) : this.bench.menu.close(false)),{passive:true});
 }
 w(key,params){return escHtml(this.host.t(key,params));}
 light(el){
@@ -35989,9 +36699,10 @@ const label = team.kind === 'remote' ? t('team_remote',{name:team.title}) : wher
 const rows = [];
 for(const id of team.members){
 const e = model.entities.get(id);
-if(reqAssignable(e)) rows.push({id:e.id,title:e.title || t('untitled'),where,status:pillClass(e),req:inReq(e.id)});
-else if(e && e.kind === 'companion'){
-for(const c of e.sideChats || []) rows.push({id:c.id,title:c.title || t('untitled'),where:e.name,status:pillClass(c),req:inReq(c.id)});
+if(reqAssignable(e)){
+rows.push({id:e.id,title:e.title || t('untitled'),where,by:e.delegatedBy ? t('via',{name:e.delegatedBy}) : '',status:pillClass(e),at:e.lastActivityAt || 0,here:!e.device || e.device.isSelf !== false,req:inReq(e.id)});
+} else if(e && e.kind === 'companion'){
+for(const c of e.sideChats || []) rows.push({id:c.id,title:c.title || t('untitled'),where:e.name,by:'',status:pillClass(c),at:c.lastActivityAt || 0,here:false,req:inReq(c.id)});
 }
 }
 if(rows.length) groups.push({label,rows});
@@ -35999,127 +36710,156 @@ if(rows.length) groups.push({label,rows});
 return groups;
 }
 flat(){return this.rows().flatMap((g) => g.rows);}
+chats(){return this.rows().map((g) => ({...g,rows:g.rows.filter((r) => r.here)})).filter((g) => g.rows.length);}
 mine(q,rows){
-return rows.filter((r) => (q.auto ? (this.host.view.laneGroups.get(r.id) || []).includes(q) : r.req && r.req.id === q.id));
+if(q.auto) return rows.filter((r) => (this.host.view.laneGroups.get(r.id) || []).includes(q));
+return rows.filter((r) => (q.doneAt ? q.members.includes(reqMemberKey(r.id)) : r.req && r.req.id === q.id));
 }
 lists(){
 const {reqs,view} = this.host;
+const all = [...openReqs(reqs),...(view?.groups || [])];
+const waits = (q) => view?.state.get(q.id) === 'review';
 return {
-open:[...openReqs(reqs),...(view?.groups || [])],
+review:all.filter(waits),
+open:all.filter((q) => !waits(q)),
 done:[...doneReqs(reqs),...(view?.past || [])].sort((a,b) => b.doneAt - a.doneAt),
 };
 }
+partOf(id,lists = this.lists()){return Object.keys(PARTS).find((k) => lists[k].some((q) => q.id === id)) || '';}
+find(id){return reqById(this.host.view,id) || this.host.reqs.find((q) => q.id === id) || null;}
+info(q){
+const {text = '',textAt = 0,sends = [],report = null} = this.host.info.items.get(q.id) || {};
+return {text:this.written.get(q.id) ?? text,textAt,sends,report};
+}
+handouts(q,rows){
+const shown = [],told = new Map(),seen = new Set();
+let sent = false;
+for(const h of [...this.info(q).sends].reverse()){
+const key = toKey(toOf(h)) || `${h.kind}:${h.at}`;
+if(seen.has(key) || (h.error && sent)) continue;
+seen.add(key);
+sent ||= !h.error;
+if(!h.error && h.entity && rows.some((r) => r.id === h.entity)) told.set(h.entity,h);
+else shown.push(h);
+}
+return {shown:shown.slice(0,SENT_SHOWN),told};
+}
+folded(part){return this.host.fold.includes(part) && !this.ui.unfolded.has(part);}
 draw(kind){
 const {bench,host,ui:R} = this;
 if(!bench.size || bench.page !== 'reqs') return;
 const {t} = host;
-const list = openReqs(host.reqs);
-const {open,done:fin} = this.lists();
-const done = R.tab === 'done';
+this.drawn = true;
+const lists = this.lists();
+this.forget(lists);
 const body = $('reqBody');
 const undo = $('reqUndo');
-const has = (id) => list.some((q) => q.id === id);
-if(R.rename && !has(R.rename.id)) R.rename = null;
-if(R.confirm && !host.reqs.some((q) => q.id === R.confirm)) R.confirm = null;
-if(R.pick && !has(R.pick.id)) R.pick = null;
-if(R.undo && !fin.some((q) => q.id === R.undo.id)) R.undo = null;
-const hidden = done || !R.undo;
-const still = host.reduced || kind === 'tab';
-const swap = kind === 'tab' ? swapContent(body,() => [...body.children].filter((el) => el.id !== 'reqNote'),host.reduced) : null;
+const still = host.reduced;
+if(!R.adding && !$('reqNew').hidden) kind ||= 'list';
 let moved = null;
 const move = () => {
 if(moved || !kind || still) return;
-moved = rowMotion(body,done ? '.req-done-row' : '.req-card, .req-member, .req-done-hint',(el) =>
-(el.dataset.req || el.closest('.req-card').dataset.req + ':' + (el.dataset.rowId || 'hint')),false,kind);
+moved = rowMotion(body,'.req-sec-head, .req-card, .req-done-row, .req-member',(el) =>
+(el.dataset.rowId ? `${el.closest('[data-req]').dataset.req}:${el.dataset.rowId}` : el.matches('.req-card') ? el.dataset.req : el.dataset.req ? 'done:' + el.dataset.req : 'part:' + el.parentNode.id),false,kind);
 };
 if(kind !== 'sync') move();
+const hidden = !R.undo;
 const undoBefore = undo.hidden;
 if(!still && hidden && !undoBefore) disappear(undo,'translateY(-4px)',MOTION.popoverOut,false,{clip:body,under:true});
-this.drawTop(list);
-const form = $('reqNew');
-form.hidden = !R.adding;
-setPart(form,R.adding ? `<input type="text" class="req-name-input" data-role="new-name" maxlength="${REQ_NAME_MAX}" placeholder="${this.w('reqs_namePlaceholder')}" aria-label="${this.w('reqs_nameLabel')}" autocomplete="off" spellcheck="false">` +
-button('create','primary is-small',this.w('reqs_create')) + button('cancel-new','secondary is-small',this.w('reqs_cancel')) : '');
-if(R.adding){
-setAttrs(form,{'aria-label':t('reqs_newForm')});
-const field = form.querySelector('input');
-if(field.value !== R.adding.value) field.value = R.adding.value;
-form.querySelector('[data-role="create"]').disabled = !cleanReqName(R.adding.value);
-}
-undo.hidden = hidden;
-setPart(undo,R.undo ? `<span class="req-undo-text">${this.w('reqs_finished',R.undo)}</span>${button('undo','req-text-btn',this.w('reqs_undo'),t('reqs_undoLabel',R.undo),of(R.undo))}` : '');
-const term = R.q.trim().toLowerCase();
-const hit = (s) => !term || s.toLowerCase().includes(term);
-const cards = $('reqList');
-const past = $('reqDoneList');
-const groups = this.rows();
-const rows = groups.flatMap((g) => g.rows);
-const found = () => fin.map((q) => ({q,mine:q.auto ? this.mine(q,rows) : []}))
-.filter(({q,mine}) => hit(q.name) || mine.some((r) => hit(r.title) || hit(r.where)));
-let none = '';
-let there = 0;
-cards.hidden = done;
-past.hidden = $('reqPast').hidden = !done;
-if(done){
-setPart($('reqPast'),`${button('tab','mc-ibtn mc-sm',wbIcon('fold'),t('reqs_tab_open'),' data-tab="open"')}<b>${this.w('reqs_tab_done')}</b><span class="mc-n">${fin.length}</span>`);
-setAttrs(past,{'aria-label':t('reqs_tab_done')});
-const html = found().map(({q,mine}) => (q.auto ? this.pastHtml(q,mine) : this.doneHtml(q,list.length >= REQ_MAX))).join('');
-if(past.__html !== html) move();
-setPart(past,html);
-if(!html) none = t(fin.length ? 'reqs_pickNone' : 'reqs_doneEmpty');
-} else if(!this.drawCards(cards,open,groups,rows,hit,still,move)){
-there = found().length;
-none = t(term ? 'reqs_pickNone' : fin.length ? 'reqs_noneOpen' : 'reqs_empty');
-}
+this.drawTop();
+this.drawNew();
+setHidden(undo,hidden);
+setPart(undo,R.undo ? `<span class="req-undo-text">${escHtml(R.undo.said)}</span>${button('undo','req-text-btn',this.w('reqs_undo'),t('reqs_undoLabel',R.undo))}` : '');
+const on = document.activeElement;
+const found = this.drawParts(lists,move);
+if(on !== document.activeElement && body.contains(on)) on.focus({preventScroll:true});
 const empty = $('reqEmpty');
-empty.hidden = !none || Boolean(R.adding);
-setPart(empty,escHtml(none) + (there ? button('tab','wb-more',this.w('reqs_inDone',{n:there}),'',' data-tab="done"') : ''));
+setHidden(empty,found > 0 || Boolean(R.adding));
+setPart(empty,empty.hidden ? '' : R.q.trim() ? this.w('reqs_pickNone') : `<span>${this.w('reqs_empty')}</span>${button('new','secondary is-small',this.w('reqs_newForm'))}`);
+host.faces(body);
 this.drawMenu();
-if(kind === 'tab') body.scrollTop = R.top = 0;
-swap?.();
+this.who.draw();
 moved?.();
 if(!still && !hidden && undoBefore) appear(undo,'translateY(-4px)',MOTION.undo,false);
 }
-drawTop(list){
-const {t} = this.host;
+forget(lists){
+const {ui:R,host} = this;
+const open = (id) => openReqs(host.reqs).some((q) => q.id === id);
+if(R.edit && !open(R.edit.id)) R.edit = null;
+if(R.pick && !open(R.pick.id)) R.pick = null;
+if(R.send && !this.partOf(R.send.id,lists)) R.send = null;
+if(R.confirm && !host.reqs.some((q) => q.id === R.confirm)) R.confirm = null;
+if(R.undo && !R.undo.ids.every((id) => lists.done.some((q) => q.id === id))) R.undo = null;
+}
+drawTop(){
+const {t,reqs} = this.host;
 const {ui:R} = this;
 const top = $('reqTop');
-if(setPart(top,`<div class="mc-seg mc-seg-bar" role="group" aria-label="${this.w('reqs_tabs')}"></div>` +
+const full = openReqs(reqs).length >= REQ_MAX;
+if(setPart(top,'<span class="wb-grow"></span>' +
 searchBar({act:'data-role',field:'data-role="find" maxlength="100"',opens:'find-open',ends:'find-end',clears:'clear',label:this.w('wb_search'),clear:this.w('wb_clear'),cancel:this.w('reqs_cancel')}) +
 button('new','mc-btn mc-primary mc-small mc-new',`${wbIcon('plus',14)}<span>${this.w('wb_new')}</span>`,t('reqs_newForm')) +
-button('more','mc-ibtn',wbIcon('dots'),t('more'),' aria-haspopup="menu" aria-expanded="false"'))){
+button('more','mc-ibtn',wbIcon('dots'),t('more'),' aria-haspopup="dialog" aria-expanded="false"'))){
 top.querySelector('[data-role="find"]').value = R.q;
 }
-setPart(top.querySelector('.mc-seg'),this.tabs().map(([k,name,n]) =>
-button('tab','',`${name} <span class="mc-n">${n}</span>`,'',` data-tab="${k}" aria-pressed="${R.tab === k}"`)).join(''));
-top.querySelector('[data-role="clear"]').hidden = !R.q;
-top.querySelector('[data-role="new"]').disabled = list.length >= REQ_MAX;
+setHidden(top.querySelector('[data-role="clear"]'),!R.q);
+const add = top.querySelector('[data-role="new"]');
+add.disabled = full;
+setAttrs(add,{title:full ? t('reqs_fullWhy',{n:REQ_MAX}) : null});
 this.finder.fit();
 }
-tabs(){
-const lists = this.lists();
-return ['open','done'].map((k) => [k,this.w('reqs_tab_' + k),lists[k].length]);
-}
-drawCards(ul,all,groups,rows,hit,still,move){
+drawParts(lists,move){
 const {ui:R} = this;
-setAttrs(ul,{'aria-label':this.host.t('reqs_title')});
-const shown = all.map((q) => {
+const term = R.q.trim().toLowerCase();
+const hit = (s) => !term || String(s || '').toLowerCase().includes(term);
+const groups = this.rows();
+const rows = groups.flatMap((g) => g.rows);
+const had = new Map([...$('reqReview').children,...$('reqList').children].map((li) => [li.dataset.req,li]));
+const rowsDone = new Map([...$('reqDoneList').children].map((li) => [li.dataset.req,li]));
+let found = 0;
+const drawn = Object.keys(PARTS).map((part) => {
+const fits = lists[part].map((q) => this.look(q,part,rows,hit)).filter(Boolean);
+const folded = !term && this.folded(part);
+const least = part === 'done' && !term && !R.all && fits.length > DONE_SHOWN ? DONE_SHOWN : fits.length;
+found += fits.length;
+return {part,folded,n:fits.length,rest:folded ? 0 : fits.length - least,shown:folded ? [] : fits.slice(0,least)};
+});
+const same = (li,x) => li?.dataset.req === x.q.id && li.children[0].__html === x.head && li.children[2].__html === x.body;
+const listOf = (part) => $(PARTS[part]).children[1];
+if(drawn.some(({part,shown}) => listOf(part).children.length !== shown.length || !shown.every((x,i) => same(listOf(part).children[i],x)))) move();
+for(const {part,folded,n,rest,shown} of drawn){
+const box = $(PARTS[part]);
+const ul = listOf(part);
+setHidden(box,!n);
+setPart(box.children[0],n ? this.partHead(part,n,folded,term) : '');
+setHidden(ul,folded);
+setAttrs(ul,{'aria-label':this.host.t('reqs_part_' + part)});
+this.place(ul,shown,part,part === 'done' ? rowsDone : had,groups);
+setPart(box.children[2],rest ? button('all','wb-more',this.w('reqs_rest',{n:rest})) : '');
+}
+return found;
+}
+partHead(part,n,folded,term){
+return button('fold','req-sec-fold',`${wbIcon('down',13,1.8)}${this.w('reqs_part_' + part)} <span>${n}</span>`,'',` data-sec="${part}" aria-expanded="${!folded}"`) + '<span class="wb-grow"></span>' +
+(part === 'review' && n > 1 && !term ? button('accept-all','wb-more',this.w('reqs_acceptAll'),this.host.t('reqs_acceptAllLabel',{n})) : '');
+}
+look(q,part,rows,hit){
+const {ui:R} = this;
 const mine = this.mine(q,rows);
-const whole = hit(q.name);
-const fits = whole ? mine : mine.filter((r) => hit(r.title) || hit(r.where));
-if(!whole && !fits.length && ![R.rename?.id,R.pick?.id].includes(q.id)) return null;
-return {q,head:q.auto ? this.groupHead(q) : this.head(q),body:this.bodyHtml(q,mine,fits)};
-}).filter(Boolean);
-const drawn = (li,x) => li?.dataset.req === x.q.id && li.children[0].__html === x.head && li.children[1].__html === x.body;
-if(ul.children.length !== shown.length || !shown.every((x,i) => drawn(ul.children[i],x))) move();
-const cards = new Map([...ul.children].map((li) => [li.dataset.req,li]));
+const {text,sends} = this.info(q);
+const whole = hit(q.name) || hit(text) || sends.some((h) => hit(this.whom(h).name));
+const fits = whole ? mine : mine.filter((r) => hit(r.title) || hit(r.where) || hit(r.by));
+if(!whole && !fits.length && ![R.edit?.id,R.pick?.id,R.send?.id].includes(q.id)) return null;
+return part === 'done' ? {q,head:this.doneHead(q,mine),body:R.shown.has(q.id) ? this.doneBody(q,fits) : ''}
+: {q,head:this.head(q,part),body:this.body(q,part,mine,fits)};
+}
+place(ul,shown,part,had,groups){
+const {ui:R,host} = this;
 const want = shown.map(({q}) => {
-const had = cards.get(q.id);
-if(had) return had;
-const li = document.createElement('li');
-li.className = q.auto ? 'req-card is-group' : 'req-card';
+const li = had.get(q.id) || document.createElement('li');
+if(li.children.length) return li;
 li.dataset.req = q.id;
-li.innerHTML = '<div class="req-card-head"></div><div class="req-card-body"></div><div class="req-card-add"></div>';
+li.innerHTML = '<div class="req-card-head"></div><div class="req-form" role="group" hidden></div><div class="req-card-body"></div><div class="req-card-add"></div>';
 return li;
 });
 for(const li of [...ul.children]) if(!want.includes(li)) li.remove();
@@ -36127,59 +36867,101 @@ const from = want.findIndex((li,i) => ul.children[i] !== li);
 if(from >= 0) for(const li of want.slice(from)) ul.append(li);
 shown.forEach(({q,head,body},i) => {
 const li = want[i];
+const [top,form,inside,foot] = li.children;
+const E = R.edit?.id === q.id ? R.edit : null;
+const cls = `${part === 'done' ? 'req-done-row' : 'req-card'}${q.auto ? ' is-group' : ''}${E ? ' is-edit' : ''}${li.classList.contains('is-sought') ? ' is-sought' : ''}`;
+if(li.className !== cls) li.className = cls;
 setAttrs(li,{style:reqStyle(q.color)});
-setPart(li.children[0],head);
-setPart(li.children[1],body);
-if(q.auto) return;
-if(R.rename && R.rename.id === q.id){
-const field = li.querySelector('[data-role="name"]');
-if(field && field.value !== R.rename.value) field.value = R.rename.value;
-}
-const box = li.children[2];
-const opening = R.pick?.id === q.id;
-const fold = !still && box.children[0] && opening !== Boolean(box.querySelector('.req-picker')) ? foldPart(box,opening,false) : null;
-this.drawAdd(box,q,groups);
+const besides = () => (E ? [form.querySelector('.req-form-foot')] : [...inside.children].slice(inside.querySelector('.req-text') ? 1 : 0).concat(foot));
+const shape = !host.reduced && top.children[0] && form.hidden === Boolean(E) ? reshape(li,false,besides) : null;
+for(const el of [top,inside,foot]) setHidden(el,Boolean(E));
+setHidden(form,!E);
+this.drawForm(form,E,of(q));
+setPart(top,head);
+setPart(inside,body);
+const opening = [R.pick?.id,R.send?.id].includes(q.id);
+const fold = !host.reduced && foot.children[0] && opening !== Boolean(foot.querySelector('.req-picker, .req-send')) ? foldPart(foot,opening,false) : null;
+this.drawFoot(foot,q,part,groups);
 fold?.();
+shape?.();
 });
-return shown.length;
 }
-head(q){
+head(q,part){
 const {t} = this.host;
-const name = this.ui.rename?.id === q.id
-? `<input type="text" class="req-name-input" data-role="name"${of(q)} maxlength="${REQ_NAME_MAX}" value="${escHtml(this.ui.rename.start)}" aria-label="${this.w('reqs_renameLabel',q)}" autocomplete="off" spellcheck="false">`
-: `<h3 class="req-name">${escHtml(q.name)}</h3>${this.issue(q)}<span class="wb-grow"></span>${button('finish','wb-more',this.w('reqs_finish'),t('reqs_finishLabel',q),of(q))}`;
-return reqSwatch(q) + name + this.dots(q,'menu');
+return `${reqSwatch(q)}<h3 class="req-name">${escHtml(q.name)}</h3>${this.issue(q)}<span class="wb-grow"></span>${q.auto ? `<small class="req-from">${this.w('reqs_from')}</small>` : ''}` +
+(part === 'review' ? button('accept','primary is-small',this.w('reqs_accept'),t('reqs_acceptLabel',q),of(q)) : '') + this.dots(q);
 }
-dots(q,popup){
-return button('menu','mc-ibtn',wbIcon('dots'),this.host.t('reqs_more',q),`${of(q)} aria-haspopup="${popup}" aria-expanded="false"`);
+dots(q){
+return button('menu','mc-ibtn',wbIcon('dots'),this.host.t('reqs_more',q),`${of(q)} aria-haspopup="${q.auto ? 'dialog' : 'menu'}" aria-expanded="false"`);
 }
 issue(q){
 const b = this.bench.issueOf(q);
 return b ? button('board-issue','wb-link',mcStatusIcon(b.status,13) + escHtml(b.key),this.host.t('wb_openIssue',{key:b.key}),of(q)) : reqSource(q);
 }
-groupHead(q){
-return `${reqSwatch(q)}<h3 class="req-name">${escHtml(q.name)}</h3><span class="wb-grow"></span><small class="req-from">${this.w('reqs_from')}</small>${this.dots(q,'dialog')}`;
-}
-bodyHtml(q,mine,fits){
-const {t,view} = this.host;
-const muted = (s) => `<p class="req-muted">${escHtml(s)}</p>`;
-const c = view && view.counts.get(q.id);
-const over = c && c.total > 0 && !c.running && !c.awaiting && !c.error && (!q.auto || q.last);
-const [said,act] = q.auto ? [this.w('reqs_grpDone',{time:clockTime(q.last + GROUP_REST_MS)}),'reqs_grpNow'] : [this.w('reqs_allDone'),'reqs_finishNow'];
+body(q,part,mine,fits){
+const {t} = this.host;
+const {text,sends,report} = this.info(q);
+const {shown,told} = this.handouts(q,mine);
 const gone = q.auto ? 0 : Math.max(0,q.members.length - mine.length);
-return this.numbers(q) + this.membersHtml(q,fits) +
-(gone ? muted(counted(t,'reqs_gone',gone)) : !mine.length && !q.auto ? muted(t('reqs_noMembers')) : '') +
-(over ? `<div class="req-done-hint"><span class="req-done-hint-text">${said}</span>` +
-button('finish',`${q.auto ? 'secondary' : 'primary'} is-small`,this.w(act),t('reqs_finishLabel',q),of(q) + ' data-where="hint"') + '</div>' : '');
+const words = (inner,cls = '') => button('edit',`req-text${cls}`,inner,'',`${of(q)} title="${this.w('reqs_edit')}"`);
+return this.numbers(q) + (q.auto ? '' : text ? words(escHtml(text)) : !sends.length && !q.members.length ? words(this.w('reqs_noText'),' is-empty') : '') +
+(part === 'review' && report ? this.report(q,report) : '') + shown.map((h) => this.sent(q,h)).join('') + this.members(q,fits,told) +
+(gone ? `<p class="req-muted">${escHtml(counted(t,'reqs_gone',gone))}</p>` : '');
 }
-membersHtml(q,rows){
+report(q,{text,at,companionId,entity}){
+const {t,model,lang} = this.host;
+const by = model?.entities.get(companionId ? `companion:${companionId}` : entity);
+const title = truncateText(by?.title || '',24);
+const who = by?.kind === 'companion' ? by.name : title && (lang === 'en' ? `“${title}”` : `「${title}」`);
+const whole = this.ui.whole.has(q.id);
+return button('report',`req-report${whole ? ' is-whole' : ''}`,`<small>${escHtml([who ? t('reqs_reportBy',{who}) : t('reqs_report'),this.when(at)].join(' · '))}</small><span>${escHtml(text)}</span>`,'',`${of(q)} aria-expanded="${whole}"`);
+}
+when(ts,plain = true){
+const {t,lang} = this.host;
+const same = new Date(ts).toDateString() === new Date().toDateString();
+return plain && same ? clockTime(ts) : doneWhen(ts,Date.now(),t,lang);
+}
+whom(h){
+const {t,model,view,groups} = this.host;
+if(h.kind === 'chat' || h.kind === 'new'){
+const e = h.entity && model?.entities.get(h.entity);
+return {e,name:e?.title || (h.kind === 'new' && h.project ? t('reqs_toNew',{project:h.project}) : t('reqs_someChat'))};
+}
+const e = model?.entities.get(`companion:${h.companionId}`);
+const group = h.group && {...h.group,name:groupNameOf(h.group,groups)};
+const chat = group && (e?.sideChats || []).find((c) => (view?.laneGroups.get(c.id) || []).some((g) => g.key === group.key));
+return {e,group,chat,name:e?.name || t('kind_companion')};
+}
+progress(h){
+const {t} = this.host;
+if(h.error) return t({NOT_POSTED:'reqs_notPosted',DELIVERY_UNCERTAIN:'reqs_unsure'}[h.error] || 'reqs_notSent');
+if(h.endAt) return `${t('reqs_is_done')} · ${this.when(h.endAt)}`;
+if(!h.seenAt) return t('reqs_unseen');
+const {e,chat} = this.whom(h);
+const status = (h.group ? chat : e)?.status;
+return t('reqs_is_' + (status === 'awaiting' || status === 'error' ? status : 'running'));
+}
+sent(q,h){
+const {t} = this.host;
+const {e,group,name} = this.whom(h);
+const mark = h.companionId ? (e ? faceHtml(h.companionId) : '<span class="req-dot idle" aria-hidden="true"></span>') : e ? `<span class="req-dot ${escHtml(pillClass(e))}" aria-hidden="true"></span>` : wbIcon('plus',13,1.7);
+const chat = group ? `<span class="req-in" style="${reqStyle('violet')}">${reqSwatch({auto:true})}${escHtml(group.name)}</span> · ` : '';
+const inner = `${mark}<span class="wb-name"><small>${this.w('reqs_to')}</small> <b>${escHtml(name)}</b><small class="req-member-where">${chat}${escHtml(this.when(h.at,false))}</small></span><small class="req-state">${escHtml(this.progress(h))}</small>`;
+return `<div class="req-to${h.error ? ' is-bad' : ''}">${e ? button('open-to','wb-chat',inner,'',`${of(q)} data-at="${h.at}" title="${this.w('openInCindy')}"`) : `<span class="wb-chat">${inner}</span>`}` +
+`${h.error && this.ui.send?.id !== q.id ? button('retry','wb-more',this.w('reqs_retry'),t('reqs_retryLabel',{who:name}),`${of(q)} data-at="${h.at}"`) : ''}</div>`;
+}
+members(q,rows,told = new Map()){
 const {t} = this.host;
 const member = (r) => ` data-member="${escHtml(r.id)}"`;
 const acts = (r) => `<span class="req-acts">${button('open','wb-more wb-out',wbIcon('out',14),t('reqs_openLabel',{title:truncateText(r.title,40)}),`${member(r)} title="${this.w('openInCindy')}"`)}` +
-`${q.auto ? '' : button('out','wb-more',this.w('reqs_remove'),t('reqs_removeLabel',{title:truncateText(r.title,40),name:q.name}),of(q) + member(r))}</span>`;
-const members = rows.map((r) => `<li class="req-member" data-row-id="${escHtml(r.id)}">${button('desk','wb-chat',`<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
-`<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${escHtml(r.where)}</small></span>` +
-`<small class="req-state">${this.w('reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status))}</small>`,'',`${member(r)} title="${this.w('reqs_desk')}"`)}${acts(r)}</li>`).join('');
+`${q.auto || q.doneAt ? '' : button('out','wb-more',this.w('reqs_remove'),t('reqs_removeLabel',{title:truncateText(r.title,40),name:q.name}),of(q) + member(r))}</span>`;
+const where = (r,h) => [r.where,r.by,h && t('reqs_toAt',{when:this.when(h.at,false)})].filter(Boolean).join(' · ');
+const members = rows.map((r) => {
+const h = told.get(r.id);
+return `<li class="req-member" data-row-id="${escHtml(r.id)}">${button('desk','wb-chat',`<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
+`<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${escHtml(where(r,h))}</small></span>` +
+`<small class="req-state">${h && !h.seenAt && !h.endAt ? this.w('reqs_unseen') : this.w('reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status))}</small>`,'',`${member(r)} title="${this.w('reqs_desk')}"`)}${acts(r)}</li>`;
+}).join('');
 return members && `<ul class="req-members">${members}</ul>`;
 }
 numbers(q){
@@ -36187,59 +36969,60 @@ const refs = this.bench.issueOf(q)?.references;
 if(!refs?.length) return '';
 return `<p class="req-refs">${refs.map((r) => `<span>${escHtml([r.source,r.key || r.id,r.key && r.id && r.id !== r.key ? 'ID ' + r.id : ''].filter(Boolean).join(' · '))}</span>`).join('')}</p>`;
 }
-pastHtml(q,mine){
-const {t,lang} = this.host;
-const parts = [t('reqs_doneAt',{when:doneWhen(q.doneAt,Date.now(),t,lang)}),t('reqs_from'),counted(t,'reqs_doneN',mine.length)];
-const on = this.ui.shown.has(q.id);
-return `<li class="req-done-row is-group"${of(q)} style="${reqStyle(q.color)}">${reqSwatch(q)}` +
-button('show','req-done-text',`${this.doneName(q)}<span class="req-muted">${escHtml(parts.join(' · '))}${wbIcon('down',12)}</span>`,'',`${of(q)} aria-expanded="${on}"`) +
-(q.byHand ? button('reopen','req-text-btn',this.w('reqs_reopen'),t('reqs_reopenLabel',q),of(q)) : '') + (on ? this.membersHtml(q,mine) : '') + '</li>';
-}
-doneName(q){return `<span class="req-name">${escHtml(q.name)}<span class="req-done-tick" aria-hidden="true"> ✓</span></span>`;}
-doneHtml(q,full){
-const {t,lang} = this.host;
-const parts = [t('reqs_doneAt',{when:doneWhen(q.doneAt,realNow(),t,lang)})];
+doneHead(q,mine){
+const {t,lang,reqs} = this.host;
+const {text,report} = this.info(q);
+const said = [t('reqs_doneAt',{when:doneWhen(q.doneAt,Date.now(),t,lang).replace(/\d$/,lang === 'en' ? '$&' : '$& ')})];
+if(q.auto) said.push(t('reqs_from'),counted(t,'reqs_doneN',mine.length));
+else {
 if(q.createdAt > 0 && q.doneAt >= q.createdAt){
 const days = Math.floor((q.doneAt - q.createdAt) / 86400000);
-parts.push(days < 1 ? t('reqs_doneTookLess') : counted(t,'reqs_doneTook',days));
+said.push(days < 1 ? t('reqs_doneTookLess') : counted(t,'reqs_doneTook',days));
 }
-parts.push(q.members.length ? counted(t,'reqs_doneN',q.members.length) : t('reqs_doneNone'));
-const again = full ? t('reqs_reopenFull',{n:REQ_MAX}) : t('reqs_reopenLabel',q);
-return `<li class="req-done-row"${of(q)} style="${reqStyle(q.color)}">${reqSwatch(q)}` +
-`<span class="req-done-text">${this.doneName(q)}${this.issue(q)}${this.numbers(q)}<span class="req-muted">${escHtml(parts.join(' · '))}</span></span>` +
-`${button('reopen','req-text-btn',this.w('reqs_reopen'),again,of(q) + (full ? ` disabled title="${escHtml(again)}"` : ''))}${this.deleteHtml(q,'req-text-btn')}</li>`;
+said.push(q.members.length ? counted(t,'reqs_doneN',q.members.length) : t('reqs_doneNone'));
 }
-deleteHtml(q,cls){
-const asked = this.ui.confirm === q.id;
-return button('delete',`${cls} is-danger${asked ? ' is-asked' : ''}`,this.w(asked ? 'reqs_confirm' : 'reqs_delete'),
-this.host.t(asked ? 'reqs_confirmLabel' : 'reqs_deleteLabel',q),of(q) + (q.doneAt ? '' : ' role="menuitem"'));
+const on = this.ui.shown.has(q.id);
+const more = Boolean(text || report || mine.length);
+const words = `<span class="req-name">${escHtml(q.name)}<span class="req-done-tick" aria-hidden="true"> ✓</span></span><span class="req-muted">${escHtml(said.map((x) => x.replace(/ /g,'\u00a0')).join(' · '))}${more ? wbIcon('down',12) : ''}</span>`;
+const full = !q.auto && openReqs(reqs).length >= REQ_MAX;
+return `${reqSwatch(q)}${more ? button('show','req-done-text',words,'',`${of(q)} aria-expanded="${on}"`) : `<span class="req-done-text">${words}</span>`}${this.issue(q)}` +
+button('again','req-text-btn',this.w('reqs_again'),t('reqs_againLabel',q),of(q) + (full ? ` disabled title="${this.w('reqs_fullWhy',{n:REQ_MAX})}"` : '')) + this.dots(q);
+}
+doneBody(q,rows){
+const {text,report} = this.info(q);
+return this.numbers(q) + (text ? `<p class="req-text is-whole">${escHtml(text)}</p>` : '') + (report ? this.report(q,report) : '') + this.members(q,rows);
 }
 menuHtml(key){
-const {host,ui:R} = this;
+const {host} = this;
 const {t,view} = host;
 const note = (s) => `<p class="wb-note">${escHtml(s)}</p>`;
 if(key === 'more'){
 const why = view?.groups.length || view?.past.length ? '' : host.groups.state === 'unavailable' ? 'reqs_grpUnavailable' : this.allIn() ? 'reqs_grpAllIn' : 'reqs_grpNone';
-return this.tabs().map(([k,name,m]) => button('tab','wb-qr',`<span class="wb-name">${name}</span><small>${m}</small>`,'',` data-tab="${k}" role="menuitemradio" aria-checked="${R.tab === k}"`)).join('') +
-`<hr>${note(t(R.tab === 'done' ? 'reqs_hintDone' : 'reqs_hint'))}${why ? note(t(why)) : ''}${note(counted(t,host.demo ? 'reqs_whoDemo' : 'reqs_who',openReqs(host.reqs).length))}`;
+return note(t('reqs_hint')) + (why ? note(t(why)) : '') + note(counted(t,host.demo ? 'reqs_keptDemo' : 'reqs_kept',openReqs(host.reqs).length));
 }
-const group = (view?.groups || []).find((q) => q.id === key);
-if(group){
-const names = joinNames((view.members.get(key) || []).map((id) => host.model.entities.get(id)).filter((e) => e && e.kind === 'companion').map((e) => e.name),host.lang);
-const finish = view.counts.get(key).running ? '' : button('finish','wb-qr',this.w('reqs_finish'),t('reqs_finishLabel',group),of(group));
-return this.onlyHtml(group,finish) + (names ? note(group.colleagues > 0 ? counted(t,'reqs_grpMeta',group.colleagues,{names}) : names) : '') + note(t('reqs_grpHint'));
-}
-const q = openReqs(host.reqs).find((x) => x.id === key);
+const q = this.find(key);
 if(!q) return '';
-const color = (c) => button('pick-color','',reqSwatch(q),t('reqs_color_' + c),`${of(q)} data-color="${c}" style="${reqStyle(c)}" role="menuitemradio" aria-checked="${c === q.color}"`);
-return this.onlyHtml(q) + button('rename','wb-qr',this.w('reqs_rename'),'',of(q) + ' role="menuitem"') +
-`<div class="wb-colors" role="group" aria-label="${this.w('reqs_colors')}">${REQ_COLORS.map(color).join('')}</div><hr>${this.deleteHtml(q,'wb-qr')}`;
+const item = (role,words,attrs = '') => button(role,'wb-qr',this.w(words),'',of(q) + (q.auto ? '' : ' role="menuitem"') + attrs);
+const only = this.onlyHtml(q);
+if(q.auto){
+const names = joinNames((view.members.get(key) || []).map((id) => host.model.entities.get(id)).filter((e) => e && e.kind === 'companion').map((e) => e.name),host.lang);
+const acts = only + (q.doneAt ? item('back','reqs_backGroup') : this.partOf(key) === 'open' && !view.counts.get(key).running ? item('finish','reqs_finish') : '');
+return (acts && acts + '<hr>') + (names ? note(q.colleagues > 0 ? counted(t,'reqs_grpMeta',q.colleagues,{names}) : names) : '') + note(t('reqs_grpHint'));
 }
-onlyHtml(q,more = ''){
+const full = openReqs(host.reqs).length >= REQ_MAX;
+if(q.doneAt) return item('back','reqs_back',full ? ` disabled title="${this.w('reqs_fullWhy',{n:REQ_MAX})}"` : '') + this.deleteHtml(q);
+const color = (c) => button('pick-color','',reqSwatch(q),t('reqs_color_' + c),`${of(q)} data-color="${c}" style="${reqStyle(c)}" role="menuitemradio" aria-checked="${c === q.color}"`);
+return only + item('edit','reqs_edit') + `<div class="wb-colors" role="group" aria-label="${this.w('reqs_colors')}">${REQ_COLORS.map(color).join('')}</div><hr>` +
+(this.partOf(key) === 'open' ? item('finish','reqs_finish') : '') + this.deleteHtml(q);
+}
+deleteHtml(q){
+const asked = this.ui.confirm === q.id;
+return button('delete',`wb-qr is-danger${asked ? ' is-asked' : ''}`,this.w(asked ? 'reqs_confirm' : 'reqs_delete'),this.host.t(asked ? 'reqs_confirmLabel' : 'reqs_deleteLabel',q),`${of(q)} role="menuitem"`);
+}
+onlyHtml(q){
 const {view,only} = this.host;
 const on = only?.kind === 'req' && only.id === q.id;
-const html = (view?.members.get(q.id)?.length ? button('only','wb-qr',this.w(on ? 'only_all' : 'only_req'),'',of(q) + (q.auto ? '' : ' role="menuitem"')) : '') + more;
-return html && html + '<hr>';
+return !q.doneAt && view?.members.get(q.id)?.length ? button('only','wb-qr',this.w(on ? 'only_all' : 'only_req'),'',of(q) + (q.auto ? '' : ' role="menuitem"')) : '';
 }
 allIn(){
 const {model,view} = this.host;
@@ -36247,11 +37030,11 @@ const lanes = model ? [...model.entities.values()].flatMap((e) => (e.sideChats |
 return lanes.length > 0 && lanes.every((c) => view.byEntity.has(c.id));
 }
 openMenu(key){
-const {bench,host} = this;
-const {t} = host;
-const q = key === 'more' ? null : reqById(host.view,key);
+const {bench} = this;
+const {t} = this.host;
+const q = key === 'more' ? null : this.find(key);
 bench.menu.show({
-key:'req:' + key,html:this.menuHtml(key),right:true,role:q && q.auto ? 'dialog' : 'menu',
+key:'req:' + key,html:this.menuHtml(key),right:true,role:q && !q.auto ? 'menu' : 'dialog',
 label:q ? t('reqs_more',{name:q.name}) : t('more'),
 from:() => (q ? this.el(key,'menu') : $('reqTop').querySelector('[data-role="more"]')),
 pick:(b) => this.act(b),
@@ -36264,12 +37047,52 @@ const html = this.menuHtml(menu.key.slice(4));
 if(html) menu.draw(html);
 else menu.close(false);
 }
-drawAdd(box,q,groups){
-const P = this.ui.pick?.id === q.id ? this.ui.pick : null;
-if(!P){
-setPart(box,button('add','wb-add',wbIcon('plus',12,1.8) + this.w('reqs_add'),this.host.t('reqs_addLabel',q),of(q)));
-return;
+drawForm(box,F,which){
+if(!F) return void setPart(box,'');
+const {t} = this.host;
+if(setPart(box,formHtml(t,which))){
+box.querySelector('.f-name').value = F.name;
+box.querySelector('.f-text').value = F.text;
 }
+const now = F === this.ui.edit;
+this.drawEnd(box,F,now ? '' : this.host.canSend ? `${this.w('reqs_to')} ${this.whoHtml(F,t('reqs_toNobody'),which)}` : `<small>${this.w('reqs_oldForm')}</small>`,
+button(now ? 'cancel-edit' : 'cancel-new','secondary is-small',this.w('reqs_cancel'),'',which) +
+button(now ? 'save' : 'create','primary is-small',this.w(now ? 'reqs_save' : this.goes(F) ? 'reqs_createSend' : 'reqs_create'),'',which + (cleanReqName(F.name) ? '' : ' disabled')));
+}
+drawEnd(box,F,left,right){
+const [foot,error] = [box.querySelector('.req-form-foot'),box.querySelector('.req-form-error')];
+setPart(foot,`${left && `<span class="req-form-to">${left}</span>`}<span class="req-form-acts">${right}</span>`);
+setHidden(error,!F.error);
+if(error.textContent !== (F.error || '')) error.textContent = F.error || '';
+}
+drawNew(){
+const F = this.ui.adding;
+const box = $('reqNew');
+const opens = Boolean(F) && box.hidden;
+setHidden(box,!F);
+if(F) setAttrs(box,{'aria-label':this.host.t('reqs_newForm')});
+this.drawForm(box,F,'');
+if(opens) expandIn(box,{reduced:this.host.reduced});
+}
+goes(F){return Boolean(toWords(F.to,this.host));}
+whoHtml(F,none,which){return whoHtml(toWords(F.to,this.host),none,which,this.who.isOpen && this.who.form === F,this.host.t);}
+drawFoot(box,q,part,groups){
+const {ui:R} = this;
+const {t,canSend} = this.host;
+if(R.send?.id === q.id) return this.drawSend(box,q,R.send);
+if(R.pick?.id === q.id) return this.drawPick(box,q,R.pick,groups);
+const act = (role,icon,words,label,size,width) => button(role,`wb-add${canSend || role === 'add' ? '' : ' is-off'}`,wbIcon(icon,size,width) + this.w(words),t(label,q),of(q));
+setPart(box,part === 'done' ? '' : part === 'review' ? act('again','again','reqs_again','reqs_againLabel',13,1.5) : q.auto ? '' :
+act('send','send','reqs_send','reqs_sendLabel',13,1.5) + act('add','plus','reqs_add','reqs_addLabel',12,1.8));
+}
+drawSend(box,q,S){
+const {t} = this.host;
+if(setPart(box,sayHtml(t,of(q),S.again,S.must))) box.querySelector('.f-text').value = S.say;
+this.drawEnd(box,S,`${this.w(S.again ? 'reqs_toAgain' : 'reqs_to')} ${this.whoHtml(S,t('reqs_toPick'),of(q))}`,
+button('cancel-send','secondary is-small',this.w('reqs_cancel'),'',of(q)) +
+button('go','primary is-small',this.w(S.busy ? 'reqs_sending' : S.again ? 'reqs_again' : 'reqs_send'),'',of(q) + (S.busy || (S.must && !S.say.trim()) ? ' disabled' : '')));
+}
+drawPick(box,q,P,groups){
 this.pickSync(P,groups.flatMap((g) => g.rows));
 if(setPart(box,`<div class="req-picker" role="group" aria-label="${this.w('reqs_pickLabel',q)}">` +
 `<input type="search" class="req-picker-search" data-role="search"${of(q)} maxlength="100" placeholder="${this.w('reqs_search')}" aria-label="${this.w('reqs_searchLabel')}" autocomplete="off" spellcheck="false">` +
@@ -36303,10 +37126,9 @@ return `<label class="req-pick-row"><input type="checkbox" data-role="tick"${of(
 act(b){
 const {ui:R,host,bench} = this;
 if(b.disabled) return;
-const {t} = host;
-const {role,req:id,member,color,tab} = b.dataset;
-if(R.rename){
-this.renamed(false);
+const {role,req:id,member,color,sec,at} = b.dataset;
+if(R.edit && !['save','cancel-edit'].includes(role)){
+this.save();
 if(!b.isConnected){
 const again = this.el(id,role,{member,color});
 if(!again) return;
@@ -36314,68 +37136,120 @@ again.focus();
 }
 }
 if(role !== 'delete') this.unask();
-if(role === 'tab'){
-if(R.tab === tab) return;
-Object.assign(R,{tab,adding:null,rename:null,pick:null});
-this.draw('tab');
-[$('reqTop').querySelector(`[data-tab="${tab}"]`),...$('reqPast').children,$('reqTop').querySelector('[data-role="more"]')].find(inSight)?.focus({preventScroll:true});
-return;
-}
-if(role === 'more') return this.openMenu('more');
-if(role === 'clear') return this.find('');
-if(role === 'find-open') return this.finder.out ? this.endFind() : this.find();
-if(role === 'find-end') return this.endFind();
-if(role === 'new') return this.adding();
-if(role === 'create') return this.create();
-if(role === 'cancel-new') return this.cancelNew();
-if(role === 'desk') return bench.toDesk(member);
-if(role === 'open') return bench.openInCindy(member);
-if(role === 'only'){
+switch(role){
+case 'more':return this.openMenu('more');
+case 'clear':return this.search('');
+case 'find-open':return this.finder.out ? this.endFind() : this.search();
+case 'find-end':return this.endFind();
+case 'new':return this.adding();
+case 'create':return this.create();
+case 'cancel-new':return this.cancelNew();
+case 'fold':return this.fold(sec);
+case 'accept-all':return this.accept(this.lists().review);
+case 'undo':return this.undo();
+case 'desk':return bench.toDesk(member);
+case 'open':return bench.openInCindy(member);
+case 'menu':return this.openMenu(id);
+case 'who':return this.ask(id ? R.send : R.adding,id);
+case 'only':
 bench.toOffice();
 host.lookAt(host.only?.id === id ? null : {kind:'req',id});
 return void this.focus(id,['menu']);
+case 'all':
+R.all = true;
+this.draw('all');
+return void $('reqDoneList').children[DONE_SHOWN]?.querySelector('button')?.focus({preventScroll:true});
+case 'show':case 'report':{
+const set = role === 'show' ? R.shown : R.whole;
+if(!set.delete(id)) set.add(id);
+return this.draw(role);
 }
-if(role === 'menu') return this.openMenu(id);
-if(role === 'show'){
-if(!R.shown.delete(id)) R.shown.add(id);
-return this.draw('show');
+default:
 }
-const q = reqById(host.view,id) || host.reqs.find((x) => x.id === id);
+const q = this.find(id);
 if(!q) return;
-if(role === 'board-issue') return bench.openIssueOf(q);
-if(role === 'finish'){
-const order = openReqs(host.reqs).map((x) => x.id);
-R.pick = R.pick && R.pick.id === id ? null : R.pick;
-const undo = {id,name:q.name,before:order[order.indexOf(id) + 1] || null};
-const now = q.auto ? Math.max(Date.now(),q.last) : realNow();
-if(!host.change({kind:'finish',id,now},() => {R.undo = undo;})) return;
+switch(role){
+case 'board-issue':return bench.openIssueOf(q);
+case 'accept':case 'finish':return this.accept([q]);
+case 'back':return this.takeBack(q);
+case 'edit':return this.edit(q,b.closest('.req-card-body') ? '.f-text' : '.f-name');
+case 'save':return this.save(true);
+case 'cancel-edit':return this.cancelEdit();
+case 'send':case 'again':case 'retry':
+if(!host.canSend) return this.note(host.t('reqs_errOld'));
+return this.sending(q,role === 'again',role === 'retry' ? this.info(q).sends.find((h) => String(h.at) === at) : null);
+case 'go':return void this.go(q);
+case 'cancel-send':return this.cancelSend();
+case 'open-to':return this.openTo(this.info(q).sends.find((h) => String(h.at) === at));
+case 'pick-color':
+bench.menu.close();
+return void host.change({kind:'color',id,color});
+case 'delete':return this.remove(q);
+case 'out':return this.takeOut(q,member);
+case 'add':
+this.close();
+R.pick = {id,q:'',ticked:new Set(),known:new Map()};
+this.draw();
+this.into(id,'search','pick-done');
+return void host.reread();
+case 'pick-cancel':
+R.pick = null;
+this.draw();
+return void this.focus(id,['add']);
+case 'pick-done':return this.picked(q);
+default:
+}
+}
+fold(part){
+const {host,ui:R} = this;
+const on = this.folded(part);
+R.unfolded.delete(part);
+host.setFold(on ? host.fold.filter((k) => k !== part) : [...host.fold,part]);
+this.draw('fold');
+}
+accept(list){
+const {ui:R,host} = this;
+const {t} = host;
+if(!list.length) return;
+const asked = list.every((q) => this.partOf(q.id) === 'review');
+const ids = list.map((q) => q.id);
+const was = ids.map((id) => ({id,reviewAt:host.reqs.find((x) => x.id === id)?.reviewAt || 0}));
+const said = list.length > 1 ? t('reqs_acceptedMany',{n:list.length}) : t(asked ? 'reqs_accepted' : 'reqs_finished',{name:list[0].name});
+const undo = {ids,was,said,name:list.map((q) => q.name).join(host.lang === 'en' ? ', ' : '、')};
+for(const {id} of list) if(R.send?.id === id) this.close();
+const now = Math.max(Date.now(),...list.filter((q) => q.auto).map((q) => host.view.last.get(q.id) || 0));
+if(!host.change({kind:'accept',ids,now},() => {R.undo = undo;})) return;
 clearTimeout(this.undoTimer);
 this.undoTimer = setTimeout(() => {
 if(R.undo !== undo) return;
 R.undo = null;
 this.draw('expire');
 },UNDO_MS);
-$('reqUndo').querySelector('[data-role="undo"]')?.focus();
-this.note(t('reqs_saidFinished',{name:q.name}));
-} else if(role === 'undo' || role === 'reopen'){
-const before = role === 'undo' && R.undo && R.undo.id === id ? R.undo.before : null;
-const fin = this.lists().done.map((x) => x.id);
-const next = fin[fin.indexOf(id) + 1] || fin[fin.indexOf(id) - 1] || null;
-if(!host.change({kind:'reopen',id,before},() => {R.undo = null;})) return;
+$('reqUndo').querySelector('[data-role="undo"]')?.focus({preventScroll:true});
+this.note(said);
+}
+undo(){
+const {ui:R,host} = this;
+const {was,ids,name} = R.undo || {};
+if(!ids || !host.change({kind:'unaccept',was},() => {R.undo = null;})) return;
 clearTimeout(this.undoTimer);
-if(role === 'undo') this.focus(id,['finish','menu']);
-else if(!next || !this.focus(next,['reopen','delete','show'])) $('reqTop').querySelector('[data-tab="done"]')?.focus();
-this.note(t('reqs_saidReopened',{name:q.name}));
-} else if(role === 'pick-color'){
-bench.menu.close();
-host.change({kind:'color',id,color});
-} else if(role === 'rename'){
-R.rename = {id,start:q.name,value:q.name};
-this.draw();
-const field = this.el(id,'name');
-field?.focus();
-field?.select();
-} else if(role === 'delete'){
+this.focus(ids[0],['accept','send','menu']);
+this.note(host.t('reqs_saidBack',{name}));
+}
+takeBack(q){
+const {host} = this;
+const {done} = this.lists();
+const at = done.findIndex((x) => x.id === q.id);
+const next = done[at + 1] || done[at - 1];
+const now = Date.now();
+this.bench.menu.close(false);
+if(!host.change(q.auto ? {kind:'unaccept',was:[{id:q.id,reviewAt:now}]} : {kind:'again',id:q.id,now})) return;
+if(!next || !this.focus(next.id,['again','menu'])) this.focus(q.id,['menu']);
+this.note(host.t('reqs_saidBack',{name:q.name}));
+}
+remove(q){
+const {ui:R,host,bench} = this;
+const {id} = q;
 clearTimeout(this.confirmTimer);
 if(R.confirm !== id){
 R.confirm = id;
@@ -36383,31 +37257,30 @@ this.confirmTimer = setTimeout(() => this.unask(),CONFIRM_MS);
 this.draw();
 return true;
 }
-const order = (q.doneAt ? this.lists().done : openReqs(host.reqs)).map((x) => x.id);
+const lists = this.lists();
+const order = lists[this.partOf(id,lists)].map((x) => x.id);
 const at = order.indexOf(id);
 const next = order[at + 1] || order[at - 1] || null;
 R.confirm = null;
 bench.menu.close(false);
 host.change({kind:'remove',id});
-if(!next || !this.focus(next,q.doneAt ? ['reopen','delete','show'] : ['menu'])) $('reqTop').querySelector('[data-role="new"]').focus();
-this.note(t('reqs_saidDeleted',{name:q.name}));
-} else if(role === 'out'){
+if(!next || !this.focus(next,['menu'])) $('reqTop').querySelector('[data-role="new"]').focus();
+this.note(host.t('reqs_saidDeleted',{name:q.name}));
+return false;
+}
+takeOut(q,member){
+const {host} = this;
+const {id,name} = q;
 const rows = this.flat().filter((r) => r.req && r.req.id === id);
 const at = rows.findIndex((r) => r.id === member);
 const next = (rows[at + 1] || rows[at - 1] || {}).id;
 const title = at >= 0 ? rows[at].title : '';
-if(host.change({kind:'assign',entityId:member,id:null})) this.note(t('reqs_saidRemoved',{title:truncateText(title,40),name:q.name}));
-if(!next || !this.focus(id,['out'],{member:next})) this.focus(id,['add']);
-} else if(role === 'add'){
-R.pick = {id,q:'',ticked:new Set(),known:new Map()};
-this.draw();
-this.el(id,'search')?.focus();
-host.reread();
-} else if(role === 'pick-cancel'){
-R.pick = null;
-this.draw();
-this.focus(id,['add']);
-} else if(role === 'pick-done'){
+if(host.change({kind:'assign',entityId:member,id:null})) this.note(host.t('reqs_saidRemoved',{title:truncateText(title,40),name}));
+if(!next || !this.focus(id,['out'],{member:next})) this.focus(id,['add','again','menu']);
+}
+picked(q){
+const {ui:R,host} = this;
+const {id} = q;
 const P = R.pick;
 if(!P || P.id !== id) return;
 const rows = this.flat();
@@ -36416,12 +37289,175 @@ R.pick = null;
 host.change({kind:'members',id,want:rows.filter((r) => P.ticked.has(r.id)).map((r) => r.id),listed:rows.map((r) => r.id)});
 this.draw();
 this.focus(id,['add']);
-this.note(counted(t,'reqs_saidMembers',this.flat().filter((r) => r.req && r.req.id === id).length,{name:q.name}));
+this.note(counted(host.t,'reqs_saidMembers',this.flat().filter((r) => r.req && r.req.id === id).length,{name:q.name}));
 }
+adding(){
+this.ui.adding ||= this.drafts.get('new') || {name:'',text:'',to:null,error:''};
+this.drafts.delete('new');
+this.draw();
+$('reqBody').scrollTop = 0;
+$('reqNew').querySelector('.f-name')?.focus({preventScroll:true});
+}
+cancelNew(keep = false){
+const F = this.ui.adding;
+if(keep && F?.text.trim()) this.drafts.set('new',F);
+this.ui.adding = null;
+this.draw();
+$('reqTop').querySelector('[data-role="new"]').focus();
+}
+async create(){
+const {ui:R,host} = this;
+const F = R.adding;
+const name = cleanReqName(F?.name);
+if(!name) return $('reqNew').querySelector('.f-name')?.focus();
+const id = host.newId();
+R.adding = null;
+this.unfilter();
+R.unfolded.add('open');
+if(!host.change({kind:'add',id,name,now:Date.now()})) return this.cancelNew();
+this.draw();
+this.seek(id);
+this.focus(id,['send']);
+this.note(host.t('reqs_saidNew',{name}));
+const text = cleanReqText(F.text);
+const error = text ? await this.write(id,text) : '';
+if(error){
+this.close();
+this.ui.edit = {id,name,text:F.text,was:{name,text:''},error};
+return this.draw();
+}
+const q = this.find(id);
+if(!this.goes(F) || !q) return;
+this.close();
+this.ui.send = {id,say:'',to:F.to,again:false,must:false,busy:false,error:''};
+await this.go(q);
+}
+async write(id,text){
+this.written.set(id,text);
+this.draw();
+const r = await this.host.write(id,text);
+if(this.written.get(id) === text) this.written.delete(id);
+if(r.ok) this.texted.set(id,Date.now());
+this.draw();
+return r.ok ? '' : this.host.t('reqs_errText');
+}
+edit(q,first){
+const {text} = this.info(q);
+this.bench.menu.close(false);
+this.close();
+this.ui.edit = {id:q.id,name:q.name,text,was:{name:q.name,text},error:''};
+this.draw();
+this.into(q.id,first === '.f-text' ? 'form-text' : 'form-name','save');
+if(first === '.f-name') this.el(q.id,'form-name')?.select();
+}
+async save(byKey = false){
+const {ui:R,host} = this;
+const E = R.edit;
+if(!E) return;
+const {id,was} = E;
+const name = cleanReqName(E.name) || was.name;
+const text = cleanReqText(E.text);
+R.edit = null;
+const named = name !== was.name && host.change({kind:'rename',id,name});
+const writing = text === was.text ? null : this.write(id,text);
+this.draw();
+if(byKey) this.focus(id,['edit','menu']);
+if(named || writing) this.note(host.t(named && !writing ? 'reqs_saidRenamed' : 'reqs_saidSaved',{name}));
+const error = await writing;
+if(!error) return;
+if(this.ui.edit) return void host.tell(error);
+this.ui.edit = {id,name,text:E.text,was:{name,text:was.text},error};
+this.draw();
+}
+cancelEdit(){
+const {id} = this.ui.edit || {};
+this.ui.edit = null;
+this.draw();
+if(id) this.focus(id,['edit','menu']);
+}
+close(){
+const {ui:R} = this;
+if(R.send?.say.trim() && !R.send.busy) this.drafts.set(R.send.id,R.send.say);
+Object.assign(R,{send:null,pick:null});
+}
+sending(q,again,h = null){
+const {id} = q;
+this.close();
+const {sends} = this.info(q);
+const to = (h ? [h] : [...sends].reverse()).map(toOf).find((x) => toWords(x,this.host)) || this.lastAt(q,again);
+this.ui.send = {id,say:this.drafts.get(id) || h?.say || '',to,again:h ? h.again === true : again,must:q.auto === true,busy:false,error:h?.error ? sendError(h.error,this.host.t) : ''};
+this.drafts.delete(id);
+this.draw();
+this.into(id,'say','go');
+if(!to) this.ask(this.ui.send,id);
+}
+into(id,field,last){
+const see = (behavior) => this.el(id,last)?.scrollIntoView({block:'nearest',behavior});
+see('auto');
+this.el(id,field)?.focus({preventScroll:true});
+if(!this.host.reduced) setTimeout(() => see('smooth'),MOTION.expand.duration + 20);
+}
+lastAt(q,again){
+const {model} = this.host;
+if(q.auto){
+const lanes = [...(model?.entities.values() || [])].filter((e) => e.kind === 'companion').flatMap((e) => (e.sideChats || []).filter((c) => (this.host.view.laneGroups.get(c.id) || []).includes(q)).map((c) => [c.lastActivityAt || 0,e]));
+const [,e] = lanes.sort((a,b) => b[0] - a[0])[0] || [];
+const to = e && {kind:'group',companionId:e.open.companionId,group:{key:q.key,name:q.name}};
+return toWords(to,this.host) ? to : null;
+}
+const [last] = again ? this.mine(q,this.flat()).filter((r) => r.here).sort((a,b) => b.at - a.at) : [];
+return last ? {kind:'chat',entity:last.id} : null;
+}
+cancelSend(){
+const S = this.ui.send;
+if(!S) return;
+this.ui.send = null;
+this.draw();
+this.focus(S.id,['send','again','menu']);
+}
+ask(F,id = ''){
+if(!F || F.busy) return;
+const q = id && this.find(id);
+this.who.open(F,() => (id ? this.el(id,'who') : $('reqNew').querySelector('[data-role="who"]')),q && q.auto ? {key:q.key,name:q.name} : null);
+this.draw();
+}
+async go(q){
+const {host} = this;
+const {t} = host;
+const S = this.ui.send;
+if(!S || S.id !== q.id || S.busy) return;
+const to = this.goes(S) ? S.to : null;
+if(!to) return this.ask(S,q.id);
+if(S.must && !S.say.trim()) return;
+const {kind,companionId,group,entity,project} = to;
+const had = this.info(q).sends.filter((h) => !h.error && toKey(toOf(h)) === toKey(to)).at(-1);
+Object.assign(S,{busy:true,error:''});
+this.draw();
+const r = await host.send({
+id:q.id,name:q.name,say:cleanReqText(S.say,REQ_SAY_MAX),again:S.again || Boolean(had),known:Boolean(had) && had.at > Math.max(this.texted.get(q.id) || 0,this.info(q).textAt || 0),issue:this.bench.issueOf(q)?.key || '',
+to:{kind,...(companionId ? {companionId} : {}),...(group ? {group:{key:group.key,name:groupNameOf(group,host.groups)}} : {}),...(entity ? {entity} : {}),...(project ? {project} : {})},
+});
+S.busy = false;
+const here = this.ui.send === S;
+if(r.ok){
+if(here) this.ui.send = null;
+this.draw('send');
+if(here) this.focus(q.id,['open-to','send','again','menu']);
+return this.note(t('reqs_saidSent',{name:q.name,who:toWords(to,host)?.text || ''}));
+}
+if(/^CANCEL/.test(r.error || '')) return this.draw();
+S.error = sendError(r.error,t);
+this.draw();
+if(!here || !this.bench.size) host.tell(S.error);
+}
+openTo(h){
+if(!h) return;
+const {e,chat} = this.whom(h);
+if(e) this.bench.openInCindy(chat ? chat.id : e.id);
 }
 typed(el){
 const {ui:R} = this;
-const role = el.dataset ? el.dataset.role : '';
+const {role,req} = el.dataset || {};
 if(role === 'find'){
 const body = $('reqBody');
 const had = R.q.trim();
@@ -36430,17 +37466,30 @@ R.q = el.value;
 this.draw();
 this.finder.typed();
 if(R.q.trim() !== had) body.scrollTop = R.q.trim() ? 0 : R.top;
-} else if(role === 'new-name' && R.adding){
-R.adding.value = el.value;
-$('reqNew').querySelector('[data-role="create"]').disabled = !cleanReqName(el.value);
-} else if(role === 'name' && R.rename && el.dataset.req === R.rename.id){
-R.rename.value = el.value;
-} else if(role === 'search' && R.pick && el.dataset.req === R.pick.id){
+} else if(role === 'form-name' || role === 'form-text'){
+const F = req ? R.edit : R.adding;
+if(!F || (req && F.id !== req)) return;
+F[role === 'form-name' ? 'name' : 'text'] = el.value;
+if(role === 'form-name') this.draw();
+} else if(role === 'say' && R.send?.id === req){
+R.send.say = el.value;
+if(R.send.must) this.draw();
+} else if(role === 'who-find') this.who.typed(el.value);
+else if(role === 'search' && R.pick && req === R.pick.id){
 R.pick.q = el.value;
 this.draw();
 }
 }
-find(value = null){
+enter(el,sure){
+const {ui:R} = this;
+const {req} = el.dataset;
+if(R.edit && req === R.edit.id) this.save(true);
+else if(!req && R.adding){
+if(sure || !this.goes(R.adding)) this.create();
+else $('reqNew').querySelector('.f-text').focus();
+} else if(R.send?.id === req) this.go(this.find(req));
+}
+search(value = null){
 const {field} = this.finder;
 if(value !== null){
 field.value = value;
@@ -36464,43 +37513,7 @@ this.finder.close();
 }
 toggleFind(){
 if(this.finder.out && document.activeElement === this.finder.field) this.endFind();
-else this.find();
-}
-adding(){
-this.ui.tab = 'open';
-this.ui.adding ||= {value:''};
-this.draw();
-$('reqBody').scrollTop = 0;
-$('reqNew').querySelector('input')?.focus();
-}
-cancelNew(){
-this.ui.adding = null;
-this.draw();
-$('reqTop').querySelector('[data-role="new"]').focus();
-}
-create(){
-const {ui:R,host} = this;
-if(!R.adding) return;
-const name = cleanReqName(R.adding.value);
-if(!name) return $('reqNew').querySelector('input').focus();
-const id = host.newId();
-R.adding = null;
-this.unfilter();
-if(host.change({kind:'add',id,name,now:realNow()})){
-this.draw();
-this.focus(id,['add']);
-this.note(host.t('reqs_saidNew',{name}));
-} else this.cancelNew();
-}
-renamed(byKey){
-const {ui:R,host} = this;
-const rn = R.rename;
-if(!rn) return;
-R.rename = null;
-const changed = host.change({kind:'rename',id:rn.id,name:rn.value});
-this.draw();
-if(byKey) this.focus(rn.id,['menu']);
-if(changed) this.note(host.t('reqs_saidRenamed',{name:cleanReqName(rn.value)}));
+else this.search();
 }
 unask(){
 clearTimeout(this.confirmTimer);
@@ -36510,16 +37523,16 @@ this.draw();
 }
 back(){
 const {ui:R} = this;
-if(R.rename){
-const {id} = R.rename;
-R.rename = null;
-this.draw();
-this.focus(id,['menu']);
-} else if(R.adding) this.cancelNew();
-else if(R.pick){
+const on = document.activeElement;
+const isNew = $('reqNew').contains(on);
+if(R.edit && !isNew) this.cancelEdit();
+else if(R.send && !isNew){
+if(R.send.say.trim()) this.drafts.set(R.send.id,R.send.say);
+this.cancelSend();
+} else if(R.pick && !isNew){
 const {id} = R.pick;
 const field = this.el(id,'search');
-if(R.pick.q && document.activeElement === field){
+if(R.pick.q && on === field){
 field.value = '';
 this.typed(field);
 return true;
@@ -36527,48 +37540,52 @@ return true;
 R.pick = null;
 this.draw();
 this.focus(id,['add']);
-} else if(R.confirm) this.unask();
-else if(this.finder.out || R.q || document.activeElement === this.finder.field) this.endFind();
+} else if(R.adding) this.cancelNew(true);
+else if(R.confirm) this.unask();
+else if(this.finder.out || R.q || on === this.finder.field) this.endFind();
 else return false;
 return true;
 }
 open({id = '',act = ''} = {}){
 if(id){
-this.ui.tab = 'open';
 this.unfilter();
+this.ui.unfolded.add(this.partOf(id));
 }
 this.draw();
 if(act === 'new') this.adding();
-else if(act === 'find') this.find();
-else if(id) return this.seek(id);
+else if(act === 'find') this.search();
+else if(id) return this.seek(id,true);
 return Boolean(act);
 }
-seek(id){
-const card = [...$('reqList').children].find((li) => li.dataset.req === id);
+seek(id,focus = false){
+const card = [...$('reqReview').children,...$('reqList').children].find((li) => li.dataset.req === id);
 if(!card) return false;
 card.tabIndex = -1;
 card.classList.add('is-sought');
 card.scrollIntoView({block:'nearest'});
-card.focus({preventScroll:true});
+if(focus) card.focus({preventScroll:true});
 clearTimeout(this.soughtTimer);
 this.soughtTimer = setTimeout(() => card.classList.remove('is-sought'),SOUGHT_MS);
 return true;
 }
 rest(all = false){
 const {ui:R} = this;
-if(!all) this.renamed(false);
+if(!this.drawn) return;
+if(!all) this.save();
 this.unask();
 this.light(null);
 for(const timer of [this.undoTimer,this.noteTimer]) clearTimeout(timer);
 R.undo = null;
 $('reqNote').textContent = '';
-if(!all && (R.adding?.value.trim() || R.pick)) return;
+if(all) this.drafts.clear();
+else if(R.adding?.name.trim() || R.adding?.text.trim() || R.pick || R.send?.say.trim() || R.send?.busy) return;
 this.ui = fresh();
-for(const x of ['reqTop','reqNew','reqUndo','reqPast','reqList','reqDoneList']){
-$(x).textContent = '';
-$(x).__html = null;
+this.drawn = false;
+for(const el of [$('reqTop'),$('reqNew'),$('reqUndo'),...Object.values(PARTS).flatMap((x) => [...$(x).children])]){
+el.textContent = '';
+el.__html = null;
 }
-for(const x of ['reqNew','reqUndo']) $(x).hidden = true;
+for(const x of ['reqNew','reqUndo',...Object.values(PARTS)]) $(x).hidden = true;
 }
 el(id,role,{member = null,color = null} = {}){
 return [...$('reqDialog').querySelectorAll('[data-role]')].find((el) => el.dataset.req === id && el.dataset.role === role && (!member || el.dataset.member === member) && (!color || el.dataset.color === color)) || null;
@@ -36590,7 +37607,6 @@ return {RequirementsPage};
 
 // ---- workbench/handle.js ----
 const {WorkbenchHandle} = (function(){
-const MARKS = 4;
 const REQS = 6;
 const ISSUES = 4;
 const LINGER_MS = 240;
@@ -36689,29 +37705,29 @@ if(now?.req === this.lit?.req && now?.desk === this.lit?.desk) return;
 this.lit = now;
 this.host.paint();
 }
-all(){
-return [...openReqs(this.host.reqs),...(this.host.view?.groups || [])];
-}
+lists(){return this.bench.reqs.lists();}
 draw(){
 const box = $('wbHandle');
 const {host,bench} = this;
 const {t} = host;
-const list = this.all();
-const shown = Boolean(host.model && (list.length || bench.board) && !host.arranging && !bench.size);
+const {review,open:going} = this.lists();
+const shown = Boolean(host.model && (host.reqHandle || bench.board) && !host.arranging && !bench.size);
 const coming = shown && box.hidden;
 if(!shown && !box.hidden && !bench.size) edgeOut(box,host.reduced);
 this.there = shown;
 box.hidden = !shown;
 if(!shown) return this.hide(false);
-const groups = list.filter((q) => q.auto).length;
 const reqs = $('reqHandle');
-setHtml(reqs,`${wbIcon('flag',15)}${list.length ? `<em>${list.length}</em>` : ''}<span class="wb-marks">${list.slice(0,MARKS).map((q) => reqSwatch(q,true)).join('')}</span>`);
+const count = (list) => (list.length ? `<span class="wb-n">${reqSwatch(list[0],true)}<em>${list.length}</em></span>` : '');
+const waits = (n) => (n ? `<i>${n}</i>` : '');
+reqs.hidden = !host.reqHandle;
+setHtml(reqs,wbIcon('flag',15) + count(going.filter((q) => !q.auto)) + count(going.filter((q) => q.auto)) + waits(review.length));
 const open = {'aria-expanded':String(this.open)};
-setAttrs(reqs,{...open,'aria-label':t(groups ? 'reqs_grpHandle' : 'reqs_handle',{n:list.length,g:groups})});
+setAttrs(reqs,{...open,'aria-label':t(review.length ? 'reqs_handleWaits' : 'reqs_handle',{n:going.length,m:review.length})});
 const issues = $('mcHandle');
 const n = bench.seen?.waiting || 0;
 issues.hidden = !bench.board;
-setHtml(issues,`${wbIcon('issue',15)}${n ? `<em class="wb-hot">${n}</em>` : ''}`);
+setHtml(issues,wbIcon('issue',15) + waits(n));
 setAttrs(issues,{...open,'aria-label':n ? t('wb_waiting',{name:t('wb_issues'),n}) : t('wb_issues')});
 if(this.open) this.drawList();
 if(coming) edgeIn(box,{reduced:host.reduced});
@@ -36747,7 +37763,7 @@ this.open = false;
 document.removeEventListener('pointerdown',this.away,true);
 const list = $('wbQuick');
 if(!instant && !this.still) popOut(list,this.host.reduced,-4,0);
-const part = $(list.contains(document.activeElement) && document.activeElement.closest('[data-of="issues"]') ? 'mcHandle' : 'reqHandle');
+const part = $((list.contains(document.activeElement) && document.activeElement.closest('[data-of="issues"]')) || $('reqHandle').hidden ? 'mcHandle' : 'reqHandle');
 list.hidden = true;
 for(const id of ['reqHandle','mcHandle']) $(id).setAttribute('aria-expanded','false');
 if(refocus && !$('wbHandle').hidden) part.focus();
@@ -36756,31 +37772,33 @@ this.light(null);
 drawList(){
 const {bench,host} = this;
 const {t} = host;
-const all = this.all();
-const head = (key,name,n) => `<h4>${escHtml(name)}<span>${n || ''}</span><button type="button" class="wb-more" data-peek-all="${key}" aria-label="${escHtml(t('wb_allOf_' + key))}">${escHtml(t('wb_all'))}</button></h4>`;
+const {review,open:going} = this.lists();
+const all = [...review,...going];
+const head = (key,name,n,more) => `<h4>${escHtml(name)}<span>${n || ''}</span><button type="button" class="wb-more" data-peek-all="${key}" aria-label="${escHtml(t('wb_allOf_' + key))}">${escHtml(t('wb_all') + (more ? ' ' + more : ''))}</button></h4>`;
 const none = (text) => `<p class="wb-none">${escHtml(text)}</p>`;
-let html = `<section data-of="reqs">${head('reqs',t('reqs_title'),all.length)}${all.slice(0,REQS).map((q) => this.reqRow(q)).join('') || none(t('reqs_empty'))}</section>`;
+const parts = [];
+if(host.reqHandle) parts.push(`<section data-of="reqs">${head('reqs',t('reqs_title'),0,all.length > REQS && all.length)}${all.slice(0,REQS).map((q) => this.reqRow(q,review.includes(q))).join('') || none(t('reqs_empty'))}</section>`);
 if(bench.board){
 const {seen} = bench;
 const rows = (seen?.rows || []).filter((x) => ['review','blocked','ip'].includes(mcStatusKind(x.status)) || DESKS[this.desk(x)]).slice(0,ISSUES);
 const empty = bench.reading ? 'wb_reading' : seen?.at ? 'wb_noneWaits' : 'wb_unread';
-html += `<hr><section data-of="issues">${head('issues',t('wb_issues'),seen?.total)}${rows.map((x) => this.issueRow(x)).join('') || none(t(empty))}</section>`;
+parts.push(`<section data-of="issues">${head('issues',t('wb_issues'),seen?.total)}${rows.map((x) => this.issueRow(x)).join('') || none(t(empty))}</section>`);
 }
 const act = (what,icon,text) => `<button type="button" class="wb-act" data-peek-do="${what}">${wbIcon(icon,14)}<span>${escHtml(text)}</span></button>`;
-html += `<hr><footer${bench.board ? ' data-of="issues"' : ''}>${act('find','search',t('search'))}${act('new','plus',t(this.makes === 'issues' ? 'wb_newIssue' : 'reqs_newForm'))}</footer>`;
+parts.push(`<footer${bench.board ? ' data-of="issues"' : ''}>${bench.board || all.length ? act('find','search',t('search')) : ''}${act('new','plus',t(this.makes === 'issues' ? 'wb_newIssue' : 'reqs_newForm'))}</footer>`);
 const list = $('wbQuick');
 setAttrs(list,{'aria-label':t('wb_name')});
-setPart(list,html);
+setPart(list,parts.join('<hr>'));
 }
-reqRow(q){
+reqRow(q,waits){
 const {host} = this;
 const {t} = host;
 const c = host.view?.counts.get(q.id) || {done:0,total:0};
-const busy = ['running','awaiting','error'].filter((k) => c[k]);
-const quiet = t(c.total === 0 ? 'reqs_peekNone' : c.done === c.total ? 'reqs_peekDone' : 'reqs_peekQuiet');
-const state = busy.length ? busy.map((k) => t('reqs_n_' + k,{n:c[k]})).join(host.lang === 'en' ? ', ' : '、') : quiet;
+const busy = ['running','awaiting','error'].filter((k) => c[k]).map((k) => t('reqs_n_' + k,{n:c[k]}));
+const given = q.auto || q.members.length > 0 || (host.info.sends.get(q.id) || []).length > 0;
+const state = waits ? t('reqs_part_review') : busy.length ? busy.join(host.lang === 'en' ? ', ' : '、') : t(!given ? 'reqs_peekNew' : c.total === 0 ? 'reqs_peekNone' : c.done === c.total ? 'reqs_peekDone' : 'reqs_peekQuiet');
 return `<button type="button" class="wb-qr" data-req-peek="${escHtml(q.id)}" style="${reqStyle(q.color)}" aria-label="${escHtml(t(q.auto ? 'reqs_grpPeekRow' : 'reqs_peekRow',{name:q.name,state}))}">` +
-`${reqSwatch(q)}<span class="wb-name">${escHtml(q.name)}</span>${busy.length ? busy.map((k) => `<span class="wb-dot"><span class="req-dot ${k}"></span>${c[k]}</span>`).join('') : `<small>${escHtml(quiet)}</small>`}</button>`;
+`${reqSwatch(q)}<span class="wb-name">${escHtml(q.name)}</span><small${waits ? ' class="wb-hot"' : ''}>${escHtml(state)}</small></button>`;
 }
 get makes(){return this.bench.board && this.bench.seen?.create ? 'issues' : 'reqs';}
 desk(x){return x.linked && this.host.model?.entities.get(x.linked)?.status;}
@@ -36869,7 +37887,7 @@ close(keep = false){
 if(!this.size) return;
 const {visit,host} = this;
 const held = this.size === 'full' || $('reqLayer').contains(document.activeElement);
-const part = $(this.page === 'reqs' ? 'reqHandle' : 'mcHandle');
+const part = $(this.page === 'reqs' && host.reqHandle ? 'reqHandle' : 'mcHandle');
 const homes = this.size === 'dock' ? [part,this.back] : [this.back,part];
 this.turn++;
 this.menu.close(false);
@@ -36941,7 +37959,7 @@ this.reqs.toggleFind();
 }
 owns(ev){return this.size === 'full' || (this.size === 'dock' && ($('reqLayer').contains(ev.target) || (ev.target === document.body && findsKey(ev))));}
 escape(){
-if(this.menu.el) return this.menu.close();
+if(this.menu.el) return this.menu.back?.() ? undefined : this.menu.close();
 if(this.page === 'reqs' ? this.reqs.back() : this.visit?.panel.back()) return;
 if(this.size === 'full' && this.docked && window.innerWidth >= DOCK_FROM) this.sizeTo('dock');
 else this.close(this.size === 'dock');
@@ -37032,7 +38050,8 @@ else if(this.size === 'full') this.close(true);
 pages(){
 const {host,seen,visit} = this;
 const {t} = host;
-const list = [{key:'reqs',name:t('reqs_title'),icon:'flag',group:0,n:openReqs(host.reqs).length + (host.view?.groups || []).length}];
+const {review,open} = this.reqs.lists();
+const list = [{key:'reqs',name:t('reqs_title'),icon:'flag',group:0,n:review.length + open.length,badge:review.length}];
 if(host.bridge) list.push(...(visit?.panel.places() || [{key:'issues',name:t('wb_issues'),icon:'issue',group:0}]));
 const at = this.page === 'reqs' ? 'reqs' : visit?.panel.place;
 return list.map((x) => ({...x,...(x.key === 'issues' && x.n === undefined && seen?.at && {n:seen.total,badge:seen.waiting}),on:x.key === at}));
@@ -38002,6 +39021,8 @@ const EXCEPT_DAYS = 30;
 const EXCEPT_PAGES = 12;
 const ROWS_MOVE = MOTION.tab;
 const REQ_READ_GAP_MS = 5000;
+const REQ_INFO_GAP_MS = 10000;
+const REQ_PARTS = ['review','open','done'];
 const SUM_MOVE = Object.freeze({...MOTION.move,fill:'both'});
 function prefsFromStore(stored,defaults){
 const s = stored && typeof stored === 'object' ? stored : {};
@@ -38019,6 +39040,8 @@ prefs.standaloneAt = standaloneAtId(s.standaloneAt);
 prefs.loungeAt = loungeAtId(s.loungeAt);
 prefs.areaNames = s.areaNames !== false;
 prefs.cornersOff = cornersOff(s.cornersOff);
+prefs.reqHandle = s.reqHandle !== false;
+prefs.reqFold = REQ_PARTS.filter((k) => Array.isArray(s.reqFold) && s.reqFold.includes(k));
 prefs.size = officeSizeId(s.size);
 prefs.summaries = summariesPick(s.summaries);
 prefs.summaryRules = summaryRules(s.summaryRules);
@@ -38041,6 +39064,8 @@ if(loungeAtId(prefs.loungeAt)) data.loungeAt = prefs.loungeAt;
 if(prefs.areaNames === false) data.areaNames = false;
 const off = cornersOff(prefs.cornersOff);
 if(off.length) data.cornersOff = off;
+if(prefs.reqHandle === false) data.reqHandle = false;
+if(prefs.reqFold?.length) data.reqFold = prefs.reqFold;
 if(officeSizeId(prefs.size)) data.size = prefs.size;
 const sum = summariesPick(prefs.summaries);
 if(sum) data.summaries = sum;
@@ -38320,7 +39345,7 @@ this.kvLocks = null;
 }
 this.lang = 'zh-CN';
 this.t = makeT(this.lang);
-this.prefs = {xmas:true,spring:true,newYear:true,demo:this.mode === 'standalone',hideQuiet:false,muted:false,photoNames:false,order:[],arranged:false,lang:null,style:'open',styleChosen:false,version:null,news:false,keepStandalone:null,standaloneAt:null,loungeAt:null,size:null,areaNames:true,cornersOff:[],summaries:null,summaryRules:summaryRules(null),summaryExcept:[]};
+this.prefs = {xmas:true,spring:true,newYear:true,demo:this.mode === 'standalone',hideQuiet:false,muted:false,photoNames:false,order:[],arranged:false,lang:null,style:'open',styleChosen:false,version:null,news:false,keepStandalone:null,standaloneAt:null,loungeAt:null,size:null,areaNames:true,cornersOff:[],reqHandle:true,reqFold:[],summaries:null,summaryRules:summaryRules(null),summaryExcept:[]};
 this.demoOrder = {order:[],arranged:false};
 this.demoExcept = [];
 this.arrange = {on:false,sel:null,drag:null,drop:null};
@@ -38387,6 +39412,13 @@ this.summariesAt = 0;
 this.help = {};
 this.liveReqs = [];
 this.demoReqs = null;
+this.liveInfo = {rev:null,items:new Map(),sends:new Map(),start:null};
+this.demoInfo = null;
+this.infoReading = null;
+this.infoStale = false;
+this.infoFor = undefined;
+this.infoFailed = 0;
+this.reqTurning = false;
 this.reqUnsaved = [];
 this.reqView = null;
 this.groups = validateGroups(null);
@@ -38411,6 +39443,14 @@ return this.demoReqs;
 set reqs(list){
 if(this.prefs.demo) this.demoReqs = list;
 else this.liveReqs = list;
+}
+get reqInfo(){
+if(!this.prefs.demo) return this.liveInfo;
+if(!this.demoInfo) this.demoInfo = new DemoHandouts(this._l());
+return this.demoInfo;
+}
+_viewReqs(now = Date.now()){
+return this.model ? requirementView(this.reqs,this.model.entities,this.groups,now,this.reqInfo.sends) : null;
 }
 async start(){
 this.canvas = $('office');
@@ -38497,6 +39537,7 @@ this._renderBrand();
 this._renderStatic();
 this.bench.settings();
 if(this.demoReqs) this.demoReqs = relabelDemoRequirements(this.demoReqs,this._l());
+this.demoInfo?.relabel(this._l());
 this.notes.demo = demoNotes(this._l(),this.notes.demo);
 const now = Date.now();
 if(this.prefs.demo && !this.fixedSnapshot) this._ingest(this._demoNow(now));
@@ -38753,6 +39794,11 @@ $('quietShow').addEventListener('click',() => this._setHideQuiet(false));
 const unlock = () => this.sounds.unlock();
 document.addEventListener('pointerdown',unlock,true);
 document.addEventListener('keydown',unlock,true);
+const byPointer = (on) => document.documentElement.classList.toggle('by-pointer',on);
+document.addEventListener('pointerdown',() => byPointer(true),true);
+document.addEventListener('keydown',(ev) => {
+if(/^(?:Tab|Enter|Escape|Home|End| |Arrow\w+|Page\w+)$/.test(ev.key)) byPointer(false);
+},true);
 $('stats').addEventListener('click',(ev) => {
 const btn = ev.target.closest('[data-stat]');
 if(!btn || !this.model) return;
@@ -38782,6 +39828,7 @@ else {
 this.demoOrder = {order:[],arranged:false};
 this.demoExcept = [];
 this.demoReqs = null;
+this.demoInfo = null;
 }
 withoutMotion(() => {
 this._dataSwitched();
@@ -38810,8 +39857,11 @@ _setDemoTime(id){
 if(!this.prefs.demo) return;
 const target = demoTimeAt(id,realNow(),{spring:SPRING_FESTIVAL,rainyDay,nextLightning});
 this.demoTime = target == null ? 'now' : id;
+const was = Date.now();
 setDemoClock(target);
 this._clockJumped();
+this.demoReqs = shiftDemoRequirements(this.reqs,Date.now() - was);
+this.reqInfo.shift(Date.now() - was);
 this._freshOffice();
 this._useDemo(demoAge(id));
 this._renderChrome();
@@ -38889,15 +39939,15 @@ await this._savePrefs('loungeAt');
 }
 async _setPart(id,on){
 const {prefs} = this;
-const names = id === 'names';
-if(names) prefs.areaNames = on;
+const kept = {reqs:'reqHandle',names:'areaNames'}[id];
+if(kept) prefs[kept] = on;
 else {
 prefs.cornersOff = cornersOff(on ? prefs.cornersOff.filter((x) => x !== id) : [...prefs.cornersOff,id]);
 if(this.office) this._replan();
 }
 this._renderChrome();
 this._paint();
-await this._savePrefs(names ? 'areaNames' : 'cornersOff');
+await this._savePrefs(kept || 'cornersOff');
 }
 _hideCorner(name){
 this._setPart(name,false);
@@ -39023,11 +40073,13 @@ _applyLive(snapshot,privacyChanged,over){
 const changed = privacyChanged || snapshot.summaryRevision !== this.liveSnapshot?.summaryRevision ||
 snapshot.summaries?.mode !== this.liveSnapshot?.summaries?.mode || snapshot.summaries?.left !== this.liveSnapshot?.summaries?.left;
 const previous = this.liveSnapshot?.multica;
+const listed = this.liveSnapshot?.reqs?.rev;
 this.liveSnapshot = snapshot;
 if(this.prefs.demo) return;
-if(snapshot.multica?.requirementsRev && previous?.requirementsRev !== snapshot.multica.requirementsRev){
+if((snapshot.multica?.requirementsRev && previous?.requirementsRev !== snapshot.multica.requirementsRev) || (snapshot.reqs?.rev && listed !== snapshot.reqs.rev)){
 this._readReqs(true);
 }
+this._readReqInfo();
 if(privacyChanged && previous){
 if(this.photoOpen) this._closePhoto();
 if(this.reportOpen) this._closeReport();
@@ -39059,7 +40111,8 @@ if(this.covered) this._catchUp(now);
 const model = buildModel(snapshot,{now,hideQuiet:this.prefs.hideQuiet,standaloneKeepMs:standaloneKeepMs(this.prefs.keepStandalone)});
 this.model = model;
 this.groups = validateGroups(snapshot.groups);
-this.reqView = requirementView(this.reqs,model.entities,this.groups,now);
+if(this.prefs.demo) this.reqInfo.goOn(now);
+this.reqView = this._viewReqs(now);
 this._syncOnly();
 this._pruneAsks(model);
 this._updateSummary(now);
@@ -39124,6 +40177,7 @@ this.bench.news();
 this.officeMenu.sync();
 if(this.restStop && !this._restLine(this.restStop)) this.restStop = '';
 if(relaid || this.blanked || this.covered) this._paint(now);
+this._turnReqs();
 }
 _noteChanges(model,now){
 const waits = [];
@@ -39277,9 +40331,9 @@ if(!this.office) return;
 const now = Date.now();
 this._applyTheme();
 this._again(now);
-this._groupsOver(now);
+this._reqsOver(now);
 }
-_groupsOver(now){
+_reqsOver(now){
 if(this.reqView && now >= this.reqView.next) this._reqsChanged();
 }
 _catchUp(now){
@@ -39306,7 +40360,7 @@ const now = Date.now();
 this.tick++;
 if(this.tick % 8 === 0) this._again(now);
 if(this.tick % 16 === 0) this._applyTheme();
-this._groupsOver(now);
+this._reqsOver(now);
 this._petHold(now);
 this.officeMenu.hold(now);
 this._step(now);
@@ -39530,6 +40584,7 @@ size:this._sizeNow(),
 open:this.prefs.style === 'open',
 areaNames:this.prefs.areaNames,
 cornersOff:this.prefs.cornersOff,
+reqHandle:this.prefs.reqHandle,
 arranging:this.arrange.on,
 muted:this.prefs.muted,
 news:this.prefs.news,
@@ -39925,7 +40980,7 @@ _menuPick(id){
 if(MENU_LISTS[id]) return void this._turnMenu(MENU_LISTS[id]);
 const [what,v] = id.split(':');
 const set = {
-part:() => this._setPart(v,v === 'names' ? !this.prefs.areaNames : this.prefs.cornersOff.includes(v)),
+part:() => this._setPart(v,!partsItems(this._tipState(),this.t).find((x) => x.id === id)?.checked),
 time:() => this._setDemoTime(v),
 keep:() => this._setKeep(v),
 at:() => this._setStandaloneAt(v),
@@ -40619,6 +41674,14 @@ else box.removeAttribute('aria-activedescendant');
 if(!reveal || !on) return;
 if(on === rows[0]) $('searchBody').scrollTop = 0;
 else on.scrollIntoView({block:'nearest'});
+}
+_faces(root){
+const now = `${this.themeSig}|${this.looksSeq}`;
+for(const c of root.querySelectorAll('canvas[data-face]')){
+if(c.__face === now) continue;
+c.__face = now;
+this.renderer.drawPortrait(c,this.model?.entities.get(c.dataset.face));
+}
 }
 _searchPortraits(){
 for(const c of $('searchList').querySelectorAll('canvas[data-portrait]')){
@@ -43444,7 +44507,7 @@ this.liveReqs = list;
 if(!this.prefs.demo) this._reqsChanged();
 }
 _reqsChanged(kind = 'sync'){
-this.reqView = this.model ? requirementView(this.reqs,this.model.entities,this.groups) : null;
+this.reqView = this._viewReqs();
 if(this.only){
 this._syncOnly();
 this._renderChrome();
@@ -43458,6 +44521,76 @@ this.hoverId = null;
 this._setHover(id,this.hoverDesk);
 }
 this._paint();
+this._turnReqs();
+}
+_turnReqs(){
+const {review = [],resume = []} = this.reqView?.turn || {};
+if(this.reqTurning || !(review.length || resume.length) || !this._reqsKnown()) return;
+this.reqTurning = true;
+if(review.length) this._reqOp({kind:'review',ids:review,now:Date.now()});
+if(resume.length) this._reqOp({kind:'resume',ids:resume});
+this.reqTurning = false;
+}
+_reqsKnown(){
+if(this.prefs.demo || !this.liveSnapshot) return true;
+const {reqs,...parts} = this.liveSnapshot;
+if(reqs && this.liveReqs.length && this.liveInfo.rev === null) return false;
+return ['companions','projects','sessions'].every((k) => parts[k]?.state !== 'loading');
+}
+async _readReqInfo(force = false){
+const told = this.liveSnapshot?.reqs?.info;
+const due = told !== undefined && told !== this.infoFor && told !== this.liveInfo.rev && (this.liveReqs.length > 0 || Boolean(this.bench.size)) && realNow() - this.infoFailed > REQ_INFO_GAP_MS;
+if(this.prefs.demo || !this.bridge || !(force || due)) return;
+this.infoStale = true;
+this.infoReading ||= this._takeReqInfo();
+await this.infoReading;
+}
+async _takeReqInfo(){
+try {
+while(this.infoStale){
+this.infoStale = false;
+const told = this.liveSnapshot?.reqs?.info;
+const r = await this.bridge.request('req-info',{});
+this.infoFailed = r && r.ok ? 0 : realNow();
+if(this.infoFailed) continue;
+const items = new Map(Object.entries(isObj(r.items) ? r.items : {}).filter(([,x]) => isObj(x) && Array.isArray(x.sends)));
+this.liveInfo = {rev:r.rev ?? told,items,sends:new Map([...items].map(([id,x]) => [id,x.sends])),start:isObj(r.start) ? r.start : null};
+this.infoFor = told;
+if(!this.prefs.demo) this._reqsChanged();
+}
+} finally {
+this.infoReading = null;
+}
+}
+async _askReqs(type,payload,ms){
+const r = this.bridge ? await this.bridge.request(type,payload,ms) : null;
+await this._readReqInfo(true);
+return r || {ok:false,error:'HOST_NOT_READY'};
+}
+async _reqText(id,text){
+if(!this.prefs.demo) return this._askReqs('req-text',{id,text:cleanReqText(text)});
+this.reqInfo.write(id,cleanReqText(text));
+this._reqsChanged();
+return {ok:true};
+}
+async _reqSend(what){
+if(this.prefs.demo){
+if(!this._reqOp(this.reqInfo.send(what,Date.now()))) this._reqsChanged();
+return {ok:true};
+}
+await this._reqsSaved();
+if(this.reqUnsaved.some((op) => op.id === what.id)) return {ok:false,error:'STORE_FAILED'};
+const r = await this._askReqs('req-send',what,ANSWER_TIMEOUT_MS);
+await this._readReqs(true);
+return r;
+}
+async _reqStart(what){
+if(this.prefs.demo){
+return {ok:true,start:this.reqInfo.choose(what)};
+}
+const r = await this._askReqs('req-start',what,ANSWER_TIMEOUT_MS);
+if(r.ok && isObj(r.start)) this.liveInfo.start = r.start;
+return r;
 }
 _reqOf(id){
 const key = reqMemberKey(id);
@@ -43693,7 +44826,7 @@ _reqMake(entityId,field){
 const name = cleanReqName(field.value);
 if(!name) return false;
 const title = truncateText(this._reqTitle(entityId) || this.t('untitled'),40);
-if(this._reqOp({kind:'add',id:this._newReqId(),name,members:[entityId],now:realNow()})) this._say(this.t('reqs_saidIn',{title,name}));
+if(this._reqOp({kind:'add',id:this._newReqId(),name,members:[entityId],now:Date.now()})) this._say(this.t('reqs_saidIn',{title,name}));
 return true;
 }
 _benchHost(){
@@ -43706,6 +44839,15 @@ get model(){return app.model;},
 get view(){return app.reqView;},
 get groups(){return app.groups;},
 get reqs(){return app.reqs;},
+get info(){return app.reqInfo;},
+get canSend(){return app.reqInfo.rev === null || Boolean(app.reqInfo.start);},
+get fold(){return app.prefs.reqFold;},
+get reqHandle(){return app.prefs.reqHandle;},
+setFold(list){
+app.prefs.reqFold = REQ_PARTS.filter((k) => list.includes(k));
+app._savePrefs('reqFold');
+},
+get projects(){return (app.snapshot?.projects?.items || []).filter((p) => p && p.path).map(({path,name}) => ({path,name:name || path.split('/').pop()}));},
 get demo(){return app.prefs.demo;},
 get arranging(){return app.arrange.on;},
 get bridge(){return app.prefs.demo || app.mode === 'standalone' ? null : app.bridge;},
@@ -43718,6 +44860,7 @@ covers:(on) => app._cover(on),
 unhover:() => app._setHover(null),
 select:(id,chat) => app._select(id,true,chat),
 open:(target) => app._openInCindy(target,(text) => app._tell(text)),
+tell:(text) => app._tell(text),
 get only(){return app.only && app.only.what;},
 lookAt:(what) => app._setOnly(what),
 opening:() => app._clearFloats(),
@@ -43725,8 +44868,15 @@ windowIn:(from) => app._windowIn('reqLayer','reqDialog',from),
 windowOut:() => app._windowStill('reqLayer','reqDialog'),
 trap:(ev,root) => app._lookTrap(ev,root),
 change:(op,applied) => app._reqOp(op,applied),
+write:(id,text) => app._reqText(id,text),
+send:(what) => app._reqSend(what),
+startWith:(what) => app._reqStart(what),
+faces:(root) => app._faces(root),
 newId:() => app._newReqId(),
-reread:() => app._readReqs(true),
+reread:() => {
+app._readReqInfo();
+return app._readReqs(true);
+},
 inReq:(id) => app._inReq(id),
 makeReq:(...of) => app._makeReq(...of),
 };
@@ -44413,5 +45563,5 @@ if(booted) booted.hostContextChanged();
 return {prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged};
 })();
 
-root.CindyOffice = {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,turnPage,foldPart,rowMotion,toggleSurface,statusText,resizeWindow,DEMO_TIMES,realNow,setDemoClock,nextFullMoon,demoAge,demoTimeAt,TILE_FREE,TILE_BLOCKED,TILE_GOAL_ONLY,within,TileGrid,createSearch,findPath,PathPlanner,STRINGS,resolveLang,makeT,hasString,MAX_ORDER,blockKey,validateOrder,mergeOrder,keepOrder,rememberOrder,tierOfKey,tierPosition,moveInTier,moveBy,moveNextTo,dropTarget,rowOutcome,MAX_QUESTIONS,requestDetail,requestList,answerTarget,checkAnswer,requestOfTask,requestsFor,oneClick,answerErrorKey,SOUND_KINDS,SOUND_GAP_MS,SOUND_REPEAT_MS,HIDDEN_CLAIM_DELAY_MS,SOUND_VOLUME,soundOf,SoundGate,tonesFor,playTones,SoundPlayer,DESK_TIERS,DESK_THINGS,deskTier,buddyIdTime,daysIn,reportYear,cleanReport,statsPart,deskFacts,ARRIVAL_MS,WELCOME_MS,BOX_MS,CLAP_MS,HUNDRED_DAYS,timeOf,anniversaryOf,justMade,isArrival,isNewProject,hasBox,welcomeNames,claps,dayLine,GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName,chatRef,markSent,sentTogether,sentOut,sentWords,NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList,REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,GROUP_REST_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById,sameOnly,onlyChoices,onlyThis,onlyName,fadedPlaces,friendlyRequestTitle,describeEntity,CORNER_W,CORNER_H,CORNER_PAD_TOP,CORNER_NAMES,cornersOff,cornerSpot,acrossFrom,placeCorner,cornersMark,placeDock,SHARED_PLACE_W,AREA_FREE,AREA_FREE_TIGHT,DESK_CELL_H,SHARED_TOP,UNIT_H,CORNER_STEP,gridPlaces,rowTops,gridPlan,workFloor,LOUNGE_PLACES,loungeAtId,LOUNGE_H,LOUNGE_WALL,LOUNGE_OPEN_SHIFT,LOUNGE_H_OPEN,SUMMARY_BOARD,LOUNGE_MAX_W,loungeSplit,loungeStations,EXTRA_ROWS,isExtraSpot,extraLounges,extrasMark,extrasHeight,BENCH_END,BENCH_AISLE,BUDDY_H,buddyBenchBreaks,assignSeats,openBuddy,deskFronts,frontDesks,placesOf,OPEN_MIN_W,ME_W,ME_H_OPEN,MEET_W,MEET_W_BIG,BOARD_W,BOARD_GAP,openArea,openWidth,openPlan,DESK_CELL_W,WALL_FACE,ME_W_ROOMS,roomsWidth,deskArea,buddyRoom,roomsPlan,OUTER_WALL,NORTH_WALL_OPEN,ME_QUEUE_MAX,OFFICE_SIZES,officeSizeId,officeStyle,buildLayout,doorLine,layoutSignature,planHelpers,foldStatus,WAVE_AFTER_MS,CAT_AFTER_MS,STUCK_AFTER_MS,waitedMs,waitedLong,longestWaiter,quietMs,looksStuck,stuckList,MOMENT_MS,momentFor,ERRAND_MAX_MS,DROP_MS,FILE_STAYS_MS,ERRAND_MAX_STEPS,bringsFile,HANDED_FRESH_MS,broughtMore,returnsResult,PETS_MAX,dayKey,petsToday,addPets,LUNCH_GAP_MS,LUNCH_GAP_SPAN_MS,LUNCH_BACK_SLOTS,LUNCH_BACK_STEP_MS,TEA_DRINK_MS,TEA_DRINK_SPAN_MS,teaCount,TEA_FETCH_GAP_MS,todayAt,lunchLeaving,lunchBack,lunchOut,lunchGroup,teaTime,SANTA_TEA_FROM,SANTA_TEA_TO,santaWeek,santaTea,BOARD_ID,dayStart,daySummary,THEMES,themeWithTokens,SKINS,HAIR_STYLES,FEMALE_STYLES,HAIR_CLIP,companionLook,lookFor,mixHex,greyHex,OWNER_LOOK,ownerQueue,GLASS_TINTS,glassOf,sunTimes,skyAt,overcast,SYNODIC_DAYS,moonPhase,RAIN_CHANCE,FLASH_SLOT_MS,FLASH_CHANCE,FLASH_MS,seasonOf,rainyDay,isNight,weatherAt,lightningAt,nextLightning,parseColor,PixelBuffer,CHAR_W,CHAR_H,CHAR_FOOT_Y,greyLook,PARTY_HAT_COUNT,BIRTHDAY_HAT,paintPartyHat,paintSantaHat,paintNewYearScarf,greyPixels,paintCharacter,paintFoldBadge,paintStatusIcon,paintPhaseIcon,paintStuckIcon,paintLeisureIcon,paintPaper,paintBox,paintCake,paintCat,paintTeaBag,paintCatBowl,makeCanvas,bufferToCanvas,SpriteCache,REINDEER_W,REINDEER_H,REINDEER_FOOT_Y,REINDEER_CENTER_X,SLEIGH_W,SLEIGH_H,SLEIGH_FOOT_Y,SLEIGH_CENTER_X,SANTA_SACK_W,SANTA_SACK_H,SANTA_SACK_NECK_Y,paintReindeer,paintSleigh,sleighHand,sleighHead,reindeerHitch,sleighHitch,harnessColour,paintSantaSack,PARTY_FROM_HOUR,COUNTDOWN_S,YEAR_FLASH_MS,COUNTDOWN_DAYS,isNewYearsEve,isNewYearsDay,isCountdownDays,isNewYearDays,newYearOn,newYearOf,msToNewYear,fireworksNoteKey,partyTime,countdownSecond,yearFlash,fireworksLevel,FW_RISE,FW_BLOOM,fireworksAt,fireworksStill,paintDigits,SLOTS,SLOT_COUNT,ROW_SIZES,SLOT_ROWS,STAND,THREE,KINDS,slotOf,shifted,frameFor,STOOL_FOLD,headDrop,MAX_SIDE,convertPicture,KEY_COLOR,TEMPLATE_GAP,templateFromFrames,PRESET_REF,BUDDY_LOOKS,PRESETS,presetById,TEMPLATE_PRESET,ROBOT_ID,ROUND_MS,ROUND_SPAN_MS,DOCK_MS,DOCK_SPAN_MS,SAY_MS,Robot,paintRobot,paintDock,drawRobot,paintCornerMat,feetOf,drawCornerMats,paintCan,paintCornerPiece,cornerStand,cornerPose,ballAt,scoreAt,drawCornerBits,drawCornerHands,drawCan,meetCarpet,meetTable,DISPLAY_SHIFT,meetDisplay,meetLight,meetPortrait,T,BENCH_DROP,paintHeldGuitar,paintWreath,paintNote,paintLantern,paintFuSign,paintPaperCut,paintCouplet,paintFurniture,FLAT_TYPES,AWAY_MS,AWAY_DEMO_MS,PRESENCE_GRACE_MS,AWAY_CARD_MS,GREET_MS,present,Presence,awaySummary,awayTime,awayCard,WATER_GAP_MS,WATER_GAP_SPAN_MS,WATER_MS,Watering,MEET_ID,MEET_FIRST_MS,MEET_GAP_MS,MEET_GAP_SPAN_MS,MEET_AGAIN_MS,MEET_GATHER_MS,MEET_SAY_MS,MEET_CLOSE_MS,mayMeet,crewsOf,comers,Meetings,crewName,MeetingRoom,TILE,TICK_MS,CAT_HOP_MS,PET_ROLL_MS,PET_STILL_MS,CAT_EAT_MS,CAT_RIDE_MS,COURIER_DROP_MS,COURIER_CALL_MS,TEA_CALL_READ_MS,SLEIGH_BEHIND,PUT_DOWN_MS,PAT_MS,ACK_MS,desiredPlace,sameSeats,Office,MAX_BACKING_PX,cameraPose,PLATE_H,PLATE_CHARS,placePlates,crispScales,baseScale,sizeScale,pickScale,pxLine,showsSentTag,iconFor,cueOf,blockName,figureNeck,SCARF_NECK,paintCustomLook,PORTRAITS_KEPT,Renderer,encodePng,toBase64,PHOTO_FACTOR,photoFactor,photoDate,photoFileName,STAMP_DIGITS,STAMP_INK,STAMP_SCALE,paintStamp,stampPlace,renderPhoto,photoPng,REPORT_PAGE_W,REPORT_PAGE_H,REPORT_SHEET_FACTOR,digitsWidth,countText,prettyModel,yearOver,reportFileName,reportPages,reportWords,wrapText,photoPlace,renderReportPage,reportScale,reportSheetLayout,reportSheetFactors,renderReportSheet,QUERY_MAX,GROUP_MAX,SNIPPET_CHARS,TITLE_MAX,cleanQuery,fold,queryTerms,matchRanges,titleParts,snippetParts,partsText,messageText,titleRank,searchBuddies,searchSince,searchSessions,searchSummaries,messageRow,sessionKey,RULES_MAX,EXCEPT_MAX,DEFAULT_RULES,summaryRules,summaryExcept,exceptKeys,demoSnapshot,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,demoNotes,relabelDemoRequirements,sessionUrl,followed,openTarget,overlaps,placeCard,NAMES_AFTER_MS,MESSAGES_AFTER_MS,TITLES_AGAIN_MS,TITLES_TRIES,MORE_ROW,EXCEPT_SHOWN,cleanAnswer,messagesWorth,moveTo,SearchBox,opensSearch,searchKey,openRow,openErrorText,SUMMARIES_CHOICES,summariesPick,summariesNow,summariesDays,summariesText,summariesDaysText,searchView,searchSaid,partsHtml,searchListHtml,searchLinesHtml,searchFootHtml,summariesHtml,settingRowsHtml,rulesState,rulesPageHtml,exceptGroups,exceptPageHtml,modelPageHtml,keptPageHtml,openModelSettings,searchBlankHtml,CHANGES,THIS_VERSION,isVersion,isLater,updatedFrom,newsNames,TIP_FOR,MORE_GROUPS,MORE_ITEMS,moreGroups,chipTip,menuItem,demoTimeItems,keepItems,standaloneAtItems,loungeItems,partsItems,sizeItems,statTip,placeTip,KV_LOCK,readKv,updateKv,pageLocks,LOOKS_BUDGET,LIBRARY_REF,encodeLook,decodeLook,libraryId,resolveLook,roomOf,looksFromStore,saveLook,keepLook,deleteLibraryLook,renameLibraryLook,MAX_PICTURE_BYTES,LOOKS_LOCAL_KEY,sniffPicture,pictureSize,pictureProblem,pickPictureFile,lookTarget,lookWords,lookMessages,recognisedText,budgetText,lookPrompt,copyKeys,looksBackend,localKvFetch,lookRev,LOOK_NAME_MAX,libraryTiles,lookOwners,ownerNames,inUseText,cindyTarget,cindyMessage,nextLookName,libraryUseText,previewRows,walkLoop,previewTile,Pictures,VIEW_TOOL,HELLO_VISIBLE_MS,HELLO_HIDDEN_MS,KV_BODY_MAX,ANSWER_TIMEOUT_MS,SEARCH_TIMEOUT_MS,PHOTO_MAX_BYTES,viewToolData,callViewTool,photoViaTool,savePhotoFile,toolKvFetch,toolLocks,hostTheme,hostLocale,hostStyleVariables,AppBridge,NOTES_MAX,NOTE_MAX,cleanNote,validateNotes,openNotes,applyNoteOp,Notes,MulticaPanel,MulticaLink,PLACE_FOOT,issueLabel,issueWaits,mcStatusIcon,mcStatusKind,WAIT,waitLayer,waitButton,NoticeStack,copyText,BarSearch,searchBar,findsKey,findKeyName,escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu,SENT_SHOWN,CHATS_SHOWN,goTo,OWN_CHAT,sentLine,helpsIn,peopleList,workList,RequirementsPage,WorkbenchHandle,Workbench,MENU_MAX,sessionLink,OFFICE_MENU,menuFor,menuPlace,OfficeMenu,NotesPanel,prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged};
+root.CindyOffice = {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,fitMenu,turnTab,turnPage,reshape,foldPart,rowMotion,toggleSurface,statusText,resizeWindow,DEMO_TIMES,realNow,setDemoClock,nextFullMoon,demoAge,demoTimeAt,TILE_FREE,TILE_BLOCKED,TILE_GOAL_ONLY,within,TileGrid,createSearch,findPath,PathPlanner,STRINGS,resolveLang,makeT,hasString,MAX_ORDER,blockKey,validateOrder,mergeOrder,keepOrder,rememberOrder,tierOfKey,tierPosition,moveInTier,moveBy,moveNextTo,dropTarget,rowOutcome,MAX_QUESTIONS,requestDetail,requestList,answerTarget,checkAnswer,requestOfTask,requestsFor,oneClick,answerErrorKey,SOUND_KINDS,SOUND_GAP_MS,SOUND_REPEAT_MS,HIDDEN_CLAIM_DELAY_MS,SOUND_VOLUME,soundOf,SoundGate,tonesFor,playTones,SoundPlayer,DESK_TIERS,DESK_THINGS,deskTier,buddyIdTime,daysIn,reportYear,cleanReport,statsPart,deskFacts,ARRIVAL_MS,WELCOME_MS,BOX_MS,CLAP_MS,HUNDRED_DAYS,timeOf,anniversaryOf,justMade,isArrival,isNewProject,hasBox,welcomeNames,claps,dayLine,GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName,chatRef,markSent,sentTogether,sentOut,sentWords,NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList,REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById,REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,reqMessage,reqCall,reqContext,relayMessage,sameOnly,onlyChoices,onlyThis,onlyName,fadedPlaces,friendlyRequestTitle,describeEntity,CORNER_W,CORNER_H,CORNER_PAD_TOP,CORNER_NAMES,cornersOff,cornerSpot,acrossFrom,placeCorner,cornersMark,placeDock,SHARED_PLACE_W,AREA_FREE,AREA_FREE_TIGHT,DESK_CELL_H,SHARED_TOP,UNIT_H,CORNER_STEP,gridPlaces,rowTops,gridPlan,workFloor,LOUNGE_PLACES,loungeAtId,LOUNGE_H,LOUNGE_WALL,LOUNGE_OPEN_SHIFT,LOUNGE_H_OPEN,SUMMARY_BOARD,LOUNGE_MAX_W,loungeSplit,loungeStations,EXTRA_ROWS,isExtraSpot,extraLounges,extrasMark,extrasHeight,BENCH_END,BENCH_AISLE,BUDDY_H,buddyBenchBreaks,assignSeats,openBuddy,deskFronts,frontDesks,placesOf,OPEN_MIN_W,ME_W,ME_H_OPEN,MEET_W,MEET_W_BIG,BOARD_W,BOARD_GAP,openArea,openWidth,openPlan,DESK_CELL_W,WALL_FACE,ME_W_ROOMS,roomsWidth,deskArea,buddyRoom,roomsPlan,OUTER_WALL,NORTH_WALL_OPEN,ME_QUEUE_MAX,OFFICE_SIZES,officeSizeId,officeStyle,buildLayout,doorLine,layoutSignature,planHelpers,foldStatus,WAVE_AFTER_MS,CAT_AFTER_MS,STUCK_AFTER_MS,waitedMs,waitedLong,longestWaiter,quietMs,looksStuck,stuckList,MOMENT_MS,momentFor,ERRAND_MAX_MS,DROP_MS,FILE_STAYS_MS,ERRAND_MAX_STEPS,bringsFile,HANDED_FRESH_MS,broughtMore,returnsResult,PETS_MAX,dayKey,petsToday,addPets,LUNCH_GAP_MS,LUNCH_GAP_SPAN_MS,LUNCH_BACK_SLOTS,LUNCH_BACK_STEP_MS,TEA_DRINK_MS,TEA_DRINK_SPAN_MS,teaCount,TEA_FETCH_GAP_MS,todayAt,lunchLeaving,lunchBack,lunchOut,lunchGroup,teaTime,SANTA_TEA_FROM,SANTA_TEA_TO,santaWeek,santaTea,BOARD_ID,dayStart,daySummary,THEMES,themeWithTokens,SKINS,HAIR_STYLES,FEMALE_STYLES,HAIR_CLIP,companionLook,lookFor,mixHex,greyHex,OWNER_LOOK,ownerQueue,GLASS_TINTS,glassOf,sunTimes,skyAt,overcast,SYNODIC_DAYS,moonPhase,RAIN_CHANCE,FLASH_SLOT_MS,FLASH_CHANCE,FLASH_MS,seasonOf,rainyDay,isNight,weatherAt,lightningAt,nextLightning,parseColor,PixelBuffer,CHAR_W,CHAR_H,CHAR_FOOT_Y,greyLook,PARTY_HAT_COUNT,BIRTHDAY_HAT,paintPartyHat,paintSantaHat,paintNewYearScarf,greyPixels,paintCharacter,paintFoldBadge,paintStatusIcon,paintPhaseIcon,paintStuckIcon,paintLeisureIcon,paintPaper,paintBox,paintCake,paintCat,paintTeaBag,paintCatBowl,makeCanvas,bufferToCanvas,SpriteCache,REINDEER_W,REINDEER_H,REINDEER_FOOT_Y,REINDEER_CENTER_X,SLEIGH_W,SLEIGH_H,SLEIGH_FOOT_Y,SLEIGH_CENTER_X,SANTA_SACK_W,SANTA_SACK_H,SANTA_SACK_NECK_Y,paintReindeer,paintSleigh,sleighHand,sleighHead,reindeerHitch,sleighHitch,harnessColour,paintSantaSack,PARTY_FROM_HOUR,COUNTDOWN_S,YEAR_FLASH_MS,COUNTDOWN_DAYS,isNewYearsEve,isNewYearsDay,isCountdownDays,isNewYearDays,newYearOn,newYearOf,msToNewYear,fireworksNoteKey,partyTime,countdownSecond,yearFlash,fireworksLevel,FW_RISE,FW_BLOOM,fireworksAt,fireworksStill,paintDigits,SLOTS,SLOT_COUNT,ROW_SIZES,SLOT_ROWS,STAND,THREE,KINDS,slotOf,shifted,frameFor,STOOL_FOLD,headDrop,MAX_SIDE,convertPicture,KEY_COLOR,TEMPLATE_GAP,templateFromFrames,PRESET_REF,BUDDY_LOOKS,PRESETS,presetById,TEMPLATE_PRESET,ROBOT_ID,ROUND_MS,ROUND_SPAN_MS,DOCK_MS,DOCK_SPAN_MS,SAY_MS,Robot,paintRobot,paintDock,drawRobot,paintCornerMat,feetOf,drawCornerMats,paintCan,paintCornerPiece,cornerStand,cornerPose,ballAt,scoreAt,drawCornerBits,drawCornerHands,drawCan,meetCarpet,meetTable,DISPLAY_SHIFT,meetDisplay,meetLight,meetPortrait,T,BENCH_DROP,paintHeldGuitar,paintWreath,paintNote,paintLantern,paintFuSign,paintPaperCut,paintCouplet,paintFurniture,FLAT_TYPES,AWAY_MS,AWAY_DEMO_MS,PRESENCE_GRACE_MS,AWAY_CARD_MS,GREET_MS,present,Presence,awaySummary,awayTime,awayCard,WATER_GAP_MS,WATER_GAP_SPAN_MS,WATER_MS,Watering,MEET_ID,MEET_FIRST_MS,MEET_GAP_MS,MEET_GAP_SPAN_MS,MEET_AGAIN_MS,MEET_GATHER_MS,MEET_SAY_MS,MEET_CLOSE_MS,mayMeet,crewsOf,comers,Meetings,crewName,MeetingRoom,TILE,TICK_MS,CAT_HOP_MS,PET_ROLL_MS,PET_STILL_MS,CAT_EAT_MS,CAT_RIDE_MS,COURIER_DROP_MS,COURIER_CALL_MS,TEA_CALL_READ_MS,SLEIGH_BEHIND,PUT_DOWN_MS,PAT_MS,ACK_MS,desiredPlace,sameSeats,Office,MAX_BACKING_PX,cameraPose,PLATE_H,PLATE_CHARS,placePlates,crispScales,baseScale,sizeScale,pickScale,pxLine,showsSentTag,iconFor,cueOf,blockName,figureNeck,SCARF_NECK,paintCustomLook,PORTRAITS_KEPT,Renderer,encodePng,toBase64,PHOTO_FACTOR,photoFactor,photoDate,photoFileName,STAMP_DIGITS,STAMP_INK,STAMP_SCALE,paintStamp,stampPlace,renderPhoto,photoPng,REPORT_PAGE_W,REPORT_PAGE_H,REPORT_SHEET_FACTOR,digitsWidth,countText,prettyModel,yearOver,reportFileName,reportPages,reportWords,wrapText,photoPlace,renderReportPage,reportScale,reportSheetLayout,reportSheetFactors,renderReportSheet,QUERY_MAX,GROUP_MAX,SNIPPET_CHARS,TITLE_MAX,cleanQuery,fold,queryTerms,matchRanges,titleParts,snippetParts,partsText,messageText,titleRank,searchBuddies,searchSince,searchSessions,searchSummaries,messageRow,sessionKey,RULES_MAX,EXCEPT_MAX,DEFAULT_RULES,summaryRules,summaryExcept,exceptKeys,demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements,DemoHandouts,sessionUrl,followed,openTarget,overlaps,placeCard,NAMES_AFTER_MS,MESSAGES_AFTER_MS,TITLES_AGAIN_MS,TITLES_TRIES,MORE_ROW,EXCEPT_SHOWN,cleanAnswer,messagesWorth,moveTo,SearchBox,opensSearch,searchKey,openRow,openErrorText,SUMMARIES_CHOICES,summariesPick,summariesNow,summariesDays,summariesText,summariesDaysText,searchView,searchSaid,partsHtml,searchListHtml,searchLinesHtml,searchFootHtml,summariesHtml,settingRowsHtml,rulesState,rulesPageHtml,exceptGroups,exceptPageHtml,modelPageHtml,keptPageHtml,openModelSettings,searchBlankHtml,CHANGES,THIS_VERSION,isVersion,isLater,updatedFrom,newsNames,TIP_FOR,MORE_GROUPS,MORE_ITEMS,moreGroups,chipTip,menuItem,demoTimeItems,keepItems,standaloneAtItems,loungeItems,partsItems,sizeItems,statTip,placeTip,KV_LOCK,readKv,updateKv,pageLocks,LOOKS_BUDGET,LIBRARY_REF,encodeLook,decodeLook,libraryId,resolveLook,roomOf,looksFromStore,saveLook,keepLook,deleteLibraryLook,renameLibraryLook,MAX_PICTURE_BYTES,LOOKS_LOCAL_KEY,sniffPicture,pictureSize,pictureProblem,pickPictureFile,lookTarget,lookWords,lookMessages,recognisedText,budgetText,lookPrompt,copyKeys,looksBackend,localKvFetch,lookRev,LOOK_NAME_MAX,libraryTiles,lookOwners,ownerNames,inUseText,cindyTarget,cindyMessage,nextLookName,libraryUseText,previewRows,walkLoop,previewTile,Pictures,VIEW_TOOL,HELLO_VISIBLE_MS,HELLO_HIDDEN_MS,KV_BODY_MAX,ANSWER_TIMEOUT_MS,SEARCH_TIMEOUT_MS,PHOTO_MAX_BYTES,viewToolData,callViewTool,photoViaTool,savePhotoFile,toolKvFetch,toolLocks,hostTheme,hostLocale,hostStyleVariables,AppBridge,NOTES_MAX,NOTE_MAX,cleanNote,validateNotes,openNotes,applyNoteOp,Notes,MulticaPanel,MulticaLink,PLACE_FOOT,issueLabel,issueWaits,mcStatusIcon,mcStatusKind,WAIT,waitLayer,waitButton,NoticeStack,copyText,BarSearch,searchBar,findsKey,findKeyName,escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu,SENT_SHOWN,CHATS_SHOWN,goTo,OWN_CHAT,sentLine,helpsIn,peopleList,workList,toKey,toOf,faceHtml,groupNameOf,toWords,sendError,formHtml,sayHtml,whoHtml,WhoMenu,RequirementsPage,WorkbenchHandle,Workbench,MENU_MAX,sessionLink,OFFICE_MENU,menuFor,menuPlace,OfficeMenu,NotesPanel,prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged};
 })(typeof self !== 'undefined' ? self : globalThis);

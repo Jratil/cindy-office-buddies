@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GROUPS_MAX, GROUP_NAME_MAX, GROUP_BOTS_MAX, groupKey, cleanGroupName, groupFromDetail, groupsFromChats, validateGroups, withAsked, laneGroupKeys, laneName, laneTitle, sentGroupKeys, sentGroupName } from '../../src/requirements/groups.js';
-import { REQ_COLORS, REQ_HEX, GROUP_COLOR, GROUP_REST_MS, reqMemberKey, requirementView, reqsAt, reqById } from '../../src/requirements/requirements.js';
+import { NO_WORD_MS, REQ_COLORS, REQ_HEX, GROUP_COLOR, REST_MS, reqMemberKey, requirementView, reqsAt, reqById } from '../../src/requirements/requirements.js';
 
 const detail = (over = {}) => ({
   group_id: '5b0c8e7e-1d2f-4c55-9a3b-0c1d2e3f4a5b',
@@ -92,6 +92,23 @@ test('which group a buddy\'s conversation goes with: its only one; of several, t
   assert.deepEqual(laneGroupKeys('家庭群', 'd', null), []);
 });
 
+test('a conversation that says which group it is in goes with that one: by its id, else its name, whatever its title and however many groups the buddy is in', () => {
+  const items = [{ key: 'g1', name: '春游', bots: ['a'], colleagues: 0 }, { key: 'g2', name: '报名页', bots: ['a', 'b'], colleagues: 0 }];
+  assert.deepEqual(laneGroupKeys('群聊·阿杏 · 报名页', 'a', items, { key: 'g1', name: '春游' }), ['g1'], 'a thread is called what it is about');
+  assert.deepEqual(laneGroupKeys('集合时间', 'b', items, { key: 'g1', name: '改过名' }), ['g1'], 'nor who is known to be in it');
+  assert.deepEqual(laneGroupKeys('集合时间', 'a', items, { key: 'g9', name: '春游 ' }), ['g1']);
+  assert.deepEqual([laneGroupKeys('报名页', 'a', items, { key: 'g9', name: '别的群' }), laneGroupKeys('x', 'a', null, { key: 'g1', name: '春游' })], [[], []], 'in no list: with none, not with a guess');
+  const lane = { key: 'g1', title: '集合时间', name: '春游' };
+  assert.deepEqual([sentGroupKeys(lane, 'b', items), sentGroupName(lane, 'b', items), sentGroupName({ ...lane, key: 'g9', name: '新群' }, 'b', items)], [['g1'], '春游', '新群'], 'what was sent from one the same');
+  // In the requirements' view: 'b' is in one group only, and yet this conversation is not of that one.
+  const entities = new Map([buddy('b', [{ id: 'session:l', title: '集合时间', status: 'running', group: true, inGroup: { key: 'g1', name: '春游' } }])]);
+  assert.deepEqual(requirementView([], entities, { state: 'ok', items }).laneGroups.get('session:l').map((g) => g.name), ['春游']);
+  const q = { id: 'aaaa1111', name: '需求', color: 'rose', members: [], createdAt: 1 };
+  const handed = new Map([['aaaa1111', [{ kind: 'group', companionId: 'b', group: { key: 'g1', name: '春游' }, at: 5 }]]]);
+  entities.get('companion:b').sideChats[0].status = 'awaiting';
+  assert.equal(requirementView([q], entities, { state: 'ok', items }, 9, handed).counts.get('aaaa1111').awaiting, 1, 'how a hand-out there stands is read off it');
+});
+
 test('a chat in a group is called what the group is: without Cindy\'s 「群聊·<buddy> · 」 before it, in either language', () => {
   assert.equal(laneTitle('群聊·阿杏 · 活动报名页改版'), '活动报名页改版');
   assert.equal(laneTitle('Group chat·Apricot · Sign-up page'), 'Sign-up page');
@@ -149,6 +166,16 @@ test('without Cindy\'s list the groups are those the chats are named after: one 
   const many = groupsFromChats(Array.from({ length: GROUPS_MAX + 9 }, (_, i) => ({ companionId: 'a', title: `群 ${i}`, at: i })));
   assert.equal(many.length, GROUPS_MAX);
   assert.ok(!many.some((g) => g.name === '群 0') && many.some((g) => g.name === `群 ${GROUPS_MAX + 8}`));
+});
+
+test('the groups by what the chats say of them: one for each id, by the name it had last; a title only stands for those that do not say, and goes with the group of that name', () => {
+  const trip = (name = '春游') => ({ key: 'g1', name });
+  const groups = groupsFromChats([
+    { companionId: 'a', title: '群聊·阿杏 · 集合时间', at: 5, group: trip() }, { companionId: 'b', title: '群聊·小满 · 订大巴', at: 9, group: trip('秋游') }, { companionId: 'a', title: '报名页', at: 9, group: trip() },
+    { companionId: 'c', title: '秋游', at: 99, group: null }, { companionId: 'c', title: '家庭群', at: 1, group: null }, { companionId: 'd', title: 'x', at: 1, group: { key: 'g3', name: '秋游' } },
+  ]);
+  assert.deepEqual(groups.map((g) => [g.key, g.name, g.bots]).filter(([k]) => ['g1', 'g3'].includes(k)), [['g1', '秋游', ['a', 'b', 'c']], ['g3', '秋游', ['d']]]);
+  assert.deepEqual(groups.filter((g) => !['g1', 'g3'].includes(g.key)).map((g) => [g.name, g.bots]), [['家庭群', ['c']]], 'and no group for a topic');
 });
 
 test('what a buddy sent from a chat in a group is the group\'s: counted, lit with its buddies, there even when the chat itself has gone; in a requirement of the owner\'s it is that one\'s', () => {
@@ -267,83 +294,104 @@ test('without group chats read the view is as before', () => {
   }
 });
 
-// ── Finished by itself ──
+// ── Waiting to be accepted, and done ──
 
-const NOW = 100 * GROUP_REST_MS;
+const NOW = 1000 * REST_MS;
 const ago = (ms) => NOW - ms;
 const chat = (id, title, status, at) => ({ id: 'session:' + id, title, status, lastActivityAt: at, group: true });
 const sentTask = (id, by, title, status, at, over = {}) => ['task:' + id, { id: 'task:' + id, kind: 'task', status, lastActivityAt: at, sentBy: `companion:${by}`, sentIn: { id: 'session:x', title, group: true }, ...over }];
 const names = (list) => list.map((q) => q.name);
+const said = (id, times) => ({ id: 'grp-' + id, members: [], ...times });
 
-test('a group chat is finished half an hour after the last thing in it, a chat or what was sent from one; not while something of it runs, waits or failed', () => {
+test('a group chat waits for the owner a while after the last thing in it, a chat or what was sent from one; not while something of it runs, waits or failed; never done by itself', () => {
   const gs = groups([{ key: 'g1', name: '报名页', bots: ['a', 'b'], colleagues: 0 }]);
-  const old = GROUP_REST_MS * 9;
+  const old = REST_MS * 900;
   const at = (now, chats, ...tasks) => requirementView([], new Map([buddy('a', chats), buddy('b'), ...tasks]), gs, now);
   // The last thing in it counts, whichever it is: here the task, quiet by now or not.
   for (const over of [{}, { quiet: true }]) {
-    const it = [[chat('l1', '报名页', 'done', ago(old))], sentTask('t', 'a', '报名页', 'done', ago(GROUP_REST_MS), over)];
+    const it = [[chat('l1', '报名页', 'done', ago(old))], sentTask('t', 'a', '报名页', 'done', ago(REST_MS), over)];
     let v = at(NOW - 1, ...it);
-    assert.deepEqual([names(v.groups), v.past, v.next], [['报名页'], [], NOW], 'and when that is, is known');
-    assert.deepEqual([v.groups[0].doneAt, v.groups[0].last], [0, ago(GROUP_REST_MS)]);
+    assert.deepEqual([names(v.groups), v.past, v.state.get('grp-g1'), v.next], [['报名页'], [], 'open', NOW], 'and when that is, is known');
+    assert.equal(v.last.get('grp-g1'), ago(REST_MS));
     v = at(NOW, ...it);
-    assert.deepEqual([v.groups, names(v.past), v.next], [[], ['报名页'], Infinity]);
-    assert.deepEqual([v.past[0].doneAt, v.past[0].byHand], [ago(GROUP_REST_MS), false], 'since the last thing in it');
+    assert.deepEqual([names(v.groups), v.past, v.state.get('grp-g1'), v.turn, v.next], [['报名页'], [], 'review', { review: ['grp-g1'], resume: [] }, Infinity]);
+    assert.deepEqual([names(at(NOW + old, ...it).groups), at(NOW + old, ...it).past], [['报名页'], []], 'however long nobody says so');
   }
   const chatLast = at(NOW, [chat('l1', '报名页', 'idle', ago(5))], sentTask('t', 'a', '报名页', 'done', ago(old)));
-  assert.deepEqual([names(chatLast.groups), chatLast.next], [['报名页'], NOW - 5 + GROUP_REST_MS]);
+  assert.deepEqual([chatLast.state.get('grp-g1'), chatLast.next], ['open', NOW - 5 + REST_MS]);
   // At work, waiting for the owner or failed, however long: in progress, and time alone will not change that.
   for (const status of ['running', 'awaiting', 'error']) {
     for (const v of [at(NOW, [chat('l1', '报名页', status, ago(old))]), at(NOW, [chat('l1', '报名页', 'done', ago(old))], sentTask('t', 'b', '报名页', status, ago(old)))]) {
-      assert.deepEqual([names(v.groups), v.past, v.next], [['报名页'], [], Infinity], status);
+      assert.deepEqual([v.state.get('grp-g1'), v.turn.review, v.next], ['open', [], Infinity], status);
     }
   }
   // Of two that rest the one that is over first says when to look again.
   const both = groups([{ key: 'g1', name: '报名页', bots: ['a'], colleagues: 0 }, { key: 'g2', name: '家庭群', bots: ['b'], colleagues: 0 }]);
   const two = requirementView([], new Map([buddy('a', [chat('l1', '报名页', 'done', ago(900))]), buddy('b', [chat('l2', '家庭群', 'done', ago(20))])]), both, NOW);
-  assert.equal(two.next, ago(900) + GROUP_REST_MS);
+  assert.equal(two.next, ago(900) + REST_MS);
   // Nobody knows when it was: it stays.
-  assert.deepEqual(names(at(NOW, [{ ...chat('l1', '报名页', 'done'), lastActivityAt: undefined }]).groups), ['报名页']);
+  assert.equal(at(NOW, [{ ...chat('l1', '报名页', 'done'), lastActivityAt: undefined }]).state.get('grp-g1'), 'open');
 });
 
-test('a finished group chat: out of its buddies\' marks and light, still there for its own things; the last one first', () => {
+test('accepted it is done until something new happens in it; then it is in progress, and waits once more', () => {
+  const gs = groups([{ key: 'g1', name: '报名页', bots: ['a'], colleagues: 0 }]);
+  const at = (times, status, last, now = NOW) => requirementView([said('g1', times)], new Map([buddy('a', [chat('l1', '报名页', status, last)])]), gs, now);
+  for (const status of ['done', 'idle', 'awaiting', 'error']) {
+    const v = at({ doneAt: ago(10) }, status, ago(10));
+    assert.deepEqual([v.groups, names(v.past), v.past[0].doneAt, v.turn], [[], ['报名页'], ago(10), { review: [], resume: [] }], status);
+    assert.deepEqual([names(at({ doneAt: ago(10) }, status, ago(9)).groups), at({ doneAt: ago(10) }, status, ago(9)).past], [['报名页'], []], `something new, ${status}`);
+  }
+  assert.equal(at({ doneAt: ago(10) }, 'running', ago(20)).state.get('grp-g1'), 'open');
+  assert.deepEqual(names(at({ doneAt: ago(10) }, 'done', undefined).past), ['报名页'], 'nobody knows when the last of it was');
+  const later = at({ doneAt: ago(REST_MS * 9) }, 'done', ago(REST_MS));
+  assert.deepEqual([later.state.get('grp-g1'), later.turn.review], ['review', ['grp-g1']]);
+  // Waiting as /kv says, since something over after the last thing in it; and back once somebody works on it.
+  assert.deepEqual([at({ reviewAt: ago(5) }, 'done', ago(REST_MS)).state.get('grp-g1'), at({ reviewAt: ago(5) }, 'done', ago(REST_MS)).turn.review], ['review', []]);
+  assert.deepEqual([at({ reviewAt: ago(5) }, 'running', ago(1)).state.get('grp-g1'), at({ reviewAt: ago(5) }, 'running', ago(9)).turn.resume], ['open', ['grp-g1']]);
+  assert.deepEqual([at({ reviewAt: ago(5) }, 'done', ago(1)).state.get('grp-g1'), at({ reviewAt: ago(5) }, 'done', ago(1)).next], ['open', ago(1) + REST_MS], 'more was said since');
+  // The word on another group is none on this one, and it is no requirement of the owner's.
+  const other = requirementView([said('g2', { doneAt: NOW })], new Map([buddy('a', [chat('l1', '报名页', 'done', ago(10))])]), gs, NOW);
+  assert.deepEqual([names(other.groups), other.list, other.past], [['报名页'], [], []]);
+});
+
+test('asked to go on it is in progress: what was said before does not count, and when nobody says a word there it waits again', () => {
+  const gs = groups([{ key: 'g1', name: '报名页', bots: ['a'], colleagues: 0 }]);
+  const at = (since, status, last) => { const v = requirementView([said('g1', { since })], new Map([buddy('a', status ? [chat('l1', '报名页', status, last)] : [])]), gs, NOW); return [v.state.get('grp-g1'), v.turn.review, v.next]; };
+  const none = [ago(9), 'done', ago(REST_MS * 9)];
+  assert.deepEqual(at(...none), ['open', [], ago(9) + NO_WORD_MS]);
+  assert.deepEqual(at(ago(9), ''), ['open', [], ago(9) + NO_WORD_MS], 'nobody of it in the office');
+  assert.deepEqual(at(ago(NO_WORD_MS), 'done', ago(NO_WORD_MS * 2)), ['review', ['grp-g1'], Infinity]);
+  // Somebody is at it, or was: from then on as always.
+  assert.deepEqual(at(ago(NO_WORD_MS), 'running', ago(NO_WORD_MS * 2)), ['open', [], Infinity]);
+  assert.deepEqual(at(ago(NO_WORD_MS * 2), 'done', ago(REST_MS - 1)), ['open', [], NOW + 1]);
+  assert.deepEqual(at(ago(NO_WORD_MS * 2), 'done', ago(REST_MS)), ['review', ['grp-g1'], Infinity]);
+});
+
+test('one the owner has yet to accept is there as well when nothing of it is in the office any more, as long as its name is known', () => {
+  const gs = groups([{ key: 'g1', name: '报名页', bots: ['a'], colleagues: 0 }]);
+  const v = requirementView([said('g1', { reviewAt: ago(5) }), said('g9', { reviewAt: ago(5) })], new Map([buddy('a')]), gs, NOW);
+  assert.deepEqual([names(v.groups), v.state.get('grp-g1'), v.counts.get('grp-g1').total, v.members.get('grp-g1')], [['报名页'], 'review', 0, ['companion:a']]);
+  assert.deepEqual(names(requirementView([said('g1', { doneAt: ago(5) })], new Map(), gs, NOW).past), ['报名页']);
+});
+
+test('a done group chat: out of its buddies\' marks and light, still there for its own things; the last one first', () => {
   const entities = new Map([
-    buddy('a', [chat('l1', '报名页', 'running', ago(1)), chat('l2', '家庭群', 'done', ago(GROUP_REST_MS * 3)), chat('l3', '核对', 'done', ago(GROUP_REST_MS * 5))]),
-    buddy('b', [chat('l4', '读书会', 'done', ago(GROUP_REST_MS * 2))]),
-    sentTask('t', 'a', '家庭群', 'done', ago(GROUP_REST_MS * 4), { quiet: true }),
+    buddy('a', [chat('l1', '报名页', 'running', ago(1)), chat('l2', '家庭群', 'done', ago(REST_MS * 3)), chat('l3', '核对', 'done', ago(REST_MS * 5))]),
+    buddy('b', [chat('l4', '读书会', 'done', ago(REST_MS * 2))]),
+    sentTask('t', 'a', '家庭群', 'done', ago(REST_MS * 4), { quiet: true }),
   ]);
   const gs = groups([{ key: 'g2', name: '家庭群', bots: ['a'], colleagues: 0 }, { key: 'g1', name: '报名页', bots: ['a', 'b'], colleagues: 0 }, { key: 'g3', name: '读书会', bots: ['b'], colleagues: 0 }]);
-  const v = requirementView([], entities, gs, NOW);
+  const v = requirementView([said('g2', { doneAt: ago(30) }), said('g3', { doneAt: ago(20) })], entities, gs, NOW);
   assert.deepEqual([names(v.groups), names(v.past)], [['报名页'], ['读书会', '家庭群']]);
-  // A buddy: only what goes on.
+  // A buddy: only what is not done.
   assert.deepEqual(names(v.buddyReqs.get('companion:a')), ['报名页']);
-  assert.ok(!v.buddyReqs.has('companion:b'), 'only in a finished one: no mark');
+  assert.ok(!v.buddyReqs.has('companion:b'), 'only in a done one: no mark');
   assert.deepEqual([names(v.buddyGroups.get('companion:a')), names(v.buddyGroups.get('companion:b'))], [['报名页'], ['报名页']]);
   assert.deepEqual(names(reqsAt(v, 'companion:a')), ['报名页']);
   // Its own things still say where they are from, and light the rest of it.
   assert.deepEqual([names(reqsAt(v, 'task:t')), names(v.laneGroups.get('session:l2'))], [['家庭群'], ['家庭群']]);
   assert.deepEqual([v.members.get('grp-g2'), v.counts.get('grp-g2').total], [['companion:a', 'task:t'], 3]);
   assert.equal(reqById(v, 'grp-g2'), v.past[1]);
-  // With no telling which group it is, the one in progress comes first.
+  // With no telling which group it is, the one that is not done comes first.
   assert.deepEqual(names(v.laneGroups.get('session:l3')), ['报名页', '家庭群']);
-});
-
-test('put away by hand it is finished at once, waiting or failed as well, until something new; not while somebody works on it', () => {
-  const gs = groups([{ key: 'g1', name: '报名页', bots: ['a'], colleagues: 0 }]);
-  const at = (put, status, last, now = NOW) => requirementView([{ id: 'grp-g1', members: [], doneAt: put }], new Map([buddy('a', [chat('l1', '报名页', status, last)])]), gs, now);
-  for (const status of ['done', 'idle', 'awaiting', 'error']) {
-    const v = at(ago(10), status, ago(10));
-    assert.deepEqual([v.groups, names(v.past)], [[], ['报名页']], status);
-    assert.deepEqual([v.past[0].doneAt, v.past[0].byHand], [ago(10), true], 'since then');
-    assert.deepEqual(names(at(ago(10), status, ago(9)).groups), ['报名页'], `something new, ${status}`);
-  }
-  assert.deepEqual(names(at(ago(10), 'running', ago(20)).groups), ['报名页']);
-  assert.deepEqual(names(at(ago(10), 'done', undefined).past), ['报名页'], 'nobody knows when the last of it was');
-  // Its half hour is over meanwhile: finished by itself, and there is nothing to take back.
-  const last = ago(10);
-  assert.equal(at(ago(5), 'done', last).next, last + GROUP_REST_MS);
-  const later = at(ago(5), 'done', last, last + GROUP_REST_MS);
-  assert.deepEqual([later.past[0].doneAt, later.past[0].byHand], [last, false]);
-  // The word on another group is none on this one, and it is no requirement of the owner's.
-  const other = requirementView([{ id: 'grp-g2', members: [], doneAt: NOW }], new Map([buddy('a', [chat('l1', '报名页', 'done', ago(10))])]), gs, NOW);
-  assert.deepEqual([names(other.groups), other.list, other.past], [['报名页'], [], []]);
 });

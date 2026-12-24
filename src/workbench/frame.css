@@ -6,7 +6,7 @@
 .wb-more { flex: none; padding: 2px 5px; border-radius: 6px; color: var(--mc-st-blue); font-size: 12px; font-weight: 500; }
 .wb-more:hover { background: color-mix(in srgb, var(--mc-st-blue) 10%, transparent); }
 /* Something that waits for the owner (a number, a dot). */
-:is(.wb-rail, .wb-tabs, .wb-pop) i { flex: none; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: #d9730d; color: #fff; font: 600 10px/15px var(--co-font); text-align: center; }
+:is(.wb-handle, .wb-rail, .wb-tabs, .wb-pop) i { flex: none; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: #d9730d; color: #fff; font: 600 10px/15px var(--co-font); text-align: center; }
 :is(.wb-rail, .wb-tabs, .wb-pop) i.is-dot { min-width: 7px; width: 7px; height: 7px; padding: 0; }
 
 /* ── Folded: the handle, a part for each list ── */
@@ -15,13 +15,16 @@
   border-radius: 0 11px 11px 0; background: var(--co-paper); box-shadow: 0 1px 8px rgba(0, 0, 0, .12), 0 0 0 1px var(--co-line);
 }
 .wb-handle button { display: grid; justify-items: center; gap: 4px; padding: 10px 0; color: var(--co-text-2); }
-.wb-handle button + button { border-top: 1px solid var(--co-line); }
+.wb-handle button[hidden] { display: none; }
+.wb-handle button:not([hidden]) + button { border-top: 1px solid var(--co-line); }
 .wb-handle button:is(:hover, [aria-expanded="true"]:focus) { background: var(--co-hover); }
 .wb-handle button:focus-visible { outline-offset: -2px; border-radius: 0 9px 9px 0; }
 .wb-handle em { font: 600 12px/1 var(--co-font); font-variant-numeric: tabular-nums; }
-.wb-marks { display: grid; justify-items: center; gap: 3px; margin-top: 1px; }
-.wb-marks:empty { display: none; }
-:is(.wb-handle, .wb-qr) .wb-hot { color: #d9730d; }
+/* How many are in progress, with the mark of what they are: requirements, group chats. */
+.wb-n { display: flex; align-items: center; justify-content: center; gap: 3px; }
+.wb-n .req-swatch { width: 8px; height: 8px; border-radius: 2.5px; }
+.wb-n .req-swatch.is-group { width: 10px; height: auto; }
+.wb-qr .wb-hot { color: #d9730d; }
 .wb-qr .wb-bad { color: var(--co-error); }
 .wb-qr .wb-live { color: var(--co-live); }
 
@@ -43,8 +46,6 @@
 .wb-qr:focus-visible { outline-offset: -2px; }
 .wb-qr code { margin-right: 6px; font: 11.5px/1.5 var(--mc-mono); color: var(--co-text-3); }
 .wb-qr small { flex: none; font-size: 11.5px; color: var(--co-text-3); }
-.wb-dot { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--co-text-2); }
-.wb-dot .req-dot { width: 7px; height: 7px; }
 
 /* ── The window ── */
 .look-layer.wb { padding: 20px 24px; }
@@ -117,11 +118,10 @@
 /* ── The requirements ── */
 /* In a narrow window the box of the search floats over the page and moves nothing there. What was found starts below it (--find-room, multica
    ui/searchbar.js), and what the focus goes to is not left behind it. */
-.look-body.wb-reqs { gap: 12px; padding: max(16px, var(--find-room, 0px) + 12px) 16px 16px; overflow-anchor: none; }
+.look-body.wb-reqs { gap: 18px; padding: max(16px, var(--find-room, 0px) + 12px) 16px 16px; overflow-anchor: none; }
 .wb-top:has(.mc-find-out) ~ .wb-reqs { scroll-padding-top: 58px; }
-.wb-reqs .look-lib-note { position: sticky; bottom: 0; z-index: 4; padding: 6px 10px; background: var(--co-paper); border-radius: 8px; pointer-events: none; }
-.req-new { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.req-new .req-name-input { flex: 1 1 200px; max-width: 320px; }
+/* The word at the foot, with nothing of the page to see below it. */
+.wb-reqs .look-lib-note { position: sticky; bottom: 0; z-index: 4; padding: 6px 10px; background: var(--co-paper); box-shadow: 0 16px 0 var(--co-paper), 0 -8px 8px -4px var(--co-paper); pointer-events: none; }
 .req-name-input {
   min-width: 0; height: 28px; margin: 0; padding: 0 10px; border-radius: 10px; border: 1px solid var(--co-run);
   background: var(--co-paper); color: var(--co-text); font: 500 13px var(--co-font);
@@ -129,27 +129,68 @@
 .req-name-input::placeholder { color: var(--co-text-3); font-weight: 400; }
 .req-name-input:focus-visible { outline-offset: 1px; border-radius: 10px; }
 .req-muted { margin: 0; color: var(--co-text-3); font-size: 12px; }
-.req-undo { z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 10px; background: color-mix(in srgb, var(--co-text) 5%, var(--co-paper)); font-size: 12px; color: var(--co-text-2); }
+#reqEmpty { display: flex; align-items: center; gap: 12px; min-height: 28px; font-size: 13px; }
+#reqEmpty[hidden] { display: none; }
+/* In sight wherever the page is scrolled to: cards can be accepted one after another. */
+.req-undo {
+  position: sticky; top: -4px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 10px;
+  background: color-mix(in srgb, var(--co-text) 5%, var(--co-paper)); box-shadow: 0 0 0 1px var(--co-line); font-size: 12px; color: var(--co-text-2);
+}
 .req-undo-text { min-width: 0; overflow-wrap: anywhere; }
 .req-undo .req-text-btn { margin-left: auto; color: var(--co-text); font-weight: 500; }
 
+/* A part of the page: its head folds it. */
+.req-sec { display: grid; gap: 8px; min-width: 0; }
+.req-sec-head { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+.req-sec-fold { display: flex; align-items: center; gap: 6px; margin-left: -4px; padding: 3px 8px 3px 4px; border-radius: 7px; font-size: 13px; font-weight: 650; }
+.req-sec-fold:hover { background: var(--co-hover); }
+.req-sec-fold .wb-i { opacity: .55; transition: rotate 160ms var(--co-ease); }
+.req-sec-fold[aria-expanded="false"] .wb-i { rotate: -90deg; }
+.req-sec-fold span { font-weight: 550; color: var(--co-text-3); font-variant-numeric: tabular-nums; }
+.is-review .req-sec-fold span { min-width: 17px; padding: 0 5px; border-radius: 9px; background: #d9730d; color: #fff; font: 600 11px/17px var(--co-font); text-align: center; }
+.req-sec-rest { justify-self: start; }
+.req-sec-rest:empty { display: none; }
+
 .req-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 12px; }
+.req-list[hidden] { display: none; }
 .req-list > li { z-index: 2; background-color: var(--co-paper); }
 .req-card { min-width: 0; padding: 8px 10px 8px 14px; border: 1px solid var(--co-line); border-radius: 12px; }
 /* The card the window was opened at stands out a moment. */
-.req-card:is(.is-sought, :focus-visible) { box-shadow: 0 0 0 2px var(--co-focus); }
+:is(.req-card, .req-done-row):is(.is-sought, :focus-visible) { box-shadow: 0 0 0 2px var(--co-focus); }
 .req-card:focus { outline: none; }
 .req-card-head { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 30px; margin-bottom: 2px; }
-.req-card-head > .wb-more { margin-right: -4px; }
+:is(.req-card, .req-done-row) > [hidden] { display: none; }
 .req-name { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.req-card-head .req-name-input { flex: 1; }
-.req-from { flex: none; font-size: 11.5px; color: var(--co-text-3); }
+/* It gives way before the name does, all of it at once (on a second line, which is out of sight): the two little people say the same. */
+.req-from { flex: 0 999 auto; min-width: 0; height: 18px; display: flex; flex-wrap: wrap; overflow: hidden; white-space: nowrap; font-size: 11.5px; line-height: 18px; color: var(--co-text-3); }
+.req-from::before { content: ''; width: 1px; height: 18px; }
 /* The issue behind a requirement. */
 .wb-link { position: relative; flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px 0 5px; border-radius: 9px; background: var(--co-chip); font: 11px/19px var(--mc-mono); color: var(--co-text-2); }
 .wb-link::after { content: ''; position: absolute; inset: -5px 0; }
 .wb-link:hover { color: var(--co-text); text-decoration: underline; }
 .req-refs { display: flex; flex-wrap: wrap; gap: 3px 12px; margin: 0 0 4px; color: var(--co-text-2); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .req-card-body > .req-muted { padding: 4px 0; }
+/* What is to be done: two lines of it, all of it in the form that a press opens. */
+.req-text, .req-report > span { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.55; text-align: left; }
+.req-text { width: 100%; margin: 0 0 4px; padding: 1px 6px 1px 1px; border-radius: 6px; -webkit-line-clamp: 2; color: var(--co-text-2); font-size: 13px; }
+button.req-text:hover { background: var(--co-hover); }
+.req-text.is-empty { color: var(--co-text-3); }
+/* What an agent said when its work was over. */
+.req-report { display: grid; gap: 1px; width: 100%; margin: 2px 0 6px; padding: 6px 9px 7px; border-radius: 8px; background: var(--co-chip); font-size: 13px; text-align: left; }
+.req-report:hover { background: color-mix(in srgb, var(--co-text) 8%, transparent); }
+.req-report small { color: var(--co-text-3); font-size: 11.5px; }
+.req-report > span { -webkit-line-clamp: 3; color: var(--co-text); }
+:is(.req-text, .req-report > span):is(.is-whole, .is-whole > span) { -webkit-line-clamp: none; display: block; }
+/* Whom it was handed to. */
+.req-to { display: flex; align-items: center; gap: 4px; }
+.req-to b { font-weight: 550; }
+.req-to small { color: var(--co-text-3); font-size: 11.5px; }
+.req-to canvas { flex: none; width: 20px; height: 20px; margin-left: -6px; border-radius: 6px; background: var(--co-chip); }
+.req-to .wb-chat > .wb-i { margin: 0 -2px 0 -3px; }
+.req-to.is-bad :is(.req-state, b) { color: var(--co-error); }
+span.wb-chat:hover { background: none; }
+.req-in .req-swatch.is-group, .req-group-mark .req-swatch.is-group { display: inline-block; vertical-align: -1px; }
+.req-in .req-swatch.is-group { margin-right: 4px; }
 .req-members { list-style: none; margin: 0; padding: 0; }
 .req-member { position: relative; display: flex; align-items: center; gap: 4px; }
 .wb-chat { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 0 6px 0 2px; border-radius: 7px; text-align: left; }
@@ -172,18 +213,97 @@
 .req-dot.error { background: var(--co-error); }
 .req-dot.done { background: var(--co-done); }
 .req-dot.quiet { background: transparent; border: 1.5px solid var(--co-text-3); }
-.req-done-hint {
-  display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 5px 5px 5px 10px; border-radius: 9px;
-  background: color-mix(in srgb, var(--co-done) 11%, transparent); color: var(--co-done); font-size: 12px; font-weight: 600;
-}
-.req-done-hint-text::before { content: "✓ "; }
-.req-done-hint button { margin-left: auto; }
-.req-card-add { display: flex; align-items: flex-start; min-width: 0; }
+.req-card-add { display: flex; align-items: flex-start; gap: 4px; min-width: 0; margin-left: -2px; }
 .req-card-add > * { flex-shrink: 0; }
-.wb-add { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 6px 0 2px; border-radius: 7px; color: var(--co-text-2); font-size: 12px; }
+.wb-add { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px 0 4px; border-radius: 7px; color: var(--co-text-2); font-size: 12px; }
 .wb-add:hover { color: var(--co-text); background: var(--co-hover); }
+/* Not to be had with this Cindy; a press says why. */
+.wb-add.is-off { opacity: .5; }
 
-.req-picker { flex: 1 1 auto; min-width: 0; display: grid; gap: 8px; margin: 4px 0; padding: 8px; border-radius: 10px; background: var(--co-chip); font-size: 12px; }
+/* The form of a requirement, on top of the page or in the place of its card, and the words one is handed out with. */
+.req-form, .req-card.is-edit { border: 1px solid var(--co-focus); border-radius: 12px; background: var(--co-paper); box-shadow: 0 0 0 3px color-mix(in srgb, var(--co-focus) 14%, transparent); }
+.req-card.is-edit { padding: 0; }
+.req-form { display: grid; min-width: 0; }
+#reqNew { max-width: 760px; margin-bottom: 18px; }
+.req-form[hidden] { display: none; }
+.is-edit > .req-form { border: 0; box-shadow: none; }
+:is(.f-name, .f-text) { width: 100%; min-width: 0; margin: 0; border: 0; background: none; color: var(--co-text); outline: none; }
+:is(.f-name, .f-text)::placeholder { color: var(--co-text-3); font-weight: 400; }
+.f-name { height: 40px; padding: 2px 14px 0; font: 600 14px var(--co-font); }
+/* As high as what is typed, up to a part of the window. */
+.f-text { display: block; min-height: 76px; max-height: 42vh; padding: 0 14px 8px; resize: none; field-sizing: content; font: 13px/1.6 var(--co-font); }
+.req-form-foot { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 7px 8px 7px 12px; font-size: 12px; color: var(--co-text-2); white-space: nowrap; }
+.req-form > .req-form-foot { border-top: 1px solid var(--co-line); }
+.req-form-foot button:disabled { opacity: .5; cursor: default; }
+.req-form-to { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.req-form-acts { flex: none; display: flex; gap: 6px; margin-left: auto; }
+/* In a very narrow sidebar the buttons go under whom it goes to. */
+@media (max-width: 380px) { .req-form-foot { flex-wrap: wrap; } }
+.req-form-error { margin: 0; padding: 0 12px 9px; color: var(--co-error); font-size: 12px; }
+.req-send { flex: 1 1 auto; min-width: 0; margin: 4px 2px 6px; border-radius: 10px; background: var(--co-chip); }
+.req-send:focus-within { box-shadow: 0 0 0 1px var(--co-line); }
+.req-send .f-text { min-height: 48px; padding: 9px 11px 4px; line-height: 1.55; }
+.req-send .req-form-foot { padding: 4px 6px 6px 11px; }
+/* Whom it goes to. */
+.req-who { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 60px; height: 28px; padding: 0 8px; border-radius: 8px; background: var(--co-chip); color: var(--co-text); font-size: 12px; font-weight: 550; }
+.req-send .req-who { background: var(--co-paper); }
+.req-who:hover { background: color-mix(in srgb, var(--co-text) 9%, var(--co-paper)); }
+.req-who > span:not(.req-dot, .req-group-mark) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.req-who > .req-who-at { flex: none; max-width: 120px; margin-left: -3px; }
+.req-who > .wb-i { flex: none; opacity: .55; }
+.req-who.is-none { color: var(--co-text-2); font-weight: 500; }
+.req-who canvas { flex: none; width: 18px; height: 18px; margin-left: -3px; border-radius: 6px; }
+
+.req-pop { width: min(316px, calc(100% - 16px)); max-width: none; max-height: min(420px, calc(100% - 16px)); padding: 0; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; }
+/* In the dark no shadow parts it from the cards under it. Its tint lies on the paper: mixed with it, it would let them through. */
+.theme-dark .req-pop { background: linear-gradient(var(--co-chip), var(--co-chip)), var(--co-paper); box-shadow: 0 10px 30px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .17); }
+.req-pop > .menu-page { flex: 0 1 auto; display: flex; flex-direction: column; gap: 0; min-height: 0; }
+/* On the way to another size its page has the new one already, and what lies over it is as it is itself (ui/motion.js). */
+.req-pop:is(.is-turning, .is-fitting) > .menu-page { flex: none; }
+.req-pop > .menu-page.is-over { margin: 0; padding: 0; }
+.theme-dark .req-pop > .menu-page.is-over { background: linear-gradient(var(--co-chip), var(--co-chip)), var(--co-paper); }
+.req-pop.is-turning .req-pop-back { pointer-events: auto; }
+.req-pop-head, .req-pop-foot { flex: none; padding: 8px 8px 0; }
+.req-pop-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; }
+.req-pop :is(.req-pop-head, .req-pop-foot)[hidden] { display: none; }
+.req-pop .mc-seg { isolation: isolate; }
+.req-pop .mc-seg button { position: relative; z-index: 1; flex: 1; justify-content: center; }
+/* The light of the tab that is on is a layer of its own, below the words of all of them: it goes over to the next one. */
+.req-pop .mc-seg button[aria-pressed="true"] { z-index: 0; background: none; box-shadow: none; }
+.req-pop .mc-seg button[aria-pressed="true"]::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--co-paper); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.req-pop-head > * + .req-picker-search { margin-top: 8px; }
+.req-pop-back { display: flex; align-items: center; gap: 5px; width: 100%; min-height: 28px; padding: 0 8px 0 4px; border-radius: 8px; font-weight: 600; text-align: left; }
+.req-pop-back:hover { background: var(--co-hover); }
+.req-pop-back .wb-i { opacity: .6; }
+.req-opt { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 0 8px; border-radius: 8px; text-align: left; }
+.req-opt:is(:hover, [aria-pressed="true"]):not(:disabled) { background: var(--co-hover); }
+.req-opt[aria-pressed="true"] .wb-name { font-weight: 550; }
+.req-opt:disabled, .req-ats button:disabled { opacity: .45; cursor: default; }
+.req-opt canvas { flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--co-chip); }
+.req-opt small { flex: none; color: var(--co-text-3); font-size: 11.5px; }
+.req-opt > .wb-i { opacity: .8; }
+.req-pop :is(.req-opt, .req-pop-back, .req-start, .req-ats button):focus-visible { outline-offset: -2px; }
+.req-pop hr { margin: 6px 0; }
+.req-pop h5 { margin: 7px 8px 2px; font-size: 11px; font-weight: 500; color: var(--co-text-3); }
+.req-pop-none { margin: 0; padding: 7px 8px; font-size: 12px; color: var(--co-text-3); }
+.req-pop-say { display: flex; align-items: center; gap: 6px; margin: 0 8px 4px; font-size: 12px; color: var(--co-text-3); }
+.req-pop-help { margin: 0 8px 6px; font-size: 12px; line-height: 1.6; color: var(--co-text-2); }
+.req-q { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--co-line); font-size: 10px; font-weight: 600; line-height: 1; color: var(--co-text-3); }
+.req-q:is(:hover, [aria-expanded="true"]) { color: var(--co-text); border-color: var(--co-text-3); }
+.req-group { padding: 6px 8px 8px; }
+.req-group > div:first-child { display: flex; align-items: center; gap: 8px; min-height: 24px; font-weight: 550; }
+.req-ats { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 0 19px; }
+.req-ats button { height: 26px; padding: 0 10px 0 8px; border-radius: 13px; background: var(--co-chip); font-size: 12px; color: var(--co-text-2); }
+.req-ats button:hover:not(:disabled) { color: var(--co-text); background: color-mix(in srgb, var(--co-text) 9%, var(--co-paper)); }
+.req-ats button[aria-pressed="true"] { background: var(--co-cta); color: var(--co-cta-fg); font-weight: 600; }
+.req-pop-foot { display: flex; gap: 6px; padding: 7px 8px 8px; border-top: 1px solid var(--co-line); }
+.req-start { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border-radius: 8px; font-size: 12px; }
+.req-start:hover { background: var(--co-hover); }
+.req-start small { flex: none; font-size: 11.5px; color: var(--co-text-3); }
+.req-start span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.req-start .wb-i { opacity: .5; }
+
+.req-picker { flex: 1 1 auto; min-width: 0; display: grid; gap: 8px; margin: 4px 2px; padding: 8px; border-radius: 10px; background: var(--co-chip); font-size: 12px; }
 .req-picker-search {
   height: 28px; width: 100%; margin: 0; padding: 0 10px; border-radius: 8px; border: 1px solid var(--co-line);
   background: var(--co-paper); color: var(--co-text); font: 12px var(--co-font);
@@ -199,21 +319,18 @@
 .req-pick-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--co-text); }
 .req-pick-other { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 45%; color: var(--co-text-3); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .req-picker-foot { display: flex; justify-content: flex-end; gap: 6px; }
-/* Which list this is, where the head has the tabs of the window but no room for the two lists. */
-.req-past { display: flex; align-items: center; gap: 6px; margin: -6px 0 -4px -4px; }
-@container wbpage (width >= 700px) { .req-past { display: none; } }
-/* The finished ones. A group chat's shows its conversations under it when it is pressed. */
+/* The done ones, a line each. Pressed, it opens on what there is to it. */
 .req-list.req-done-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.req-done-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 8px 9px 14px; border-radius: 12px; border: 1px solid var(--co-line); font-size: 12px; }
-.req-done-row > .req-swatch { opacity: .55; }
-.req-done-text { display: grid; justify-items: start; gap: 2px; flex: 1 1 0; min-width: 0; text-align: left; }
+.req-done-row { min-width: 0; padding: 7px 8px 7px 14px; border-radius: 12px; border: 1px solid var(--co-line); }
+.req-done-row > .req-card-head { gap: 10px; margin: 0; }
+.req-done-row > .req-card-head > .req-swatch { opacity: .55; }
+.req-done-text { display: grid; justify-items: start; gap: 2px; flex: 1 1 0; min-width: 0; text-align: left; font-size: 12px; }
 .req-done-tick { color: var(--co-done); }
-.req-done-row.is-group { flex-wrap: wrap; row-gap: 4px; }
-button.req-done-text { margin: -5px -6px; padding: 5px 6px; border-radius: 9px; }
+button.req-done-text { margin: -3px -6px; padding: 3px 6px; border-radius: 9px; }
 button.req-done-text:hover { background: var(--co-hover); }
-.req-done-text .wb-i { display: inline-block; margin-left: 3px; vertical-align: -2px; }
+.req-done-text .wb-i { display: inline-block; margin-left: 3px; vertical-align: -2px; opacity: .7; }
 .req-done-text[aria-expanded="true"] .wb-i { rotate: 180deg; }
-.req-done-row > .req-members { flex: 1 0 100%; min-width: 0; font-size: 13px; }
+.req-done-row > .req-card-body:not(:empty) { margin: 6px 6px 3px 0; }
 
 /* A narrower page has no room beside the office: the window covers it. */
 @media (max-width: 899px) {
@@ -223,4 +340,4 @@ button.req-done-text:hover { background: var(--co-hover); }
   .wb-title { padding: 0 8px 0 4px; }
 }
 /* Pictures of the window on its way out (ui/motion.js). */
-.co-copy .req-member { list-style: none; font-size: 13px; }
+.co-copy .req-member { font-size: 13px; }

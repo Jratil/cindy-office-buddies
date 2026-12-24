@@ -37,10 +37,10 @@ function atOf(s) {
 
 const many = (t, key, n) => t(n === 1 ? key + '_one' : key, { n });
 
-/** What the office can show or not: [{ id, on }]: the areas' names, and in the open plan each corner. */
+/** What the office can show or not: [{ id, on }]: the requirements at its edge, the areas' names, and in the open plan each corner. */
 function partsOf(s) {
   const corners = s.open ? CORNER_NAMES.map((id) => ({ id, on: !(s.cornersOff || []).includes(id) })) : [];
-  return [{ id: 'names', on: s.areaNames !== false }, ...corners];
+  return [{ id: 'reqs', on: s.reqHandle !== false }, { id: 'names', on: s.areaNames !== false }, ...corners];
 }
 
 function partsWord(s, t) {
@@ -54,7 +54,7 @@ function yearOf(s) {
 
 /**
  * The tip of one switch: { title, body, now, click }, or null for an unknown one. `s`, the state: { hideQuiet, hidden, xmas,
- * spring, newYear, demo, demoTime, keep, standaloneAt, loungeAt, size, open, areaNames, cornersOff, arranging, arranged, looks and reqs (how many), muted, year (of
+ * spring, newYear, demo, demoTime, keep, standaloneAt, loungeAt, size, open, areaNames, cornersOff, reqHandle, arranging, arranged, looks and reqs (how many), muted, year (of
  * the year in review), news (whether the changes of this version are still to be read), searchKey (the second way to open the search) }.
  */
 export function chipTip(id, s, t) {
@@ -128,7 +128,7 @@ export function chipTip(id, s, t) {
       };
     case 'officeSize': // how big the office is drawn (office/render.js sizeScale)
       return { title: t('size_title'), body: t('tip_size'), now: t('tip_now_at', { name: t('sizeShort_' + (officeSizeId(s.size) || 'normal')) }), click: t('tip_click_size') };
-    case 'officeParts': // what the office shows: the areas' names, the corners (office/corners.js)
+    case 'officeParts': // what the office shows: the requirements at its edge, the areas' names, the corners (office/corners.js)
       return { title: t('parts_title'), body: t('tip_parts'), now: t('tip_now_at', { name: partsWord(s, t) }), click: t('tip_click_parts') };
     case 'loungeAt': // where the lounge stands (office/layout.js LOUNGE_PLACES)
       return { title: t('lounge_title'), body: t('tip_lounge'), now: t('tip_now_at', { name: t('loungeShort_' + (loungeAtId(s.loungeAt) || 'middle')) }), click: t('tip_click_at') };
@@ -244,10 +244,10 @@ export const standaloneAtItems = (current, t) => choices('at', STANDALONE_AT_IDS
 /** The list for where the lounge stands: `lounge:<place>` (office/layout.js LOUNGE_PLACES). */
 export const loungeItems = (current, t) => choices('lounge', LOUNGE_PLACES, loungeAtId(current) || 'middle', 'loungeAt_', t);
 
-/** The list of what the office shows: a switch `part:<id>` each (partsOf), the areas' names apart. */
+/** The list of what the office shows: a switch `part:<id>` each (partsOf), the corners apart. */
 export function partsItems(s, t) {
   const items = partsOf(s).map(({ id, on }) => ({ id: `part:${id}`, label: t('part_' + id), role: 'menuitemcheckbox', checked: on, state: t(on ? 'menu_on' : 'menu_off'), title: '' }));
-  return items.length > 1 ? [items[0], { role: 'separator' }, ...items.slice(1)] : items;
+  return items.length > 2 ? [...items.slice(0, 2), { role: 'separator' }, ...items.slice(2)] : items;
 }
 
 /** The list for how big the office is drawn: `size:<size>` for each of `ids`, the sizes this screen has. */

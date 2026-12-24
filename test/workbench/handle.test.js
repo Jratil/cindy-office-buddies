@@ -69,24 +69,55 @@ const at = (doc) => {
   return el.id || place || reqPeek || (issuePeek && 'issue') || peekDo || (peekAll && 'all ' + peekAll) || el.tagName;
 };
 
-test('no requirement and no board, no handle; with some, a flag, how many and the marks of the first four', () => {
+test('the requirements are at the edge even before there is one: a flag, then how many are in progress behind their mark, and in orange how many wait to be accepted', () => {
   const page = openPage();
   const { $ } = page;
   const app = office(page);
-  assert.equal($('wbHandle').hidden, true, 'none yet');
-  make(app, 2);
   const h = $('reqHandle');
-  assert.equal($('wbHandle').hidden, false);
+  const numbers = () => h.querySelectorAll('em, i').map((x) => [x.textContent, x.localName === 'i']);
+  assert.deepEqual([$('wbHandle').hidden, h.hidden, h.getAttribute('aria-label')], [false, false, '需求，进行中 0 个']);
+  assert.ok(h.querySelector('svg'));
+  assert.deepEqual(numbers(), [], 'no number while there is nothing to count');
   assert.equal($('mcHandle').hidden, true, 'no board, no part for its issues');
-  assert.equal(h.getAttribute('aria-label'), '需求，2 个');
-  assert.equal(h.querySelectorAll('.req-swatch').length, 2);
-  assert.equal(h.querySelector('em').textContent, '2');
-  make(app, 7); // ids again from req0000: the first two are taken, five more made
-  assert.equal(app.reqs.length, 7);
-  assert.equal(h.querySelector('em').textContent, '7');
-  assert.equal(h.querySelectorAll('.req-swatch').length, 4);
-  // Each square in its requirement's colour.
-  assert.ok(h.querySelectorAll('.req-swatch').map((x) => x.getAttribute('style')).every((st) => /^--req:#[0-9a-f]{6}$/.test(st)));
+  point($);
+  assert.deepEqual([rows($).length, $('wbQuick').querySelector('.wb-none').textContent], [0, '还没有需求']);
+  assert.deepEqual($('wbQuick').querySelectorAll('[data-peek-do]').map((b) => b.textContent), ['新建需求'], 'nothing to search in yet');
+  app.bench.handle.hide(false);
+  make(app, 2);
+  assert.deepEqual([numbers(), h.getAttribute('aria-label')], [[['2', false]], '需求，进行中 2 个']);
+  assert.deepEqual(h.querySelectorAll('.wb-n').map((x) => [x.children[0].className, x.children[1].textContent]), [['req-swatch', '2']], 'the mark stands before the number');
+  app._reqOp({ kind: 'add', id: 'over0001', name: '起飞', now: 9, members: ['task:k3'] });
+  assert.deepEqual([numbers(), h.getAttribute('aria-label')], [[['2', false], ['1', true]], '需求，待验收 1 个，进行中 2 个']);
+  app._reqOp({ kind: 'accept', ids: ['req0000', 'req0001'], now: Date.now() });
+  assert.deepEqual(numbers(), [['1', true]]);
+  app._switchLang('en');
+  assert.equal(h.getAttribute('aria-label'), 'Requirements, 1 to review, 0 in progress');
+});
+
+test('switched off, the requirements leave the edge; the issues of the board stay there, and the keys go to them', async () => {
+  const page = openPage();
+  const { $ } = page;
+  const app = office(page);
+  make(app, 1);
+  app._setPart('reqs', false);
+  assert.equal($('wbHandle').hidden, true);
+  app._setPart('reqs', true);
+  assert.equal($('wbHandle').hidden, false);
+  // With the board on.
+  const v = await withIssues([['LAB-4', 'in_review']]);
+  await v.app._setPart('reqs', false);
+  assert.deepEqual([v.$('wbHandle').hidden, v.$('reqHandle').hidden, v.$('mcHandle').hidden], [false, true, false]);
+  point(v.$);
+  await settle();
+  assert.deepEqual([v.$('wbQuick').querySelectorAll('section').map((x) => x.dataset.of), issues(v.$).length], [['issues'], 1]);
+  assert.deepEqual(v.$('wbQuick').querySelectorAll('hr').length, 1, 'a line only between two parts');
+  v.app.bench.handle.hide(true);
+  assert.equal(at(v.doc), 'mcHandle', 'back on what is there');
+  // More opens their page all the same, and closing it leads to what there is.
+  v.app.bench.open('reqs');
+  assert.equal(v.app.bench.page, 'reqs');
+  v.app.bench.close(true);
+  assert.equal(at(v.doc), 'mcHandle');
 });
 
 test('the office is told where the handle lies over it, for its bubbles to keep clear of it; nothing while there is none', () => {
@@ -94,8 +125,6 @@ test('the office is told where the handle lies over it, for its bubbles to keep 
   const { $ } = page;
   const app = office(page);
   const told = () => { app._paint(); return app.renderer.lastState.handle; };
-  assert.equal(told(), null, 'no requirement, no handle');
-  make(app, 1);
   $('wbHandle').getBoundingClientRect = () => ({ left: 0, top: 340, width: 30, height: 120 });
   app.canvas.getBoundingClientRect = () => ({ left: 12, top: -160, width: 900, height: 1400 }); // scrolled down
   assert.deepEqual(told(), { x: -12, y: 500, w: 30, h: 120 });
@@ -107,24 +136,29 @@ test('the office is told where the handle lies over it, for its bubbles to keep 
   assert.equal(told(), null, 'while arranging');
 });
 
-test('pointed at: the list beside it, a row per requirement with its busy, waiting and errors; it folds away a moment after the pointer leaves', (t) => {
+test('pointed at: the list beside it, first what waits to be accepted, then a row per requirement with how it stands; it folds away a moment after the pointer leaves', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const page = openPage();
   const { $ } = page;
   const app = office(page);
   make(app, 1, ['task:k1', 'task:k2', 'task:k3']);
-  app._reqOp({ kind: 'add', id: 'quiet001', name: '读书', now: 9, members: ['session:s1'] });
+  app._reqOp({ kind: 'add', id: 'quiet001', name: '读书', now: Date.now(), members: ['session:s1'] });
+  app._reqOp({ kind: 'add', id: 'fresh001', name: '还没动', now: Date.now() });
+  app._reqOp({ kind: 'add', id: 'gone0001', name: '人不在', now: Date.now(), members: ['task:gone'] });
+  app._reqOp({ kind: 'add', id: 'over0001', name: '起飞', now: 9, members: ['task:k3'] });
   const h = $('wbHandle');
   point($);
   const list = $('wbQuick');
   assert.equal(list.hidden, false);
   assert.equal($('reqHandle').getAttribute('aria-expanded'), 'true');
-  const [first, second] = rows($);
-  assert.deepEqual([first, second].map((r) => r.querySelector('.wb-name').textContent), ['需求1', '读书']);
-  assert.deepEqual(first.querySelectorAll('.wb-dot').map((x) => [x.querySelector('.req-dot').className, x.textContent]),
-    [['req-dot running', '1'], ['req-dot awaiting', '1']], 'the done one not counted');
-  assert.equal(first.getAttribute('aria-label'), '需求1：在忙 1、等你 1。点开看这个需求');
-  assert.equal(second.querySelector('small').textContent, '都没在动', 'its one conversation idle');
+  assert.deepEqual(rows($).map((r) => [r.querySelector('.wb-name').textContent, r.querySelector('small').textContent, r.querySelector('small').className]), [
+    ['起飞', '待验收', 'wb-hot'],
+    ['需求1', '在忙 1、等你 1', ''],
+    ['读书', '都没在动', ''],
+    ['还没动', '还没派', ''],
+    ['人不在', '现在都不在办公室里', ''],
+  ]);
+  assert.deepEqual(rows($).slice(0, 2).map((r) => r.getAttribute('aria-label')), ['起飞：待验收。点开看这个需求', '需求1：在忙 1、等你 1。点开看这个需求']);
   assert.equal(list.querySelector('[data-peek-all]').getAttribute('aria-label'), '全部需求');
   assert.deepEqual(list.querySelectorAll('[data-peek-do]').map((b) => b.textContent), ['搜索', '新建需求'], 'without a board both are of the requirements');
   // Left for the list: it stays; left for good: it folds away a moment later.
@@ -140,14 +174,16 @@ test('pointed at: the list beside it, a row per requirement with its busy, waiti
   assert.equal($('reqHandle').getAttribute('aria-expanded'), 'false');
 });
 
-test('six requirements at most in the list, all of them behind 「全部」', () => {
+test('six requirements at most in the list, all of them behind 「全部」, which says how many when there are more', () => {
   const page = openPage();
   const { $ } = page;
   const app = office(page);
-  make(app, 9);
+  const all = () => $('wbQuick').querySelector('[data-peek-all="reqs"]').textContent;
+  make(app, 6);
   point($);
-  assert.equal(rows($).length, 6);
-  assert.equal($('wbQuick').querySelector('h4 span').textContent, '9');
+  assert.deepEqual([rows($).length, all()], [6, '全部']);
+  make(app, 9);
+  assert.deepEqual([rows($).length, all()], [6, '全部 9']);
   $('wbQuick').querySelector('[data-peek-all="reqs"]').click();
   assert.equal(app.bench.page, 'reqs');
   assert.equal($('reqList').children.length, 9);
@@ -196,7 +232,7 @@ test('a row clicked opens the window at its requirement; the handle or 「全部
   assert.equal(app.bench.size, 'dock');
   assert.equal($('wbQuick').hidden, true, 'the list folds away');
   assert.equal($('wbHandle').hidden, true, 'the handle waits while the window is open');
-  const card = $('reqList').querySelector('[data-req="req0002"]');
+  const card = $('reqList').children.find((li) => li.dataset.req === 'req0002');
   assert.ok(card.classList.contains('is-sought'));
   assert.ok(doc.activeElement === card, 'that card, for the keyboard too');
   assert.ok(doc.scrolled.includes(card), 'in sight');
@@ -273,10 +309,10 @@ test('the foot: 「搜索」 opens the page in its filter, 「新建需求」 wi
   app.bench.close();
   point($);
   $('wbQuick').querySelector('[data-peek-do="new"]').click();
-  assert.equal(doc.activeElement.dataset.role, 'new-name');
+  assert.equal(doc.activeElement.dataset.role, 'form-name');
 });
 
-test('arrange mode puts the handle away (and its list); on demo data it shows the demo\'s two and its two group chats', () => {
+test('arrange mode puts the handle away (and its list); on demo data it counts the demo\'s and its two group chats', () => {
   const page = openPage();
   const { $ } = page;
   const app = office(page);
@@ -289,7 +325,7 @@ test('arrange mode puts the handle away (and its list); on demo data it shows th
   assert.equal($('wbHandle').hidden, false);
   const demoPage = openPage();
   office(demoPage, { demo: true });
-  assert.equal(demoPage.$('reqHandle').getAttribute('aria-label'), '需求，4 个，其中 2 个来自群聊');
+  assert.equal(demoPage.$('reqHandle').getAttribute('aria-label'), '需求，待验收 2 个，进行中 4 个');
   assert.equal(demoPage.$('mcHandle').hidden, true, 'the demo has no board');
 });
 
@@ -329,7 +365,7 @@ test('with the board on: a part for its issues, first those that wait, then thos
   assert.deepEqual(issues($).map((b) => b.querySelector('code').textContent), ['LAB-4', 'LAB-3', 'LAB-2', 'LAB-5']);
   assert.deepEqual(issues($).map((b) => b.querySelector('small').textContent), ['待验收', '阻塞', '进行中', '进行中']);
   assert.equal(issues($)[0].getAttribute('aria-label'), 'LAB-4 任务 LAB-4：待验收。点开看这个任务');
-  assert.equal($('mcHandle').querySelector('em').textContent, '2');
+  assert.equal($('mcHandle').querySelector('i').textContent, '2');
   assert.equal($('mcHandle').getAttribute('aria-label'), '任务，2 个等你');
   assert.deepEqual($('wbQuick').querySelectorAll('[data-peek-do]').map((b) => b.textContent), ['搜索', '新建任务']);
   assert.equal(v.logic.mcRouter.pages.size, 0, 'the line to the board is closed again');
@@ -387,7 +423,7 @@ test('those that wait further down in a long list are asked for by themselves, w
     go?.();
     await settle();
     assert.deepEqual(issues($).map((b) => b.querySelector('code').textContent), rows);
-    assert.deepEqual([$('mcHandle').querySelector('em').textContent, $('mcHandle').getAttribute('aria-label')], marks);
+    assert.deepEqual([$('mcHandle').querySelector('i').textContent, $('mcHandle').getAttribute('aria-label')], marks);
     assert.match($('wbQuick').textContent, /任务\s*60/);
     assert.equal(v.logic.mcRouter.pages.size, 0, 'the line to the board is closed again');
   }

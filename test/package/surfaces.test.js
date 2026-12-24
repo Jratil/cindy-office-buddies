@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { outputs, styles } from '../../scripts/build.mjs';
+import { REQ_SAY_MAX, REQ_TEXT_MAX } from '../../src/requirements/message.js';
+import { START_PERMISSIONS } from '../../src/requirements/handout.js';
 
 const plugin = path.resolve(import.meta.dirname, '..', '..', 'plugin');
 const json = (file) => JSON.parse(fs.readFileSync(path.join(plugin, file), 'utf8'));
@@ -117,6 +119,9 @@ test('ghost.json: what Cindy lets the plugin do, and no more', () => {
   assert.equal(g.fs, true);
   assert.equal(g.pick, true);
   assert.equal(g.confirm, true);
+  // For the tools of the requirements: which conversation calls them, and the card that asks the owner in it.
+  assert.equal(g.sessionContext, true);
+  assert.deepEqual(g.card, {});
   assert.deepEqual(g.node, { entry: 'node/worker.cjs', protocol: 'json-rpc-stdio', lifecycle: 'on-demand', idleTimeoutSeconds: 120 });
   assert.equal(g.id, 'office-buddies');
   for (const k of ['network', 'browser', 'shell', 'setup', 'oauth', 'secrets']) assert.equal(g[k], undefined, k);
@@ -131,13 +136,16 @@ test('ghost.json: a button in the window title bar opens the office page in the 
   assert.ok(tool, 'office_view is declared');
   assert.equal(tool.approval, undefined);
   assert.deepEqual(tool.parameters.required, ['op']);
-  assert.deepEqual(tool.parameters.properties.op.enum, ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock', 'answer', 'photo', 'sound', 'report-check', 'search', 'link']);
+  assert.deepEqual(tool.parameters.properties.op.enum, ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock', 'answer', 'photo', 'sound', 'report-check', 'search', 'link', 'req-info', 'req-text', 'req-send', 'req-start']);
   assert.deepEqual(tool.parameters.properties.year, { type: 'integer', minimum: 2000, maximum: 2100 }, 'the year a report check asks about');
   assert.equal(tool.parameters.properties.body.maxLength, 60000);
   // A search's words, where it looks, and where it carries on (its own checks: host/viewtool.js searchArgs).
   assert.deepEqual(tool.parameters.properties.q, { type: 'string', maxLength: 400 });
   assert.deepEqual(tool.parameters.properties.scope, { type: 'string', enum: ['names', 'messages'] });
   assert.deepEqual(tool.parameters.properties.cursor, { type: 'string', maxLength: 4000 });
+  // A requirement's text and what is added to it, twice as long as is kept: with what is cleaned away (host/viewtool.js reqArgs).
+  assert.deepEqual([tool.parameters.properties.text.maxLength, tool.parameters.properties.say.maxLength], [REQ_TEXT_MAX * 2, REQ_SAY_MAX * 2]);
+  assert.deepEqual(tool.parameters.properties.permission.enum, START_PERMISSIONS);
   const host = g.mcpApps.host;
   assert.deepEqual(host.views, [{ id: 'office', title: 'Office Buddies', resourceUri: 'ui://office-buddies/office', scope: 'global' }]);
   // A global view: the button works on every page, a new conversation included (a task view would not).

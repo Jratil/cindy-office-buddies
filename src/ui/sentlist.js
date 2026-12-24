@@ -2,7 +2,7 @@
 // HTML, which app.js puts into its rows.
 
 import { truncateText } from '../shared/util.js';
-import { laneName, sentGroupName } from '../requirements/groups.js';
+import { sentGroupName } from '../requirements/groups.js';
 import { sentOut, sentWords } from '../office/sentwork.js';
 import { STATUS_PRIORITY } from '../office/model.js';
 import { escHtml, pillClass, reqSwatch, reqStyle, counted } from '../workbench/parts.js';
@@ -41,7 +41,7 @@ export function sentLine(e, entities, t, groups, go = false) {
 export function helpsIn(w, t, groups) {
   if (!w.helpsIn) return '';
   const { title, group } = w.helpsIn;
-  const chat = group ? laneName(title, w.parentCompanion, groups?.items) : title;
+  const chat = group ? sentGroupName(w.helpsIn, w.parentCompanion, groups?.items) : title;
   return t(group ? 'sent_helpGroup' : 'sent_helpChat', { chat: cut(chat || t('untitled'), CHAT_CHARS) });
 }
 

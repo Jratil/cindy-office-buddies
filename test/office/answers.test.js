@@ -417,12 +417,13 @@ test('manifest: answering adds exactly agent.tasks and agent.targets (as Cindy r
   assert.ok(g.tools.find((t) => t.name === 'office_view').parameters.properties.op.enum.includes('answer'));
 });
 
-test('only the opt-in board (vendor/multica) may use task delivery, never the buddy answer flow', () => {
+test('only a requirement handed out and the opt-in board (vendor/multica) may use task delivery, never the buddy answer flow', () => {
   const dir = path.join(root, 'src');
   const answerCall = /companions\s*\.\s*answer\s*\(\s*\{/;
   for (const f of fs.readdirSync(dir, { recursive: true }).map((x) => x.replaceAll('\\', '/')).filter((x) => x.endsWith('.js'))) {
     const code = fs.readFileSync(path.join(dir, f), 'utf8');
-    assert.doesNotMatch(code, /\b(?:host|cindy)\s*\.\s*(?:tasks|targets)\b/, f);
+    if (f === 'requirements/handout.js') assert.equal(code.match(/targets\s*\.\s*send\s*\(/g).length, 1, 'in one place');
+    else assert.doesNotMatch(code, /\b(?:host|cindy)\s*\.\s*(?:tasks|targets)\b/, f);
     if (f !== 'logic.js') assert.doesNotMatch(code, answerCall, `${f}: only the logic page answers`);
   }
   assert.match(fs.readFileSync(path.join(dir, 'logic.js'), 'utf8'), answerCall);

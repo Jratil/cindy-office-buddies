@@ -1,7 +1,7 @@
 // The page's side of office_view (src/host/apphost.js), against a fake App and a fake clock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, viewToolData, callViewTool, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, AppBridge } from '../../src/host/apphost.js';
+import { VIEW_TOOL, HELLO_VISIBLE_MS, HELLO_HIDDEN_MS, KV_BODY_MAX, viewToolData, callViewTool, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, ANSWER_TIMEOUT_MS, AppBridge } from '../../src/host/apphost.js';
 import { readKv, updateKv } from '../../src/host/kvstore.js';
 import { saveLook } from '../../src/looks/customstore.js';
 import { PRESETS, PRESET_REF } from '../../src/looks/lookpresets.js';
@@ -404,6 +404,24 @@ test("the bridge's requests: open and retry as the plugin pages ask them, a fail
   assert.deepEqual(await down.request('open', { target }), { ok: false, error: 'TOOL_FAILED' });
   const slow = bridgeWith(() => Promise.reject(new Error('Request timed out'))).b;
   assert.deepEqual(await slow.request('open', { target }), { ok: false, error: 'TIMEOUT' });
+});
+
+test('the bridge: what the requirements\' page asks, with all of it and no more; as long as a box of Cindy\'s may be open; one handed out brings the snapshot', async () => {
+  const { b, app } = bridgeWith((a) => (a.op === 'hello' ? ok({ rev: 0, looksRev: 0, snapshot: snap(1) }) : ok({ ok: true })));
+  b.start();
+  await flush();
+  const asked = async (type, payload) => {
+    const n = app.calls.length;
+    await b.request(type, { ...payload, extra: 'left out' });
+    await flush();
+    const [{ args, options }, next] = app.calls.slice(n);
+    return [args, options.timeout, next && next.args.op];
+  };
+  const send = { id: 'aaaa1111', name: '订单导出', say: '', to: { kind: 'buddy', companionId: 'b' }, again: false, known: false, issue: '' };
+  assert.deepEqual(await asked('req-info', {}), [{ op: 'req-info', viewId: 'view-1' }, 15000, undefined]);
+  assert.deepEqual(await asked('req-text', { id: 'aaaa1111', text: 'x' }), [{ op: 'req-text', viewId: 'view-1', id: 'aaaa1111', text: 'x' }, 15000, undefined]);
+  assert.deepEqual(await asked('req-send', send), [{ op: 'req-send', viewId: 'view-1', ...send }, ANSWER_TIMEOUT_MS, 'hello']);
+  assert.deepEqual(await asked('req-start', { set: 'permission', permission: 'auto' }), [{ op: 'req-start', viewId: 'view-1', set: 'permission', permission: 'auto' }, ANSWER_TIMEOUT_MS, undefined]);
 });
 
 test('the bridge says bye when the page goes away, and nothing after', async () => {

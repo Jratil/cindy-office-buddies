@@ -1,5 +1,5 @@
-// 「更多」 → 「显示哪些」: the names of the areas and each of the four corners, on or off (ui/tips.js partsItems, app.js _setPart); a corner also
-// by a right-click on it.
+// 「更多」 → 「显示哪些」: the requirements at the left edge, the names of the areas and each of the four corners, on or off (ui/tips.js partsItems,
+// app.js _setPart); a corner also by a right-click on it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { App, prefsFromStore, prefsToStore } from '../../src/app.js';
@@ -9,7 +9,7 @@ import { THEMES } from '../../src/office/palette.js';
 import { makeT, hasString } from '../../src/shared/i18n.js';
 import { openPage, stubRenderer } from '../helpers/minidom.js';
 
-const PARTS = ['part:names', ...CORNER_NAMES.map((n) => 'part:' + n)];
+const PARTS = ['part:reqs', 'part:names', ...CORNER_NAMES.map((n) => 'part:' + n)];
 
 /** The office on demo data with its menus bound, as the full page (nothing is saved anywhere). */
 function office({ lang = 'zh-CN', style = 'open' } = {}) {
@@ -43,6 +43,10 @@ test('kept: only what is switched off, and only what there is; a corner that com
   const back = prefsFromStore(some, defaults);
   assert.deepEqual([back.areaNames, back.cornersOff], [false, ['gym', 'post']]);
   for (const odd of [null, 'gym', { gym: true }, ['sauna', 7, null]]) assert.deepEqual(cornersOff(odd), []);
+  // So is the handle of the requirements, there until it is switched off.
+  assert.deepEqual([fresh.reqHandle, 'reqHandle' in stored], [true, false]);
+  const none = prefsToStore({ ...fresh, reqHandle: false });
+  assert.deepEqual([none.reqHandle, prefsFromStore(none, defaults).reqHandle, prefsFromStore({ reqHandle: 'no' }, defaults).reqHandle], [false, false, true]);
   assert.deepEqual([prefsFromStore({ areaNames: 0 }, defaults).areaNames, prefsFromStore({ cornersOff: ['gym', 'gym', 'x'] }, defaults).cornersOff], [true, ['gym']]);
 });
 
@@ -52,13 +56,14 @@ test('the item says how many are off, the list has a switch each; the corners on
   const state = (over) => menuItem('officeParts', { ...s, ...over }, t).state;
   assert.deepEqual([state({}), state({ areaNames: false }), state({ areaNames: false, cornersOff: ['gym', 'post'] })], ['全部', '关了 1 项', '关了 3 项']);
   assert.deepEqual([state({ open: false, cornersOff: ['gym'] }), state({ open: false, areaNames: false })], ['全部', '关了 1 项']);
+  assert.deepEqual([state({ reqHandle: false }), state({ reqHandle: false, open: false, cornersOff: ['gym'] })], ['关了 1 项', '关了 1 项']);
   assert.deepEqual(partsItems({ ...s, cornersOff: ['tennis'] }, t).map((x) => [x.id || x.role, x.label, x.checked]), [
-    ['part:names', '项目名字', true], ['separator', undefined, undefined], ['part:gym', '健身角', true], ['part:garden', '小花园', true], ['part:tennis', '乒乓球台', false], ['part:post', '收发角', true],
+    ['part:reqs', '需求（左边缘）', true], ['part:names', '项目名字', true], ['separator', undefined, undefined], ['part:gym', '健身角', true], ['part:garden', '小花园', true], ['part:tennis', '乒乓球台', false], ['part:post', '收发角', true],
   ]);
-  assert.deepEqual(partsItems({ ...s, open: false }, t).map((x) => x.id), ['part:names']);
+  assert.deepEqual(partsItems({ ...s, open: false, reqHandle: false }, t).map((x) => [x.id, x.checked]), [['part:reqs', false], ['part:names', true]], 'no line without corners');
   const tip = chipTip('officeParts', s, t);
   assert.ok(menuItem('officeParts', s, t).more && tip.body && tip.now === '现在：全部');
-  for (const lang of ['zh-CN', 'en']) for (const k of ['parts', 'parts_title', 'tip_parts', 'tip_click_parts', 'parts_all', 'parts_off', 'parts_off_one', 'part_names', ...CORNER_NAMES.map((n) => 'part_' + n), 'corner_hide', 'corner_hidden']) assert.ok(hasString(lang, k), `${lang} ${k}`);
+  for (const lang of ['zh-CN', 'en']) for (const k of ['parts', 'parts_title', 'tip_parts', 'tip_click_parts', 'parts_all', 'parts_off', 'parts_off_one', 'part_reqs', 'part_names', ...CORNER_NAMES.map((n) => 'part_' + n), 'corner_hide', 'corner_hidden']) assert.ok(hasString(lang, k), `${lang} ${k}`);
 });
 
 test('switched one after another with the list open: the office follows at once, and each is saved by itself', () => {
@@ -78,11 +83,19 @@ test('switched one after another with the list open: the office follows at once,
   assert.equal(app.layout, plan, 'the names move nothing');
   assert.equal(app.renderer.lastState.areaNames, false);
   for (const id of ['part:garden', 'part:tennis', 'part:post']) click(item(id));
+  // The requirements at the edge: gone from there at once, and nothing else with them.
+  assert.equal($('wbHandle').hidden, false);
+  const hall = app.layout;
+  click(item('part:reqs'));
+  assert.deepEqual([$('wbHandle').hidden, app.layout === hall], [true, true]);
   assert.deepEqual([there(), list()], [[], PARTS.map((id) => [id, 'false'])]);
-  assert.deepEqual(app.saved, ['cornersOff', 'areaNames', 'cornersOff', 'cornersOff', 'cornersOff']);
-  // Back by the keyboard.
-  press('ArrowUp');
+  assert.deepEqual(app.saved, ['cornersOff', 'areaNames', 'cornersOff', 'cornersOff', 'cornersOff', 'reqHandle']);
+  // Back by the keyboard: it is the first of the list.
   press('Enter');
+  assert.deepEqual([$('wbHandle').hidden, app.prefs.reqHandle], [false, true]);
+  press('ArrowUp');
+  assert.ok(doc.activeElement.classList.contains('menu-back'));
+  for (const key of ['ArrowUp', 'ArrowUp', 'Enter']) press(key);
   assert.deepEqual([there(), app.prefs.cornersOff], [['tennis'], ['gym', 'garden', 'post']]);
   press('Escape');
   assert.equal(item('officeParts').querySelector('.menu-state').textContent, '关了 4 项', 'one step back');
@@ -135,10 +148,10 @@ test('a right-click on a corner puts it away, with a word on where to have it ba
   // The list comes in there: one switched on again, and it stays for the next.
   fire(rows()[1], 'click', { detail: 1 });
   const switches = () => rows().map((b) => [b.querySelector('.menu-label').textContent, b.getAttribute('role'), b.getAttribute('aria-checked')]);
-  assert.deepEqual([$('moreMenu').hidden, $('officeMenu').querySelector('.menu-back').textContent, switches().map(([name, , on]) => `${name} ${on}`)], [true, '显示哪些', ['项目名字 true', '健身角 true', '小花园 false', '乒乓球台 true', '收发角 true']]);
+  assert.deepEqual([$('moreMenu').hidden, $('officeMenu').querySelector('.menu-back').textContent, switches().map(([name, , on]) => `${name} ${on}`)], [true, '显示哪些', ['需求（左边缘） true', '项目名字 true', '健身角 true', '小花园 false', '乒乓球台 true', '收发角 true']]);
   assert.ok(switches().every(([, role]) => role === 'menuitemcheckbox'));
-  fire(rows()[2], 'click', { detail: 1 });
-  assert.deepEqual([there(), switches()[2][2], $('officeLayer').hidden], [['garden', 'gym', 'post', 'tennis'], 'true', false]);
+  fire(rows()[3], 'click', { detail: 1 });
+  assert.deepEqual([there(), switches()[3][2], $('officeLayer').hidden], [['garden', 'gym', 'post', 'tennis'], 'true', false]);
   app.officeMenu.close();
   // One that is drawn beside its tiles (office/corners.js placeCorner) is found where it is seen.
   app._viewport = () => ({ cw: 480, ch: 600, dpr: 1 });
@@ -152,9 +165,9 @@ test('a right-click on a corner puts it away, with a word on where to have it ba
   assert.equal(app.officeMenu.under((gym.x + 3.5) * 24, (gym.y + 2.5) * 24).kind, 'person');
 });
 
-test('the rooms style has the names to switch, and no corners', () => {
+test('the rooms style has the requirements and the names to switch, and no corners', () => {
   const { open, list, there } = office({ style: 'rooms' });
   assert.deepEqual(there(), []);
   open();
-  assert.deepEqual(list(), [['part:names', 'true']]);
+  assert.deepEqual(list(), [['part:reqs', 'true'], ['part:names', 'true']]);
 });

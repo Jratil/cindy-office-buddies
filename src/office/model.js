@@ -405,8 +405,8 @@ export function buildModel(snapshot, options = {}) {
     if (!isVisibleSession(e, now, standalone ? opts.standaloneKeepMs : opts.recentIdleMs) && status !== 'offline') continue;
     if (buddy) {
       // A buddy chatting in an IM group is still that buddy: the chat is listed on them, no second person is drawn. group: a chat that goes
-      // with its group (requirements/requirements.js).
-      buddy.sideChats.push({ id: e.id, open: { ...e.open, fallbackCompanionId: s.companionId }, title: s.groupLane === true ? laneTitle(e.title) : e.title, status, lastActivityAt: e.lastActivityAt, quietSince: e.quietSince, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit, group: s.groupLane === true });
+      // with its group (requirements/requirements.js); inGroup: which that is, { key, name }, when it is known.
+      buddy.sideChats.push({ id: e.id, open: { ...e.open, fallbackCompanionId: s.companionId }, title: s.groupLane === true ? laneTitle(e.title) : e.title, status, lastActivityAt: e.lastActivityAt, quietSince: e.quietSince, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit, group: s.groupLane === true, ...(s.groupLane === true && s.group ? { inGroup: s.group } : {}) });
       continue;
     }
     if (s.companionId && teamById.has(`companion:${s.companionId}`)) {

@@ -1,29 +1,46 @@
-// The requirements page of the workbench: a card for each requirement in progress, then one for each group chat something
-// goes on in, which is only looked at; and the finished ones of both under a tab of their own, where a group chat goes by
-// itself (requirements.js requirementView). What is changed goes through the office (host.change).
+// The requirements' page of the workbench, in three parts that fold: what waits for the owner to accept it, what is in progress, and what is done.
+// In each the owner's come first, then the group chats, whose cards the office makes by itself (requirements.js requirementView). What is
+// changed goes through the office: the list by host.change, what is to be done and whom it is handed to by the logic page (host.write, host.send).
 import { truncateText } from '../shared/util.js';
-import { realNow } from '../demo/democlock.js';
-import { REQ_MAX, REQ_NAME_MAX, REQ_COLORS, GROUP_REST_MS, cleanReqName, reqAssignable, reqById, openReqs, doneReqs } from '../requirements/requirements.js';
+import { REQ_MAX, REQ_COLORS, cleanReqName, reqAssignable, reqById, reqMemberKey, openReqs, doneReqs } from '../requirements/requirements.js';
+import { REQ_SAY_MAX, cleanReqText } from '../requirements/message.js';
 import { BarSearch, mcStatusIcon, searchBar } from '../multica/page.js';
-import { MOTION, appear, disappear, statusText, swapContent, rowMotion, foldPart } from '../ui/motion.js';
-import { escHtml, setPart, setAttrs, pillClass, reqStyle, reqSwatch, reqSource, counted, joinNames, clockTime, doneWhen, inSight, wbIcon } from './parts.js';
+import { MOTION, appear, disappear, expandIn, statusText, rowMotion, foldPart, reshape } from '../ui/motion.js';
+import { escHtml, setPart, setAttrs, setHidden, pillClass, reqStyle, reqSwatch, reqSource, counted, joinNames, clockTime, doneWhen, wbIcon } from './parts.js';
+import { WhoMenu, faceHtml, formHtml, groupNameOf, sayHtml, sendError, toKey, toOf, toWords, whoHtml } from './reqform.js';
 
 const CONFIRM_MS = 4000; // a delete asked for stays 「确认删除」 this long
-const UNDO_MS = 8000; // 「撤销」 after a requirement is finished
+const UNDO_MS = 8000; // 「撤销」 after a requirement was accepted
 const SOUGHT_MS = 1600; // the card the window was opened at stands out this long
+const DONE_SHOWN = 5; // done ones, until the rest is asked for
+const SENT_SHOWN = 3; // whom one was handed to, on its card
+const PARTS = { review: 'reqReviewPart', open: 'reqOpenPart', done: 'reqDonePart' };
 
 const $ = (id) => document.getElementById(id);
 /** `inner` and `attrs` are markup, `label` is text. */
 const button = (role, cls, inner, label = '', attrs = '') =>
   `<button type="button" class="${cls}" data-role="${role}"${attrs}${label && ` aria-label="${escHtml(label)}"`}>${inner}</button>`;
 const of = (q) => ` data-req="${escHtml(q.id)}"`;
-// `top`: how far the page was scrolled before there were words in its search.
-const fresh = () => ({ tab: 'open', undo: null, adding: null, rename: null, confirm: null, pick: null, q: '', top: 0, shown: new Set() });
+const fresh = () => ({
+  adding: null, // the form of a new one: { name, text, to }
+  edit: null, // of one there is: { id, name, text, was: { name, text }, error }
+  send: null, // the words one is handed out with: { id, say, to, again, must (say something), busy, error }
+  pick: null, // the conversations being put in one: { id, q, ticked, known }
+  undo: null, // what was accepted last: { ids, name, was, said }
+  confirm: null, // whose 「删除」 was pressed once
+  shown: new Set(), // done ones that are opened
+  whole: new Set(), // those whose report is shown in full
+  unfolded: new Set(), // parts that are folded, but not this time
+  all: false, // every done one is listed
+  q: '', top: 0, // the search, and how far the page was scrolled before there were words in it
+});
 
 export class RequirementsPage {
   constructor(bench) {
-    // `lit`: as in handle.js, the card pointed at.
-    Object.assign(this, { bench, host: bench.host, ui: fresh(), lit: null });
+    // `lit`: as in handle.js, the card pointed at. `drafts`: what was typed in a form that Esc closed, 'new' or by requirement. `written`: a text
+    // on its way to the logic page; `texted`: when one was changed from here, for whoever got the earlier one. `drawn`: there is something to clear.
+    Object.assign(this, { bench, host: bench.host, ui: fresh(), lit: null, drafts: new Map(), written: new Map(), texted: new Map(), drawn: false });
+    this.who = new WhoMenu(this);
   }
 
   bind() {
@@ -47,11 +64,13 @@ export class RequirementsPage {
     });
     dialog.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Enter' || ev.isComposing) return;
-      const role = ev.target.dataset ? ev.target.dataset.role : '';
-      const enter = { 'new-name': () => this.create(), name: () => this.renamed(true), search: () => {} }[role];
-      if (!enter) return;
-      ev.preventDefault();
-      enter();
+      const { role } = ev.target.dataset || {};
+      const send = ev.metaKey || ev.ctrlKey;
+      if (role === 'search') ev.preventDefault();
+      else if (['form-name', 'form-text', 'say'].includes(role) && (send || role === 'form-name')) {
+        ev.preventDefault();
+        this.enter(ev.target, send);
+      }
     });
     // Beside the office a card pointed at or focused lights its desks.
     body.addEventListener('pointerover', (ev) => this.light(ev.target));
@@ -60,7 +79,7 @@ export class RequirementsPage {
     body.addEventListener('focusout', (ev) => {
       if (!body.contains(ev.relatedTarget)) this.light(null);
     });
-    body.addEventListener('scroll', () => this.bench.menu.close(false), { passive: true });
+    body.addEventListener('scroll', () => (this.who.isOpen ? this.who.follow(body) : this.bench.menu.close(false)), { passive: true });
   }
 
   w(key, params) { return escHtml(this.host.t(key, params)); }
@@ -73,9 +92,11 @@ export class RequirementsPage {
     this.host.paint();
   }
 
+  // ── What there is ──
+
   /**
-   * What the office has that can go in a requirement, by area: [{ label, rows: [{ id, title, where, status, req (the one it
-   * is in, or null) }] }].
+   * What the office has that can go in a requirement, by area: [{ label, rows: [{ id, title, where, by (who sent it, in words), status, at (its last
+   * sign of life), here (something can be handed to it), req (the one it is in, or null) }] }].
    */
   rows() {
     const { model, view, t } = this.host;
@@ -88,9 +109,10 @@ export class RequirementsPage {
       const rows = [];
       for (const id of team.members) {
         const e = model.entities.get(id);
-        if (reqAssignable(e)) rows.push({ id: e.id, title: e.title || t('untitled'), where, status: pillClass(e), req: inReq(e.id) });
-        else if (e && e.kind === 'companion') {
-          for (const c of e.sideChats || []) rows.push({ id: c.id, title: c.title || t('untitled'), where: e.name, status: pillClass(c), req: inReq(c.id) });
+        if (reqAssignable(e)) {
+          rows.push({ id: e.id, title: e.title || t('untitled'), where, by: e.delegatedBy ? t('via', { name: e.delegatedBy }) : '', status: pillClass(e), at: e.lastActivityAt || 0, here: !e.device || e.device.isSelf !== false, req: inReq(e.id) });
+        } else if (e && e.kind === 'companion') {
+          for (const c of e.sideChats || []) rows.push({ id: c.id, title: c.title || t('untitled'), where: e.name, by: '', status: pillClass(c), at: c.lastActivityAt || 0, here: false, req: inReq(c.id) });
         }
       }
       if (rows.length) groups.push({ label, rows });
@@ -100,141 +122,193 @@ export class RequirementsPage {
 
   flat() { return this.rows().flatMap((g) => g.rows); }
 
-  /** Its own of these rows. */
+  /** The conversations and tasks one can be handed to: those on this computer, but not a buddy's own chats. */
+  chats() { return this.rows().map((g) => ({ ...g, rows: g.rows.filter((r) => r.here) })).filter((g) => g.rows.length); }
+
+  /** Its own of these rows. A done one's are by now perhaps another's as well. */
   mine(q, rows) {
-    return rows.filter((r) => (q.auto ? (this.host.view.laneGroups.get(r.id) || []).includes(q) : r.req && r.req.id === q.id));
+    if (q.auto) return rows.filter((r) => (this.host.view.laneGroups.get(r.id) || []).includes(q));
+    return rows.filter((r) => (q.doneAt ? q.members.includes(reqMemberKey(r.id)) : r.req && r.req.id === q.id));
   }
 
-  /** What each list has: in progress the owner's, then the group chats; of the finished ones the last first. */
+  /** What each part has: the owner's, then the group chats; of the done ones the last first. */
   lists() {
     const { reqs, view } = this.host;
+    const all = [...openReqs(reqs), ...(view?.groups || [])];
+    const waits = (q) => view?.state.get(q.id) === 'review';
     return {
-      open: [...openReqs(reqs), ...(view?.groups || [])],
+      review: all.filter(waits),
+      open: all.filter((q) => !waits(q)),
       done: [...doneReqs(reqs), ...(view?.past || [])].sort((a, b) => b.doneAt - a.doneAt),
     };
   }
+
+  /** The part one is in: 'review', 'open' or 'done'; '' when it is gone. */
+  partOf(id, lists = this.lists()) { return Object.keys(PARTS).find((k) => lists[k].some((q) => q.id === id)) || ''; }
+
+  find(id) { return reqById(this.host.view, id) || this.host.reqs.find((q) => q.id === id) || null; }
+
+  /** What there is to it besides: { text, sends, report }. */
+  info(q) {
+    const { text = '', textAt = 0, sends = [], report = null } = this.host.info.items.get(q.id) || {};
+    return { text: this.written.get(q.id) ?? text, textAt, sends, report };
+  }
+
+  /**
+   * Whom it was handed to, the last first and everybody once: { shown, told }. One in a conversation that is on the card itself is told of there
+   * (`told`: its id → the hand-out). What was not sent goes with the next that was.
+   */
+  handouts(q, rows) {
+    const shown = [], told = new Map(), seen = new Set();
+    let sent = false;
+    for (const h of [...this.info(q).sends].reverse()) {
+      const key = toKey(toOf(h)) || `${h.kind}:${h.at}`;
+      if (seen.has(key) || (h.error && sent)) continue;
+      seen.add(key);
+      sent ||= !h.error;
+      if (!h.error && h.entity && rows.some((r) => r.id === h.entity)) told.set(h.entity, h);
+      else shown.push(h);
+    }
+    return { shown: shown.slice(0, SENT_SHOWN), told };
+  }
+
+  // ── Drawing ──
+
+  folded(part) { return this.host.fold.includes(part) && !this.ui.unfolded.has(part); }
 
   /** `kind`: the change to the requirements that it follows, or 'sync' for a new snapshot of the office. */
   draw(kind) {
     const { bench, host, ui: R } = this;
     if (!bench.size || bench.page !== 'reqs') return;
     const { t } = host;
-    const list = openReqs(host.reqs);
-    const { open, done: fin } = this.lists();
-    const done = R.tab === 'done';
+    this.drawn = true;
+    const lists = this.lists();
+    this.forget(lists);
     const body = $('reqBody');
     const undo = $('reqUndo');
-    // Nothing is left open of one that is gone meanwhile, or finished.
-    const has = (id) => list.some((q) => q.id === id);
-    if (R.rename && !has(R.rename.id)) R.rename = null;
-    if (R.confirm && !host.reqs.some((q) => q.id === R.confirm)) R.confirm = null;
-    if (R.pick && !has(R.pick.id)) R.pick = null;
-    if (R.undo && !fin.some((q) => q.id === R.undo.id)) R.undo = null;
-    const hidden = done || !R.undo;
-    const still = host.reduced || kind === 'tab';
-    const swap = kind === 'tab' ? swapContent(body, () => [...body.children].filter((el) => el.id !== 'reqNote'), host.reduced) : null;
+    const still = host.reduced;
+    // With the form of a new one gone, the cards below come up.
+    if (!R.adding && !$('reqNew').hidden) kind ||= 'list';
     // Where the rows are is measured only when they will move: most snapshots move none.
     let moved = null;
     const move = () => {
       if (moved || !kind || still) return;
-      moved = rowMotion(body, done ? '.req-done-row' : '.req-card, .req-member, .req-done-hint', (el) =>
-        (el.dataset.req || el.closest('.req-card').dataset.req + ':' + (el.dataset.rowId || 'hint')), false, kind);
+      moved = rowMotion(body, '.req-sec-head, .req-card, .req-done-row, .req-member', (el) =>
+        (el.dataset.rowId ? `${el.closest('[data-req]').dataset.req}:${el.dataset.rowId}` : el.matches('.req-card') ? el.dataset.req : el.dataset.req ? 'done:' + el.dataset.req : 'part:' + el.parentNode.id), false, kind);
     };
     if (kind !== 'sync') move();
+    const hidden = !R.undo;
     const undoBefore = undo.hidden;
     if (!still && hidden && !undoBefore) disappear(undo, 'translateY(-4px)', MOTION.popoverOut, false, { clip: body, under: true });
-    this.drawTop(list);
-    const form = $('reqNew');
-    form.hidden = !R.adding;
-    setPart(form, R.adding ? `<input type="text" class="req-name-input" data-role="new-name" maxlength="${REQ_NAME_MAX}" placeholder="${this.w('reqs_namePlaceholder')}" aria-label="${this.w('reqs_nameLabel')}" autocomplete="off" spellcheck="false">` +
-      button('create', 'primary is-small', this.w('reqs_create')) + button('cancel-new', 'secondary is-small', this.w('reqs_cancel')) : '');
-    if (R.adding) {
-      setAttrs(form, { 'aria-label': t('reqs_newForm') });
-      const field = form.querySelector('input');
-      if (field.value !== R.adding.value) field.value = R.adding.value;
-      form.querySelector('[data-role="create"]').disabled = !cleanReqName(R.adding.value);
-    }
-    undo.hidden = hidden;
-    setPart(undo, R.undo ? `<span class="req-undo-text">${this.w('reqs_finished', R.undo)}</span>${button('undo', 'req-text-btn', this.w('reqs_undo'), t('reqs_undoLabel', R.undo), of(R.undo))}` : '');
-    const term = R.q.trim().toLowerCase();
-    const hit = (s) => !term || s.toLowerCase().includes(term);
-    const cards = $('reqList');
-    const past = $('reqDoneList');
-    const groups = this.rows();
-    const rows = groups.flatMap((g) => g.rows);
-    // Of the finished ones a group chat still has its conversations to show, and to be found by.
-    const found = () => fin.map((q) => ({ q, mine: q.auto ? this.mine(q, rows) : [] }))
-      .filter(({ q, mine }) => hit(q.name) || mine.some((r) => hit(r.title) || hit(r.where)));
-    let none = '';
-    let there = 0; // nothing here: how many in the other list
-    cards.hidden = done;
-    past.hidden = $('reqPast').hidden = !done;
-    if (done) {
-      setPart($('reqPast'), `${button('tab', 'mc-ibtn mc-sm', wbIcon('fold'), t('reqs_tab_open'), ' data-tab="open"')}<b>${this.w('reqs_tab_done')}</b><span class="mc-n">${fin.length}</span>`);
-      setAttrs(past, { 'aria-label': t('reqs_tab_done') });
-      const html = found().map(({ q, mine }) => (q.auto ? this.pastHtml(q, mine) : this.doneHtml(q, list.length >= REQ_MAX))).join('');
-      if (past.__html !== html) move();
-      setPart(past, html);
-      if (!html) none = t(fin.length ? 'reqs_pickNone' : 'reqs_doneEmpty');
-    } else if (!this.drawCards(cards, open, groups, rows, hit, still, move)) {
-      there = found().length;
-      none = t(term ? 'reqs_pickNone' : fin.length ? 'reqs_noneOpen' : 'reqs_empty');
-    }
+    this.drawTop();
+    this.drawNew();
+    setHidden(undo, hidden);
+    setPart(undo, R.undo ? `<span class="req-undo-text">${escHtml(R.undo.said)}</span>${button('undo', 'req-text-btn', this.w('reqs_undo'), t('reqs_undoLabel', R.undo))}` : '');
+    const on = document.activeElement;
+    const found = this.drawParts(lists, move);
+    // A card that went to another part took the focus out of the page with it.
+    if (on !== document.activeElement && body.contains(on)) on.focus({ preventScroll: true });
     const empty = $('reqEmpty');
-    empty.hidden = !none || Boolean(R.adding);
-    setPart(empty, escHtml(none) + (there ? button('tab', 'wb-more', this.w('reqs_inDone', { n: there }), '', ' data-tab="done"') : ''));
+    setHidden(empty, found > 0 || Boolean(R.adding));
+    setPart(empty, empty.hidden ? '' : R.q.trim() ? this.w('reqs_pickNone') : `<span>${this.w('reqs_empty')}</span>${button('new', 'secondary is-small', this.w('reqs_newForm'))}`);
+    host.faces(body);
     this.drawMenu();
-    if (kind === 'tab') body.scrollTop = R.top = 0;
-    swap?.();
+    this.who.draw();
     moved?.();
     if (!still && !hidden && undoBefore) appear(undo, 'translateY(-4px)', MOTION.undo, false);
   }
 
-  drawTop(list) {
-    const { t } = this.host;
+  /** Nothing is left open of one that is gone meanwhile, or done. */
+  forget(lists) {
+    const { ui: R, host } = this;
+    const open = (id) => openReqs(host.reqs).some((q) => q.id === id);
+    if (R.edit && !open(R.edit.id)) R.edit = null;
+    if (R.pick && !open(R.pick.id)) R.pick = null;
+    if (R.send && !this.partOf(R.send.id, lists)) R.send = null;
+    if (R.confirm && !host.reqs.some((q) => q.id === R.confirm)) R.confirm = null;
+    if (R.undo && !R.undo.ids.every((id) => lists.done.some((q) => q.id === id))) R.undo = null;
+  }
+
+  drawTop() {
+    const { t, reqs } = this.host;
     const { ui: R } = this;
     const top = $('reqTop');
-    if (setPart(top, `<div class="mc-seg mc-seg-bar" role="group" aria-label="${this.w('reqs_tabs')}"></div>` +
+    const full = openReqs(reqs).length >= REQ_MAX;
+    if (setPart(top, '<span class="wb-grow"></span>' +
       searchBar({ act: 'data-role', field: 'data-role="find" maxlength="100"', opens: 'find-open', ends: 'find-end', clears: 'clear', label: this.w('wb_search'), clear: this.w('wb_clear'), cancel: this.w('reqs_cancel') }) +
       button('new', 'mc-btn mc-primary mc-small mc-new', `${wbIcon('plus', 14)}<span>${this.w('wb_new')}</span>`, t('reqs_newForm')) +
-      button('more', 'mc-ibtn', wbIcon('dots'), t('more'), ' aria-haspopup="menu" aria-expanded="false"'))) {
+      button('more', 'mc-ibtn', wbIcon('dots'), t('more'), ' aria-haspopup="dialog" aria-expanded="false"'))) {
       top.querySelector('[data-role="find"]').value = R.q;
     }
-    setPart(top.querySelector('.mc-seg'), this.tabs().map(([k, name, n]) =>
-      button('tab', '', `${name} <span class="mc-n">${n}</span>`, '', ` data-tab="${k}" aria-pressed="${R.tab === k}"`)).join(''));
-    top.querySelector('[data-role="clear"]').hidden = !R.q;
-    top.querySelector('[data-role="new"]').disabled = list.length >= REQ_MAX;
+    setHidden(top.querySelector('[data-role="clear"]'), !R.q);
+    const add = top.querySelector('[data-role="new"]');
+    add.disabled = full;
+    setAttrs(add, { title: full ? t('reqs_fullWhy', { n: REQ_MAX }) : null });
     this.finder.fit();
   }
 
-  tabs() {
-    const lists = this.lists();
-    return ['open', 'done'].map((k) => [k, this.w('reqs_tab_' + k), lists[k].length]);
+  /** The three parts, each with its head and its cards; one without any is not there. How many cards there are to see, or folded away. */
+  drawParts(lists, move) {
+    const { ui: R } = this;
+    const term = R.q.trim().toLowerCase();
+    const hit = (s) => !term || String(s || '').toLowerCase().includes(term);
+    const groups = this.rows();
+    const rows = groups.flatMap((g) => g.rows);
+    const had = new Map([...$('reqReview').children, ...$('reqList').children].map((li) => [li.dataset.req, li]));
+    const rowsDone = new Map([...$('reqDoneList').children].map((li) => [li.dataset.req, li]));
+    let found = 0;
+    const drawn = Object.keys(PARTS).map((part) => {
+      const fits = lists[part].map((q) => this.look(q, part, rows, hit)).filter(Boolean);
+      const folded = !term && this.folded(part);
+      const least = part === 'done' && !term && !R.all && fits.length > DONE_SHOWN ? DONE_SHOWN : fits.length;
+      found += fits.length;
+      return { part, folded, n: fits.length, rest: folded ? 0 : fits.length - least, shown: folded ? [] : fits.slice(0, least) };
+    });
+    const same = (li, x) => li?.dataset.req === x.q.id && li.children[0].__html === x.head && li.children[2].__html === x.body;
+    const listOf = (part) => $(PARTS[part]).children[1];
+    if (drawn.some(({ part, shown }) => listOf(part).children.length !== shown.length || !shown.every((x, i) => same(listOf(part).children[i], x)))) move();
+    for (const { part, folded, n, rest, shown } of drawn) {
+      const box = $(PARTS[part]);
+      const ul = listOf(part);
+      setHidden(box, !n);
+      setPart(box.children[0], n ? this.partHead(part, n, folded, term) : '');
+      setHidden(ul, folded);
+      setAttrs(ul, { 'aria-label': this.host.t('reqs_part_' + part) });
+      this.place(ul, shown, part, part === 'done' ? rowsDone : had, groups);
+      setPart(box.children[2], rest ? button('all', 'wb-more', this.w('reqs_rest', { n: rest })) : '');
+    }
+    return found;
   }
 
-  // Cards are kept while they are there and made again part by part. Filtered, one has only the conversations that fit, or
-  // all of them when its own name does; one that something is typed in stays. `move` is called before the first change.
-  // Returns how many there are.
-  drawCards(ul, all, groups, rows, hit, still, move) {
+  partHead(part, n, folded, term) {
+    return button('fold', 'req-sec-fold', `${wbIcon('down', 13, 1.8)}${this.w('reqs_part_' + part)} <span>${n}</span>`, '', ` data-sec="${part}" aria-expanded="${!folded}"`) + '<span class="wb-grow"></span>' +
+      (part === 'review' && n > 1 && !term ? button('accept-all', 'wb-more', this.w('reqs_acceptAll'), this.host.t('reqs_acceptAllLabel', { n })) : '');
+  }
+
+  /**
+   * One of a list as it is to be drawn, { q, head, body }, or null when it has nothing of what is searched for. With words it has only the
+   * conversations that fit, or all of them when it fits itself; one that something is typed in stays.
+   */
+  look(q, part, rows, hit) {
     const { ui: R } = this;
-    setAttrs(ul, { 'aria-label': this.host.t('reqs_title') });
-    const shown = all.map((q) => {
-      const mine = this.mine(q, rows);
-      const whole = hit(q.name);
-      const fits = whole ? mine : mine.filter((r) => hit(r.title) || hit(r.where));
-      if (!whole && !fits.length && ![R.rename?.id, R.pick?.id].includes(q.id)) return null;
-      return { q, head: q.auto ? this.groupHead(q) : this.head(q), body: this.bodyHtml(q, mine, fits) };
-    }).filter(Boolean);
-    const drawn = (li, x) => li?.dataset.req === x.q.id && li.children[0].__html === x.head && li.children[1].__html === x.body;
-    if (ul.children.length !== shown.length || !shown.every((x, i) => drawn(ul.children[i], x))) move();
-    const cards = new Map([...ul.children].map((li) => [li.dataset.req, li]));
+    const mine = this.mine(q, rows);
+    const { text, sends } = this.info(q);
+    const whole = hit(q.name) || hit(text) || sends.some((h) => hit(this.whom(h).name));
+    const fits = whole ? mine : mine.filter((r) => hit(r.title) || hit(r.where) || hit(r.by));
+    if (!whole && !fits.length && ![R.edit?.id, R.pick?.id, R.send?.id].includes(q.id)) return null;
+    return part === 'done' ? { q, head: this.doneHead(q, mine), body: R.shown.has(q.id) ? this.doneBody(q, fits) : '' }
+      : { q, head: this.head(q, part), body: this.body(q, part, mine, fits) };
+  }
+
+  // Cards are kept while they are there, also from one part to the next, and made again bit by bit: a head, a form in its place, what is in it, and
+  // what can be done with it.
+  place(ul, shown, part, had, groups) {
+    const { ui: R, host } = this;
     const want = shown.map(({ q }) => {
-      const had = cards.get(q.id);
-      if (had) return had;
-      const li = document.createElement('li');
-      li.className = q.auto ? 'req-card is-group' : 'req-card';
+      const li = had.get(q.id) || document.createElement('li');
+      if (li.children.length) return li;
       li.dataset.req = q.id;
-      li.innerHTML = '<div class="req-card-head"></div><div class="req-card-body"></div><div class="req-card-add"></div>';
+      li.innerHTML = '<div class="req-card-head"></div><div class="req-form" role="group" hidden></div><div class="req-card-body"></div><div class="req-card-add"></div>';
       return li;
     });
     for (const li of [...ul.children]) if (!want.includes(li)) li.remove();
@@ -242,34 +316,35 @@ export class RequirementsPage {
     if (from >= 0) for (const li of want.slice(from)) ul.append(li);
     shown.forEach(({ q, head, body }, i) => {
       const li = want[i];
+      const [top, form, inside, foot] = li.children;
+      const E = R.edit?.id === q.id ? R.edit : null;
+      const cls = `${part === 'done' ? 'req-done-row' : 'req-card'}${q.auto ? ' is-group' : ''}${E ? ' is-edit' : ''}${li.classList.contains('is-sought') ? ' is-sought' : ''}`;
+      if (li.className !== cls) li.className = cls;
       setAttrs(li, { style: reqStyle(q.color) });
-      setPart(li.children[0], head);
-      setPart(li.children[1], body);
-      if (q.auto) return;
-      if (R.rename && R.rename.id === q.id) {
-        const field = li.querySelector('[data-role="name"]');
-        if (field && field.value !== R.rename.value) field.value = R.rename.value;
-      }
-      const box = li.children[2];
-      const opening = R.pick?.id === q.id;
-      const fold = !still && box.children[0] && opening !== Boolean(box.querySelector('.req-picker')) ? foldPart(box, opening, false) : null;
-      this.drawAdd(box, q, groups);
+      // Its form opens or closes: the card takes its new height. Its name and text are there all the time, and what is there besides clears.
+      const besides = () => (E ? [form.querySelector('.req-form-foot')] : [...inside.children].slice(inside.querySelector('.req-text') ? 1 : 0).concat(foot));
+      const shape = !host.reduced && top.children[0] && form.hidden === Boolean(E) ? reshape(li, false, besides) : null;
+      for (const el of [top, inside, foot]) setHidden(el, Boolean(E));
+      setHidden(form, !E);
+      this.drawForm(form, E, of(q));
+      setPart(top, head);
+      setPart(inside, body);
+      const opening = [R.pick?.id, R.send?.id].includes(q.id);
+      const fold = !host.reduced && foot.children[0] && opening !== Boolean(foot.querySelector('.req-picker, .req-send')) ? foldPart(foot, opening, false) : null;
+      this.drawFoot(foot, q, part, groups);
       fold?.();
+      shape?.();
     });
-    return shown.length;
   }
 
-  head(q) {
+  head(q, part) {
     const { t } = this.host;
-    // The field's markup has the name as it was, and what is typed is put in afterwards: so typing makes nothing again.
-    const name = this.ui.rename?.id === q.id
-      ? `<input type="text" class="req-name-input" data-role="name"${of(q)} maxlength="${REQ_NAME_MAX}" value="${escHtml(this.ui.rename.start)}" aria-label="${this.w('reqs_renameLabel', q)}" autocomplete="off" spellcheck="false">`
-      : `<h3 class="req-name">${escHtml(q.name)}</h3>${this.issue(q)}<span class="wb-grow"></span>${button('finish', 'wb-more', this.w('reqs_finish'), t('reqs_finishLabel', q), of(q))}`;
-    return reqSwatch(q) + name + this.dots(q, 'menu');
+    return `${reqSwatch(q)}<h3 class="req-name">${escHtml(q.name)}</h3>${this.issue(q)}<span class="wb-grow"></span>${q.auto ? `<small class="req-from">${this.w('reqs_from')}</small>` : ''}` +
+      (part === 'review' ? button('accept', 'primary is-small', this.w('reqs_accept'), t('reqs_acceptLabel', q), of(q)) : '') + this.dots(q);
   }
 
-  dots(q, popup) {
-    return button('menu', 'mc-ibtn', wbIcon('dots'), this.host.t('reqs_more', q), `${of(q)} aria-haspopup="${popup}" aria-expanded="false"`);
+  dots(q) {
+    return button('menu', 'mc-ibtn', wbIcon('dots'), this.host.t('reqs_more', q), `${of(q)} aria-haspopup="${q.auto ? 'dialog' : 'menu'}" aria-expanded="false"`);
   }
 
   issue(q) {
@@ -277,34 +352,82 @@ export class RequirementsPage {
     return b ? button('board-issue', 'wb-link', mcStatusIcon(b.status, 13) + escHtml(b.key), this.host.t('wb_openIssue', { key: b.key }), of(q)) : reqSource(q);
   }
 
-  groupHead(q) {
-    return `${reqSwatch(q)}<h3 class="req-name">${escHtml(q.name)}</h3><span class="wb-grow"></span><small class="req-from">${this.w('reqs_from')}</small>${this.dots(q, 'dialog')}`;
-  }
-
-  /** `mine`: its conversations in the office; `fits`: those that the filter lets through. */
-  bodyHtml(q, mine, fits) {
-    const { t, view } = this.host;
-    const muted = (s) => `<p class="req-muted">${escHtml(s)}</p>`;
-    // Nothing of it goes on any more, and some of it is here to tell: offered to be finished. A group chat is so by itself later: at what time.
-    const c = view && view.counts.get(q.id);
-    const over = c && c.total > 0 && !c.running && !c.awaiting && !c.error && (!q.auto || q.last);
-    const [said, act] = q.auto ? [this.w('reqs_grpDone', { time: clockTime(q.last + GROUP_REST_MS) }), 'reqs_grpNow'] : [this.w('reqs_allDone'), 'reqs_finishNow'];
+  /** `mine`: its conversations in the office; `fits`: those that the search lets through. */
+  body(q, part, mine, fits) {
+    const { t } = this.host;
+    const { text, sends, report } = this.info(q);
+    const { shown, told } = this.handouts(q, mine);
     const gone = q.auto ? 0 : Math.max(0, q.members.length - mine.length);
-    return this.numbers(q) + this.membersHtml(q, fits) +
-      (gone ? muted(counted(t, 'reqs_gone', gone)) : !mine.length && !q.auto ? muted(t('reqs_noMembers')) : '') +
-      (over ? `<div class="req-done-hint"><span class="req-done-hint-text">${said}</span>` +
-        button('finish', `${q.auto ? 'secondary' : 'primary'} is-small`, this.w(act), t('reqs_finishLabel', q), of(q) + ' data-where="hint"') + '</div>' : '');
+    const words = (inner, cls = '') => button('edit', `req-text${cls}`, inner, '', `${of(q)} title="${this.w('reqs_edit')}"`);
+    return this.numbers(q) + (q.auto ? '' : text ? words(escHtml(text)) : !sends.length && !q.members.length ? words(this.w('reqs_noText'), ' is-empty') : '') +
+      (part === 'review' && report ? this.report(q, report) : '') + shown.map((h) => this.sent(q, h)).join('') + this.members(q, fits, told) +
+      (gone ? `<p class="req-muted">${escHtml(counted(t, 'reqs_gone', gone))}</p>` : '');
   }
 
-  /** These conversations of it, each with its state and what can be done with it. */
-  membersHtml(q, rows) {
+  /** What an agent said when its work was over: three lines of it, all of it when pressed. */
+  report(q, { text, at, companionId, entity }) {
+    const { t, model, lang } = this.host;
+    const by = model?.entities.get(companionId ? `companion:${companionId}` : entity);
+    const title = truncateText(by?.title || '', 24);
+    const who = by?.kind === 'companion' ? by.name : title && (lang === 'en' ? `“${title}”` : `「${title}」`);
+    const whole = this.ui.whole.has(q.id);
+    return button('report', `req-report${whole ? ' is-whole' : ''}`, `<small>${escHtml([who ? t('reqs_reportBy', { who }) : t('reqs_report'), this.when(at)].join(' · '))}</small><span>${escHtml(text)}</span>`, '', `${of(q)} aria-expanded="${whole}"`);
+  }
+
+  /** Today the time alone, else the day. */
+  when(ts, plain = true) {
+    const { t, lang } = this.host;
+    const same = new Date(ts).toDateString() === new Date().toDateString();
+    return plain && same ? clockTime(ts) : doneWhen(ts, Date.now(), t, lang);
+  }
+
+  /** Who got a hand-out: { e (in the office), name, chat (the conversation it is about there, when that is known) }. */
+  whom(h) {
+    const { t, model, view, groups } = this.host;
+    if (h.kind === 'chat' || h.kind === 'new') {
+      const e = h.entity && model?.entities.get(h.entity);
+      return { e, name: e?.title || (h.kind === 'new' && h.project ? t('reqs_toNew', { project: h.project }) : t('reqs_someChat')) };
+    }
+    const e = model?.entities.get(`companion:${h.companionId}`);
+    const group = h.group && { ...h.group, name: groupNameOf(h.group, groups) };
+    const chat = group && (e?.sideChats || []).find((c) => (view?.laneGroups.get(c.id) || []).some((g) => g.key === group.key));
+    return { e, group, chat, name: e?.name || t('kind_companion') };
+  }
+
+  /** How far whoever got it is with it. */
+  progress(h) {
+    const { t } = this.host;
+    if (h.error) return t({ NOT_POSTED: 'reqs_notPosted', DELIVERY_UNCERTAIN: 'reqs_unsure' }[h.error] || 'reqs_notSent');
+    if (h.endAt) return `${t('reqs_is_done')} · ${this.when(h.endAt)}`;
+    if (!h.seenAt) return t('reqs_unseen');
+    const { e, chat } = this.whom(h);
+    const status = (h.group ? chat : e)?.status;
+    return t('reqs_is_' + (status === 'awaiting' || status === 'error' ? status : 'running'));
+  }
+
+  sent(q, h) {
+    const { t } = this.host;
+    const { e, group, name } = this.whom(h);
+    const mark = h.companionId ? (e ? faceHtml(h.companionId) : '<span class="req-dot idle" aria-hidden="true"></span>') : e ? `<span class="req-dot ${escHtml(pillClass(e))}" aria-hidden="true"></span>` : wbIcon('plus', 13, 1.7);
+    const chat = group ? `<span class="req-in" style="${reqStyle('violet')}">${reqSwatch({ auto: true })}${escHtml(group.name)}</span> · ` : '';
+    const inner = `${mark}<span class="wb-name"><small>${this.w('reqs_to')}</small> <b>${escHtml(name)}</b><small class="req-member-where">${chat}${escHtml(this.when(h.at, false))}</small></span><small class="req-state">${escHtml(this.progress(h))}</small>`;
+    return `<div class="req-to${h.error ? ' is-bad' : ''}">${e ? button('open-to', 'wb-chat', inner, '', `${of(q)} data-at="${h.at}" title="${this.w('openInCindy')}"`) : `<span class="wb-chat">${inner}</span>`}` +
+      `${h.error && this.ui.send?.id !== q.id ? button('retry', 'wb-more', this.w('reqs_retry'), t('reqs_retryLabel', { who: name }), `${of(q)} data-at="${h.at}"`) : ''}</div>`;
+  }
+
+  /** These conversations of it, each with its state and what can be done with it. `told`: those it was handed to, with when, and whether it was read. */
+  members(q, rows, told = new Map()) {
     const { t } = this.host;
     const member = (r) => ` data-member="${escHtml(r.id)}"`;
     const acts = (r) => `<span class="req-acts">${button('open', 'wb-more wb-out', wbIcon('out', 14), t('reqs_openLabel', { title: truncateText(r.title, 40) }), `${member(r)} title="${this.w('openInCindy')}"`)}` +
-      `${q.auto ? '' : button('out', 'wb-more', this.w('reqs_remove'), t('reqs_removeLabel', { title: truncateText(r.title, 40), name: q.name }), of(q) + member(r))}</span>`;
-    const members = rows.map((r) => `<li class="req-member" data-row-id="${escHtml(r.id)}">${button('desk', 'wb-chat', `<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
-      `<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${escHtml(r.where)}</small></span>` +
-      `<small class="req-state">${this.w('reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status))}</small>`, '', `${member(r)} title="${this.w('reqs_desk')}"`)}${acts(r)}</li>`).join('');
+      `${q.auto || q.doneAt ? '' : button('out', 'wb-more', this.w('reqs_remove'), t('reqs_removeLabel', { title: truncateText(r.title, 40), name: q.name }), of(q) + member(r))}</span>`;
+    const where = (r, h) => [r.where, r.by, h && t('reqs_toAt', { when: this.when(h.at, false) })].filter(Boolean).join(' · ');
+    const members = rows.map((r) => {
+      const h = told.get(r.id);
+      return `<li class="req-member" data-row-id="${escHtml(r.id)}">${button('desk', 'wb-chat', `<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
+        `<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${escHtml(where(r, h))}</small></span>` +
+        `<small class="req-state">${h && !h.seenAt && !h.endAt ? this.w('reqs_unseen') : this.w('reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status))}</small>`, '', `${member(r)} title="${this.w('reqs_desk')}"`)}${acts(r)}</li>`;
+    }).join('');
     return members && `<ul class="req-members">${members}</ul>`;
   }
 
@@ -315,75 +438,71 @@ export class RequirementsPage {
     return `<p class="req-refs">${refs.map((r) => `<span>${escHtml([r.source, r.key || r.id, r.key && r.id && r.id !== r.key ? 'ID ' + r.id : ''].filter(Boolean).join(' · '))}</span>`).join('')}</p>`;
   }
 
-  /**
-   * A finished group chat's row; pressed, it shows its conversations. 「恢复」 where only that it was put away by hand keeps it here.
-   * Its times are the office's: in the demo those of the demo's clock, which the owner's own do not follow.
-   */
-  pastHtml(q, mine) {
-    const { t, lang } = this.host;
-    const parts = [t('reqs_doneAt', { when: doneWhen(q.doneAt, Date.now(), t, lang) }), t('reqs_from'), counted(t, 'reqs_doneN', mine.length)];
-    const on = this.ui.shown.has(q.id);
-    return `<li class="req-done-row is-group"${of(q)} style="${reqStyle(q.color)}">${reqSwatch(q)}` +
-      button('show', 'req-done-text', `${this.doneName(q)}<span class="req-muted">${escHtml(parts.join(' · '))}${wbIcon('down', 12)}</span>`, '', `${of(q)} aria-expanded="${on}"`) +
-      (q.byHand ? button('reopen', 'req-text-btn', this.w('reqs_reopen'), t('reqs_reopenLabel', q), of(q)) : '') + (on ? this.membersHtml(q, mine) : '') + '</li>';
-  }
-
-  doneName(q) { return `<span class="req-name">${escHtml(q.name)}<span class="req-done-tick" aria-hidden="true"> ✓</span></span>`; }
-
-  /** A finished one's row. `full`: there is no room among those in progress for 「恢复」. */
-  doneHtml(q, full) {
-    const { t, lang } = this.host;
-    const parts = [t('reqs_doneAt', { when: doneWhen(q.doneAt, realNow(), t, lang) })];
-    if (q.createdAt > 0 && q.doneAt >= q.createdAt) {
-      const days = Math.floor((q.doneAt - q.createdAt) / 86400000);
-      parts.push(days < 1 ? t('reqs_doneTookLess') : counted(t, 'reqs_doneTook', days));
+  /** A done one's line. Pressed, it opens on what there is to it: what was to be done, what came of it and its conversations that are still here. */
+  doneHead(q, mine) {
+    const { t, lang, reqs } = this.host;
+    const { text, report } = this.info(q);
+    const said = [t('reqs_doneAt', { when: doneWhen(q.doneAt, Date.now(), t, lang).replace(/\d$/, lang === 'en' ? '$&' : '$& ') })];
+    if (q.auto) said.push(t('reqs_from'), counted(t, 'reqs_doneN', mine.length));
+    else {
+      if (q.createdAt > 0 && q.doneAt >= q.createdAt) {
+        const days = Math.floor((q.doneAt - q.createdAt) / 86400000);
+        said.push(days < 1 ? t('reqs_doneTookLess') : counted(t, 'reqs_doneTook', days));
+      }
+      said.push(q.members.length ? counted(t, 'reqs_doneN', q.members.length) : t('reqs_doneNone'));
     }
-    parts.push(q.members.length ? counted(t, 'reqs_doneN', q.members.length) : t('reqs_doneNone'));
-    const again = full ? t('reqs_reopenFull', { n: REQ_MAX }) : t('reqs_reopenLabel', q);
-    return `<li class="req-done-row"${of(q)} style="${reqStyle(q.color)}">${reqSwatch(q)}` +
-      `<span class="req-done-text">${this.doneName(q)}${this.issue(q)}${this.numbers(q)}<span class="req-muted">${escHtml(parts.join(' · '))}</span></span>` +
-      `${button('reopen', 'req-text-btn', this.w('reqs_reopen'), again, of(q) + (full ? ` disabled title="${escHtml(again)}"` : ''))}${this.deleteHtml(q, 'req-text-btn')}</li>`;
+    const on = this.ui.shown.has(q.id);
+    const more = Boolean(text || report || mine.length);
+    const words = `<span class="req-name">${escHtml(q.name)}<span class="req-done-tick" aria-hidden="true"> ✓</span></span><span class="req-muted">${escHtml(said.map((x) => x.replace(/ /g, '\u00a0')).join(' · '))}${more ? wbIcon('down', 12) : ''}</span>`;
+    const full = !q.auto && openReqs(reqs).length >= REQ_MAX;
+    return `${reqSwatch(q)}${more ? button('show', 'req-done-text', words, '', `${of(q)} aria-expanded="${on}"`) : `<span class="req-done-text">${words}</span>`}${this.issue(q)}` +
+      button('again', 'req-text-btn', this.w('reqs_again'), t('reqs_againLabel', q), of(q) + (full ? ` disabled title="${this.w('reqs_fullWhy', { n: REQ_MAX })}"` : '')) + this.dots(q);
   }
 
-  deleteHtml(q, cls) {
-    const asked = this.ui.confirm === q.id;
-    return button('delete', `${cls} is-danger${asked ? ' is-asked' : ''}`, this.w(asked ? 'reqs_confirm' : 'reqs_delete'),
-      this.host.t(asked ? 'reqs_confirmLabel' : 'reqs_deleteLabel', q), of(q) + (q.doneAt ? '' : ' role="menuitem"'));
+  doneBody(q, rows) {
+    const { text, report } = this.info(q);
+    return this.numbers(q) + (text ? `<p class="req-text is-whole">${escHtml(text)}</p>` : '') + (report ? this.report(q, report) : '') + this.members(q, rows);
   }
 
   // ── The menus: a card's ⋯, a group chat's and the page's. ──
 
   /** What the open menu lists now; '' when what it is of is gone. */
   menuHtml(key) {
-    const { host, ui: R } = this;
+    const { host } = this;
     const { t, view } = host;
     const note = (s) => `<p class="wb-note">${escHtml(s)}</p>`;
     if (key === 'more') {
-      // Why there is no group chat in either list.
+      // Why there is no group chat in any of the lists.
       const why = view?.groups.length || view?.past.length ? '' : host.groups.state === 'unavailable' ? 'reqs_grpUnavailable' : this.allIn() ? 'reqs_grpAllIn' : 'reqs_grpNone';
-      return this.tabs().map(([k, name, m]) => button('tab', 'wb-qr', `<span class="wb-name">${name}</span><small>${m}</small>`, '', ` data-tab="${k}" role="menuitemradio" aria-checked="${R.tab === k}"`)).join('') +
-        `<hr>${note(t(R.tab === 'done' ? 'reqs_hintDone' : 'reqs_hint'))}${why ? note(t(why)) : ''}${note(counted(t, host.demo ? 'reqs_whoDemo' : 'reqs_who', openReqs(host.reqs).length))}`;
+      return note(t('reqs_hint')) + (why ? note(t(why)) : '') + note(counted(t, host.demo ? 'reqs_keptDemo' : 'reqs_kept', openReqs(host.reqs).length));
     }
-    const group = (view?.groups || []).find((q) => q.id === key);
-    if (group) {
+    const q = this.find(key);
+    if (!q) return '';
+    const item = (role, words, attrs = '') => button(role, 'wb-qr', this.w(words), '', of(q) + (q.auto ? '' : ' role="menuitem"') + attrs);
+    const only = this.onlyHtml(q);
+    if (q.auto) {
       const names = joinNames((view.members.get(key) || []).map((id) => host.model.entities.get(id)).filter((e) => e && e.kind === 'companion').map((e) => e.name), host.lang);
       // While somebody works on it, it would be back at once.
-      const finish = view.counts.get(key).running ? '' : button('finish', 'wb-qr', this.w('reqs_finish'), t('reqs_finishLabel', group), of(group));
-      return this.onlyHtml(group, finish) + (names ? note(group.colleagues > 0 ? counted(t, 'reqs_grpMeta', group.colleagues, { names }) : names) : '') + note(t('reqs_grpHint'));
+      const acts = only + (q.doneAt ? item('back', 'reqs_backGroup') : this.partOf(key) === 'open' && !view.counts.get(key).running ? item('finish', 'reqs_finish') : '');
+      return (acts && acts + '<hr>') + (names ? note(q.colleagues > 0 ? counted(t, 'reqs_grpMeta', q.colleagues, { names }) : names) : '') + note(t('reqs_grpHint'));
     }
-    const q = openReqs(host.reqs).find((x) => x.id === key);
-    if (!q) return '';
+    const full = openReqs(host.reqs).length >= REQ_MAX;
+    if (q.doneAt) return item('back', 'reqs_back', full ? ` disabled title="${this.w('reqs_fullWhy', { n: REQ_MAX })}"` : '') + this.deleteHtml(q);
     const color = (c) => button('pick-color', '', reqSwatch(q), t('reqs_color_' + c), `${of(q)} data-color="${c}" style="${reqStyle(c)}" role="menuitemradio" aria-checked="${c === q.color}"`);
-    return this.onlyHtml(q) + button('rename', 'wb-qr', this.w('reqs_rename'), '', of(q) + ' role="menuitem"') +
-      `<div class="wb-colors" role="group" aria-label="${this.w('reqs_colors')}">${REQ_COLORS.map(color).join('')}</div><hr>${this.deleteHtml(q, 'wb-qr')}`;
+    return only + item('edit', 'reqs_edit') + `<div class="wb-colors" role="group" aria-label="${this.w('reqs_colors')}">${REQ_COLORS.map(color).join('')}</div><hr>` +
+      (this.partOf(key) === 'open' ? item('finish', 'reqs_finish') : '') + this.deleteHtml(q);
   }
 
-  /** The first part of its menu: 「只看它」 in the office, or everybody again, unless it has nobody there now; and `more`. */
-  onlyHtml(q, more = '') {
+  deleteHtml(q) {
+    const asked = this.ui.confirm === q.id;
+    return button('delete', `wb-qr is-danger${asked ? ' is-asked' : ''}`, this.w(asked ? 'reqs_confirm' : 'reqs_delete'), this.host.t(asked ? 'reqs_confirmLabel' : 'reqs_deleteLabel', q), `${of(q)} role="menuitem"`);
+  }
+
+  /** 「只看它」 in the office, or everybody again; nothing for one that is done or has nobody there now. */
+  onlyHtml(q) {
     const { view, only } = this.host;
     const on = only?.kind === 'req' && only.id === q.id;
-    const html = (view?.members.get(q.id)?.length ? button('only', 'wb-qr', this.w(on ? 'only_all' : 'only_req'), '', of(q) + (q.auto ? '' : ' role="menuitem"')) : '') + more;
-    return html && html + '<hr>';
+    return !q.doneAt && view?.members.get(q.id)?.length ? button('only', 'wb-qr', this.w(on ? 'only_all' : 'only_req'), '', of(q) + (q.auto ? '' : ' role="menuitem"')) : '';
   }
 
   /** Whether every conversation of a buddy in a group chat is in a requirement. */
@@ -394,11 +513,11 @@ export class RequirementsPage {
   }
 
   openMenu(key) {
-    const { bench, host } = this;
-    const { t } = host;
-    const q = key === 'more' ? null : reqById(host.view, key);
+    const { bench } = this;
+    const { t } = this.host;
+    const q = key === 'more' ? null : this.find(key);
     bench.menu.show({
-      key: 'req:' + key, html: this.menuHtml(key), right: true, role: q && q.auto ? 'dialog' : 'menu',
+      key: 'req:' + key, html: this.menuHtml(key), right: true, role: q && !q.auto ? 'menu' : 'dialog',
       label: q ? t('reqs_more', { name: q.name }) : t('more'),
       from: () => (q ? this.el(key, 'menu') : $('reqTop').querySelector('[data-role="more"]')),
       pick: (b) => this.act(b),
@@ -413,14 +532,64 @@ export class RequirementsPage {
     else menu.close(false);
   }
 
-  // ── A card's last part: 「添加会话」, or the picker. ──
+  // ── The forms, and a card's last part: what can be done with it, the words it is handed out with, or conversations to pick. ──
 
-  drawAdd(box, q, groups) {
-    const P = this.ui.pick?.id === q.id ? this.ui.pick : null;
-    if (!P) {
-      setPart(box, button('add', 'wb-add', wbIcon('plus', 12, 1.8) + this.w('reqs_add'), this.host.t('reqs_addLabel', q), of(q)));
-      return;
+  /** `F`: { name, text, … } of the form, null for none. */
+  drawForm(box, F, which) {
+    if (!F) return void setPart(box, '');
+    const { t } = this.host;
+    if (setPart(box, formHtml(t, which))) {
+      box.querySelector('.f-name').value = F.name;
+      box.querySelector('.f-text').value = F.text;
     }
+    const now = F === this.ui.edit;
+    this.drawEnd(box, F, now ? '' : this.host.canSend ? `${this.w('reqs_to')} ${this.whoHtml(F, t('reqs_toNobody'), which)}` : `<small>${this.w('reqs_oldForm')}</small>`,
+      button(now ? 'cancel-edit' : 'cancel-new', 'secondary is-small', this.w('reqs_cancel'), '', which) +
+      button(now ? 'save' : 'create', 'primary is-small', this.w(now ? 'reqs_save' : this.goes(F) ? 'reqs_createSend' : 'reqs_create'), '', which + (cleanReqName(F.name) ? '' : ' disabled')));
+  }
+
+  /** The foot of a form or of the words, and why it did not work the last time. */
+  drawEnd(box, F, left, right) {
+    const [foot, error] = [box.querySelector('.req-form-foot'), box.querySelector('.req-form-error')];
+    setPart(foot, `${left && `<span class="req-form-to">${left}</span>`}<span class="req-form-acts">${right}</span>`);
+    setHidden(error, !F.error);
+    if (error.textContent !== (F.error || '')) error.textContent = F.error || '';
+  }
+
+  drawNew() {
+    const F = this.ui.adding;
+    const box = $('reqNew');
+    const opens = Boolean(F) && box.hidden;
+    setHidden(box, !F);
+    if (F) setAttrs(box, { 'aria-label': this.host.t('reqs_newForm') });
+    this.drawForm(box, F, '');
+    if (opens) expandIn(box, { reduced: this.host.reduced });
+  }
+
+  /** Whether whoever was picked is still there to get it. */
+  goes(F) { return Boolean(toWords(F.to, this.host)); }
+
+  whoHtml(F, none, which) { return whoHtml(toWords(F.to, this.host), none, which, this.who.isOpen && this.who.form === F, this.host.t); }
+
+  drawFoot(box, q, part, groups) {
+    const { ui: R } = this;
+    const { t, canSend } = this.host;
+    if (R.send?.id === q.id) return this.drawSend(box, q, R.send);
+    if (R.pick?.id === q.id) return this.drawPick(box, q, R.pick, groups);
+    const act = (role, icon, words, label, size, width) => button(role, `wb-add${canSend || role === 'add' ? '' : ' is-off'}`, wbIcon(icon, size, width) + this.w(words), t(label, q), of(q));
+    setPart(box, part === 'done' ? '' : part === 'review' ? act('again', 'again', 'reqs_again', 'reqs_againLabel', 13, 1.5) : q.auto ? '' :
+      act('send', 'send', 'reqs_send', 'reqs_sendLabel', 13, 1.5) + act('add', 'plus', 'reqs_add', 'reqs_addLabel', 12, 1.8));
+  }
+
+  drawSend(box, q, S) {
+    const { t } = this.host;
+    if (setPart(box, sayHtml(t, of(q), S.again, S.must))) box.querySelector('.f-text').value = S.say;
+    this.drawEnd(box, S, `${this.w(S.again ? 'reqs_toAgain' : 'reqs_to')} ${this.whoHtml(S, t('reqs_toPick'), of(q))}`,
+      button('cancel-send', 'secondary is-small', this.w('reqs_cancel'), '', of(q)) +
+      button('go', 'primary is-small', this.w(S.busy ? 'reqs_sending' : S.again ? 'reqs_again' : 'reqs_send'), '', of(q) + (S.busy || (S.must && !S.say.trim()) ? ' disabled' : '')));
+  }
+
+  drawPick(box, q, P, groups) {
     this.pickSync(P, groups.flatMap((g) => g.rows));
     if (setPart(box, `<div class="req-picker" role="group" aria-label="${this.w('reqs_pickLabel', q)}">` +
       `<input type="search" class="req-picker-search" data-role="search"${of(q)} maxlength="100" placeholder="${this.w('reqs_search')}" aria-label="${this.w('reqs_searchLabel')}" autocomplete="off" spellcheck="false">` +
@@ -464,12 +633,11 @@ export class RequirementsPage {
   act(b) {
     const { ui: R, host, bench } = this;
     if (b.disabled) return;
-    const { t } = host;
-    const { role, req: id, member, color, tab } = b.dataset;
-    // A name being typed is kept once something else is done here, not when the focus leaves it: that would make the card's
-    // first line again, and the click that took the focus away would be lost. The control pressed is found again.
-    if (R.rename) {
-      this.renamed(false);
+    const { role, req: id, member, color, sec, at } = b.dataset;
+    // What is typed in a card's form is kept once something else is done here, not when the focus leaves it: that would make the card again, and
+    // the click that took the focus away would be lost. The control pressed is found again.
+    if (R.edit && !['save', 'cancel-edit'].includes(role)) {
+      this.save();
       if (!b.isConnected) {
         const again = this.el(id, role, { member, color });
         if (!again) return;
@@ -477,118 +645,377 @@ export class RequirementsPage {
       }
     }
     if (role !== 'delete') this.unask();
-    if (role === 'tab') {
-      if (R.tab === tab) return;
-      Object.assign(R, { tab, adding: null, rename: null, pick: null });
-      this.draw('tab');
-      // The tab keeps the focus, or in a narrow head what there is of it.
-      [$('reqTop').querySelector(`[data-tab="${tab}"]`), ...$('reqPast').children, $('reqTop').querySelector('[data-role="more"]')].find(inSight)?.focus({ preventScroll: true });
-      return;
-    }
-    if (role === 'more') return this.openMenu('more');
-    if (role === 'clear') return this.find('');
-    if (role === 'find-open') return this.finder.out ? this.endFind() : this.find();
-    if (role === 'find-end') return this.endFind();
-    if (role === 'new') return this.adding();
-    if (role === 'create') return this.create();
-    if (role === 'cancel-new') return this.cancelNew();
-    if (role === 'desk') return bench.toDesk(member);
-    if (role === 'open') return bench.openInCindy(member);
-    if (role === 'only') {
-      bench.toOffice();
-      host.lookAt(host.only?.id === id ? null : { kind: 'req', id });
-      return void this.focus(id, ['menu']);
-    }
-    if (role === 'menu') return this.openMenu(id);
-    if (role === 'show') {
-      if (!R.shown.delete(id)) R.shown.add(id);
-      return this.draw('show');
-    }
-    const q = reqById(host.view, id) || host.reqs.find((x) => x.id === id);
-    if (!q) return;
-    if (role === 'board-issue') return bench.openIssueOf(q);
-    if (role === 'finish') {
-      const order = openReqs(host.reqs).map((x) => x.id);
-      R.pick = R.pick && R.pick.id === id ? null : R.pick;
-      const undo = { id, name: q.name, before: order[order.indexOf(id) + 1] || null };
-      // The last word in a group chat may bear the time of another computer, which is ahead.
-      const now = q.auto ? Math.max(Date.now(), q.last) : realNow();
-      // 「撤销」 comes in the same drawing in which the card goes.
-      if (!host.change({ kind: 'finish', id, now }, () => { R.undo = undo; })) return;
-      clearTimeout(this.undoTimer);
-      this.undoTimer = setTimeout(() => {
-        if (R.undo !== undo) return;
-        R.undo = null;
-        this.draw('expire');
-      }, UNDO_MS);
-      $('reqUndo').querySelector('[data-role="undo"]')?.focus();
-      this.note(t('reqs_saidFinished', { name: q.name }));
-    } else if (role === 'undo' || role === 'reopen') {
-      const before = role === 'undo' && R.undo && R.undo.id === id ? R.undo.before : null;
-      const fin = this.lists().done.map((x) => x.id);
-      const next = fin[fin.indexOf(id) + 1] || fin[fin.indexOf(id) - 1] || null;
-      if (!host.change({ kind: 'reopen', id, before }, () => { R.undo = null; })) return;
-      clearTimeout(this.undoTimer);
-      if (role === 'undo') this.focus(id, ['finish', 'menu']);
-      else if (!next || !this.focus(next, ['reopen', 'delete', 'show'])) $('reqTop').querySelector('[data-tab="done"]')?.focus();
-      this.note(t('reqs_saidReopened', { name: q.name }));
-    } else if (role === 'pick-color') {
-      bench.menu.close();
-      host.change({ kind: 'color', id, color });
-    } else if (role === 'rename') {
-      R.rename = { id, start: q.name, value: q.name };
-      this.draw();
-      const field = this.el(id, 'name');
-      field?.focus();
-      field?.select();
-    } else if (role === 'delete') {
-      clearTimeout(this.confirmTimer);
-      if (R.confirm !== id) {
-        R.confirm = id;
-        this.confirmTimer = setTimeout(() => this.unask(), CONFIRM_MS);
-        this.draw();
-        return true;
+    switch (role) {
+      case 'more': return this.openMenu('more');
+      case 'clear': return this.search('');
+      case 'find-open': return this.finder.out ? this.endFind() : this.search();
+      case 'find-end': return this.endFind();
+      case 'new': return this.adding();
+      case 'create': return this.create();
+      case 'cancel-new': return this.cancelNew();
+      case 'fold': return this.fold(sec);
+      case 'accept-all': return this.accept(this.lists().review);
+      case 'undo': return this.undo();
+      case 'desk': return bench.toDesk(member);
+      case 'open': return bench.openInCindy(member);
+      case 'menu': return this.openMenu(id);
+      case 'who': return this.ask(id ? R.send : R.adding, id);
+      case 'only':
+        bench.toOffice();
+        host.lookAt(host.only?.id === id ? null : { kind: 'req', id });
+        return void this.focus(id, ['menu']);
+      case 'all':
+        R.all = true;
+        this.draw('all');
+        // On to the first of those that came.
+        return void $('reqDoneList').children[DONE_SHOWN]?.querySelector('button')?.focus({ preventScroll: true });
+      case 'show': case 'report': {
+        const set = role === 'show' ? R.shown : R.whole;
+        if (!set.delete(id)) set.add(id);
+        return this.draw(role);
       }
-      const order = (q.doneAt ? this.lists().done : openReqs(host.reqs)).map((x) => x.id);
-      const at = order.indexOf(id);
-      const next = order[at + 1] || order[at - 1] || null;
-      R.confirm = null;
-      bench.menu.close(false);
-      host.change({ kind: 'remove', id });
-      if (!next || !this.focus(next, q.doneAt ? ['reopen', 'delete', 'show'] : ['menu'])) $('reqTop').querySelector('[data-role="new"]').focus();
-      this.note(t('reqs_saidDeleted', { name: q.name }));
-    } else if (role === 'out') {
-      const rows = this.flat().filter((r) => r.req && r.req.id === id);
-      const at = rows.findIndex((r) => r.id === member);
-      const next = (rows[at + 1] || rows[at - 1] || {}).id;
-      const title = at >= 0 ? rows[at].title : '';
-      if (host.change({ kind: 'assign', entityId: member, id: null })) this.note(t('reqs_saidRemoved', { title: truncateText(title, 40), name: q.name }));
-      if (!next || !this.focus(id, ['out'], { member: next })) this.focus(id, ['add']);
-    } else if (role === 'add') {
-      R.pick = { id, q: '', ticked: new Set(), known: new Map() };
-      this.draw();
-      this.el(id, 'search')?.focus();
-      host.reread(); // or 「确定」 would undo what another page changed meanwhile
-    } else if (role === 'pick-cancel') {
-      R.pick = null;
-      this.draw();
-      this.focus(id, ['add']);
-    } else if (role === 'pick-done') {
-      const P = R.pick;
-      if (!P || P.id !== id) return;
-      const rows = this.flat();
-      this.pickSync(P, rows);
-      R.pick = null;
-      host.change({ kind: 'members', id, want: rows.filter((r) => P.ticked.has(r.id)).map((r) => r.id), listed: rows.map((r) => r.id) });
-      this.draw();
-      this.focus(id, ['add']);
-      this.note(counted(t, 'reqs_saidMembers', this.flat().filter((r) => r.req && r.req.id === id).length, { name: q.name }));
+      default:
+    }
+    const q = this.find(id);
+    if (!q) return;
+    switch (role) {
+      case 'board-issue': return bench.openIssueOf(q);
+      case 'accept': case 'finish': return this.accept([q]);
+      case 'back': return this.takeBack(q);
+      case 'edit': return this.edit(q, b.closest('.req-card-body') ? '.f-text' : '.f-name');
+      case 'save': return this.save(true);
+      case 'cancel-edit': return this.cancelEdit();
+      case 'send': case 'again': case 'retry':
+        if (!host.canSend) return this.note(host.t('reqs_errOld'));
+        return this.sending(q, role === 'again', role === 'retry' ? this.info(q).sends.find((h) => String(h.at) === at) : null);
+      case 'go': return void this.go(q);
+      case 'cancel-send': return this.cancelSend();
+      case 'open-to': return this.openTo(this.info(q).sends.find((h) => String(h.at) === at));
+      case 'pick-color':
+        bench.menu.close();
+        return void host.change({ kind: 'color', id, color });
+      case 'delete': return this.remove(q);
+      case 'out': return this.takeOut(q, member);
+      case 'add':
+        this.close();
+        R.pick = { id, q: '', ticked: new Set(), known: new Map() };
+        this.draw();
+        this.into(id, 'search', 'pick-done');
+        return void host.reread(); // or 「确定」 would undo what another page changed meanwhile
+      case 'pick-cancel':
+        R.pick = null;
+        this.draw();
+        return void this.focus(id, ['add']);
+      case 'pick-done': return this.picked(q);
+      default:
     }
   }
 
+  /** A part of the page folded away, or unfolded; kept. */
+  fold(part) {
+    const { host, ui: R } = this;
+    const on = this.folded(part);
+    R.unfolded.delete(part);
+    host.setFold(on ? host.fold.filter((k) => k !== part) : [...host.fold, part]);
+    this.draw('fold');
+  }
+
+  /** The owner's word that these are done. 「撤销」 comes in the same drawing in which their cards go. */
+  accept(list) {
+    const { ui: R, host } = this;
+    const { t } = host;
+    if (!list.length) return;
+    const asked = list.every((q) => this.partOf(q.id) === 'review');
+    const ids = list.map((q) => q.id);
+    const was = ids.map((id) => ({ id, reviewAt: host.reqs.find((x) => x.id === id)?.reviewAt || 0 }));
+    const said = list.length > 1 ? t('reqs_acceptedMany', { n: list.length }) : t(asked ? 'reqs_accepted' : 'reqs_finished', { name: list[0].name });
+    const undo = { ids, was, said, name: list.map((q) => q.name).join(host.lang === 'en' ? ', ' : '、') };
+    for (const { id } of list) if (R.send?.id === id) this.close();
+    // The last word in a group chat may bear the time of another computer, which is ahead.
+    const now = Math.max(Date.now(), ...list.filter((q) => q.auto).map((q) => host.view.last.get(q.id) || 0));
+    if (!host.change({ kind: 'accept', ids, now }, () => { R.undo = undo; })) return;
+    clearTimeout(this.undoTimer);
+    this.undoTimer = setTimeout(() => {
+      if (R.undo !== undo) return;
+      R.undo = null;
+      this.draw('expire');
+    }, UNDO_MS);
+    $('reqUndo').querySelector('[data-role="undo"]')?.focus({ preventScroll: true });
+    this.note(said);
+  }
+
+  undo() {
+    const { ui: R, host } = this;
+    const { was, ids, name } = R.undo || {};
+    if (!ids || !host.change({ kind: 'unaccept', was }, () => { R.undo = null; })) return;
+    clearTimeout(this.undoTimer);
+    this.focus(ids[0], ['accept', 'send', 'menu']);
+    this.note(host.t('reqs_saidBack', { name }));
+  }
+
+  /** A done one that is not done after all: in progress again, or a group chat's waiting, for its work is over. */
+  takeBack(q) {
+    const { host } = this;
+    const { done } = this.lists();
+    const at = done.findIndex((x) => x.id === q.id);
+    const next = done[at + 1] || done[at - 1];
+    const now = Date.now();
+    this.bench.menu.close(false);
+    if (!host.change(q.auto ? { kind: 'unaccept', was: [{ id: q.id, reviewAt: now }] } : { kind: 'again', id: q.id, now })) return;
+    if (!next || !this.focus(next.id, ['again', 'menu'])) this.focus(q.id, ['menu']);
+    this.note(host.t('reqs_saidBack', { name: q.name }));
+  }
+
+  /** Deleted once it is pressed again. */
+  remove(q) {
+    const { ui: R, host, bench } = this;
+    const { id } = q;
+    clearTimeout(this.confirmTimer);
+    if (R.confirm !== id) {
+      R.confirm = id;
+      this.confirmTimer = setTimeout(() => this.unask(), CONFIRM_MS);
+      this.draw();
+      return true;
+    }
+    const lists = this.lists();
+    const order = lists[this.partOf(id, lists)].map((x) => x.id);
+    const at = order.indexOf(id);
+    const next = order[at + 1] || order[at - 1] || null;
+    R.confirm = null;
+    bench.menu.close(false);
+    host.change({ kind: 'remove', id });
+    if (!next || !this.focus(next, ['menu'])) $('reqTop').querySelector('[data-role="new"]').focus();
+    this.note(host.t('reqs_saidDeleted', { name: q.name }));
+    return false;
+  }
+
+  takeOut(q, member) {
+    const { host } = this;
+    const { id, name } = q;
+    const rows = this.flat().filter((r) => r.req && r.req.id === id);
+    const at = rows.findIndex((r) => r.id === member);
+    const next = (rows[at + 1] || rows[at - 1] || {}).id;
+    const title = at >= 0 ? rows[at].title : '';
+    if (host.change({ kind: 'assign', entityId: member, id: null })) this.note(host.t('reqs_saidRemoved', { title: truncateText(title, 40), name }));
+    if (!next || !this.focus(id, ['out'], { member: next })) this.focus(id, ['add', 'again', 'menu']);
+  }
+
+  picked(q) {
+    const { ui: R, host } = this;
+    const { id } = q;
+    const P = R.pick;
+    if (!P || P.id !== id) return;
+    const rows = this.flat();
+    this.pickSync(P, rows);
+    R.pick = null;
+    host.change({ kind: 'members', id, want: rows.filter((r) => P.ticked.has(r.id)).map((r) => r.id), listed: rows.map((r) => r.id) });
+    this.draw();
+    this.focus(id, ['add']);
+    this.note(counted(host.t, 'reqs_saidMembers', this.flat().filter((r) => r.req && r.req.id === id).length, { name: q.name }));
+  }
+
+  // ── Written and handed out ──
+
+  adding() {
+    this.ui.adding ||= this.drafts.get('new') || { name: '', text: '', to: null, error: '' };
+    this.drafts.delete('new');
+    this.draw();
+    $('reqBody').scrollTop = 0;
+    $('reqNew').querySelector('.f-name')?.focus({ preventScroll: true });
+  }
+
+  /** `keep`: what was written is there again the next time. */
+  cancelNew(keep = false) {
+    const F = this.ui.adding;
+    if (keep && F?.text.trim()) this.drafts.set('new', F);
+    this.ui.adding = null;
+    this.draw();
+    $('reqTop').querySelector('[data-role="new"]').focus();
+  }
+
+  /** The new one, with what it is about; and handed out, when somebody was picked for it. */
+  async create() {
+    const { ui: R, host } = this;
+    const F = R.adding;
+    const name = cleanReqName(F?.name);
+    if (!name) return $('reqNew').querySelector('.f-name')?.focus();
+    const id = host.newId();
+    R.adding = null;
+    this.unfilter();
+    R.unfolded.add('open');
+    if (!host.change({ kind: 'add', id, name, now: Date.now() })) return this.cancelNew();
+    this.draw();
+    this.seek(id);
+    this.focus(id, ['send']);
+    this.note(host.t('reqs_saidNew', { name }));
+    const text = cleanReqText(F.text);
+    const error = text ? await this.write(id, text) : '';
+    if (error) {
+      // It is there by its name, and what was written stays to be tried again.
+      this.close();
+      this.ui.edit = { id, name, text: F.text, was: { name, text: '' }, error };
+      return this.draw();
+    }
+    const q = this.find(id);
+    if (!this.goes(F) || !q) return;
+    this.close();
+    this.ui.send = { id, say: '', to: F.to, again: false, must: false, busy: false, error: '' };
+    await this.go(q);
+  }
+
+  /** Has the logic page keep what is to be done; why it could not, or ''. Until then the page goes by what was typed. */
+  async write(id, text) {
+    this.written.set(id, text);
+    this.draw();
+    const r = await this.host.write(id, text);
+    if (this.written.get(id) === text) this.written.delete(id);
+    if (r.ok) this.texted.set(id, Date.now());
+    this.draw();
+    return r.ok ? '' : this.host.t('reqs_errText');
+  }
+
+  edit(q, first) {
+    const { text } = this.info(q);
+    this.bench.menu.close(false);
+    this.close();
+    this.ui.edit = { id: q.id, name: q.name, text, was: { name: q.name, text }, error: '' };
+    this.draw();
+    this.into(q.id, first === '.f-text' ? 'form-text' : 'form-name', 'save');
+    if (first === '.f-name') this.el(q.id, 'form-name')?.select();
+  }
+
+  /** Keeps what was typed in a card's form; without a name, the old one stays. `byKey`: the focus goes to the card. */
+  async save(byKey = false) {
+    const { ui: R, host } = this;
+    const E = R.edit;
+    if (!E) return;
+    const { id, was } = E;
+    const name = cleanReqName(E.name) || was.name;
+    const text = cleanReqText(E.text);
+    R.edit = null;
+    const named = name !== was.name && host.change({ kind: 'rename', id, name });
+    const writing = text === was.text ? null : this.write(id, text);
+    this.draw();
+    if (byKey) this.focus(id, ['edit', 'menu']);
+    if (named || writing) this.note(host.t(named && !writing ? 'reqs_saidRenamed' : 'reqs_saidSaved', { name }));
+    const error = await writing;
+    if (!error) return;
+    if (this.ui.edit) return void host.tell(error);
+    this.ui.edit = { id, name, text: E.text, was: { name, text: was.text }, error };
+    this.draw();
+  }
+
+  cancelEdit() {
+    const { id } = this.ui.edit || {};
+    this.ui.edit = null;
+    this.draw();
+    if (id) this.focus(id, ['edit', 'menu']);
+  }
+
+  /** Only one card has something open at a time. */
+  close() {
+    const { ui: R } = this;
+    if (R.send?.say.trim() && !R.send.busy) this.drafts.set(R.send.id, R.send.say);
+    Object.assign(R, { send: null, pick: null });
+  }
+
+  /**
+   * The words it is handed out with, or that it goes on with; `h` a hand-out that did not arrive. A group chat has no text of its own that could go
+   * along, so there something has to be said.
+   */
+  sending(q, again, h = null) {
+    const { id } = q;
+    this.close();
+    const { sends } = this.info(q);
+    const to = (h ? [h] : [...sends].reverse()).map(toOf).find((x) => toWords(x, this.host)) || this.lastAt(q, again);
+    this.ui.send = { id, say: this.drafts.get(id) || h?.say || '', to, again: h ? h.again === true : again, must: q.auto === true, busy: false, error: h?.error ? sendError(h.error, this.host.t) : '' };
+    this.drafts.delete(id);
+    this.draw();
+    this.into(id, 'say', 'go');
+    if (!to) this.ask(this.ui.send, id);
+  }
+
+  /** The focus in a field of a card that just opened, all of it in sight down to its `last` button. */
+  into(id, field, last) {
+    const see = (behavior) => this.el(id, last)?.scrollIntoView({ block: 'nearest', behavior });
+    see('auto');
+    this.el(id, field)?.focus({ preventScroll: true });
+    // The last card can only be scrolled to in full once it has its height.
+    if (!this.host.reduced) setTimeout(() => see('smooth'), MOTION.expand.duration + 20);
+  }
+
+  /** Who was at it last, of one that was never handed out from here: in a group chat a buddy, else (to go on) a conversation. */
+  lastAt(q, again) {
+    const { model } = this.host;
+    if (q.auto) {
+      const lanes = [...(model?.entities.values() || [])].filter((e) => e.kind === 'companion').flatMap((e) => (e.sideChats || []).filter((c) => (this.host.view.laneGroups.get(c.id) || []).includes(q)).map((c) => [c.lastActivityAt || 0, e]));
+      const [, e] = lanes.sort((a, b) => b[0] - a[0])[0] || [];
+      const to = e && { kind: 'group', companionId: e.open.companionId, group: { key: q.key, name: q.name } };
+      return toWords(to, this.host) ? to : null;
+    }
+    const [last] = again ? this.mine(q, this.flat()).filter((r) => r.here).sort((a, b) => b.at - a.at) : [];
+    return last ? { kind: 'chat', entity: last.id } : null;
+  }
+
+  cancelSend() {
+    const S = this.ui.send;
+    if (!S) return;
+    this.ui.send = null;
+    this.draw();
+    this.focus(S.id, ['send', 'again', 'menu']);
+  }
+
+  /** The window that asks for whom, of the form `F`; `id`: the card it is on, none for a new one's. */
+  ask(F, id = '') {
+    if (!F || F.busy) return;
+    const q = id && this.find(id);
+    this.who.open(F, () => (id ? this.el(id, 'who') : $('reqNew').querySelector('[data-role="who"]')), q && q.auto ? { key: q.key, name: q.name } : null);
+    this.draw();
+  }
+
+  async go(q) {
+    const { host } = this;
+    const { t } = host;
+    const S = this.ui.send;
+    if (!S || S.id !== q.id || S.busy) return;
+    const to = this.goes(S) ? S.to : null;
+    if (!to) return this.ask(S, q.id);
+    if (S.must && !S.say.trim()) return;
+    const { kind, companionId, group, entity, project } = to;
+    // Whoever had it before is told that it goes on; what is to be done is not repeated, unless it is another text by now.
+    const had = this.info(q).sends.filter((h) => !h.error && toKey(toOf(h)) === toKey(to)).at(-1);
+    Object.assign(S, { busy: true, error: '' });
+    this.draw();
+    const r = await host.send({
+      id: q.id, name: q.name, say: cleanReqText(S.say, REQ_SAY_MAX), again: S.again || Boolean(had), known: Boolean(had) && had.at > Math.max(this.texted.get(q.id) || 0, this.info(q).textAt || 0), issue: this.bench.issueOf(q)?.key || '',
+      to: { kind, ...(companionId ? { companionId } : {}), ...(group ? { group: { key: group.key, name: groupNameOf(group, host.groups) } } : {}), ...(entity ? { entity } : {}), ...(project ? { project } : {}) },
+    });
+    S.busy = false;
+    const here = this.ui.send === S;
+    if (r.ok) {
+      if (here) this.ui.send = null;
+      this.draw('send');
+      if (here) this.focus(q.id, ['open-to', 'send', 'again', 'menu']);
+      return this.note(t('reqs_saidSent', { name: q.name, who: toWords(to, host)?.text || '' }));
+    }
+    if (/^CANCEL/.test(r.error || '')) return this.draw(); // not after all: Cindy asked, and the owner said no
+    S.error = sendError(r.error, t);
+    this.draw();
+    if (!here || !this.bench.size) host.tell(S.error);
+  }
+
+  /** Opens the conversation of whoever got a hand-out: in a group chat theirs there, where there is one. */
+  openTo(h) {
+    if (!h) return;
+    const { e, chat } = this.whom(h);
+    if (e) this.bench.openInCindy(chat ? chat.id : e.id);
+  }
+
+  // ── The fields ──
+
   typed(el) {
     const { ui: R } = this;
-    const role = el.dataset ? el.dataset.role : '';
+    const { role, req } = el.dataset || {};
     if (role === 'find') {
       const body = $('reqBody');
       const had = R.q.trim();
@@ -598,19 +1025,34 @@ export class RequirementsPage {
       this.finder.typed();
       // What was found is seen from its first card; without words the page is where it was.
       if (R.q.trim() !== had) body.scrollTop = R.q.trim() ? 0 : R.top;
-    } else if (role === 'new-name' && R.adding) {
-      R.adding.value = el.value;
-      $('reqNew').querySelector('[data-role="create"]').disabled = !cleanReqName(el.value);
-    } else if (role === 'name' && R.rename && el.dataset.req === R.rename.id) {
-      R.rename.value = el.value;
-    } else if (role === 'search' && R.pick && el.dataset.req === R.pick.id) {
+    } else if (role === 'form-name' || role === 'form-text') {
+      const F = req ? R.edit : R.adding;
+      if (!F || (req && F.id !== req)) return;
+      F[role === 'form-name' ? 'name' : 'text'] = el.value;
+      if (role === 'form-name') this.draw(); // no name, no 「建好」
+    } else if (role === 'say' && R.send?.id === req) {
+      R.send.say = el.value;
+      if (R.send.must) this.draw(); // without a word, no 「继续做」
+    } else if (role === 'who-find') this.who.typed(el.value);
+    else if (role === 'search' && R.pick && req === R.pick.id) {
       R.pick.q = el.value;
       this.draw();
     }
   }
 
+  /** Enter in a name, or with ⌘ or Ctrl in any of the fields (`sure`). By itself it never hands anything out. */
+  enter(el, sure) {
+    const { ui: R } = this;
+    const { req } = el.dataset;
+    if (R.edit && req === R.edit.id) this.save(true);
+    else if (!req && R.adding) {
+      if (sure || !this.goes(R.adding)) this.create();
+      else $('reqNew').querySelector('.f-text').focus();
+    } else if (R.send?.id === req) this.go(this.find(req));
+  }
+
   /** The search opens, with `value` in it. */
-  find(value = null) {
+  search(value = null) {
     const { field } = this.finder;
     if (value !== null) {
       field.value = value;
@@ -640,48 +1082,7 @@ export class RequirementsPage {
   /** Its keys once more, from its field in the box: they close it again. */
   toggleFind() {
     if (this.finder.out && document.activeElement === this.finder.field) this.endFind();
-    else this.find();
-  }
-
-  adding() {
-    this.ui.tab = 'open';
-    this.ui.adding ||= { value: '' };
-    this.draw();
-    $('reqBody').scrollTop = 0;
-    $('reqNew').querySelector('input')?.focus();
-  }
-
-  cancelNew() {
-    this.ui.adding = null;
-    this.draw();
-    $('reqTop').querySelector('[data-role="new"]').focus();
-  }
-
-  create() {
-    const { ui: R, host } = this;
-    if (!R.adding) return;
-    const name = cleanReqName(R.adding.value);
-    if (!name) return $('reqNew').querySelector('input').focus();
-    const id = host.newId();
-    R.adding = null;
-    this.unfilter();
-    if (host.change({ kind: 'add', id, name, now: realNow() })) {
-      this.draw();
-      this.focus(id, ['add']);
-      this.note(host.t('reqs_saidNew', { name }));
-    } else this.cancelNew();
-  }
-
-  /** Keeps the name typed; empty, the old one stays. */
-  renamed(byKey) {
-    const { ui: R, host } = this;
-    const rn = R.rename;
-    if (!rn) return;
-    R.rename = null;
-    const changed = host.change({ kind: 'rename', id: rn.id, name: rn.value });
-    this.draw();
-    if (byKey) this.focus(rn.id, ['menu']);
-    if (changed) this.note(host.t('reqs_saidRenamed', { name: cleanReqName(rn.value) }));
+    else this.search();
   }
 
   unask() {
@@ -691,19 +1092,19 @@ export class RequirementsPage {
     this.draw();
   }
 
-  /** Esc: takes back one thing that is open. False when nothing was. */
+  /** Esc: takes back one thing that is open, first where the focus is. False when nothing was. */
   back() {
     const { ui: R } = this;
-    if (R.rename) {
-      const { id } = R.rename;
-      R.rename = null;
-      this.draw();
-      this.focus(id, ['menu']);
-    } else if (R.adding) this.cancelNew();
-    else if (R.pick) {
+    const on = document.activeElement;
+    const isNew = $('reqNew').contains(on);
+    if (R.edit && !isNew) this.cancelEdit();
+    else if (R.send && !isNew) {
+      if (R.send.say.trim()) this.drafts.set(R.send.id, R.send.say);
+      this.cancelSend();
+    } else if (R.pick && !isNew) {
       const { id } = R.pick;
       const field = this.el(id, 'search');
-      if (R.pick.q && document.activeElement === field) {
+      if (R.pick.q && on === field) {
         field.value = '';
         this.typed(field);
         return true;
@@ -711,8 +1112,9 @@ export class RequirementsPage {
       R.pick = null;
       this.draw();
       this.focus(id, ['add']);
-    } else if (R.confirm) this.unask();
-    else if (this.finder.out || R.q || document.activeElement === this.finder.field) this.endFind();
+    } else if (R.adding) this.cancelNew(true);
+    else if (R.confirm) this.unask();
+    else if (this.finder.out || R.q || on === this.finder.field) this.endFind();
     else return false;
     return true;
   }
@@ -720,44 +1122,48 @@ export class RequirementsPage {
   /** The page comes on show, at the card of `id` or for `act` ('new', 'find'). True when it took the focus. */
   open({ id = '', act = '' } = {}) {
     if (id) {
-      this.ui.tab = 'open';
       this.unfilter();
+      this.ui.unfolded.add(this.partOf(id));
     }
     this.draw();
     if (act === 'new') this.adding();
-    else if (act === 'find') this.find();
-    else if (id) return this.seek(id);
+    else if (act === 'find') this.search();
+    else if (id) return this.seek(id, true);
     return Boolean(act);
   }
 
-  seek(id) {
-    const card = [...$('reqList').children].find((li) => li.dataset.req === id);
+  /** Brings a card in sight, where it stands out for a moment. */
+  seek(id, focus = false) {
+    const card = [...$('reqReview').children, ...$('reqList').children].find((li) => li.dataset.req === id);
     if (!card) return false;
     card.tabIndex = -1;
     card.classList.add('is-sought');
     card.scrollIntoView({ block: 'nearest' });
-    card.focus({ preventScroll: true });
+    if (focus) card.focus({ preventScroll: true });
     clearTimeout(this.soughtTimer);
     this.soughtTimer = setTimeout(() => card.classList.remove('is-sought'), SOUGHT_MS);
     return true;
   }
 
-  /** The window folds or closes: what is half done (a new one's name, conversations being picked) is there again the next time, unless `all` goes. */
+  /** The window folds or closes: what is half done is there again the next time, unless `all` goes. */
   rest(all = false) {
     const { ui: R } = this;
-    if (!all) this.renamed(false);
+    if (!this.drawn) return;
+    if (!all) this.save();
     this.unask();
     this.light(null);
     for (const timer of [this.undoTimer, this.noteTimer]) clearTimeout(timer);
     R.undo = null;
     $('reqNote').textContent = '';
-    if (!all && (R.adding?.value.trim() || R.pick)) return;
+    if (all) this.drafts.clear();
+    else if (R.adding?.name.trim() || R.adding?.text.trim() || R.pick || R.send?.say.trim() || R.send?.busy) return;
     this.ui = fresh();
-    for (const x of ['reqTop', 'reqNew', 'reqUndo', 'reqPast', 'reqList', 'reqDoneList']) {
-      $(x).textContent = '';
-      $(x).__html = null;
+    this.drawn = false;
+    for (const el of [$('reqTop'), $('reqNew'), $('reqUndo'), ...Object.values(PARTS).flatMap((x) => [...$(x).children])]) {
+      el.textContent = '';
+      el.__html = null;
     }
-    for (const x of ['reqNew', 'reqUndo']) $(x).hidden = true;
+    for (const x of ['reqNew', 'reqUndo', ...Object.values(PARTS)]) $(x).hidden = true;
   }
 
   /** A control of a card, by its data-…, or null. */

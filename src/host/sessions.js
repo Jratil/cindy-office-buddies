@@ -505,8 +505,9 @@ export class SessionTracker {
         kind: e.kind,
         ...place,
         companionId: e.kind === 'companionSide' ? r.companion.id : (!remote && e.kind !== 'worker' && this.originOf(id)) || undefined,
-        // A buddy's conversation in a group chat goes with the group (requirements/groups.js).
+        // A buddy's conversation in a group chat goes with the group (requirements/groups.js): which that is, once it is known.
         groupLane: e.kind === 'companionSide' && chatOf(r) === 'group' ? true : undefined,
+        group: (e.kind === 'companionSide' && senders && senders.roomOf(id)) || undefined,
         lastActivityAt: last,
         phase,
         startedAt: d.startedAt,

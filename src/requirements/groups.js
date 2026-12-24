@@ -1,5 +1,7 @@
 // Group chats of Cindy's the owner is in, as the office sees them: which of the owner's buddies are in each and how many
 // other people, never a message. The logic page reads them and hands them on in the snapshot (`groups`), in memory only.
+// A buddy's conversation in one says itself which it is in ({ key, name }: host/senders.js), by the group's id. Its title is that of
+// the thread, or only the group's name with an older Cindy: the group is guessed from it where nothing better is known.
 
 import { hashStr } from '../shared/util.js';
 
@@ -94,44 +96,52 @@ export function laneTitle(title) {
 }
 
 /**
- * The group chats as the titles of the buddies' chats in them name them (`chats`: [{ companionId, title, at }]), for a Cindy
- * that does not tell which there are: one for each name, the most recently active GROUPS_MAX of them; who else is in one is
- * not known. In the order of their keys, so that the list only changes with what is in it.
+ * The group chats as the buddies' chats in them tell (`chats`: [{ companionId, title, at, group: the one it is in, or null }]), for a
+ * Cindy that does not say which there are: one for each group, and for each name among the titles of those that do not say; the most
+ * recently active GROUPS_MAX. Who else is in one is not known. In the order of their keys, so that the list only changes with what is
+ * in it.
  */
 export function groupsFromChats(chats) {
+  const byKey = new Map();
   const byName = new Map();
-  for (const c of chats.slice().sort((a, b) => b.at - a.at)) {
-    const name = cleanGroupName(laneTitle(c.title));
+  // Those that say it first: a title then goes with the group of that name.
+  for (const c of chats.slice().sort((a, b) => Number(Boolean(b.group)) - Number(Boolean(a.group)) || b.at - a.at)) {
+    const name = cleanGroupName(c.group ? c.group.name : laneTitle(c.title));
     const bot = botId(c.companionId);
     if (!name || !bot) continue;
-    let g = byName.get(fold(name));
-    if (!g && byName.size >= GROUPS_MAX) continue;
-    if (!g) byName.set(fold(name), (g = { key: groupKey('name:' + fold(name)), name, bots: [], colleagues: 0 }));
+    let g = c.group ? byKey.get(c.group.key) : byName.get(fold(name));
+    if (!g && byKey.size >= GROUPS_MAX) continue;
+    if (!g) {
+      g = { key: c.group ? c.group.key : groupKey('name:' + fold(name)), name, bots: [], colleagues: 0 };
+      byKey.set(g.key, g);
+      if (!byName.has(fold(name))) byName.set(fold(name), g);
+    }
     if (!g.bots.includes(bot) && g.bots.length < GROUP_BOTS_MAX) g.bots.push(bot);
   }
-  for (const g of byName.values()) g.bots.sort();
-  return [...byName.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
+  for (const g of byKey.values()) g.bots.sort();
+  return [...byKey.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
+/** The group Cindy named with a message or a conversation, by its key or else its name; undefined when it is in no list. */
+const groupNamed = ({ key, title, name = title }, items) => items.find((g) => g.key === key) || items.find((g) => fold(g.name) === fold(name));
+
 /**
- * The keys of the groups a buddy's conversation in a group may belong to: the buddy's only one; of several the one it is
- * named after, or those whose name its title has (the longer when one name is inside another); else all of them, there being
- * no telling which.
+ * The keys of the groups a buddy's conversation in a group may belong to: the one it says it is in (`own`: { key, name }). Of one that
+ * does not say the buddy's only one; of several the one it is named after, or those whose name its title has (the longer when one name
+ * is inside another); else all of them, there being no telling which.
  */
-export function laneGroupKeys(title, buddyId, items) {
+export function laneGroupKeys(title, buddyId, items, own = null) {
+  if (own) return [groupNamed(own, items || [])].filter(Boolean).map((g) => g.key);
   const mine = (items || []).filter((g) => g.bots.includes(buddyId));
   if (mine.length < 2) return mine.map((g) => g.key);
   const named = fold(cleanGroupName(laneTitle(title)));
-  const own = mine.filter((g) => fold(g.name) === named);
-  if (own.length) return own.map((g) => g.key);
+  const exact = mine.filter((g) => fold(g.name) === named);
+  if (exact.length) return exact.map((g) => g.key);
   const t = fold(title);
   const hit = mine.filter((g) => [...g.name].length >= 2 && t.includes(fold(g.name)));
   const best = hit.filter((g) => !hit.some((o) => o !== g && fold(o.name).length > fold(g.name).length && fold(o.name).includes(fold(g.name))));
   return (best.length ? best : mine).map((g) => g.key);
 }
-
-/** The group Cindy named with a message, by its key or else its name; undefined when it is in no list. */
-const groupNamed = ({ key, title }, items) => items.find((g) => g.key === key) || items.find((g) => fold(g.name) === fold(title));
 
 /** The keys of the groups that work belongs to by the chat it was sent from (office/sentwork.js sentIn): the one Cindy named, or as laneGroupKeys has it. */
 export function sentGroupKeys(sentIn, buddyId, items) {
@@ -143,7 +153,7 @@ export function sentGroupKeys(sentIn, buddyId, items) {
 /** What the group is called that work was sent from. */
 export function sentGroupName(sentIn, buddyId, items) {
   if (!sentIn.key) return laneName(sentIn.title, buddyId, items);
-  return groupNamed(sentIn, items || [])?.name || sentIn.title;
+  return groupNamed(sentIn, items || [])?.name || sentIn.name || sentIn.title;
 }
 
 /** What the group a buddy's conversation is in is called: the one it goes with, or else as the title has it. */

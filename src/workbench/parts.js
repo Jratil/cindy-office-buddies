@@ -26,7 +26,7 @@ export const menuBack = (name, t, help = false) => `<div class="menu-head" role=
 export const reqFormHtml = (t) => `<div class="req-menu-form"><input type="text" class="req-name-input" data-req-form="name" maxlength="${REQ_NAME_MAX}" placeholder="${escHtml(t('reqs_namePlaceholder'))}" aria-label="${escHtml(t('reqs_nameLabel'))}" autocomplete="off" spellcheck="false">` +
   `<button type="button" class="primary is-small" data-req-form="create">${escHtml(t('reqs_create'))}</button></div>`;
 
-const KEYS = ['role', 'req', 'member', 'color', 'tab', 'where', 'place', 'wb', 'reqPeek', 'issuePeek', 'peekAll', 'peekDo', 'note'];
+const KEYS = ['role', 'req', 'member', 'color', 'tab', 'where', 'sec', 'at', 'to', 'place', 'wb', 'reqPeek', 'issuePeek', 'peekAll', 'peekDo', 'note'];
 
 /** The same with the focus kept, on the control with the same data-… (KEYS). */
 export function setPart(el, html) {
@@ -34,8 +34,13 @@ export function setPart(el, html) {
   const a = document.activeElement;
   const was = a && a !== el && el.contains(a) && a.dataset ? sig(a) : null;
   if (!setHtml(el, html)) return false;
-  if (was !== null) [...el.querySelectorAll('button, input')].find((x) => sig(x) === was && !x.disabled)?.focus({ preventScroll: true });
+  if (was !== null) [...el.querySelectorAll('button, input, textarea')].find((x) => sig(x) === was && !x.disabled)?.focus({ preventScroll: true });
   return true;
+}
+
+/** Out of sight or not. Hiding what is hidden is a change to the page as well: it is written only when it is not so already. */
+export function setHidden(el, on) {
+  if (el.hidden !== on) el.hidden = on;
 }
 
 /** Sets attributes where they differ; null takes one off. */
@@ -104,7 +109,8 @@ const PATHS = {
   flag: 'M4 14V2.2M4 3h8l-1.8 3L12 9H4', issue: 'M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2M8 6.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2',
   search: 'M7 2.6a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 0 0 0-8.8M10.3 10.3l3.2 3.2', plus: 'M8 3v10M3 8h10',
   close: 'M4 4l8 8M12 4l-8 8', expand: 'M9.4 2.6h4v4M13.2 2.8 9 7M6.6 13.4h-4v-4M2.8 13.2 7 9', dock: 'M2.6 3.2h10.8v9.6H2.6zM6.4 3.2v9.6', fold: 'M9.6 4 5.6 8l4 4',
-  out: 'M5.5 4h6.5v6.5M11.6 4.4 4 12', down: 'm4 6 4 4 4-4', dots: 'M3.4 8h.01M8 8h.01M12.6 8h.01',
+  out: 'M5.5 4h6.5v6.5M11.6 4.4 4 12', down: 'm4 6 4 4 4-4', right: 'm6 4 4 4-4 4', dots: 'M3.4 8h.01M8 8h.01M12.6 8h.01',
+  send: 'M13.4 2.8 2.8 7l4.3 1.9 1.9 4.3zM7.1 8.9l3-3', again: 'M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.7h2.7',
 };
 
 /** An icon of these, or one given as its path: the board's pages bring theirs. */
@@ -114,7 +120,7 @@ export const wbIcon = (name, size = 16, width = name === 'dots' ? 2.4 : 0) =>
 /** The window's one small menu, under the button that opened it or over it. */
 export class WbMenu {
   constructor(root, still) {
-    Object.assign(this, { root, still, el: null, key: '' });
+    Object.assign(this, { root, still, el: null, key: '', keys: null, back: null });
     this.away = (ev) => {
       if (!this.el.contains(ev.target) && !this.from()?.contains(ev.target)) this.close(false);
     };
@@ -122,18 +128,19 @@ export class WbMenu {
 
   /**
    * `key`: what the menu is of; asked for again, it closes. `from()` finds its button, which may be drawn anew meanwhile.
-   * `pick(item)` gets a press on an item and says with `true` that the menu stays.
+   * `pick(item)` gets a press on an item and says with `true` that the menu stays. One with pages or fields in it has a `look` (a class), takes
+   * the keys it knows (`keys(ev)`, true for one of them) and one step back (`back()`, true when there was one to take).
    */
-  show({ key, from, html, label, pick, right = false, role = 'menu' }) {
+  show({ key, from, html, label, pick, right = false, role = 'menu', look = '', keys = null, back = null }) {
     const again = this.key === key;
     this.close(again);
     if (again) return;
     const el = document.createElement('div');
-    el.className = 'wb wb-pop';
+    el.className = `wb wb-pop${look && ' ' + look}`;
     el.setAttribute('role', role);
     el.setAttribute('aria-label', label);
     el.tabIndex = -1;
-    Object.assign(this, { key, from, pick, right, el });
+    Object.assign(this, { key, from, pick, right, keys, back, el });
     this.root().append(el);
     setHtml(el, html);
     this.place();
@@ -168,6 +175,7 @@ export class WbMenu {
   }
 
   move(ev) {
+    if (this.keys?.(ev)) return;
     if (ev.key === 'Tab') return this.close();
     const all = [...this.el.querySelectorAll('button')].filter((b) => !b.disabled);
     const at = all.indexOf(document.activeElement);
@@ -180,7 +188,7 @@ export class WbMenu {
   close(refocus = true) {
     const { el, from } = this;
     if (!el) return;
-    Object.assign(this, { el: null, key: '' });
+    Object.assign(this, { el: null, key: '', keys: null, back: null });
     document.removeEventListener('pointerdown', this.away, true);
     popOut(el, this.still());
     el.remove();
