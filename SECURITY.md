@@ -8,7 +8,7 @@ The plugin's private folder keeps the chosen location, file fingerprint, profile
 
 **With Multica Workbench installed as well** and its board on, both plugins have the same links, the same model and permission for new tasks and the same choice of when a chat asks. Cindy hands a copy from one to the other (`agent.hostTools: ["storage"]`), which takes it over and deletes it. Beside these it holds the identifiers of conversations that summaries leave out, and no connection, program, sign-in, issue text or comment. Each side gives the other a random secret, and a copy without it is thrown away. While Multica is off nothing is handed over or taken.
 
-**Multica 默认关闭。** 它做什么、什么时候读什么，见 [README](README.md#multica-接入)。它在这台电脑上运行你选定的 `multica` 程序，macOS 和 Windows 都可以，登录由程序自行管理。Windows 没有系统沙箱，程序以你的账户权限运行，和在终端里一样，第一次确认时会写明。第一次运行程序、测试连接、解除会话绑定，以及让新会话使用完全访问之前，都先弹出原生确认框。在窗口里，你的点击就是对这一项看板修改、这一次绑定或这一个新会话的确认，新会话的目录、分支、指令、模型和权限页面上都写着。对话里要求的修改，改别人的任务、新建、指派、提及别人、启动或取消智能体、删除评论，每次都先确认；对自己任务的其余修改按窗口「设置」里选的询问：每次都问、以你的名义发文字之前才问（默认）或都不问。对话读到的任务内容，以及你写进指令里的内容，可能由远程模型处理。
+**Multica 默认关闭。** 它做什么、什么时候读什么，见 [README](README.zh-CN.md#multica-接入)。它在这台电脑上运行你选定的 `multica` 程序，macOS 和 Windows 都可以，登录由程序自行管理。Windows 没有系统沙箱，程序以你的账户权限运行，和在终端里一样，第一次确认时会写明。第一次运行程序、测试连接、解除会话绑定，以及让新会话使用完全访问之前，都先弹出原生确认框。在窗口里，你的点击就是对这一项看板修改、这一次绑定或这一个新会话的确认，新会话的目录、分支、指令、模型和权限页面上都写着。对话里要求的修改，改别人的任务、新建、指派、提及别人、启动或取消智能体、删除评论，每次都先确认；对自己任务的其余修改按窗口「设置」里选的询问：每次都问、以你的名义发文字之前才问（默认）或都不问。对话读到的任务内容，以及你写进指令里的内容，可能由远程模型处理。
 
 插件私有数据保存选定位置、程序指纹、配置名、服务地址、账号和工作区标识、会话绑定，按程序指纹缓存的 CLI 命令名和简介，以及已确认的扩展文件、扩展设置和你在任务上为扩展填的值。不保存看板令牌，也不保存任务正文与评论。
 
