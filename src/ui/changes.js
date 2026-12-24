@@ -4,6 +4,19 @@
 /** Newest first, the first being this version: [a few words, a sentence] each, the same in both languages. */
 export const CHANGES = [
   {
+    version: '0.2.1.1',
+    zh: [
+      ['群聊里的会话能展开了', '点一下不再关掉页面跳走，就地看总结、做了多久和群里的原话，再选打开会话、去群聊或看小人。'],
+      ['详情里有群里的原话', '从群聊派出来的活，小人的详情里写着群里是谁、什么时候、怎么说的，也能过去看。'],
+      ['让 AI 把会话加成需求', '修好了会话没归进去的问题：把会话链接发给它，说一声加到需求里就行。'],
+    ],
+    en: [
+      ['Group chat rows open', 'Pressing one no longer closes the page: it opens in place, with its summary and what was said in the group chat. From there go to the conversation, the group chat or its person.'],
+      ['What was said in the group', 'For work that came from a group chat, the details of a person say who asked for it, when and in which words, and lead there.'],
+      ['Requirements from links', 'Fixed: send an agent the links of conversations and ask for a requirement, and they are now put in it.'],
+    ],
+  },
+  {
     version: '0.2.1',
     zh: [
       ['需求能派出去了', '写下要做的事，派给伙伴、群聊里的一位或某个会话。他们为它新开的会话会自动归进来。'],

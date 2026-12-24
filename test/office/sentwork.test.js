@@ -255,6 +255,8 @@ function office(page, snap, lang = 'zh-CN') {
   return app;
 }
 const field = ($, name) => { const at = $('spFields').querySelectorAll('dt').findIndex((x) => x.textContent === name); return at < 0 ? null : $('spFields').querySelectorAll('dd')[at]; };
+/** The sentence alone, without what was said in the group chat and the way there (ui/askedwords.js). */
+const sentence = (dd) => dd.childNodes.filter((x) => !(x.matches && x.matches('.said, [data-asked]'))).map((x) => x.textContent).join('');
 const go = ($, id) => $('spFields').querySelectorAll('[data-pick]').find((b) => b.dataset.pick === id) || null;
 
 test('the hover card and the details say who sent it and from where; the name goes to them', () => {
@@ -266,7 +268,8 @@ test('the hover card and the details say who sent it and from where; the name go
   for (const [id, words] of Object.entries(said)) {
     assert.equal(card(id), words, `${id}: hover card`);
     app._select(id);
-    assert.equal(field($, '来自').textContent, words, `${id}: details`);
+    assert.equal(sentence(field($, '来自')), words, `${id}: details`);
+    assert.equal(Boolean(field($, '来自').querySelector('[data-asked="go"]')), id === 'task:grp1', `${id}: only from a group chat there is one to go to`);
     assert.ok(!$('spSub').textContent.includes('派的'), 'said once');
   }
   app._select('task:mine');
@@ -275,7 +278,7 @@ test('the hover card and the details say who sent it and from where; the name go
   const asked = snapshot(Date.now(), { groups: { state: 'ok', items: [{ key: 'g77', name: '报名组', bots: [], asked: true }] } });
   asked.projects.items[0].tasks[4].sender = { id: '', title: '', chat: '', companionId: '', group: { key: 'g77', name: '活动报名页改版' } };
   app._ingest(asked);
-  assert.equal(field($, '来自').textContent, '在「报名组」群里派的');
+  assert.equal(sentence(field($, '来自')), '在「报名组」群里派的');
   assert.equal(field($, '来自').querySelector('[data-pick]'), null);
   app._select('task:grp1');
   assert.equal(card('task:mine'), '在「报名组」群里派的');
@@ -305,7 +308,7 @@ test('the hover card and the details say who sent it and from where; the name go
   app.t = makeT('en');
   app.lang = 'en';
   app._select('task:grp1');
-  assert.equal(field($, 'From').textContent, 'Sent by 阿杏 in the group chat “活动报名页改版”');
+  assert.equal(sentence(field($, 'From')), 'Sent by 阿杏 in the group chat “活动报名页改版”');
   // The sender gone from the office since: the same words, and nowhere to go.
   const later = snapshot(Date.now(), { groups: NAMED });
   later.projects.items[1].tasks.splice(1, 1);
@@ -324,7 +327,7 @@ test('the chat in the sentence is called what its group is called; names are cut
   snap.companions.items[0].name = '<i>阿杏</i>';
   const app = office(page, snap);
   app._select('task:grp1');
-  assert.equal(field($, '来自').textContent, '<i>阿杏</i>在「报名组」群里派的');
+  assert.equal(sentence(field($, '来自')), '<i>阿杏</i>在「报名组」群里派的');
   app._select('task:im1');
   const dd = field($, '来自');
   assert.equal(dd.querySelector('i') || dd.querySelector('b'), null, 'never markup');

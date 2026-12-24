@@ -107,3 +107,35 @@ test('with reduced motion the pages, the tabs and the forms are simply there', a
   click(ctl(card('aaaa1111'), 'edit'));
   assert.equal(moves.length, 0);
 });
+
+test('a conversation that opens in its card pushes those below it down with the card’s edge, and back up when it closes', async (t) => {
+  const v = await reqOffice({ list: [stored('aaaa1111', '风筝节', ['task:k1', 'task:k2'])] });
+  const { $, app, win, click, ctl, card } = v;
+  app.bench.open('reqs');
+  const Element = Object.getPrototypeOf($('reqBody'));
+  const rect = Element.getBoundingClientRect;
+  const moves = [];
+  win.getComputedStyle = () => ({ transform: 'none', opacity: '1', zIndex: 'auto' });
+  Element.animate = function animate(frames, timing) { moves.push([this, frames, timing]); return { cancel() {} }; };
+  const rows = () => card('aaaa1111').querySelectorAll('.req-member');
+  const open = () => Boolean(card('aaaa1111').querySelector('.req-inside'));
+  Element.getBoundingClientRect = function measured() {
+    if (this === card('aaaa1111')) return box(20, 100, 400, open() ? 240 : 140);
+    const at = rows().indexOf(this);
+    if (at >= 0) return box(30, 140 + at * 30 + (at && open() ? 100 : 0), 380, at || !open() ? 30 : 130);
+    return this === $('reqBody') ? box(0, 0, 440, 800) : box(0, 0, 0, 0);
+  };
+  t.after(() => { delete Element.animate; Element.getBoundingClientRect = rect; });
+  Object.defineProperty(card('aaaa1111'), 'offsetHeight', { get: () => (open() ? 240 : 140), configurable: true });
+  app.reducedMotion = false;
+  for (const [from, to] of [[140, 240], [240, 140]]) {
+    moves.length = 0;
+    click(ctl(card('aaaa1111'), 'member', 'task:k1'));
+    const of = (el) => moves.findLast(([y]) => y === el) || [];
+    const [edge, below] = [of(card('aaaa1111')), of(rows()[1])];
+    assert.deepEqual(edge[1], [{ height: `${from}px` }, { height: `${to}px` }]);
+    assert.deepEqual(below[1], [{ transform: `translate(0px,${from - to}px)` }, { transform: 'none' }]);
+    assert.equal(below[2], edge[2], 'in step: nothing of what opens is seen below them');
+    assert.equal(of(rows()[0]).length, 0, 'it stays where it is');
+  }
+});

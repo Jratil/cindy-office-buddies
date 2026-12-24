@@ -842,6 +842,8 @@ test('a conversation leads to its desk: beside the docked window, or with the wh
   app.bench.open();
   await settle();
   const desk = (id) => ctl(cardOf($, 'aaaa1111'), 'desk', id);
+  for (const id of ['task:k1', 'session:g1']) click(ctl(cardOf($, 'aaaa1111'), 'member', id));
+  assert.equal(app.selectedId, null, 'opening the row goes nowhere');
   click(desk('task:k1'));
   assert.deepEqual([app.selectedId, app.bench.size], ['task:k1', 'dock']);
   click($('wbSize'));

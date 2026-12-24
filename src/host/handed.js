@@ -5,7 +5,7 @@
 // What they say stays in memory.
 
 import { isObj } from '../shared/util.js';
-import { cleanGroupName, groupKey } from '../requirements/groups.js';
+import { cleanGroupName, groupKey, nameLine } from '../requirements/groups.js';
 
 const HOUR_MS = 3600 * 1000;
 /** Looked at is what was active, and what was said, this lately. */
@@ -59,9 +59,12 @@ export function messageSender(m) {
   return { companionId, sessionId: companionId || origin.kind !== 'scheduler' ? idOf(origin.senderSessionId) : '', group: groupOf(meta, origin) };
 }
 
+/** Whoever said something in a group chat, by the name they have there. */
+const speaker = (v) => nameLine(v, 40);
+
 /**
  * What a buddy is asked in their conversation in a group chat, or null for any other message: { group: the chat ({ key, name }), null when it
- * does not say; id: of the message there; root: the one whose thread the conversation is for, '' for the chat itself; text }. Cindy
+ * does not say; id: of the message there; root: the one whose thread the conversation is for, '' for the chat itself; by: who asks; text }. Cindy
  * writes it, with what was said in the group before it, into words of its own; the chat's id is in the message's own.
  */
 export function groupMessage(m) {
@@ -77,17 +80,17 @@ export function groupMessage(m) {
     const [, room] = IN_GROUP.exec(m.clientId) || [];
     const name = cleanGroupName(d.group);
     const root = isObj(d.thread) && isObj(d.thread.root) ? idOf(d.thread.root.id) : '';
-    return { group: room && name ? { key: groupKey(room), name } : null, id: idOf(d.sourceMessageId) || idOf(said.id), root, text: typeof said.text === 'string' ? said.text : '' };
+    return { group: room && name ? { key: groupKey(room), name } : null, id: idOf(d.sourceMessageId) || idOf(said.id), root, by: speaker(said.from), text: typeof said.text === 'string' ? said.text : '' };
   }
   return null;
 }
 
-/** The message of a group chat that a task was given by the group itself, by its marks: { id, root }, or null. Its words quote others there. */
+/** The message of a group chat that a task was given by the group itself, by its marks: { id, root, by }, or null. Its words quote others there. */
 export function groupMark(m) {
   const { groupRequest, groupThread } = originOf(markOf(m));
   const g = isObj(groupRequest) ? groupRequest : isObj(groupThread) ? groupThread : {};
   const [id, root] = [idOf(g.messageId), idOf(g.threadRootId)];
-  return id || root ? { id, root } : null;
+  return id || root ? { id, root, by: speaker(g.speakerName) } : null;
 }
 
 /** Lines of Cindy's own that nobody sees, and what a task reports back: they give nobody anything to do. */

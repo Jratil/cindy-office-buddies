@@ -157,3 +157,22 @@ export function isSpringFestival(d) {
 export function springOn(pref, date) {
   return Boolean(pref) && isSpringFestival(date);
 }
+
+/** A reply as plain text, its Markdown marks taken out. */
+export function plainReply(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .filter((l) => !/^\s*(```|~~~)/.test(l) && !/^\s*\|?\s*:?-{3,}/.test(l))
+    .map((l) =>
+      l
+        .replace(/^\s{0,3}#{1,6}\s+/, '')
+        .replace(/^\s*>\s?/, '')
+        .replace(/^\s*[-*+]\s+/, '• ')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/(\*\*|__|`)/g, ''),
+    )
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}

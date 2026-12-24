@@ -57,11 +57,11 @@ test('the group a message names itself: a request in it, a thread of it, or the 
   assert.deepEqual(originFromHistory({ messages: [inGroup(0)] }), { companionId: null, sessionId: '', group }, 'a first message too');
 });
 
-test('what a buddy is asked in a group chat, out of the words Cindy puts it in: the group, by its id, the message, its thread, and what is asked now', () => {
+test('what a buddy is asked in a group chat, out of the words Cindy puts it in: the group, by its id, the message, its thread, who asks, and what is asked now', () => {
   const group = { key: groupKey('room-1'), name: '春游' };
   const asked = askedInGroup(NOW, '几点 <集合> & 在哪', { id: 'm-2', thread: 'm-1', before: [['m-1', '春游安排']] });
-  assert.deepEqual(groupMessage(asked), { group, id: 'm-2', root: 'm-1', text: '几点 <集合> & 在哪' });
-  assert.deepEqual(groupMessage(askedInGroup(NOW, '早', { before: [['m-0', '晚安']] })), { group, id: 'm-1', root: '', text: '早' });
+  assert.deepEqual(groupMessage(asked), { group, id: 'm-2', root: 'm-1', by: '小周', text: '几点 <集合> & 在哪' });
+  assert.deepEqual(groupMessage(askedInGroup(NOW, '早', { before: [['m-0', '晚安']] })), { group, id: 'm-1', root: '', by: '小周', text: '早' });
   assert.equal(groupMessage(askedInGroup(NOW, '早', { name: 'R&D <&lt;组>' })).group.name, 'R&D <&lt;组>', 'a name as it is, for the buddy to find it by');
   assert.deepEqual(groupMessage({ ...asked, content: [{ type: 'text', text: asked.content }] }).id, 'm-2', 'in blocks as well');
   assert.equal(groupMessage({ ...asked, clientId: 'client-1' }).group, null, 'which group is nowhere else');

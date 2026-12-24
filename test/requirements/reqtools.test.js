@@ -430,6 +430,37 @@ test('join: a task or a topic of its own goes in, also out of another; a buddy\'
   assert.equal(s.q('bbbb2222').members.length, 2);
 });
 
+test('conversations given with it go in, by their links or ids, and not the one that asks; those the office does not know are told', async () => {
+  const link = (id, device = 'dev-1') => `cindy://session/${id}?device=${device}`;
+  const from = { talks: { helper: [own('把这两条加到需求里')], main: [own('加一个')] }, who: { ...WHO, helper: { entity: 'task:helper', chat: '', companionId: '' }, 'dev-2::far': { entity: 'session:dev-2::far', chat: '', companionId: '' } } };
+  const s = open({ list: [req('aaaa1111', '甲', members('session:other'))], ...from });
+  const make = (name, conversations, session = 'helper') => s.write({ action: 'create', name, content: '按时间筛选', conversations }, session);
+  const one = (await make('导出', [link('desk'), link('far', 'dev-2'), ' desk ', link('gone')])).result;
+  assert.deepEqual(one, { id: one.id, name: '导出', state: 'open', conversations_joined: 2, not_found: [link('gone')], next: one.next });
+  assert.deepEqual([s.q(one.id).members, s.file.items[one.id].text], [['task:desk', 'session:dev-2::far'].map(reqMemberKey), '按时间筛选']);
+  assert.match(one.next, /归进去 2 条会话.*not_found/s);
+  // One that is in another stays there, and is put in it when that is what they are asked for.
+  const two = (await make('提醒', ['other'])).result;
+  assert.deepEqual([two.conversations_joined, s.q(two.id).members, /有 1 条已经在别的需求里/.test(two.next)], [0, [], true]);
+  const moved = (await s.write({ action: 'join', id: two.id, conversations: [link('other'), 'desk'] }, 'helper')).result;
+  assert.deepEqual([moved.changed, moved.conversations_joined, s.q(two.id).members.length, s.q('aaaa1111').members, s.q(one.id).members.length], [true, 2, 2, [], 1]);
+  assert.equal((await s.write({ action: 'join', id: two.id, conversations: ['desk'] }, 'helper')).result.changed, false);
+  // A buddy's own conversation with the owner is in none; and nothing goes by what is no conversation.
+  assert.deepEqual((await make('天气', ['main', 'cindy://session/%E0%A4%A', 'https://example.com'])).result.not_found, ['main', 'cindy://session/%E0%A4%A', 'https://example.com']);
+  assert.deepEqual(await codes(() => s.write({ action: 'join', id: two.id, conversations: ['gone'] }, 'helper'), () => make('多', Array(21).fill('desk')), () => make('错', 'desk'), () => make('错', [7])), ['NOT_FOUND', 'INVALID_ARGS', 'INVALID_ARGS', 'INVALID_ARGS']);
+  assert.ok(!s.kv.requirements.some((q) => q.name === '多' || q.name === '错'), 'nothing is made of a wrong call');
+  assert.equal((await make('没给', [])).result.this_conversation_joined, true, 'none given: the one that asks');
+});
+
+test('in a group chat the owner can have conversations put in as well, and is told that it is not to be read there; nobody else can', async () => {
+  const s = open({ talks: { topic: [asked('加到需求里', { root: 'm-1' })] } });
+  const { result } = await s.write({ action: 'create', name: '导出', conversations: ['desk'] }, 'topic');
+  assert.deepEqual([s.q(result.id).members, /群里查不到/.test(result.next)], [[reqMemberKey('task:desk')], true]);
+  assert.equal(code(await s.read({ action: 'get', id: result.id }, 'topic')), 'NOT_FOUND');
+  const guest = open({ list: [req('aaaa1111', '甲')], talks: { topic: [asked('加到需求里', { root: 'm-1', by: 'guest' })] } });
+  assert.deepEqual(await codes(() => guest.write({ action: 'create', name: '导出', conversations: ['desk'] }, 'topic'), () => guest.write({ action: 'join', id: 'aaaa1111', conversations: ['desk'] }, 'topic')), ['NOT_THE_OWNER', 'NOT_THE_OWNER']);
+});
+
 test('report: it waits for the owner from now on, the conversation joins, and a card at the end of the turn asks them', async () => {
   const s = open({ list: [req('aaaa1111', '暗色主题', { reviewAt: T0 })], items: { aaaa1111: { at: 1, text: '', sends: [{ key: 'k', kind: 'chat', at: T0, entity: 'task:desk' }] } }, talks: { desk: [row('user', '【需求】暗色主题', T0, { sourcePlugin: { pluginId: 'office' }, delivery: 'turn', autoReviewUserText: '【需求】暗色主题' })] } });
   const r = (await s.write({ action: 'report', summary: '  四个页面都调好了\n\n\n\n在设置里看 ' }, 'desk', 'call-7')).result;

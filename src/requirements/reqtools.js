@@ -23,6 +23,7 @@ const QUESTIONS_LOOKED = 3; // of a sentence said more than once, for how many o
 const BEFORE_MS = 10 * 60000; // what they said this long before a requirement was written down may be what it was written down for
 const DONE_TOLD = 10;
 const CHATS_TOLD = 20;
+const CHATS_GIVEN = 20; // conversations put in one with a call
 const STATES = ['open', 'review', 'done'];
 const UNSEEN = '[UI_ACTION_TRIGGER]'; // stands before words Cindy wrote itself
 
@@ -48,6 +49,8 @@ const WORDS = {
     noChange: '写上要改的 name 或 content。',
     cannotJoin: '伙伴和主人的主会话、在群里共用的会话不归到某一个需求里，不用归，直接做就行。',
     unknownChat: '办公室里还没有这条会话，归不进去。请主人在办公室的「需求」里点「添加会话」。',
+    badChats: `conversations 填会话的链接（cindy://session/…）或编号，最多 ${CHATS_GIVEN} 个。`,
+    unknownChats: '这些会话办公室里都没有，归不进去。请主人在办公室的「需求」里点「添加会话」。',
     isDone: '这个需求已经完成了。要接着做，请主人在办公室的「需求」里点「继续做」。',
     noSummary: '用 summary 写清做了什么、在哪里看。',
     noWords: '先问主人要不要标成完成。主人回了，把那句话整句原样填进 owner_said。',
@@ -67,6 +70,11 @@ const WORDS = {
     nextDone: '已经完成了。要接着做，由主人在办公室或卡片上点「继续做」。',
     nextCreated: '建好了，办公室的「需求」里看得到。做完后用 report 交付。',
     nextElsewhere: '这条会话在另一个需求里，没有挪过来；主人要挪再用 join。',
+    nextFor: (n) => (n ? `建好了，归进去 ${n} 条会话，办公室的「需求」里看得到。活由它们做，这里不用交付。` : '建好了，办公室的「需求」里看得到。'),
+    nextLeft: (n) => `有 ${n} 条已经在别的需求里，没有挪过来；主人要挪再用 join。`,
+    nextMissing: 'not_found 里的几条办公室里没有，没有归进去，告诉主人。',
+    nextNotHere: '它没有派到这个群，在群里查不到，不用再查一遍核对。',
+    nextPut: (n) => `${n} 条会话归到这个需求了。`,
     nextEdited: '告诉主人改了什么。before 是改之前的，要改回去就用它。',
     nextSame: '和原来一样，没有改。',
     nextJoined: '这条会话归到这个需求了。做完后用 report 交付。',
@@ -98,6 +106,8 @@ const WORDS = {
     noChange: 'Give the name or the content to change.',
     cannotJoin: 'A buddy’s own conversation with the owner, and their shared one in a group chat, are in no single requirement. They need not be: just do the work.',
     unknownChat: 'The office does not know this conversation yet. Ask the owner to add it under Requirements in the office.',
+    badChats: `conversations takes links (cindy://session/…) or ids of conversations, ${CHATS_GIVEN} at most.`,
+    unknownChats: 'The office knows none of these conversations. Ask the owner to add them under Requirements in the office.',
     isDone: 'This one is done. To go on with it, ask the owner to press Keep going under Requirements in the office.',
     noSummary: 'Say in summary what was done and where to look at it.',
     noWords: 'Ask the owner first whether it is done. When they have answered, put their sentence into owner_said exactly as they wrote it.',
@@ -117,6 +127,11 @@ const WORDS = {
     nextDone: 'It is done. To take it up again the owner presses Keep going, in the office or on the card.',
     nextCreated: 'It is under Requirements in the office now. When the work is over hand it in with report.',
     nextElsewhere: 'This conversation is in another requirement and was left there; use join if the owner wants it moved.',
+    nextFor: (n) => (n ? `It is under Requirements in the office now, with ${n} conversation${n > 1 ? 's' : ''} in it. The work is done there; nothing is to be handed in from here.` : 'It is under Requirements in the office now.'),
+    nextLeft: (n) => `${n} of them ${n > 1 ? 'are' : 'is'} in another requirement already and stayed there; use join if the owner wants that changed.`,
+    nextMissing: 'The office does not know those in not_found, and they were not put in it: tell the owner.',
+    nextNotHere: 'It was not handed to this group chat, so it cannot be read from here: no need to look it up again.',
+    nextPut: (n) => `${n} conversation${n > 1 ? 's belong' : ' belongs'} to it now.`,
     nextEdited: 'Tell the owner what changed. before is how it was, to put it back.',
     nextSame: 'It was like that already; nothing changed.',
     nextJoined: 'This conversation belongs to it now. When the work is over hand it in with report.',
@@ -216,6 +231,36 @@ const alone = ({ caller }) => !caller.shared && !caller.guest;
 const sendsTold = (c, q) => sendsOf(c, q).filter((s) => alone(c) || handedHere(c.caller, s));
 /** Whether this one may be told of here at all. */
 const isTold = (c, q) => alone(c) || isIn(c.caller, q) || sendsTold(c, q).length > 0;
+
+/** The ids a conversation may have in the office, by what an agent gave: its link, or an id. One on another computer goes by that one's as well. */
+function idsOf(given) {
+  const [, id, query = ''] = /^cindy:\/\/session\/([^/?#\s]+)(?:\?([^#\s]*))?/.exec(given.trim()) || [];
+  if (!id) return [given.trim()];
+  const device = new URLSearchParams(query).get('device');
+  try {
+    const own = decodeURIComponent(id);
+    return device ? [own, `${device}::${own}`] : [own];
+  } catch (_) {
+    return [];
+  }
+}
+
+/**
+ * The conversations that came with a call: { entities: those the list can hold, missing: what was given for the others }, or null when none came. A
+ * buddy's own with the owner is about everything and goes in none.
+ */
+async function chatsGiven({ args: { conversations: list }, deps, t }) {
+  if (list === undefined || (Array.isArray(list) && !list.length)) return null;
+  if (!Array.isArray(list) || list.length > CHATS_GIVEN || !list.every((x) => typeof x === 'string')) refuse('INVALID_ARGS', t.badChats);
+  const [entities, missing] = [new Set(), []];
+  for (const given of list) {
+    let who = null;
+    for (const id of idsOf(given)) who ||= await deps.who(id);
+    if (who?.entity && who.chat !== 'main') entities.add(who.entity);
+    else missing.push(given.slice(0, 200));
+  }
+  return { entities: [...entities], missing };
+}
 
 /** The number an agent gave, also when it gave the whole line. */
 function idOf(v) {
@@ -343,9 +388,19 @@ async function create(c) {
   if (open.length >= REQ_MAX) refuse('FULL', t.full);
   const id = newReqId(now);
   const content = cleanReqText(args.content);
+  const given = await chatsGiven(c);
   if (content) await deps.book.edit(id, () => ({ text: content })); // first: with the requirement there, its text is as well
-  const q = (await deps.book.change({ kind: 'add', id, name, now }, ...joins(caller, id))).list.find((x) => x.id === id);
+  const q = (await deps.book.change({ kind: 'add', id, name, now }, ...(given ? [{ kind: 'join', id, members: given.entities }] : joins(caller, id)))).list.find((x) => x.id === id);
   if (!q) refuse('FULL', t.full); // others were added at the same moment
+  if (given) {
+    const { missing, entities } = given;
+    const n = q.members.length;
+    const left = entities.length - n;
+    return {
+      id, name, state: 'open', conversations_joined: n, ...(missing.length ? { not_found: missing } : {}),
+      next: [t.nextFor(n), left > 0 && t.nextLeft(left), missing.length && t.nextMissing, caller.shared && !isIn(caller, q) && t.nextNotHere].filter(Boolean).join(' '),
+    };
+  }
   const joined = isIn(caller, q);
   return { id, name, state: 'open', this_conversation_joined: joined, next: [t.nextCreated, joins(caller, id).length > 0 && !joined && t.nextElsewhere].filter(Boolean).join(' ') };
 }
@@ -369,6 +424,16 @@ async function join(c) {
   const { caller, deps, t } = c;
   const q = pick(c);
   if (q.doneAt) refuse('DONE', t.isDone);
+  const given = await chatsGiven(c);
+  if (given) {
+    const { missing, entities } = given;
+    if (!entities.length) refuse('NOT_FOUND', t.unknownChats);
+    const { changed, list } = await deps.book.change(...entities.map((entityId) => ({ kind: 'assign', entityId, id: q.id })));
+    const now = list.find((x) => x.id === q.id)?.members || [];
+    const n = entities.filter((e) => now.includes(reqMemberKey(e))).length;
+    if (!n) refuse('FULL', t.fullOne);
+    return { id: q.id, name: q.name, changed, conversations_joined: n, ...(missing.length ? { not_found: missing } : {}), next: [changed ? t.nextPut(n) : t.nextSame, missing.length && t.nextMissing].filter(Boolean).join(' ') };
+  }
   if (!caller.entity) refuse('CANNOT_JOIN', caller.chat === 'main' || caller.chat === 'group' ? t.cannotJoin : t.unknownChat);
   const was = openReqs(c.list).find((x) => isIn(caller, x));
   const { changed } = await deps.book.change({ kind: 'assign', entityId: caller.entity, id: q.id });

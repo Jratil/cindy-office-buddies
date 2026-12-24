@@ -1,11 +1,12 @@
 // The requirements' page of the workbench, in three parts that fold: what waits for the owner to accept it, what is in progress, and what is done.
 // In each the owner's come first, then the group chats, whose cards the office makes by itself (requirements.js requirementView). What is
 // changed goes through the office: the list by host.change, what is to be done and whom it is handed to by the logic page (host.write, host.send).
-import { truncateText } from '../shared/util.js';
+import { formatAgo, formatDuration, truncateText } from '../shared/util.js';
 import { REQ_MAX, REQ_COLORS, cleanReqName, reqAssignable, reqById, reqMemberKey, openReqs, doneReqs } from '../requirements/requirements.js';
 import { REQ_SAY_MAX, cleanReqText } from '../requirements/message.js';
 import { BarSearch, mcStatusIcon, searchBar } from '../multica/page.js';
 import { MOTION, appear, disappear, expandIn, statusText, rowMotion, foldPart, reshape } from '../ui/motion.js';
+import { askedHtml, fewLines, fromGroup } from '../ui/askedwords.js';
 import { escHtml, setPart, setAttrs, setHidden, pillClass, reqStyle, reqSwatch, reqSource, counted, joinNames, clockTime, doneWhen, wbIcon } from './parts.js';
 import { WhoMenu, faceHtml, formHtml, groupNameOf, sayHtml, sendError, toKey, toOf, toWords, whoHtml } from './reqform.js';
 
@@ -29,7 +30,8 @@ const fresh = () => ({
   undo: null, // what was accepted last: { ids, name, was, said }
   confirm: null, // whose 「删除」 was pressed once
   shown: new Set(), // done ones that are opened
-  whole: new Set(), // those whose report is shown in full
+  inside: new Set(), // conversations that are: '<requirement>:<row>'
+  whole: new Set(), // what is shown in full: the report of a requirement, by its id, or a conversation's words, '<role>:<row>'
   unfolded: new Set(), // parts that are folded, but not this time
   all: false, // every done one is listed
   q: '', top: 0, // the search, and how far the page was scrolled before there were words in it
@@ -39,7 +41,8 @@ export class RequirementsPage {
   constructor(bench) {
     // `lit`: as in handle.js, the card pointed at. `drafts`: what was typed in a form that Esc closed, 'new' or by requirement. `written`: a text
     // on its way to the logic page; `texted`: when one was changed from here, for whoever got the earlier one. `drawn`: there is something to clear.
-    Object.assign(this, { bench, host: bench.host, ui: fresh(), lit: null, drafts: new Map(), written: new Map(), texted: new Map(), drawn: false });
+    // `turned`: the cards that a conversation opens or closes in with the next drawing, each with the one that opens ('' for none).
+    Object.assign(this, { bench, host: bench.host, ui: fresh(), lit: null, drafts: new Map(), written: new Map(), texted: new Map(), turned: new Map(), drawn: false });
     this.who = new WhoMenu(this);
   }
 
@@ -211,6 +214,7 @@ export class RequirementsPage {
     const empty = $('reqEmpty');
     setHidden(empty, found > 0 || Boolean(R.adding));
     setPart(empty, empty.hidden ? '' : R.q.trim() ? this.w('reqs_pickNone') : `<span>${this.w('reqs_empty')}</span>${button('new', 'secondary is-small', this.w('reqs_newForm'))}`);
+    this.turned.clear();
     host.faces(body);
     this.drawMenu();
     this.who.draw();
@@ -323,7 +327,9 @@ export class RequirementsPage {
       setAttrs(li, { style: reqStyle(q.color) });
       // Its form opens or closes: the card takes its new height. Its name and text are there all the time, and what is there besides clears.
       const besides = () => (E ? [form.querySelector('.req-form-foot')] : [...inside.children].slice(inside.querySelector('.req-text') ? 1 : 0).concat(foot));
-      const shape = !host.reduced && top.children[0] && form.hidden === Boolean(E) ? reshape(li, false, besides) : null;
+      const row = this.turned.get(q.id);
+      const parts = form.hidden === Boolean(E) ? besides : row === undefined ? null : () => [...inside.querySelectorAll('.req-inside')].filter((el) => el.parentNode.dataset.rowId === row);
+      const shape = !host.reduced && top.children[0] && parts ? reshape(li, false, parts) : null;
       for (const el of [top, inside, foot]) setHidden(el, Boolean(E));
       setHidden(form, !E);
       this.drawForm(form, E, of(q));
@@ -364,14 +370,19 @@ export class RequirementsPage {
       (gone ? `<p class="req-muted">${escHtml(counted(t, 'reqs_gone', gone))}</p>` : '');
   }
 
-  /** What an agent said when its work was over: three lines of it, all of it when pressed. */
+  /** What an agent said when its work was over. */
   report(q, { text, at, companionId, entity }) {
     const { t, model, lang } = this.host;
     const by = model?.entities.get(companionId ? `companion:${companionId}` : entity);
     const title = truncateText(by?.title || '', 24);
     const who = by?.kind === 'companion' ? by.name : title && (lang === 'en' ? `“${title}”` : `「${title}」`);
-    const whole = this.ui.whole.has(q.id);
-    return button('report', `req-report${whole ? ' is-whole' : ''}`, `<small>${escHtml([who ? t('reqs_reportBy', { who }) : t('reqs_report'), this.when(at)].join(' · '))}</small><span>${escHtml(text)}</span>`, '', `${of(q)} aria-expanded="${whole}"`);
+    return this.words('report', q.id, [who ? t('reqs_reportBy', { who }) : t('reqs_report'), this.when(at)], text, of(q));
+  }
+
+  /** Something that was said, with what it is and when above it: three lines of it, all of it when pressed. */
+  words(role, key, head, text, attrs) {
+    const whole = this.ui.whole.has(key);
+    return button(role, `req-report${whole ? ' is-whole' : ''}`, `<small>${escHtml(head.filter(Boolean).join(' · '))}</small><span>${escHtml(whole ? text : fewLines(text))}</span>`, '', `${attrs} aria-expanded="${whole}"`);
   }
 
   /** Today the time alone, else the day. */
@@ -415,20 +426,67 @@ export class RequirementsPage {
       `${h.error && this.ui.send?.id !== q.id ? button('retry', 'wb-more', this.w('reqs_retry'), t('reqs_retryLabel', { who: name }), `${of(q)} data-at="${h.at}"`) : ''}</div>`;
   }
 
-  /** These conversations of it, each with its state and what can be done with it. `told`: those it was handed to, with when, and whether it was read. */
+  /** These conversations of it, each with its state; pressed, one opens on what there is to it. `told`: those it was handed to, with when, and whether it was read. */
   members(q, rows, told = new Map()) {
     const { t } = this.host;
-    const member = (r) => ` data-member="${escHtml(r.id)}"`;
-    const acts = (r) => `<span class="req-acts">${button('open', 'wb-more wb-out', wbIcon('out', 14), t('reqs_openLabel', { title: truncateText(r.title, 40) }), `${member(r)} title="${this.w('openInCindy')}"`)}` +
-      `${q.auto || q.doneAt ? '' : button('out', 'wb-more', this.w('reqs_remove'), t('reqs_removeLabel', { title: truncateText(r.title, 40), name: q.name }), of(q) + member(r))}</span>`;
-    const where = (r, h) => [r.where, r.by, h && t('reqs_toAt', { when: this.when(h.at, false) })].filter(Boolean).join(' · ');
+    const where = (r, h, on) => {
+      const facts = [r.where, r.by, h && t('reqs_toAt', { when: this.when(h.at, false) }), on && this.since(r)].filter(Boolean).map(escHtml);
+      return (on ? facts.map((x) => `<span>${x}</span>`) : facts).join(' · ');
+    };
     const members = rows.map((r) => {
       const h = told.get(r.id);
-      return `<li class="req-member" data-row-id="${escHtml(r.id)}">${button('desk', 'wb-chat', `<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
-        `<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${escHtml(where(r, h))}</small></span>` +
-        `<small class="req-state">${h && !h.seenAt && !h.endAt ? this.w('reqs_unseen') : this.w('reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status))}</small>`, '', `${member(r)} title="${this.w('reqs_desk')}"`)}${acts(r)}</li>`;
+      const on = this.ui.inside.has(`${q.id}:${r.id}`);
+      const state = h && !h.seenAt && !h.endAt ? 'reqs_unseen' : 'reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status);
+      return `<li class="req-member${on ? ' is-open' : ''}" data-row-id="${escHtml(r.id)}">${button('member', 'wb-chat', `<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
+        `<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${where(r, h, on)}</small></span>` +
+        `<small class="req-state">${this.w(state)}</small>${wbIcon('down', 12)}`, '', `${of(q)} data-member="${escHtml(r.id)}" aria-expanded="${on}"${on ? '' : ` title="${escHtml(r.title)}"`}`)}` +
+        `${on ? this.inside(q, r) : this.acts(q, r)}</li>`;
     }).join('');
     return members && `<ul class="req-members">${members}</ul>`;
+  }
+
+  /** How long somebody has been at it, or else when there was the last sign of life; '' when it is not known. */
+  since(r) {
+    const { t, lang } = this.host;
+    const now = Date.now();
+    const { who, chat } = this.bench.whose(r.id);
+    if (r.status === 'running' && !chat && who?.startedAt) return `${t('field_since')} ${formatDuration(now - who.startedAt, lang)}`;
+    return r.at ? `${t('field_last')} ${formatAgo(r.at, now, lang)}` : '';
+  }
+
+  /** What can be done with a conversation, at the end of its line: open it in Cindy, take it out. */
+  acts(q, r) {
+    const { t } = this.host;
+    const title = truncateText(r.title, 40);
+    const member = ` data-member="${escHtml(r.id)}"`;
+    return `<span class="req-acts">${button('open', 'wb-more wb-out', wbIcon('out', 14), t('reqs_openLabel', { title }), `${member} title="${this.w('openInCindy')}"`)}` +
+      `${q.auto || q.doneAt ? '' : button('out', 'wb-more', this.w('reqs_remove'), t('reqs_removeLabel', { title, name: q.name }), of(q) + member)}</span>`;
+  }
+
+  /** What there is to a conversation: what a group chat said that it is at, how far it is, and where it can be gone to. */
+  inside(q, r) {
+    const { host, ui: R } = this;
+    const { t, lang } = host;
+    const { who, chat } = this.bench.whose(r.id);
+    const e = chat || who;
+    const title = truncateText(r.title, 40);
+    const member = ` data-member="${escHtml(r.id)}"`;
+    const way = (role, icon, words, label, attrs = member) => button(role, 'wb-add', (icon && wbIcon(icon, 13, 1.5)) + this.w(words), t(label, { title, name: q.name }), attrs);
+    const group = fromGroup(e);
+    const said = host.latestOf(e);
+    const last = said?.text === this.info(q).report?.text ? null : said; // handed in with these very words, which stand above
+    return `<div class="req-inside">${group ? askedHtml(host.askedOf(r.id), { t, lang, whole: R.whole.has('asked:' + r.id), attrs: `data-role="asked"${member}` }) : ''}` +
+      `${last ? this.words('latest', 'latest:' + r.id, [last.what, last.at && this.when(last.at, false)], last.text, member) : ''}` +
+      `<div class="req-ways">${way('open', 'out', 'reqs_openIt', 'reqs_openLabel')}${group ? way('group', 'chat', 'reqs_toGroup', 'reqs_toGroupLabel') : ''}${way('desk', 'person', 'reqs_toDesk', 'reqs_toDeskLabel')}` +
+      `${q.auto || q.doneAt ? '' : `<span class="wb-grow"></span>${way('out', '', 'reqs_remove', 'reqs_removeLabel', of(q) + member)}`}</div></div>`;
+  }
+
+  /** The words of a group chat came in, for a conversation that may be open here. */
+  askedCame(member) {
+    const cards = [...this.ui.inside].filter((key) => key.endsWith(':' + member)).map((key) => key.slice(0, -member.length - 1));
+    if (!cards.length) return;
+    for (const id of cards) this.turned.set(id, '');
+    this.draw('member');
   }
 
   /** The numbers the issue behind it has elsewhere. */
@@ -657,6 +715,14 @@ export class RequirementsPage {
       case 'accept-all': return this.accept(this.lists().review);
       case 'undo': return this.undo();
       case 'desk': return bench.toDesk(member);
+      case 'group': return void host.toGroup(member);
+      case 'member': {
+        const key = `${id}:${member}`;
+        const on = !R.inside.delete(key);
+        if (on) R.inside.add(key);
+        this.turned.set(id, on ? member : '');
+        return this.draw('member');
+      }
       case 'open': return bench.openInCindy(member);
       case 'menu': return this.openMenu(id);
       case 'who': return this.ask(id ? R.send : R.adding, id);
@@ -669,9 +735,10 @@ export class RequirementsPage {
         this.draw('all');
         // On to the first of those that came.
         return void $('reqDoneList').children[DONE_SHOWN]?.querySelector('button')?.focus({ preventScroll: true });
-      case 'show': case 'report': {
+      case 'show': case 'report': case 'asked': case 'latest': {
         const set = role === 'show' ? R.shown : R.whole;
-        if (!set.delete(id)) set.add(id);
+        const key = member ? `${role}:${member}` : id;
+        if (!set.delete(key)) set.add(key);
         return this.draw(role);
       }
       default:

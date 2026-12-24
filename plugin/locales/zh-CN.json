@@ -75,10 +75,10 @@
       }
     },
     "requirement_update": {
-      "description": "在「伙伴办公室」里记下、交付或了结一个需求。create 新建，主人要求时用。edit 改名字或内容，返回里有改之前的。join 把这条会话归进去。report 活做完了，交付：summary 写做了什么、在哪里看；需求随后等主人验收，这一轮末尾有张卡片问主人。accept 标成完成，只在主人已经在这条会话里答应之后用：owner_said 填主人那句话的整句原文，会和聊天记录核对。不能替主人答应。在群聊里，别人发起的那一轮只能交付。只改插件存在这台电脑上的内容，不发消息，不新开会话。",
+      "description": "在「伙伴办公室」里记下、交付或了结一个需求。create 新建，主人要求时用。edit 改名字或内容，返回里有改之前的。join 把这条会话归进去，或者 conversations 里给的那几条。report 活做完了，交付：summary 写做了什么、在哪里看；需求随后等主人验收，这一轮末尾有张卡片问主人。accept 标成完成，只在主人已经在这条会话里答应之后用：owner_said 填主人那句话的整句原文，会和聊天记录核对。不能替主人答应。在群聊里，别人发起的那一轮只能交付。只改插件存在这台电脑上的内容，不发消息，不新开会话。",
       "parameters": {
         "/properties/action": {
-          "description": "create 新建，edit 修改，join 把这条会话归进去，report 做完了交付，accept 主人答应后标成完成。"
+          "description": "create 新建，edit 修改，join 把这条会话或给出的会话归进去，report 做完了交付，accept 主人答应后标成完成。"
         },
         "/properties/id": {
           "description": "需求编号。create 不用填；其他的不填时，是这条会话正在做的那个。"
@@ -88,6 +88,9 @@
         },
         "/properties/content": {
           "description": "create 和 edit 用：要做什么，做到什么样算完成。edit 时替换整段内容。"
+        },
+        "/properties/conversations": {
+          "description": "create 和 join 用：做这个需求的会话，填它们的链接（cindy://session/…）或编号，不是这条会话时才填。填了就只归这几条。"
         },
         "/properties/summary": {
           "description": "report 用：做了什么、在哪里看，几句大白话。主人在卡片上和办公室里看到的就是它。"

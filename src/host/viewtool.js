@@ -12,6 +12,7 @@
 //   report-check     the sessions a year in review names by their title, looked at again;
 //   search           by name, from memory, or in what was said, a page at a time;
 //   link             the cindy:// link of a message the search found;
+//   asked            what a group chat said that a task or conversation is at, and the link to it (host/asked.js);
 //   req-info         the requirements' texts, whom they were handed to and how that stands (requirements/book.js);
 //   req-text         what is to be done, as the owner wrote it;
 //   req-send         one is handed out, on the owner's click (requirements/handout.js); lasts until Cindy has it;
@@ -43,7 +44,7 @@ const PHOTO_NAME_RE = /^[^\\/:*?"<>|\u0000-\u001f\u007f]{1,76}\.png$/u;
 
 /** What the requirements' page asks of the logic page: by the same names on the channel. */
 export const REQ_OPS = ['req-info', 'req-text', 'req-send', 'req-start'];
-const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock', 'answer', 'report-check', 'sound', 'search', 'link', ...REQ_OPS, PHOTO_OP];
+const OPS = ['hello', 'bye', 'open', 'retry', 'kv-get', 'kv-put', 'lock', 'unlock', 'answer', 'report-check', 'sound', 'search', 'link', 'asked', ...REQ_OPS, PHOTO_OP];
 
 // What was typed, before it is cleaned (search/search.js cleanQuery), is a little longer than what is searched for.
 const QUERY_TEXT_MAX = QUERY_MAX * 4;
@@ -90,6 +91,7 @@ export function viewToolArgs(args) {
   }
   if (op === 'report-check') return Number.isSafeInteger(args.year) && args.year >= 2000 && args.year <= 2100 ? { op, viewId: args.viewId, year: args.year } : { error: 'year must be a whole number from 2000 to 2100' };
   if (op === 'search') return searchArgs(args);
+  if (op === 'asked') return askedArgs(args);
   if (REQ_OPS.includes(op)) return reqArgs(args);
   // A target is checked by what takes it, as one from a page on the channel.
   if (op === 'open' || op === 'link' || op === 'answer') return { op, viewId: args.viewId, target: args.target };
@@ -120,6 +122,12 @@ export function reqArgs(args) {
   if (words(say, REQ_SAY_MAX) === null) return { error: `say must be text of at most ${REQ_SAY_MAX} characters` };
   if (typeof again !== 'boolean' || typeof known !== 'boolean' || typeof issue !== 'string' || !/^[\w.-]{0,40}$/.test(issue)) return { error: 'again and known must be true or false, issue the key of one' };
   return { op, id, name, to, say, again, known, issue };
+}
+
+/** Whose words from a group chat are wanted, checked (from the view, or a page on the channel): { op, id } with a session's id, or { error }. */
+export function askedArgs(args) {
+  const { id } = isObj(args) ? args : {};
+  return typeof id === 'string' && id && id.length <= CHAT_KEY_MAX && !/\s/.test(id) ? { op: 'asked', id } : { error: 'id must be that of a session' };
 }
 
 /** The group photo's arguments, checked (from the view, or a page on the channel), or { error }. */
@@ -213,6 +221,7 @@ async function runOp(a, deps) {
   if (a.op === 'report-check') return deps.checkReport(a.year);
   if (a.op === 'sound') return deps.sound(a.name);
   if (a.op === 'search') return deps.search(a);
+  if (a.op === 'asked') return deps.asked(a.id);
   if (REQ_OPS.includes(a.op)) return deps.requirement(a);
   if (a.op === 'retry') {
     await deps.retry();
@@ -250,7 +259,7 @@ async function runOp(a, deps) {
  * deps, from the logic page: hello(viewId, visible) → true for a new view, false for one already there, null without room for
  * another; bye(viewId); revs() → { rev, looksRev }; snapshot(viewId, none) → { snapshot, pictures? }; fetch and locks (a
  * ViewLocks) for /kv, and kvChanged() after a write; retry(); photo(data, fileName, replaces, viewId) → { hash, url, fileName };
- * and open, answer, sound, search, link, requirement and checkReport, which answer as to a page on the channel.
+ * and open, answer, sound, search, link, asked, requirement and checkReport, which answer as to a page on the channel.
  */
 export async function runViewTool(args, deps) {
   const a = viewToolArgs(args);

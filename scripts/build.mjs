@@ -92,6 +92,7 @@ export const VIEW_MODULES = [
   'office/notes',
   'multica/page',
   'workbench/parts',
+  'ui/askedwords',
   'ui/sentlist',
   'workbench/reqform',
   'workbench/reqs',
@@ -101,7 +102,7 @@ export const VIEW_MODULES = [
   'ui/notespanel',
   'app',
 ];
-export const LOGIC_MODULES = ['shared/util', 'office/arrange', 'shared/i18n', 'office/answers', 'office/sounds', 'office/history', 'office/newcomers', 'requirements/groups', 'office/sentwork', 'office/model', 'office/palette', 'office/sprites', 'looks/custom', 'looks/lookpresets', 'host/origins', 'host/folders', 'host/handed', 'host/ownwords', 'host/sessions', 'requirements/requirements', 'host/senders', 'host/stats', 'host/kvstore', 'requirements/message', 'requirements/book', 'requirements/joined', 'requirements/handout', 'requirements/reqcard', 'requirements/reqtools', 'looks/customstore', 'looks/customui', 'shared/png', 'looks/looktools', 'search/search', 'host/viewtool', 'search/chatsearch', 'summaries/sumsettings', 'summaries/summaries', 'multica/logic', 'logic'];
+export const LOGIC_MODULES = ['shared/util', 'office/arrange', 'shared/i18n', 'office/answers', 'office/sounds', 'office/history', 'office/newcomers', 'requirements/groups', 'office/sentwork', 'office/model', 'office/palette', 'office/sprites', 'looks/custom', 'looks/lookpresets', 'host/origins', 'host/folders', 'host/handed', 'host/opening', 'host/asked', 'host/ownwords', 'host/sessions', 'requirements/requirements', 'host/senders', 'host/stats', 'host/kvstore', 'requirements/message', 'requirements/book', 'requirements/joined', 'requirements/handout', 'requirements/reqcard', 'requirements/reqtools', 'looks/customstore', 'looks/customui', 'shared/png', 'looks/looktools', 'search/search', 'host/viewtool', 'search/chatsearch', 'summaries/sumsettings', 'summaries/summaries', 'multica/logic', 'logic'];
 
 function transform(name, MODULES, from = src) {
   const file = path.join(from, `${name}.js`);

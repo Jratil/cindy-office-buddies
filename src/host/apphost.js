@@ -24,7 +24,7 @@ export const PHOTO_MAX_BYTES = 2900000;
 const CALL_TIMEOUT_MS = { hello: 15000, bye: 5000, 'kv-get': 20000, 'kv-put': 20000, lock: 20000, unlock: 10000 };
 /** What the page asks (AppBridge.request), and what each takes along; how long that may take the page says. */
 const REQUESTS = {
-  open: ['target'], retry: [], answer: ['target'], sound: ['name'], 'report-check': ['year'], link: ['target'],
+  open: ['target'], retry: [], answer: ['target'], sound: ['name'], 'report-check': ['year'], link: ['target'], asked: ['id'],
   search: ['q', 'scope', 'days', 'timeline', 'stageSession', 'chats', 'chat', 'cursor'],
   'req-info': [], 'req-text': ['id', 'text'], 'req-send': ['id', 'name', 'say', 'to', 'again', 'known', 'issue'], 'req-start': ['set', 'permission'],
 };

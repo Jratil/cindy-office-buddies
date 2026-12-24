@@ -505,7 +505,8 @@ export function rowMotion(root, selector, keyOf, reduced, kind = 'list') {
     }
     for (const { el, key, dx, dy } of changes) {
       if (dx === undefined) appear(el, 'translateY(5px) scale(.99)', MOTION.row, false, id(key));
-      else playMotion(el, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], search ? MOTION.tab : MOTION.move);
+      // One that opens or closes inside a card pushes those below it along with the card's edge (reshape).
+      else playMotion(el, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], search ? MOTION.tab : kind === 'member' ? MOTION.expand : MOTION.move);
     }
   };
 }

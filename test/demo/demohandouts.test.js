@@ -2,8 +2,8 @@
 // handed out goes its whole way without any real conversation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DemoHandouts } from '../../src/demo/demohandouts.js';
-import { demoRequirements, shiftDemoRequirements, wordsIn } from '../../src/demo/demo.js';
+import { DemoHandouts, demoAsked } from '../../src/demo/demohandouts.js';
+import { demoRequirements, demoSnapshot, shiftDemoRequirements, wordsIn } from '../../src/demo/demo.js';
 import { REST_MS, applyReqOp } from '../../src/requirements/requirements.js';
 import { setDemoClock } from '../../src/demo/democlock.js';
 import { reqOffice } from '../helpers/reqoffice.js';
@@ -142,4 +142,16 @@ test('at another of the demo\'s times it is as it was: the same cards in the sam
   assert.ok(Math.abs(ago() - before) < 5000);
   assert.ok(card('mine1234'));
   assert.ok(Math.abs(Date.now() - app.reqs.find((q) => q.id === 'mine1234').createdAt) < 5000);
+});
+
+test('whoever the demo has from a group chat was asked something there, in either language', () => {
+  const { projects, sessions } = demoSnapshot(0, NOW);
+  const from = [...projects.items.flatMap((p) => p.tasks).filter((x) => x.sender && (x.sender.group || x.sender.chat === 'group')), ...sessions.items.filter((x) => x.groupLane)].map((x) => x.id);
+  assert.ok(from.length >= 7);
+  for (const id of from) {
+    const [zh, en] = ['zh', 'en'].map((lang) => demoAsked(id, lang, NOW).asked);
+    assert.ok(zh.text.startsWith('@') && zh.at < NOW && zh.open.sessionId, id);
+    assert.doesNotMatch(en.by + en.text, /[\u4e00-\u9fff]/, id);
+  }
+  assert.deepEqual(demoAsked('demo-t1'), { ok: true, asked: null });
 });

@@ -3,7 +3,7 @@
 (function (root) {
 "use strict";
 // ---- shared/util.js ----
-const {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn} = (function(){
+const {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply} = (function(){
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const coded = (code) => Object.assign(new Error(code),{code});
 const jsonBytes = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
@@ -124,7 +124,24 @@ return day >= ny - SPRING_BEFORE && day <= ny + SPRING_AFTER;
 function springOn(pref,date){
 return Boolean(pref) && isSpringFestival(date);
 }
-return {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn};
+function plainReply(text){
+return String(text || '')
+.split(/\r?\n/)
+.filter((l) => !/^\s*(```|~~~)/.test(l) && !/^\s*\|?\s*:?-{3,}/.test(l))
+.map((l) =>
+l
+.replace(/^\s{0,3}#{1,6}\s+/,'')
+.replace(/^\s*>\s?/,'')
+.replace(/^\s*[-*+]\s+/,'• ')
+.replace(/!\[[^\]]*\]\([^)]*\)/g,'')
+.replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
+.replace(/(\*\*|__|`)/g,''),
+)
+.join('\n')
+.replace(/\n{3,}/g,'\n\n')
+.trim();
+}
+return {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply};
 })();
 
 // ---- ui/motion.js ----
@@ -574,7 +591,7 @@ depart(ghost,{opacity:0,transform},search ? MOTION.popoverOut : MOTION.rowOut);
 }
 for(const {el,key,dx,dy} of changes){
 if(dx === undefined) appear(el,'translateY(5px) scale(.99)',MOTION.row,false,id(key));
-else playMotion(el,[{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],search ? MOTION.tab : MOTION.move);
+else playMotion(el,[{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],search ? MOTION.tab : kind === 'member' ? MOTION.expand : MOTION.move);
 }
 };
 }
@@ -2004,7 +2021,11 @@ reqs_grpMeta_one:'{names}，另有 {n} 位同事',
 reqs_grpPeekRow:'群聊「{name}」：{state}。点开看这个群',
 reqs_more:'「{name}」：更多',
 reqs_from:'来自群聊',
-reqs_desk:'去它的工位',
+reqs_openIt:'打开会话',
+reqs_toGroup:'去群聊',
+reqs_toGroupLabel:'去群聊里派「{title}」的那条消息',
+reqs_toDesk:'看小人',
+reqs_toDeskLabel:'看「{title}」的小人',
 reqs_openLabel:'在 Cindy 里打开「{title}」',
 reqs_is_running:'在忙',
 reqs_is_awaiting:'等你',
@@ -2036,6 +2057,12 @@ wb_peekIssue:'{key} {title}{state}。点开看这个任务',
 wb_openIssue:'打开任务 {key}',
 wb_changed:'看板可能有更新，可刷新核对。',
 sent_from:'来自',
+asked_head:'群里的原话',
+asked_busy:'正在找群里的原话…',
+asked_empty:'（没有文字）',
+asked_none:'没找到群里的那条消息。',
+asked_itself:'打开的是群里派来的那条，点它上方的「来自群…」就能进群聊。',
+asked_atLane:'打开的是{name}在群里的会话，停在对这条消息的回复。',
 sent_inGroup:'{name}在「{chat}」群里派的',
 sent_byTaskInGroup:'「{name}」在「{chat}」群里派的',
 sent_ofGroupChat:'在「{chat}」群里派的',
@@ -3219,7 +3246,11 @@ reqs_grpMeta_one:'{names}, plus {n} colleague',
 reqs_grpPeekRow:'Group chat “{name}”: {state}. Open it',
 reqs_more:'“{name}”: more',
 reqs_from:'Group chat',
-reqs_desk:'Go to its desk',
+reqs_openIt:'Conversation',
+reqs_toGroup:'Group chat',
+reqs_toGroupLabel:'Go to the message in the group chat that asked for “{title}”',
+reqs_toDesk:'In the office',
+reqs_toDeskLabel:'Show “{title}” in the office',
 reqs_openLabel:'Open “{title}” in Cindy',
 reqs_is_running:'Busy',
 reqs_is_awaiting:'Needs you',
@@ -3251,6 +3282,12 @@ wb_peekIssue:'{key} {title}{state}. Open it',
 wb_openIssue:'Open issue {key}',
 wb_changed:'The board may have changed. Refresh to check.',
 sent_from:'From',
+asked_head:'Said in the group chat',
+asked_busy:'Looking for what was said in the group chat…',
+asked_empty:'(no text)',
+asked_none:'The message in the group chat was not found.',
+asked_itself:'This is the message the group chat sent. The line above it that says where it came from leads into the chat.',
+asked_atLane:'This is what {name} does in the group chat, at the reply to that message.',
 sent_inGroup:'Sent by {name} in the group chat “{chat}”',
 sent_byTaskInGroup:'Sent by “{name}” in the group chat “{chat}”',
 sent_ofGroupChat:'Sent from the group chat “{chat}”',
@@ -4473,7 +4510,7 @@ const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`compan
 const standalone = !buddy && !(s.companionId && teamById.has(`companion:${s.companionId}`)) && !(s.deviceId && s.deviceId !== 'local');
 if(!isVisibleSession(e,now,standalone ? opts.standaloneKeepMs : opts.recentIdleMs) && status !== 'offline') continue;
 if(buddy){
-buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,group:s.groupLane === true,...(s.groupLane === true && s.group ? {inGroup:s.group} : {})});
+buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,reply:e.reply,group:s.groupLane === true,...(s.groupLane === true && s.group ? {inGroup:s.group} : {})});
 continue;
 }
 if(s.companionId && teamById.has(`companion:${s.companionId}`)){
@@ -21312,6 +21349,14 @@ const EN = {
 '## 调研结论\n三款笔记应用里只有一款支持离线模式，建议先做只读缓存，细节见下方表格。':'## Findings\nOnly one of the three note apps works offline; a read-only cache first would be my pick. Details in the table below.',
 '周六上午 10 点的羽毛球改到 3 号场，提醒也同步更新了。':'Saturday 10 am badminton moved to court 3, and the reminder is updated too.',
 '首页改版的三套配色都放进设计稿了，第二套对比度最好。':'All three colour schemes for the new home page are in the mock-up; the second has the best contrast.',
+小何:'Harper',小林:'Lin',姐姐:'Sis',
+'@Cindy 设计稿里的颜色变量改过一轮了，帮忙同步到代码里，名字保持不变。':'@Cindy The colour variables in the design changed. Please bring them into the code and keep their names.',
+'@阿杏 报名页里按钮和输入框的间距不统一，先把设计规范里的间距和图标大小理一遍吧。\n\n- 间距都用 8 的倍数\n- 图标大小只留三档\n- 旧写法列一张对照表，大家改的时候照着来':'@Apricot The gaps between buttons and fields differ on the sign-up page. Please go through the spacing and the icon sizes in the design guide first.\n\n- Spacing in multiples of 8\n- Three icon sizes only\n- A table from the old way to the new one, for whoever changes a page',
+'@小满 活动当天要是下雨就改到室内，报名页能不能提前三天显示天气？':'@Mandy If it rains we move the event indoors. Can the sign-up page show the weather three days ahead?',
+'@阿杏 手机号填错时只有一个红框，看不出哪里错了，提示能写清楚一点吗？':'@Apricot A wrong phone number only gets a red frame. Can the message say what is wrong with it?',
+'@小满 上周的报名转化率有数了吗？周会上要用。':'@Mandy Do we have last week\'s sign-up rate? We need it for the weekly meeting.',
+'@豆豆 场地还剩多少名额？报名页上的数字好像没更新。':'@Bean How many places are left at the venue? The number on the sign-up page looks old.',
+'@豆豆 周六中午聚餐，在群里提醒一下大家。':'@Bean Lunch together on Saturday. Please remind everybody in the group.',
 像素小人走路动画:'Pixel walk animation',
 寻路分摊到多帧:'Spread pathfinding over frames',
 暗色主题调色板:'Dark theme palette',
@@ -21865,7 +21910,7 @@ return {demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap
 })();
 
 // ---- demo/demohandouts.js ----
-const {DemoHandouts} = (function(){
+const {DemoHandouts,demoAsked} = (function(){
 const MIN = 60000;
 const HOUR = 60 * MIN;
 const KEPT = 5;
@@ -21959,14 +22004,29 @@ this.start = set === 'permission' ? {...this.start,permission} : {...this.start,
 return this.start;
 }
 }
-return {DemoHandouts};
+const SAID = {
+'demo-t9':{by:'小何',ago:3 * HOUR,text:'@Cindy 设计稿里的颜色变量改过一轮了，帮忙同步到代码里，名字保持不变。'},
+'demo-t11':{by:'小何',ago:42 * MIN,lane:'demo-s21',buddy:'demo-buddy-apricot',text:'@阿杏 报名页里按钮和输入框的间距不统一，先把设计规范里的间距和图标大小理一遍吧。\n\n- 间距都用 8 的倍数\n- 图标大小只留三档\n- 旧写法列一张对照表，大家改的时候照着来'},
+'demo-t18':{by:'小林',ago:26 * MIN,lane:'demo-s22',buddy:'demo-buddy-xiaoman',text:'@小满 活动当天要是下雨就改到室内，报名页能不能提前三天显示天气？'},
+'demo-s21':{by:'小林',ago:11 * MIN,lane:'demo-s21',buddy:'demo-buddy-apricot',text:'@阿杏 手机号填错时只有一个红框，看不出哪里错了，提示能写清楚一点吗？'},
+'demo-s22':{by:'小何',ago:31 * MIN,lane:'demo-s22',buddy:'demo-buddy-xiaoman',text:'@小满 上周的报名转化率有数了吗？周会上要用。'},
+'demo-s23':{by:'小林',ago:34 * MIN,lane:'demo-s23',buddy:BEAN,text:'@豆豆 场地还剩多少名额？报名页上的数字好像没更新。'},
+'demo-s7':{by:'姐姐',ago:2 * HOUR,lane:'demo-s7',buddy:BEAN,text:'@豆豆 周六中午聚餐，在群里提醒一下大家。'},
+};
+function demoAsked(id,lang = 'zh',now = Date.now()){
+const tr = wordsIn(lang);
+const x = SAID[id];
+return {ok:true,asked:x ? {by:tr(x.by),text:tr(x.text),at:now - x.ago,group:null,itself:!x.lane,url:'',open:{kind:'session',sessionId:x.lane || id,...(x.buddy ? {fallbackCompanionId:x.buddy} : {})}} : null};
+}
+return {DemoHandouts,demoAsked};
 })();
 
 // ---- host/opening.js ----
 const {sessionUrl,followed,openTarget} = (function(){
-function sessionUrl(target){
+function sessionUrl(target,message = ''){
 const id = target && (target.taskId || target.sessionId);
-return id ? `cindy://session/${encodeURIComponent(id)}${target.deviceId ? `?device=${encodeURIComponent(target.deviceId)}` : ''}` : '';
+const query = Object.entries({message,device:target?.deviceId}).filter(([,v]) => v).map(([k,v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+return id ? `cindy://session/${encodeURIComponent(id)}${query && `?${query}`}` : '';
 }
 const followed = (r) => r !== false && !(r && typeof r === 'object' && (r.isError || r.ok === false));
 async function openTarget(bridge,target){
@@ -22970,6 +23030,19 @@ return {NAMES_AFTER_MS,MESSAGES_AFTER_MS,TITLES_AGAIN_MS,TITLES_TRIES,MORE_ROW,E
 const {CHANGES,THIS_VERSION,isVersion,isLater,updatedFrom,newsNames} = (function(){
 const CHANGES = [
 {
+version:'0.2.1.1',
+zh:[
+['群聊里的会话能展开了','点一下不再关掉页面跳走，就地看总结、做了多久和群里的原话，再选打开会话、去群聊或看小人。'],
+['详情里有群里的原话','从群聊派出来的活，小人的详情里写着群里是谁、什么时候、怎么说的，也能过去看。'],
+['让 AI 把会话加成需求','修好了会话没归进去的问题：把会话链接发给它，说一声加到需求里就行。'],
+],
+en:[
+['Group chat rows open','Pressing one no longer closes the page: it opens in place, with its summary and what was said in the group chat. From there go to the conversation, the group chat or its person.'],
+['What was said in the group','For work that came from a group chat, the details of a person say who asked for it, when and in which words, and lead there.'],
+['Requirements from links','Fixed: send an agent the links of conversations and ask for a requirement, and they are now put in it.'],
+],
+},
+{
 version:'0.2.1',
 zh:[
 ['需求能派出去了','写下要做的事，派给伙伴、群聊里的一位或某个会话。他们为它新开的会话会自动归进来。'],
@@ -23889,7 +23962,7 @@ const SEARCH_TIMEOUT_MS = 25000;
 const PHOTO_MAX_BYTES = 2900000;
 const CALL_TIMEOUT_MS = {hello:15000,bye:5000,'kv-get':20000,'kv-put':20000,lock:20000,unlock:10000};
 const REQUESTS = {
-open:['target'],retry:[],answer:['target'],sound:['name'],'report-check':['year'],link:['target'],
+open:['target'],retry:[],answer:['target'],sound:['name'],'report-check':['year'],link:['target'],asked:['id'],
 search:['q','scope','days','timeline','stageSession','chats','chat','cursor'],
 'req-info':[],'req-text':['id','text'],'req-send':['id','name','say','to','again','known','issue'],'req-start':['set','permission'],
 };
@@ -36240,6 +36313,7 @@ flag:'M4 14V2.2M4 3h8l-1.8 3L12 9H4',issue:'M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 
 search:'M7 2.6a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 0 0 0-8.8M10.3 10.3l3.2 3.2',plus:'M8 3v10M3 8h10',
 close:'M4 4l8 8M12 4l-8 8',expand:'M9.4 2.6h4v4M13.2 2.8 9 7M6.6 13.4h-4v-4M2.8 13.2 7 9',dock:'M2.6 3.2h10.8v9.6H2.6zM6.4 3.2v9.6',fold:'M9.6 4 5.6 8l4 4',
 out:'M5.5 4h6.5v6.5M11.6 4.4 4 12',down:'m4 6 4 4 4-4',right:'m6 4 4 4-4 4',dots:'M3.4 8h.01M8 8h.01M12.6 8h.01',
+chat:'M3 3.2h10v7H8l-3 2.6v-2.6H3z',person:'M8 2.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8M3.4 13.2c.4-2.5 2.2-3.7 4.6-3.7s4.2 1.2 4.6 3.7',
 send:'M13.4 2.8 2.8 7l4.3 1.9 1.9 4.3zM7.1 8.9l3-3',again:'M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.7h2.7',
 };
 const wbIcon = (name,size = 16,width = name === 'dots' ? 2.4 : 0) =>
@@ -36313,6 +36387,54 @@ if(refocus) button?.focus({preventScroll:true});
 }
 }
 return {escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu};
+})();
+
+// ---- ui/askedwords.js ----
+const {fromGroup,AskedWords,followAsked,fewLines,askedHtml} = (function(){
+const KEPT = 40;
+const AGAIN_MS = 60000;
+const fromGroup = (e) => Boolean(e && (e.sentIn ? e.sentIn.group : e.group === true));
+class AskedWords {
+constructor({ask,came,now = Date.now}){
+Object.assign(this,{ask,came,now,known:new Map()});
+}
+of(id,mark = 0){
+const k = this.known.get(id);
+if(!k || (!k.busy && k.mark !== mark && this.now() - k.at > AGAIN_MS)) this.look(id,mark);
+return this.known.get(id);
+}
+look(id,mark){
+const k = {...this.known.get(id),busy:true,mark,at:this.now()};
+this.known.delete(id);
+this.known.set(id,k);
+while(this.known.size > KEPT) this.known.delete(this.known.keys().next().value);
+k.found = Promise.resolve(this.ask(id.replace(/^(?:task|session):/,''))).catch(() => null).then((r) => {
+Object.assign(k,{busy:false,...(r?.ok ? {asked:r.asked || null} : {mark:null})});
+if(this.known.get(id) === k) this.came(id);
+return k.asked || null;
+});
+return k.found;
+}
+async found(id,mark = 0){
+const k = this.of(id,mark);
+return (await (k.busy || k.asked ? k.found : this.look(id,mark))) || null;
+}
+clear(){
+this.known.clear();
+}
+}
+async function followAsked(bridge,asked){
+return typeof bridge.openLink === 'function' && followed(await bridge.openLink(asked.url));
+}
+const fewLines = (text) => text.replace(/\n\s*\n/g,'\n');
+function askedHtml(k,{t,lang,attrs,whole = false}){
+if(!k.asked) return k.busy ? `<p class="said is-busy"><small>${escHtml(t('asked_busy'))}</small></p>` : '';
+const {by,text,at} = k.asked;
+const head = [t('asked_head'),by,at && doneWhen(at,Date.now(),t,lang)].filter(Boolean).join(' · ');
+const words = plainReply(text) || t('asked_empty');
+return `<button type="button" class="said${whole ? ' is-whole' : ''}" ${attrs} aria-expanded="${whole}"><small>${escHtml(head)}</small><span>${escHtml(whole ? words : fewLines(words))}</span></button>`;
+}
+return {fromGroup,AskedWords,followAsked,fewLines,askedHtml};
 })();
 
 // ---- ui/sentlist.js ----
@@ -36633,6 +36755,7 @@ pick:null,
 undo:null,
 confirm:null,
 shown:new Set(),
+inside:new Set(),
 whole:new Set(),
 unfolded:new Set(),
 all:false,
@@ -36640,7 +36763,7 @@ q:'',top:0,
 });
 class RequirementsPage {
 constructor(bench){
-Object.assign(this,{bench,host:bench.host,ui:fresh(),lit:null,drafts:new Map(),written:new Map(),texted:new Map(),drawn:false});
+Object.assign(this,{bench,host:bench.host,ui:fresh(),lit:null,drafts:new Map(),written:new Map(),texted:new Map(),turned:new Map(),drawn:false});
 this.who = new WhoMenu(this);
 }
 bind(){
@@ -36776,6 +36899,7 @@ if(on !== document.activeElement && body.contains(on)) on.focus({preventScroll:t
 const empty = $('reqEmpty');
 setHidden(empty,found > 0 || Boolean(R.adding));
 setPart(empty,empty.hidden ? '' : R.q.trim() ? this.w('reqs_pickNone') : `<span>${this.w('reqs_empty')}</span>${button('new','secondary is-small',this.w('reqs_newForm'))}`);
+this.turned.clear();
 host.faces(body);
 this.drawMenu();
 this.who.draw();
@@ -36873,7 +36997,9 @@ const cls = `${part === 'done' ? 'req-done-row' : 'req-card'}${q.auto ? ' is-gro
 if(li.className !== cls) li.className = cls;
 setAttrs(li,{style:reqStyle(q.color)});
 const besides = () => (E ? [form.querySelector('.req-form-foot')] : [...inside.children].slice(inside.querySelector('.req-text') ? 1 : 0).concat(foot));
-const shape = !host.reduced && top.children[0] && form.hidden === Boolean(E) ? reshape(li,false,besides) : null;
+const row = this.turned.get(q.id);
+const parts = form.hidden === Boolean(E) ? besides : row === undefined ? null : () => [...inside.querySelectorAll('.req-inside')].filter((el) => el.parentNode.dataset.rowId === row);
+const shape = !host.reduced && top.children[0] && parts ? reshape(li,false,parts) : null;
 for(const el of [top,inside,foot]) setHidden(el,Boolean(E));
 setHidden(form,!E);
 this.drawForm(form,E,of(q));
@@ -36913,8 +37039,11 @@ const {t,model,lang} = this.host;
 const by = model?.entities.get(companionId ? `companion:${companionId}` : entity);
 const title = truncateText(by?.title || '',24);
 const who = by?.kind === 'companion' ? by.name : title && (lang === 'en' ? `“${title}”` : `「${title}」`);
-const whole = this.ui.whole.has(q.id);
-return button('report',`req-report${whole ? ' is-whole' : ''}`,`<small>${escHtml([who ? t('reqs_reportBy',{who}) : t('reqs_report'),this.when(at)].join(' · '))}</small><span>${escHtml(text)}</span>`,'',`${of(q)} aria-expanded="${whole}"`);
+return this.words('report',q.id,[who ? t('reqs_reportBy',{who}) : t('reqs_report'),this.when(at)],text,of(q));
+}
+words(role,key,head,text,attrs){
+const whole = this.ui.whole.has(key);
+return button(role,`req-report${whole ? ' is-whole' : ''}`,`<small>${escHtml(head.filter(Boolean).join(' · '))}</small><span>${escHtml(whole ? text : fewLines(text))}</span>`,'',`${attrs} aria-expanded="${whole}"`);
 }
 when(ts,plain = true){
 const {t,lang} = this.host;
@@ -36952,17 +37081,56 @@ return `<div class="req-to${h.error ? ' is-bad' : ''}">${e ? button('open-to','w
 }
 members(q,rows,told = new Map()){
 const {t} = this.host;
-const member = (r) => ` data-member="${escHtml(r.id)}"`;
-const acts = (r) => `<span class="req-acts">${button('open','wb-more wb-out',wbIcon('out',14),t('reqs_openLabel',{title:truncateText(r.title,40)}),`${member(r)} title="${this.w('openInCindy')}"`)}` +
-`${q.auto || q.doneAt ? '' : button('out','wb-more',this.w('reqs_remove'),t('reqs_removeLabel',{title:truncateText(r.title,40),name:q.name}),of(q) + member(r))}</span>`;
-const where = (r,h) => [r.where,r.by,h && t('reqs_toAt',{when:this.when(h.at,false)})].filter(Boolean).join(' · ');
+const where = (r,h,on) => {
+const facts = [r.where,r.by,h && t('reqs_toAt',{when:this.when(h.at,false)}),on && this.since(r)].filter(Boolean).map(escHtml);
+return (on ? facts.map((x) => `<span>${x}</span>`) : facts).join(' · ');
+};
 const members = rows.map((r) => {
 const h = told.get(r.id);
-return `<li class="req-member" data-row-id="${escHtml(r.id)}">${button('desk','wb-chat',`<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
-`<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${escHtml(where(r,h))}</small></span>` +
-`<small class="req-state">${h && !h.seenAt && !h.endAt ? this.w('reqs_unseen') : this.w('reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status))}</small>`,'',`${member(r)} title="${this.w('reqs_desk')}"`)}${acts(r)}</li>`;
+const on = this.ui.inside.has(`${q.id}:${r.id}`);
+const state = h && !h.seenAt && !h.endAt ? 'reqs_unseen' : 'reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status);
+return `<li class="req-member${on ? ' is-open' : ''}" data-row-id="${escHtml(r.id)}">${button('member','wb-chat',`<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
+`<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${where(r,h,on)}</small></span>` +
+`<small class="req-state">${this.w(state)}</small>${wbIcon('down',12)}`,'',`${of(q)} data-member="${escHtml(r.id)}" aria-expanded="${on}"${on ? '' : ` title="${escHtml(r.title)}"`}`)}` +
+`${on ? this.inside(q,r) : this.acts(q,r)}</li>`;
 }).join('');
 return members && `<ul class="req-members">${members}</ul>`;
+}
+since(r){
+const {t,lang} = this.host;
+const now = Date.now();
+const {who,chat} = this.bench.whose(r.id);
+if(r.status === 'running' && !chat && who?.startedAt) return `${t('field_since')} ${formatDuration(now - who.startedAt,lang)}`;
+return r.at ? `${t('field_last')} ${formatAgo(r.at,now,lang)}` : '';
+}
+acts(q,r){
+const {t} = this.host;
+const title = truncateText(r.title,40);
+const member = ` data-member="${escHtml(r.id)}"`;
+return `<span class="req-acts">${button('open','wb-more wb-out',wbIcon('out',14),t('reqs_openLabel',{title}),`${member} title="${this.w('openInCindy')}"`)}` +
+`${q.auto || q.doneAt ? '' : button('out','wb-more',this.w('reqs_remove'),t('reqs_removeLabel',{title,name:q.name}),of(q) + member)}</span>`;
+}
+inside(q,r){
+const {host,ui:R} = this;
+const {t,lang} = host;
+const {who,chat} = this.bench.whose(r.id);
+const e = chat || who;
+const title = truncateText(r.title,40);
+const member = ` data-member="${escHtml(r.id)}"`;
+const way = (role,icon,words,label,attrs = member) => button(role,'wb-add',(icon && wbIcon(icon,13,1.5)) + this.w(words),t(label,{title,name:q.name}),attrs);
+const group = fromGroup(e);
+const said = host.latestOf(e);
+const last = said?.text === this.info(q).report?.text ? null : said;
+return `<div class="req-inside">${group ? askedHtml(host.askedOf(r.id),{t,lang,whole:R.whole.has('asked:' + r.id),attrs:`data-role="asked"${member}`}) : ''}` +
+`${last ? this.words('latest','latest:' + r.id,[last.what,last.at && this.when(last.at,false)],last.text,member) : ''}` +
+`<div class="req-ways">${way('open','out','reqs_openIt','reqs_openLabel')}${group ? way('group','chat','reqs_toGroup','reqs_toGroupLabel') : ''}${way('desk','person','reqs_toDesk','reqs_toDeskLabel')}` +
+`${q.auto || q.doneAt ? '' : `<span class="wb-grow"></span>${way('out','','reqs_remove','reqs_removeLabel',of(q) + member)}`}</div></div>`;
+}
+askedCame(member){
+const cards = [...this.ui.inside].filter((key) => key.endsWith(':' + member)).map((key) => key.slice(0,-member.length - 1));
+if(!cards.length) return;
+for(const id of cards) this.turned.set(id,'');
+this.draw('member');
 }
 numbers(q){
 const refs = this.bench.issueOf(q)?.references;
@@ -37148,6 +37316,14 @@ case 'fold':return this.fold(sec);
 case 'accept-all':return this.accept(this.lists().review);
 case 'undo':return this.undo();
 case 'desk':return bench.toDesk(member);
+case 'group':return void host.toGroup(member);
+case 'member':{
+const key = `${id}:${member}`;
+const on = !R.inside.delete(key);
+if(on) R.inside.add(key);
+this.turned.set(id,on ? member : '');
+return this.draw('member');
+}
 case 'open':return bench.openInCindy(member);
 case 'menu':return this.openMenu(id);
 case 'who':return this.ask(id ? R.send : R.adding,id);
@@ -37159,9 +37335,10 @@ case 'all':
 R.all = true;
 this.draw('all');
 return void $('reqDoneList').children[DONE_SHOWN]?.querySelector('button')?.focus({preventScroll:true});
-case 'show':case 'report':{
+case 'show':case 'report':case 'asked':case 'latest':{
 const set = role === 'show' ? R.shown : R.whole;
-if(!set.delete(id)) set.add(id);
+const key = member ? `${role}:${member}` : id;
+if(!set.delete(key)) set.add(key);
 return this.draw(role);
 }
 default:
@@ -38981,23 +39158,6 @@ return {NotesPanel};
 // ---- app.js ----
 const {prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged} = (function(){
 const CHANNEL_NAME = 'office-buddies-v1';
-function plainReply(text){
-return String(text || '')
-.split(/\r?\n/)
-.filter((l) => !/^\s*(```|~~~)/.test(l) && !/^\s*\|?\s*:?-{3,}/.test(l))
-.map((l) =>
-l
-.replace(/^\s{0,3}#{1,6}\s+/,'')
-.replace(/^\s*>\s?/,'')
-.replace(/^\s*[-*+]\s+/,'• ')
-.replace(/!\[[^\]]*\]\([^)]*\)/g,'')
-.replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
-.replace(/(\*\*|__|`)/g,''),
-)
-.join('\n')
-.replace(/\n{3,}/g,'\n\n')
-.trim();
-}
 const HEARTBEAT_MS = 5000;
 const BREATH = Array.from({length:12},(_,i) => (1 - 0.325 * (1 - Math.cos((i * Math.PI) / 6))).toFixed(2));
 const REST_MS = 2000;
@@ -39430,6 +39590,7 @@ this.reqReadAgain = false;
 this.reqReadAt = 0;
 this.reqMenu = null;
 this.bench = new Workbench(this._benchHost());
+this.askedWords = new AskedWords({ask:(id) => (this.prefs.demo || !this.bridge ? demoAsked(id,this._l()) : this.bridge.request('asked',{id})),came:(id) => this._askedCame(id)});
 this.only = null;
 this.officeMenu = new OfficeMenu(this,CHIP_ICONS);
 this.notes = new Notes(this._notesHost());
@@ -39538,6 +39699,7 @@ this._renderStatic();
 this.bench.settings();
 if(this.demoReqs) this.demoReqs = relabelDemoRequirements(this.demoReqs,this._l());
 this.demoInfo?.relabel(this._l());
+if(this.prefs.demo) this.askedWords.clear();
 this.notes.demo = demoNotes(this._l(),this.notes.demo);
 const now = Date.now();
 if(this.prefs.demo && !this.fixedSnapshot) this._ingest(this._demoNow(now));
@@ -39773,6 +39935,12 @@ this._renderPanel();
 $('spFields').querySelectorAll('.sp-work [data-pick]')[SENT_SHOWN]?.focus({preventScroll:true});
 return;
 }
+const asked = ev.target.closest('[data-asked]');
+if(asked){
+if(asked.dataset.asked === 'go') return void this._toGroup(this.selectedId);
+this.askedWhole = this.askedWhole === this.selectedId ? null : this.selectedId;
+return this._renderPanel();
+}
 const chat = ev.target.closest('[data-chat]');
 if(chat){
 this._openChat(this.model?.entities.get(this.selectedId),chat.dataset.chat);
@@ -39842,6 +40010,8 @@ this._readReqs(true);
 this._renderChrome();
 }
 _dataSwitched(){
+this.askedWords.clear();
+this.askedWhole = null;
 this._awayAfresh();
 const live = $('srLive');
 if(live) live.textContent = '';
@@ -42688,7 +42858,7 @@ $('spNote').hidden = true;
 const rows = [];
 if(reqAssignable(e)) rows.push([t('reqs_field'),this._reqControl(e.id,e.title || t('untitled'))]);
 const sender = sentLine(e,this.model.entities,t,this.groups,true);
-if(sender) rows.push([t('sent_from'),sender]);
+if(sender) rows.push([t('sent_from'),sender + this._askedPart(e)]);
 const recap = this._recapOf(e);
 if(recap){
 const when = recap.at ? new Date(recap.at).toLocaleString(this._l() === 'en' ? 'en-US' : 'zh-CN',{dateStyle:'short',timeStyle:'short'}) :
@@ -42740,7 +42910,7 @@ return gs.length === 1 && gs[0].name === cleanGroupName(c.title) ? gs[0] : null;
 });
 if(work) rows.push([t(work.key),work.html,work.wide]);
 const html = rows.map(([k,v,wide]) => `<dt${wide ? ' class="is-wide"' : ''}>${this._esc(k)}</dt><dd${wide ? ' class="is-wide"' : ''}>${v}</dd>`).join('');
-setButtons($('spFields'),html,'reqFor','pick','chat');
+setButtons($('spFields'),html,'reqFor','pick','chat','asked');
 const open = $('spOpen');
 const chat = this._chatOf(e);
 setText('spOpen',t(!chat ? 'openInCindy' : chat.group ? 'openGroupChat' : 'openThisChat'));
@@ -42760,6 +42930,52 @@ this.renderer.drawPortrait($('spPortrait'),e,this.office && this.office.actors.g
 this._announce(e);
 this._fitSheet();
 this._syncReqMenu();
+}
+_whose(id){
+const {who,chat} = this.model ? this.bench.whose(id) : {};
+return chat || who || null;
+}
+_askedOf(id){
+return this.askedWords.of(id,this._askedMark(this._whose(id)));
+}
+_askedMark(e){
+return (e?.group === true ? e.lastActivityAt : e?.handedAt) || 0;
+}
+_askedPart(e){
+if(!fromGroup(e)) return '';
+const t = this.t;
+const words = askedHtml(this._askedOf(e.id),{t,lang:this._l(),whole:this.askedWhole === e.id,attrs:'data-asked="words"'});
+return `${words}<button type="button" class="secondary is-small" data-asked="go" aria-label="${this._esc(t('reqs_toGroupLabel',{title:truncateText(this._nameOf(e),40)}))}">${this._esc(t('reqs_toGroup'))}</button>`;
+}
+_askedCame(id){
+if(this.selectedId === id) this._renderPanel();
+this.bench.reqs.askedCame(id);
+}
+async _toGroup(id){
+const e = this._whose(id);
+if(!e) return;
+const asked = await this.askedWords.found(id,this._askedMark(e));
+const tell = (text) => this._tell(text);
+if(!asked){
+const buddy = this.model?.entities.get(e.sentBy);
+const chat = e.sentIn?.id || '';
+return e.group === true ? this._openInCindy(e.open,tell) : buddy && chat.startsWith('session:') ? this._openChat(buddy,chat,tell) : tell(this.t('asked_none'));
+}
+const link = !this.prefs.demo && this.bridge && await followAsked(this.bridge,asked);
+if(!link) return this._openInCindy(asked.open,tell);
+const buddy = this.model?.entities.get(`companion:${asked.open.fallbackCompanionId}`);
+tell(asked.itself ? this.t('asked_itself') : this.t('asked_atLane',{name:buddy?.name || this.t('kind_companion')}));
+}
+_latestOf(e){
+if(!e) return null;
+const t = this.t;
+const [ask] = e.interactions || [];
+if(e.status === 'awaiting' && ask) return {what:t('reqs_is_awaiting'),text:friendlyRequestTitle(ask,this._l()) || t('req_' + (ask.kind || 'other')),at:0};
+if(e.status === 'error' && (e.errorText || e.usageLimit)) return {what:t('reqs_is_error'),text:e.usageLimit ? t('usage_limit') : e.errorText,at:0};
+const recap = this._recapOf(e);
+if(recap) return {what:t('field_summary'),text:recap.text,at:recap.at || recap.made};
+const text = e.reply && plainReply(e.reply.text);
+return text ? {what:t('field_reply'),text,at:0} : null;
 }
 _recapOf(e){
 if(e.kind !== 'task' && e.kind !== 'session') return null;
@@ -44860,6 +45076,9 @@ covers:(on) => app._cover(on),
 unhover:() => app._setHover(null),
 select:(id,chat) => app._select(id,true,chat),
 open:(target) => app._openInCindy(target,(text) => app._tell(text)),
+askedOf:(id) => app._askedOf(id),
+latestOf:(e) => app._latestOf(e),
+toGroup:(id) => app._toGroup(id),
 tell:(text) => app._tell(text),
 get only(){return app.only && app.only.what;},
 lookAt:(what) => app._setOnly(what),
@@ -45517,11 +45736,11 @@ if(asked) return asked;
 const stuck = e.status === 'error' || (e.status === 'awaiting' && !(e.interactions[0] && e.interactions[0].ref));
 return (stuck && chats.find((c) => c.id === e.viaId)) || null;
 }
-_openChat(e,id){
+_openChat(e,id,say = null){
 if(!e || !e.open) return null;
 if(id === OWN_CHAT) return this._openInCindy(e.open);
 const known = (e.sideChats || []).find((c) => c.id === id);
-return this._openInCindy(known ? known.open : {kind:'session',sessionId:id.replace(/^session:/,''),fallbackCompanionId:e.open.companionId});
+return this._openInCindy(known ? known.open : {kind:'session',sessionId:id.replace(/^session:/,''),fallbackCompanionId:e.open.companionId},say);
 }
 async _openInCindy(target,say = null){
 const demo = this.prefs.demo || !this.bridge;
@@ -45563,5 +45782,5 @@ if(booted) booted.hostContextChanged();
 return {prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged};
 })();
 
-root.CindyOffice = {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,fitMenu,turnTab,turnPage,reshape,foldPart,rowMotion,toggleSurface,statusText,resizeWindow,DEMO_TIMES,realNow,setDemoClock,nextFullMoon,demoAge,demoTimeAt,TILE_FREE,TILE_BLOCKED,TILE_GOAL_ONLY,within,TileGrid,createSearch,findPath,PathPlanner,STRINGS,resolveLang,makeT,hasString,MAX_ORDER,blockKey,validateOrder,mergeOrder,keepOrder,rememberOrder,tierOfKey,tierPosition,moveInTier,moveBy,moveNextTo,dropTarget,rowOutcome,MAX_QUESTIONS,requestDetail,requestList,answerTarget,checkAnswer,requestOfTask,requestsFor,oneClick,answerErrorKey,SOUND_KINDS,SOUND_GAP_MS,SOUND_REPEAT_MS,HIDDEN_CLAIM_DELAY_MS,SOUND_VOLUME,soundOf,SoundGate,tonesFor,playTones,SoundPlayer,DESK_TIERS,DESK_THINGS,deskTier,buddyIdTime,daysIn,reportYear,cleanReport,statsPart,deskFacts,ARRIVAL_MS,WELCOME_MS,BOX_MS,CLAP_MS,HUNDRED_DAYS,timeOf,anniversaryOf,justMade,isArrival,isNewProject,hasBox,welcomeNames,claps,dayLine,GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName,chatRef,markSent,sentTogether,sentOut,sentWords,NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList,REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById,REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,reqMessage,reqCall,reqContext,relayMessage,sameOnly,onlyChoices,onlyThis,onlyName,fadedPlaces,friendlyRequestTitle,describeEntity,CORNER_W,CORNER_H,CORNER_PAD_TOP,CORNER_NAMES,cornersOff,cornerSpot,acrossFrom,placeCorner,cornersMark,placeDock,SHARED_PLACE_W,AREA_FREE,AREA_FREE_TIGHT,DESK_CELL_H,SHARED_TOP,UNIT_H,CORNER_STEP,gridPlaces,rowTops,gridPlan,workFloor,LOUNGE_PLACES,loungeAtId,LOUNGE_H,LOUNGE_WALL,LOUNGE_OPEN_SHIFT,LOUNGE_H_OPEN,SUMMARY_BOARD,LOUNGE_MAX_W,loungeSplit,loungeStations,EXTRA_ROWS,isExtraSpot,extraLounges,extrasMark,extrasHeight,BENCH_END,BENCH_AISLE,BUDDY_H,buddyBenchBreaks,assignSeats,openBuddy,deskFronts,frontDesks,placesOf,OPEN_MIN_W,ME_W,ME_H_OPEN,MEET_W,MEET_W_BIG,BOARD_W,BOARD_GAP,openArea,openWidth,openPlan,DESK_CELL_W,WALL_FACE,ME_W_ROOMS,roomsWidth,deskArea,buddyRoom,roomsPlan,OUTER_WALL,NORTH_WALL_OPEN,ME_QUEUE_MAX,OFFICE_SIZES,officeSizeId,officeStyle,buildLayout,doorLine,layoutSignature,planHelpers,foldStatus,WAVE_AFTER_MS,CAT_AFTER_MS,STUCK_AFTER_MS,waitedMs,waitedLong,longestWaiter,quietMs,looksStuck,stuckList,MOMENT_MS,momentFor,ERRAND_MAX_MS,DROP_MS,FILE_STAYS_MS,ERRAND_MAX_STEPS,bringsFile,HANDED_FRESH_MS,broughtMore,returnsResult,PETS_MAX,dayKey,petsToday,addPets,LUNCH_GAP_MS,LUNCH_GAP_SPAN_MS,LUNCH_BACK_SLOTS,LUNCH_BACK_STEP_MS,TEA_DRINK_MS,TEA_DRINK_SPAN_MS,teaCount,TEA_FETCH_GAP_MS,todayAt,lunchLeaving,lunchBack,lunchOut,lunchGroup,teaTime,SANTA_TEA_FROM,SANTA_TEA_TO,santaWeek,santaTea,BOARD_ID,dayStart,daySummary,THEMES,themeWithTokens,SKINS,HAIR_STYLES,FEMALE_STYLES,HAIR_CLIP,companionLook,lookFor,mixHex,greyHex,OWNER_LOOK,ownerQueue,GLASS_TINTS,glassOf,sunTimes,skyAt,overcast,SYNODIC_DAYS,moonPhase,RAIN_CHANCE,FLASH_SLOT_MS,FLASH_CHANCE,FLASH_MS,seasonOf,rainyDay,isNight,weatherAt,lightningAt,nextLightning,parseColor,PixelBuffer,CHAR_W,CHAR_H,CHAR_FOOT_Y,greyLook,PARTY_HAT_COUNT,BIRTHDAY_HAT,paintPartyHat,paintSantaHat,paintNewYearScarf,greyPixels,paintCharacter,paintFoldBadge,paintStatusIcon,paintPhaseIcon,paintStuckIcon,paintLeisureIcon,paintPaper,paintBox,paintCake,paintCat,paintTeaBag,paintCatBowl,makeCanvas,bufferToCanvas,SpriteCache,REINDEER_W,REINDEER_H,REINDEER_FOOT_Y,REINDEER_CENTER_X,SLEIGH_W,SLEIGH_H,SLEIGH_FOOT_Y,SLEIGH_CENTER_X,SANTA_SACK_W,SANTA_SACK_H,SANTA_SACK_NECK_Y,paintReindeer,paintSleigh,sleighHand,sleighHead,reindeerHitch,sleighHitch,harnessColour,paintSantaSack,PARTY_FROM_HOUR,COUNTDOWN_S,YEAR_FLASH_MS,COUNTDOWN_DAYS,isNewYearsEve,isNewYearsDay,isCountdownDays,isNewYearDays,newYearOn,newYearOf,msToNewYear,fireworksNoteKey,partyTime,countdownSecond,yearFlash,fireworksLevel,FW_RISE,FW_BLOOM,fireworksAt,fireworksStill,paintDigits,SLOTS,SLOT_COUNT,ROW_SIZES,SLOT_ROWS,STAND,THREE,KINDS,slotOf,shifted,frameFor,STOOL_FOLD,headDrop,MAX_SIDE,convertPicture,KEY_COLOR,TEMPLATE_GAP,templateFromFrames,PRESET_REF,BUDDY_LOOKS,PRESETS,presetById,TEMPLATE_PRESET,ROBOT_ID,ROUND_MS,ROUND_SPAN_MS,DOCK_MS,DOCK_SPAN_MS,SAY_MS,Robot,paintRobot,paintDock,drawRobot,paintCornerMat,feetOf,drawCornerMats,paintCan,paintCornerPiece,cornerStand,cornerPose,ballAt,scoreAt,drawCornerBits,drawCornerHands,drawCan,meetCarpet,meetTable,DISPLAY_SHIFT,meetDisplay,meetLight,meetPortrait,T,BENCH_DROP,paintHeldGuitar,paintWreath,paintNote,paintLantern,paintFuSign,paintPaperCut,paintCouplet,paintFurniture,FLAT_TYPES,AWAY_MS,AWAY_DEMO_MS,PRESENCE_GRACE_MS,AWAY_CARD_MS,GREET_MS,present,Presence,awaySummary,awayTime,awayCard,WATER_GAP_MS,WATER_GAP_SPAN_MS,WATER_MS,Watering,MEET_ID,MEET_FIRST_MS,MEET_GAP_MS,MEET_GAP_SPAN_MS,MEET_AGAIN_MS,MEET_GATHER_MS,MEET_SAY_MS,MEET_CLOSE_MS,mayMeet,crewsOf,comers,Meetings,crewName,MeetingRoom,TILE,TICK_MS,CAT_HOP_MS,PET_ROLL_MS,PET_STILL_MS,CAT_EAT_MS,CAT_RIDE_MS,COURIER_DROP_MS,COURIER_CALL_MS,TEA_CALL_READ_MS,SLEIGH_BEHIND,PUT_DOWN_MS,PAT_MS,ACK_MS,desiredPlace,sameSeats,Office,MAX_BACKING_PX,cameraPose,PLATE_H,PLATE_CHARS,placePlates,crispScales,baseScale,sizeScale,pickScale,pxLine,showsSentTag,iconFor,cueOf,blockName,figureNeck,SCARF_NECK,paintCustomLook,PORTRAITS_KEPT,Renderer,encodePng,toBase64,PHOTO_FACTOR,photoFactor,photoDate,photoFileName,STAMP_DIGITS,STAMP_INK,STAMP_SCALE,paintStamp,stampPlace,renderPhoto,photoPng,REPORT_PAGE_W,REPORT_PAGE_H,REPORT_SHEET_FACTOR,digitsWidth,countText,prettyModel,yearOver,reportFileName,reportPages,reportWords,wrapText,photoPlace,renderReportPage,reportScale,reportSheetLayout,reportSheetFactors,renderReportSheet,QUERY_MAX,GROUP_MAX,SNIPPET_CHARS,TITLE_MAX,cleanQuery,fold,queryTerms,matchRanges,titleParts,snippetParts,partsText,messageText,titleRank,searchBuddies,searchSince,searchSessions,searchSummaries,messageRow,sessionKey,RULES_MAX,EXCEPT_MAX,DEFAULT_RULES,summaryRules,summaryExcept,exceptKeys,demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements,DemoHandouts,sessionUrl,followed,openTarget,overlaps,placeCard,NAMES_AFTER_MS,MESSAGES_AFTER_MS,TITLES_AGAIN_MS,TITLES_TRIES,MORE_ROW,EXCEPT_SHOWN,cleanAnswer,messagesWorth,moveTo,SearchBox,opensSearch,searchKey,openRow,openErrorText,SUMMARIES_CHOICES,summariesPick,summariesNow,summariesDays,summariesText,summariesDaysText,searchView,searchSaid,partsHtml,searchListHtml,searchLinesHtml,searchFootHtml,summariesHtml,settingRowsHtml,rulesState,rulesPageHtml,exceptGroups,exceptPageHtml,modelPageHtml,keptPageHtml,openModelSettings,searchBlankHtml,CHANGES,THIS_VERSION,isVersion,isLater,updatedFrom,newsNames,TIP_FOR,MORE_GROUPS,MORE_ITEMS,moreGroups,chipTip,menuItem,demoTimeItems,keepItems,standaloneAtItems,loungeItems,partsItems,sizeItems,statTip,placeTip,KV_LOCK,readKv,updateKv,pageLocks,LOOKS_BUDGET,LIBRARY_REF,encodeLook,decodeLook,libraryId,resolveLook,roomOf,looksFromStore,saveLook,keepLook,deleteLibraryLook,renameLibraryLook,MAX_PICTURE_BYTES,LOOKS_LOCAL_KEY,sniffPicture,pictureSize,pictureProblem,pickPictureFile,lookTarget,lookWords,lookMessages,recognisedText,budgetText,lookPrompt,copyKeys,looksBackend,localKvFetch,lookRev,LOOK_NAME_MAX,libraryTiles,lookOwners,ownerNames,inUseText,cindyTarget,cindyMessage,nextLookName,libraryUseText,previewRows,walkLoop,previewTile,Pictures,VIEW_TOOL,HELLO_VISIBLE_MS,HELLO_HIDDEN_MS,KV_BODY_MAX,ANSWER_TIMEOUT_MS,SEARCH_TIMEOUT_MS,PHOTO_MAX_BYTES,viewToolData,callViewTool,photoViaTool,savePhotoFile,toolKvFetch,toolLocks,hostTheme,hostLocale,hostStyleVariables,AppBridge,NOTES_MAX,NOTE_MAX,cleanNote,validateNotes,openNotes,applyNoteOp,Notes,MulticaPanel,MulticaLink,PLACE_FOOT,issueLabel,issueWaits,mcStatusIcon,mcStatusKind,WAIT,waitLayer,waitButton,NoticeStack,copyText,BarSearch,searchBar,findsKey,findKeyName,escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu,SENT_SHOWN,CHATS_SHOWN,goTo,OWN_CHAT,sentLine,helpsIn,peopleList,workList,toKey,toOf,faceHtml,groupNameOf,toWords,sendError,formHtml,sayHtml,whoHtml,WhoMenu,RequirementsPage,WorkbenchHandle,Workbench,MENU_MAX,sessionLink,OFFICE_MENU,menuFor,menuPlace,OfficeMenu,NotesPanel,prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged};
+root.CindyOffice = {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply,EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,fitMenu,turnTab,turnPage,reshape,foldPart,rowMotion,toggleSurface,statusText,resizeWindow,DEMO_TIMES,realNow,setDemoClock,nextFullMoon,demoAge,demoTimeAt,TILE_FREE,TILE_BLOCKED,TILE_GOAL_ONLY,within,TileGrid,createSearch,findPath,PathPlanner,STRINGS,resolveLang,makeT,hasString,MAX_ORDER,blockKey,validateOrder,mergeOrder,keepOrder,rememberOrder,tierOfKey,tierPosition,moveInTier,moveBy,moveNextTo,dropTarget,rowOutcome,MAX_QUESTIONS,requestDetail,requestList,answerTarget,checkAnswer,requestOfTask,requestsFor,oneClick,answerErrorKey,SOUND_KINDS,SOUND_GAP_MS,SOUND_REPEAT_MS,HIDDEN_CLAIM_DELAY_MS,SOUND_VOLUME,soundOf,SoundGate,tonesFor,playTones,SoundPlayer,DESK_TIERS,DESK_THINGS,deskTier,buddyIdTime,daysIn,reportYear,cleanReport,statsPart,deskFacts,ARRIVAL_MS,WELCOME_MS,BOX_MS,CLAP_MS,HUNDRED_DAYS,timeOf,anniversaryOf,justMade,isArrival,isNewProject,hasBox,welcomeNames,claps,dayLine,GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName,chatRef,markSent,sentTogether,sentOut,sentWords,NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList,REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById,REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,reqMessage,reqCall,reqContext,relayMessage,sameOnly,onlyChoices,onlyThis,onlyName,fadedPlaces,friendlyRequestTitle,describeEntity,CORNER_W,CORNER_H,CORNER_PAD_TOP,CORNER_NAMES,cornersOff,cornerSpot,acrossFrom,placeCorner,cornersMark,placeDock,SHARED_PLACE_W,AREA_FREE,AREA_FREE_TIGHT,DESK_CELL_H,SHARED_TOP,UNIT_H,CORNER_STEP,gridPlaces,rowTops,gridPlan,workFloor,LOUNGE_PLACES,loungeAtId,LOUNGE_H,LOUNGE_WALL,LOUNGE_OPEN_SHIFT,LOUNGE_H_OPEN,SUMMARY_BOARD,LOUNGE_MAX_W,loungeSplit,loungeStations,EXTRA_ROWS,isExtraSpot,extraLounges,extrasMark,extrasHeight,BENCH_END,BENCH_AISLE,BUDDY_H,buddyBenchBreaks,assignSeats,openBuddy,deskFronts,frontDesks,placesOf,OPEN_MIN_W,ME_W,ME_H_OPEN,MEET_W,MEET_W_BIG,BOARD_W,BOARD_GAP,openArea,openWidth,openPlan,DESK_CELL_W,WALL_FACE,ME_W_ROOMS,roomsWidth,deskArea,buddyRoom,roomsPlan,OUTER_WALL,NORTH_WALL_OPEN,ME_QUEUE_MAX,OFFICE_SIZES,officeSizeId,officeStyle,buildLayout,doorLine,layoutSignature,planHelpers,foldStatus,WAVE_AFTER_MS,CAT_AFTER_MS,STUCK_AFTER_MS,waitedMs,waitedLong,longestWaiter,quietMs,looksStuck,stuckList,MOMENT_MS,momentFor,ERRAND_MAX_MS,DROP_MS,FILE_STAYS_MS,ERRAND_MAX_STEPS,bringsFile,HANDED_FRESH_MS,broughtMore,returnsResult,PETS_MAX,dayKey,petsToday,addPets,LUNCH_GAP_MS,LUNCH_GAP_SPAN_MS,LUNCH_BACK_SLOTS,LUNCH_BACK_STEP_MS,TEA_DRINK_MS,TEA_DRINK_SPAN_MS,teaCount,TEA_FETCH_GAP_MS,todayAt,lunchLeaving,lunchBack,lunchOut,lunchGroup,teaTime,SANTA_TEA_FROM,SANTA_TEA_TO,santaWeek,santaTea,BOARD_ID,dayStart,daySummary,THEMES,themeWithTokens,SKINS,HAIR_STYLES,FEMALE_STYLES,HAIR_CLIP,companionLook,lookFor,mixHex,greyHex,OWNER_LOOK,ownerQueue,GLASS_TINTS,glassOf,sunTimes,skyAt,overcast,SYNODIC_DAYS,moonPhase,RAIN_CHANCE,FLASH_SLOT_MS,FLASH_CHANCE,FLASH_MS,seasonOf,rainyDay,isNight,weatherAt,lightningAt,nextLightning,parseColor,PixelBuffer,CHAR_W,CHAR_H,CHAR_FOOT_Y,greyLook,PARTY_HAT_COUNT,BIRTHDAY_HAT,paintPartyHat,paintSantaHat,paintNewYearScarf,greyPixels,paintCharacter,paintFoldBadge,paintStatusIcon,paintPhaseIcon,paintStuckIcon,paintLeisureIcon,paintPaper,paintBox,paintCake,paintCat,paintTeaBag,paintCatBowl,makeCanvas,bufferToCanvas,SpriteCache,REINDEER_W,REINDEER_H,REINDEER_FOOT_Y,REINDEER_CENTER_X,SLEIGH_W,SLEIGH_H,SLEIGH_FOOT_Y,SLEIGH_CENTER_X,SANTA_SACK_W,SANTA_SACK_H,SANTA_SACK_NECK_Y,paintReindeer,paintSleigh,sleighHand,sleighHead,reindeerHitch,sleighHitch,harnessColour,paintSantaSack,PARTY_FROM_HOUR,COUNTDOWN_S,YEAR_FLASH_MS,COUNTDOWN_DAYS,isNewYearsEve,isNewYearsDay,isCountdownDays,isNewYearDays,newYearOn,newYearOf,msToNewYear,fireworksNoteKey,partyTime,countdownSecond,yearFlash,fireworksLevel,FW_RISE,FW_BLOOM,fireworksAt,fireworksStill,paintDigits,SLOTS,SLOT_COUNT,ROW_SIZES,SLOT_ROWS,STAND,THREE,KINDS,slotOf,shifted,frameFor,STOOL_FOLD,headDrop,MAX_SIDE,convertPicture,KEY_COLOR,TEMPLATE_GAP,templateFromFrames,PRESET_REF,BUDDY_LOOKS,PRESETS,presetById,TEMPLATE_PRESET,ROBOT_ID,ROUND_MS,ROUND_SPAN_MS,DOCK_MS,DOCK_SPAN_MS,SAY_MS,Robot,paintRobot,paintDock,drawRobot,paintCornerMat,feetOf,drawCornerMats,paintCan,paintCornerPiece,cornerStand,cornerPose,ballAt,scoreAt,drawCornerBits,drawCornerHands,drawCan,meetCarpet,meetTable,DISPLAY_SHIFT,meetDisplay,meetLight,meetPortrait,T,BENCH_DROP,paintHeldGuitar,paintWreath,paintNote,paintLantern,paintFuSign,paintPaperCut,paintCouplet,paintFurniture,FLAT_TYPES,AWAY_MS,AWAY_DEMO_MS,PRESENCE_GRACE_MS,AWAY_CARD_MS,GREET_MS,present,Presence,awaySummary,awayTime,awayCard,WATER_GAP_MS,WATER_GAP_SPAN_MS,WATER_MS,Watering,MEET_ID,MEET_FIRST_MS,MEET_GAP_MS,MEET_GAP_SPAN_MS,MEET_AGAIN_MS,MEET_GATHER_MS,MEET_SAY_MS,MEET_CLOSE_MS,mayMeet,crewsOf,comers,Meetings,crewName,MeetingRoom,TILE,TICK_MS,CAT_HOP_MS,PET_ROLL_MS,PET_STILL_MS,CAT_EAT_MS,CAT_RIDE_MS,COURIER_DROP_MS,COURIER_CALL_MS,TEA_CALL_READ_MS,SLEIGH_BEHIND,PUT_DOWN_MS,PAT_MS,ACK_MS,desiredPlace,sameSeats,Office,MAX_BACKING_PX,cameraPose,PLATE_H,PLATE_CHARS,placePlates,crispScales,baseScale,sizeScale,pickScale,pxLine,showsSentTag,iconFor,cueOf,blockName,figureNeck,SCARF_NECK,paintCustomLook,PORTRAITS_KEPT,Renderer,encodePng,toBase64,PHOTO_FACTOR,photoFactor,photoDate,photoFileName,STAMP_DIGITS,STAMP_INK,STAMP_SCALE,paintStamp,stampPlace,renderPhoto,photoPng,REPORT_PAGE_W,REPORT_PAGE_H,REPORT_SHEET_FACTOR,digitsWidth,countText,prettyModel,yearOver,reportFileName,reportPages,reportWords,wrapText,photoPlace,renderReportPage,reportScale,reportSheetLayout,reportSheetFactors,renderReportSheet,QUERY_MAX,GROUP_MAX,SNIPPET_CHARS,TITLE_MAX,cleanQuery,fold,queryTerms,matchRanges,titleParts,snippetParts,partsText,messageText,titleRank,searchBuddies,searchSince,searchSessions,searchSummaries,messageRow,sessionKey,RULES_MAX,EXCEPT_MAX,DEFAULT_RULES,summaryRules,summaryExcept,exceptKeys,demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements,DemoHandouts,demoAsked,sessionUrl,followed,openTarget,overlaps,placeCard,NAMES_AFTER_MS,MESSAGES_AFTER_MS,TITLES_AGAIN_MS,TITLES_TRIES,MORE_ROW,EXCEPT_SHOWN,cleanAnswer,messagesWorth,moveTo,SearchBox,opensSearch,searchKey,openRow,openErrorText,SUMMARIES_CHOICES,summariesPick,summariesNow,summariesDays,summariesText,summariesDaysText,searchView,searchSaid,partsHtml,searchListHtml,searchLinesHtml,searchFootHtml,summariesHtml,settingRowsHtml,rulesState,rulesPageHtml,exceptGroups,exceptPageHtml,modelPageHtml,keptPageHtml,openModelSettings,searchBlankHtml,CHANGES,THIS_VERSION,isVersion,isLater,updatedFrom,newsNames,TIP_FOR,MORE_GROUPS,MORE_ITEMS,moreGroups,chipTip,menuItem,demoTimeItems,keepItems,standaloneAtItems,loungeItems,partsItems,sizeItems,statTip,placeTip,KV_LOCK,readKv,updateKv,pageLocks,LOOKS_BUDGET,LIBRARY_REF,encodeLook,decodeLook,libraryId,resolveLook,roomOf,looksFromStore,saveLook,keepLook,deleteLibraryLook,renameLibraryLook,MAX_PICTURE_BYTES,LOOKS_LOCAL_KEY,sniffPicture,pictureSize,pictureProblem,pickPictureFile,lookTarget,lookWords,lookMessages,recognisedText,budgetText,lookPrompt,copyKeys,looksBackend,localKvFetch,lookRev,LOOK_NAME_MAX,libraryTiles,lookOwners,ownerNames,inUseText,cindyTarget,cindyMessage,nextLookName,libraryUseText,previewRows,walkLoop,previewTile,Pictures,VIEW_TOOL,HELLO_VISIBLE_MS,HELLO_HIDDEN_MS,KV_BODY_MAX,ANSWER_TIMEOUT_MS,SEARCH_TIMEOUT_MS,PHOTO_MAX_BYTES,viewToolData,callViewTool,photoViaTool,savePhotoFile,toolKvFetch,toolLocks,hostTheme,hostLocale,hostStyleVariables,AppBridge,NOTES_MAX,NOTE_MAX,cleanNote,validateNotes,openNotes,applyNoteOp,Notes,MulticaPanel,MulticaLink,PLACE_FOOT,issueLabel,issueWaits,mcStatusIcon,mcStatusKind,WAIT,waitLayer,waitButton,NoticeStack,copyText,BarSearch,searchBar,findsKey,findKeyName,escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu,fromGroup,AskedWords,followAsked,fewLines,askedHtml,SENT_SHOWN,CHATS_SHOWN,goTo,OWN_CHAT,sentLine,helpsIn,peopleList,workList,toKey,toOf,faceHtml,groupNameOf,toWords,sendError,formHtml,sayHtml,whoHtml,WhoMenu,RequirementsPage,WorkbenchHandle,Workbench,MENU_MAX,sessionLink,OFFICE_MENU,menuFor,menuPlace,OfficeMenu,NotesPanel,prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged};
 })(typeof self !== 'undefined' ? self : globalThis);

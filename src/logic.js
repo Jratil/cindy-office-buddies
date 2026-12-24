@@ -23,6 +23,8 @@ import {
 } from './host/sessions.js';
 import { originKey } from './host/origins.js';
 import { ROOM_ROWS, Senders } from './host/senders.js';
+import { askedOf } from './host/asked.js';
+import { sessionUrl } from './host/opening.js';
 import { HANDED_BUDGET, HANDED_ROWS, HANDED_SINCE_MS, HandedWork, groupMessage, handedIn } from './host/handed.js';
 import { projectRootOf, foldersUp, ProjectFolders } from './host/folders.js';
 import { readKv, updateKv, pageLocks } from './host/kvstore.js';
@@ -35,7 +37,7 @@ import { buildModel, standaloneKeepMs, companionOfWorkspace } from './office/mod
 import { saveLook, keepLook, looksFromStore } from './looks/customstore.js';
 import { toBase64 } from './shared/png.js';
 import { runLookTool, TOOL_NAMES } from './looks/looktools.js';
-import { VIEW_TOOL, CURSOR_MAX, REQ_OPS, runViewTool, ViewLocks, photoArgs, reqArgs, searchArgs, isId } from './host/viewtool.js';
+import { VIEW_TOOL, CURSOR_MAX, REQ_OPS, runViewTool, ViewLocks, askedArgs, photoArgs, reqArgs, searchArgs, isId } from './host/viewtool.js';
 import { requestDetail, answerTarget, checkAnswer } from './office/answers.js';
 import { justMade } from './office/newcomers.js';
 import { SOUND_KINDS, SoundGate } from './office/sounds.js';
@@ -744,6 +746,11 @@ export class LogicPage {
     } else if (m.type === 'report-check') this.checkReport(m.year).then(reply);
     else if (m.type === 'open') this.open(m.target).then(reply);
     else if (m.type === 'link') this.messageLink(m.target).then(reply);
+    else if (m.type === 'asked') {
+      const a = askedArgs(m);
+      if (a.error) reply(refused);
+      else this.asked(a.id).then(reply);
+    }
     else if (m.type === 'sound') this.sound(m.name).then(reply);
     else if (m.type === 'answer') this.answer(m.target).then(reply);
     else if (m.type === 'retry') this.retryRefused().then(() => reply({ ok: true }));
@@ -1117,6 +1124,7 @@ export class LogicPage {
       checkReport: (year) => this.checkReport(year),
       search: (a) => this.search(a),
       link: (target) => this.messageLink(target),
+      asked: (id) => this.asked(id),
       requirement: (a) => this.requirement(a),
       kvChanged: () => this.prefsChanged().catch(() => {}),
     };
@@ -2666,10 +2674,35 @@ export class LogicPage {
         cursor = data.nextCursor;
       }
       const clientId = row && typeof row.clientId === 'string' ? row.clientId : '';
-      const query = [clientId && `message=${encodeURIComponent(clientId)}`, t.deviceId && `device=${encodeURIComponent(t.deviceId)}`].filter(Boolean).join('&');
-      return { ok: true, url: `cindy://session/${encodeURIComponent(t.sessionId)}${query ? `?${query}` : ''}`, message: Boolean(clientId) };
+      return { ok: true, url: sessionUrl(t, clientId), message: Boolean(clientId) };
     } catch (e) {
       return { ok: false, error: searchError(e) };
+    }
+  }
+
+  /**
+   * What a group chat said that a session is at, for the page the owner sees it on, and the way to it (host/asked.js): { ok: true, asked: { by, text,
+   * at, group, itself, url, open } or null }. `open`: the target for a page that cannot follow links. Never rejects.
+   */
+  async asked(id) {
+    const until = this.now() + LINK_MS;
+    const iso = (ms) => new Date(ms).toISOString();
+    try {
+      const r = await askedOf(id, {
+        now: this.now, sender: (x) => this.senders.of(x), lane: (x) => chatOf(this.tracker.rows.get(x)?.row) === 'group',
+        read: async (x, { from, to, ...args }) => {
+          const data = await this.hostTool('get_chat_history', { session_ids: [x], ...args, ...(from ? { from: iso(from) } : {}), ...(to ? { to: iso(to) } : {}), include_rewound: false, include_full_history: false }, (go) => go(Math.max(1, until - this.now()), true));
+          return data.messages || [];
+        },
+      });
+      if (!r) return { ok: true, asked: null };
+      const { id: at, message, ...asked } = r;
+      const [sessionId, deviceId] = at.split('::').reverse();
+      const row = this.tracker.rows.get(at)?.row;
+      const open = { kind: 'session', sessionId, ...(deviceId ? { deviceId } : {}), ...(chatOf(row) ? { fallbackCompanionId: row.companion.id } : {}) };
+      return { ok: true, asked: { ...asked, url: sessionUrl(open, message), open } };
+    } catch (e) {
+      return { ok: false, error: errorCode(e) };
     }
   }
 

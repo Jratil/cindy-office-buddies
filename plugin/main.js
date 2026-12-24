@@ -3,7 +3,7 @@
 (function (root) {
 "use strict";
 // ---- shared/util.js ----
-const {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn} = (function(){
+const {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply} = (function(){
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const coded = (code) => Object.assign(new Error(code),{code});
 const jsonBytes = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
@@ -124,7 +124,24 @@ return day >= ny - SPRING_BEFORE && day <= ny + SPRING_AFTER;
 function springOn(pref,date){
 return Boolean(pref) && isSpringFestival(date);
 }
-return {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn};
+function plainReply(text){
+return String(text || '')
+.split(/\r?\n/)
+.filter((l) => !/^\s*(```|~~~)/.test(l) && !/^\s*\|?\s*:?-{3,}/.test(l))
+.map((l) =>
+l
+.replace(/^\s{0,3}#{1,6}\s+/,'')
+.replace(/^\s*>\s?/,'')
+.replace(/^\s*[-*+]\s+/,'• ')
+.replace(/!\[[^\]]*\]\([^)]*\)/g,'')
+.replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
+.replace(/(\*\*|__|`)/g,''),
+)
+.join('\n')
+.replace(/\n{3,}/g,'\n\n')
+.trim();
+}
+return {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply};
 })();
 
 // ---- office/arrange.js ----
@@ -1353,7 +1370,11 @@ reqs_grpMeta_one:'{names}，另有 {n} 位同事',
 reqs_grpPeekRow:'群聊「{name}」：{state}。点开看这个群',
 reqs_more:'「{name}」：更多',
 reqs_from:'来自群聊',
-reqs_desk:'去它的工位',
+reqs_openIt:'打开会话',
+reqs_toGroup:'去群聊',
+reqs_toGroupLabel:'去群聊里派「{title}」的那条消息',
+reqs_toDesk:'看小人',
+reqs_toDeskLabel:'看「{title}」的小人',
 reqs_openLabel:'在 Cindy 里打开「{title}」',
 reqs_is_running:'在忙',
 reqs_is_awaiting:'等你',
@@ -1385,6 +1406,12 @@ wb_peekIssue:'{key} {title}{state}。点开看这个任务',
 wb_openIssue:'打开任务 {key}',
 wb_changed:'看板可能有更新，可刷新核对。',
 sent_from:'来自',
+asked_head:'群里的原话',
+asked_busy:'正在找群里的原话…',
+asked_empty:'（没有文字）',
+asked_none:'没找到群里的那条消息。',
+asked_itself:'打开的是群里派来的那条，点它上方的「来自群…」就能进群聊。',
+asked_atLane:'打开的是{name}在群里的会话，停在对这条消息的回复。',
 sent_inGroup:'{name}在「{chat}」群里派的',
 sent_byTaskInGroup:'「{name}」在「{chat}」群里派的',
 sent_ofGroupChat:'在「{chat}」群里派的',
@@ -2568,7 +2595,11 @@ reqs_grpMeta_one:'{names}, plus {n} colleague',
 reqs_grpPeekRow:'Group chat “{name}”: {state}. Open it',
 reqs_more:'“{name}”: more',
 reqs_from:'Group chat',
-reqs_desk:'Go to its desk',
+reqs_openIt:'Conversation',
+reqs_toGroup:'Group chat',
+reqs_toGroupLabel:'Go to the message in the group chat that asked for “{title}”',
+reqs_toDesk:'In the office',
+reqs_toDeskLabel:'Show “{title}” in the office',
 reqs_openLabel:'Open “{title}” in Cindy',
 reqs_is_running:'Busy',
 reqs_is_awaiting:'Needs you',
@@ -2600,6 +2631,12 @@ wb_peekIssue:'{key} {title}{state}. Open it',
 wb_openIssue:'Open issue {key}',
 wb_changed:'The board may have changed. Refresh to check.',
 sent_from:'From',
+asked_head:'Said in the group chat',
+asked_busy:'Looking for what was said in the group chat…',
+asked_empty:'(no text)',
+asked_none:'The message in the group chat was not found.',
+asked_itself:'This is the message the group chat sent. The line above it that says where it came from leads into the chat.',
+asked_atLane:'This is what {name} does in the group chat, at the reply to that message.',
 sent_inGroup:'Sent by {name} in the group chat “{chat}”',
 sent_byTaskInGroup:'Sent by “{name}” in the group chat “{chat}”',
 sent_ofGroupChat:'Sent from the group chat “{chat}”',
@@ -3652,7 +3689,7 @@ const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`compan
 const standalone = !buddy && !(s.companionId && teamById.has(`companion:${s.companionId}`)) && !(s.deviceId && s.deviceId !== 'local');
 if(!isVisibleSession(e,now,standalone ? opts.standaloneKeepMs : opts.recentIdleMs) && status !== 'offline') continue;
 if(buddy){
-buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,group:s.groupLane === true,...(s.groupLane === true && s.group ? {inGroup:s.group} : {})});
+buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,reply:e.reply,group:s.groupLane === true,...(s.groupLane === true && s.group ? {inGroup:s.group} : {})});
 continue;
 }
 if(s.companionId && teamById.has(`companion:${s.companionId}`)){
@@ -6454,6 +6491,7 @@ const origin = originOf(meta);
 const companionId = idOf(origin.senderBotId) || null;
 return {companionId,sessionId:companionId || origin.kind !== 'scheduler' ? idOf(origin.senderSessionId) : '',group:groupOf(meta,origin)};
 }
+const speaker = (v) => nameLine(v,40);
 function groupMessage(m){
 const words = wordsOf(m);
 if(!words.startsWith(UNSEEN)) return null;
@@ -6467,7 +6505,7 @@ if(!said) continue;
 const [,room] = IN_GROUP.exec(m.clientId) || [];
 const name = cleanGroupName(d.group);
 const root = isObj(d.thread) && isObj(d.thread.root) ? idOf(d.thread.root.id) : '';
-return {group:room && name ? {key:groupKey(room),name} : null,id:idOf(d.sourceMessageId) || idOf(said.id),root,text:typeof said.text === 'string' ? said.text : ''};
+return {group:room && name ? {key:groupKey(room),name} : null,id:idOf(d.sourceMessageId) || idOf(said.id),root,by:speaker(said.from),text:typeof said.text === 'string' ? said.text : ''};
 }
 return null;
 }
@@ -6475,7 +6513,7 @@ function groupMark(m){
 const {groupRequest,groupThread} = originOf(markOf(m));
 const g = isObj(groupRequest) ? groupRequest : isObj(groupThread) ? groupThread : {};
 const [id,root] = [idOf(g.messageId),idOf(g.threadRootId)];
-return id || root ? {id,root} : null;
+return id || root ? {id,root,by:speaker(g.speakerName)} : null;
 }
 const noWork = (meta,origin) => Boolean(meta.autoResume || meta.silentInput || origin.reportOutcome || origin.dispatchReceipt || origin.pluginReply);
 function isGiven(m){
@@ -6527,6 +6565,62 @@ return w && now - w.at <= (w.last ? HANDED_SINCE_MS : HANDED_KEEP_MS) ? w : null
 }
 }
 return {HANDED_SINCE_MS,HANDED_KEEP_MS,HANDED_ROWS,HANDED_BUDGET,HANDED_AGAIN_MS,wordsOf,messageSender,groupMessage,groupMark,isGiven,byPlugin,handedIn,HandedWork};
+})();
+
+// ---- host/opening.js ----
+const {sessionUrl,followed,openTarget} = (function(){
+function sessionUrl(target,message = ''){
+const id = target && (target.taskId || target.sessionId);
+const query = Object.entries({message,device:target?.deviceId}).filter(([,v]) => v).map(([k,v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+return id ? `cindy://session/${encodeURIComponent(id)}${query && `?${query}`}` : '';
+}
+const followed = (r) => r !== false && !(r && typeof r === 'object' && (r.isError || r.ok === false));
+async function openTarget(bridge,target){
+const byLink = Boolean(target.kind === 'session' && target.fallbackCompanionId) && typeof bridge.openLink === 'function';
+const r = await bridge.request('open',{target:byLink ? {...target,byLink} : target});
+if(!r || r.error !== 'BY_LINK') return r;
+return followed(await bridge.openLink(sessionUrl(target))) ? {ok:true} : bridge.request('open',{target});
+}
+return {sessionUrl,followed,openTarget};
+})();
+
+// ---- host/asked.js ----
+const {ASKED_MAX,askedOf} = (function(){
+const ASKED_MAX = 4000;
+const LATER_MS = 2000;
+const ASKS = 5;
+const ANSWERS = 30;
+const timeOf = (m) => Date.parse((m && m.createdAt) || '') || 0;
+const metaOf = (m) => (isObj(m) && isObj(m.agentMeta) ? m.agentMeta : {});
+const keyOf = (m) => (isObj(m) && typeof m.clientId === 'string' ? m.clientId : '');
+const cut = (text) => [...text.trim()].slice(0,ASKED_MAX).join('');
+function wordsGiven(m){
+const {autoReviewUserText:said} = metaOf(m);
+const words = isObj(said) && isObj(said.request) ? said.request.delegatedText : '';
+return typeof words === 'string' && words.trim() ? words : wordsOf(m);
+}
+async function inLane(id,until,read){
+for(const m of await read(id,{roles:['user'],order:'desc',limit:ASKS,to:until})){
+const asked = groupMessage(m);
+if(!asked) continue;
+const at = timeOf(m);
+const lines = (await read(id,{roles:['assistant'],order:'asc',limit:ANSWERS,from:at})).filter((x) => keyOf(m) && metaOf(x).replyToClientId === m.clientId);
+const end = lines.find((x) => metaOf(x).turnCompleted === true) || lines[lines.length - 1];
+return {by:asked.by,text:cut(asked.text),at,group:asked.group,id,message:keyOf(end),itself:false};
+}
+return null;
+}
+async function askedOf(id,{read,sender,lane,now}){
+if(lane(id)) return inLane(id,now() + 1,read);
+const from = sender(id);
+if(!from) return null;
+const [m] = await read(id,from.handed ? {roles:['user'],order:'desc',limit:1,to:from.at + 1} : {roles:['user'],order:'asc',limit:1});
+if(!m) return null;
+const mark = groupMark(m);
+if(mark) return {by:mark.by,text:cut(wordsGiven(m)),at:timeOf(m),group:messageSender(m).group,id,message:keyOf(m),itself:true};
+return from.chat === 'group' ? inLane(from.id,timeOf(m) + LATER_MS,read) : null;
+}
+return {ASKED_MAX,askedOf};
 })();
 
 // ---- host/ownwords.js ----
@@ -8440,6 +8534,7 @@ const QUESTIONS_LOOKED = 3;
 const BEFORE_MS = 10 * 60000;
 const DONE_TOLD = 10;
 const CHATS_TOLD = 20;
+const CHATS_GIVEN = 20;
 const STATES = ['open','review','done'];
 const UNSEEN = '[UI_ACTION_TRIGGER]';
 const WORDS = {
@@ -8462,6 +8557,8 @@ fullOne:`这个需求里已经有 ${REQ_MEMBERS_MAX} 条会话，放不下了。
 noChange:'写上要改的 name 或 content。',
 cannotJoin:'伙伴和主人的主会话、在群里共用的会话不归到某一个需求里，不用归，直接做就行。',
 unknownChat:'办公室里还没有这条会话，归不进去。请主人在办公室的「需求」里点「添加会话」。',
+badChats:`conversations 填会话的链接（cindy://session/…）或编号，最多 ${CHATS_GIVEN} 个。`,
+unknownChats:'这些会话办公室里都没有，归不进去。请主人在办公室的「需求」里点「添加会话」。',
 isDone:'这个需求已经完成了。要接着做，请主人在办公室的「需求」里点「继续做」。',
 noSummary:'用 summary 写清做了什么、在哪里看。',
 noWords:'先问主人要不要标成完成。主人回了，把那句话整句原样填进 owner_said。',
@@ -8481,6 +8578,11 @@ nextReview:'已经交付，在等主人验收。主人说了可以，才能用 a
 nextDone:'已经完成了。要接着做，由主人在办公室或卡片上点「继续做」。',
 nextCreated:'建好了，办公室的「需求」里看得到。做完后用 report 交付。',
 nextElsewhere:'这条会话在另一个需求里，没有挪过来；主人要挪再用 join。',
+nextFor:(n) => (n ? `建好了，归进去 ${n} 条会话，办公室的「需求」里看得到。活由它们做，这里不用交付。` : '建好了，办公室的「需求」里看得到。'),
+nextLeft:(n) => `有 ${n} 条已经在别的需求里，没有挪过来；主人要挪再用 join。`,
+nextMissing:'not_found 里的几条办公室里没有，没有归进去，告诉主人。',
+nextNotHere:'它没有派到这个群，在群里查不到，不用再查一遍核对。',
+nextPut:(n) => `${n} 条会话归到这个需求了。`,
 nextEdited:'告诉主人改了什么。before 是改之前的，要改回去就用它。',
 nextSame:'和原来一样，没有改。',
 nextJoined:'这条会话归到这个需求了。做完后用 report 交付。',
@@ -8512,6 +8614,8 @@ fullOne:`${REQ_MEMBERS_MAX} conversations are in it, which is as many as there c
 noChange:'Give the name or the content to change.',
 cannotJoin:'A buddy’s own conversation with the owner, and their shared one in a group chat, are in no single requirement. They need not be: just do the work.',
 unknownChat:'The office does not know this conversation yet. Ask the owner to add it under Requirements in the office.',
+badChats:`conversations takes links (cindy://session/…) or ids of conversations, ${CHATS_GIVEN} at most.`,
+unknownChats:'The office knows none of these conversations. Ask the owner to add them under Requirements in the office.',
 isDone:'This one is done. To go on with it, ask the owner to press Keep going under Requirements in the office.',
 noSummary:'Say in summary what was done and where to look at it.',
 noWords:'Ask the owner first whether it is done. When they have answered, put their sentence into owner_said exactly as they wrote it.',
@@ -8531,6 +8635,11 @@ nextReview:'It is handed in and waits for the owner. Use accept only once the ow
 nextDone:'It is done. To take it up again the owner presses Keep going, in the office or on the card.',
 nextCreated:'It is under Requirements in the office now. When the work is over hand it in with report.',
 nextElsewhere:'This conversation is in another requirement and was left there; use join if the owner wants it moved.',
+nextFor:(n) => (n ? `It is under Requirements in the office now, with ${n} conversation${n > 1 ? 's' : ''} in it. The work is done there; nothing is to be handed in from here.` : 'It is under Requirements in the office now.'),
+nextLeft:(n) => `${n} of them ${n > 1 ? 'are' : 'is'} in another requirement already and stayed there; use join if the owner wants that changed.`,
+nextMissing:'The office does not know those in not_found, and they were not put in it: tell the owner.',
+nextNotHere:'It was not handed to this group chat, so it cannot be read from here: no need to look it up again.',
+nextPut:(n) => `${n} conversation${n > 1 ? 's belong' : ' belongs'} to it now.`,
 nextEdited:'Tell the owner what changed. before is how it was, to put it back.',
 nextSame:'It was like that already; nothing changed.',
 nextJoined:'This conversation belongs to it now. When the work is over hand it in with report.',
@@ -8600,6 +8709,29 @@ const sendsOf = (c,q) => c.info.get(q.id)?.sends || [];
 const alone = ({caller}) => !caller.shared && !caller.guest;
 const sendsTold = (c,q) => sendsOf(c,q).filter((s) => alone(c) || handedHere(c.caller,s));
 const isTold = (c,q) => alone(c) || isIn(c.caller,q) || sendsTold(c,q).length > 0;
+function idsOf(given){
+const [,id,query = ''] = /^cindy:\/\/session\/([^/?#\s]+)(?:\?([^#\s]*))?/.exec(given.trim()) || [];
+if(!id) return [given.trim()];
+const device = new URLSearchParams(query).get('device');
+try {
+const own = decodeURIComponent(id);
+return device ? [own,`${device}::${own}`] : [own];
+} catch(_){
+return [];
+}
+}
+async function chatsGiven({args:{conversations:list},deps,t}){
+if(list === undefined || (Array.isArray(list) && !list.length)) return null;
+if(!Array.isArray(list) || list.length > CHATS_GIVEN || !list.every((x) => typeof x === 'string')) refuse('INVALID_ARGS',t.badChats);
+const [entities,missing] = [new Set(),[]];
+for(const given of list){
+let who = null;
+for(const id of idsOf(given)) who ||= await deps.who(id);
+if(who?.entity && who.chat !== 'main') entities.add(who.entity);
+else missing.push(given.slice(0,200));
+}
+return {entities:[...entities],missing};
+}
 function idOf(v){
 if(v === undefined || v === null || v === '') return '';
 const id = String(v).trim().toLowerCase();
@@ -8700,9 +8832,19 @@ if(same) refuse('ALREADY_THERE',t.sameName(same.id));
 if(open.length >= REQ_MAX) refuse('FULL',t.full);
 const id = newReqId(now);
 const content = cleanReqText(args.content);
+const given = await chatsGiven(c);
 if(content) await deps.book.edit(id,() => ({text:content}));
-const q = (await deps.book.change({kind:'add',id,name,now},...joins(caller,id))).list.find((x) => x.id === id);
+const q = (await deps.book.change({kind:'add',id,name,now},...(given ? [{kind:'join',id,members:given.entities}] : joins(caller,id)))).list.find((x) => x.id === id);
 if(!q) refuse('FULL',t.full);
+if(given){
+const {missing,entities} = given;
+const n = q.members.length;
+const left = entities.length - n;
+return {
+id,name,state:'open',conversations_joined:n,...(missing.length ? {not_found:missing} : {}),
+next:[t.nextFor(n),left > 0 && t.nextLeft(left),missing.length && t.nextMissing,caller.shared && !isIn(caller,q) && t.nextNotHere].filter(Boolean).join(' '),
+};
+}
 const joined = isIn(caller,q);
 return {id,name,state:'open',this_conversation_joined:joined,next:[t.nextCreated,joins(caller,id).length > 0 && !joined && t.nextElsewhere].filter(Boolean).join(' ')};
 }
@@ -8724,6 +8866,16 @@ async function join(c){
 const {caller,deps,t} = c;
 const q = pick(c);
 if(q.doneAt) refuse('DONE',t.isDone);
+const given = await chatsGiven(c);
+if(given){
+const {missing,entities} = given;
+if(!entities.length) refuse('NOT_FOUND',t.unknownChats);
+const {changed,list} = await deps.book.change(...entities.map((entityId) => ({kind:'assign',entityId,id:q.id})));
+const now = list.find((x) => x.id === q.id)?.members || [];
+const n = entities.filter((e) => now.includes(reqMemberKey(e))).length;
+if(!n) refuse('FULL',t.fullOne);
+return {id:q.id,name:q.name,changed,conversations_joined:n,...(missing.length ? {not_found:missing} : {}),next:[changed ? t.nextPut(n) : t.nextSame,missing.length && t.nextMissing].filter(Boolean).join(' ')};
+}
 if(!caller.entity) refuse('CANNOT_JOIN',caller.chat === 'main' || caller.chat === 'group' ? t.cannotJoin : t.unknownChat);
 const was = openReqs(c.list).find((x) => isIn(caller,x));
 const {changed} = await deps.book.change({kind:'assign',entityId:caller.entity,id:q.id});
@@ -10030,7 +10182,7 @@ return {QUERY_MAX,GROUP_MAX,SNIPPET_CHARS,TITLE_MAX,cleanQuery,fold,queryTerms,m
 })();
 
 // ---- host/viewtool.js ----
-const {VIEW_TOOL,PHOTO_OP,PHOTO_MAX_BYTES,REQ_OPS,CURSOR_MAX,isId,viewToolArgs,reqArgs,photoArgs,searchArgs,runViewTool,ViewLocks} = (function(){
+const {VIEW_TOOL,PHOTO_OP,PHOTO_MAX_BYTES,REQ_OPS,CURSOR_MAX,isId,viewToolArgs,reqArgs,askedArgs,photoArgs,searchArgs,runViewTool,ViewLocks} = (function(){
 const VIEW_TOOL = 'office_view';
 const BODY_MAX = 60000;
 const LOCK_WAIT_MS = 10000;
@@ -10042,7 +10194,7 @@ const PNG_B64 = 'iVBORw0KGgo';
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const PHOTO_NAME_RE = /^[^\\/:*?"<>|\u0000-\u001f\u007f]{1,76}\.png$/u;
 const REQ_OPS = ['req-info','req-text','req-send','req-start'];
-const OPS = ['hello','bye','open','retry','kv-get','kv-put','lock','unlock','answer','report-check','sound','search','link',...REQ_OPS,PHOTO_OP];
+const OPS = ['hello','bye','open','retry','kv-get','kv-put','lock','unlock','answer','report-check','sound','search','link','asked',...REQ_OPS,PHOTO_OP];
 const QUERY_TEXT_MAX = QUERY_MAX * 4;
 const CURSOR_MAX = 4000;
 const CHAT_KEY_MAX = 330;
@@ -10078,6 +10230,7 @@ return {op,viewId:args.viewId,visible:args.visible,rev:args.rev};
 }
 if(op === 'report-check') return Number.isSafeInteger(args.year) && args.year >= 2000 && args.year <= 2100 ? {op,viewId:args.viewId,year:args.year} : {error:'year must be a whole number from 2000 to 2100'};
 if(op === 'search') return searchArgs(args);
+if(op === 'asked') return askedArgs(args);
 if(REQ_OPS.includes(op)) return reqArgs(args);
 if(op === 'open' || op === 'link' || op === 'answer') return {op,viewId:args.viewId,target:args.target};
 if(op === 'sound') return SOUND_KINDS.includes(args.name) ? {op,viewId:args.viewId,name:args.name} : {error:`name must be one of ${SOUND_KINDS.join(', ')}`};
@@ -10101,6 +10254,10 @@ if(!name || !to) return {error:name ? 'to must say whom: a buddy, one in a group
 if(words(say,REQ_SAY_MAX) === null) return {error:`say must be text of at most ${REQ_SAY_MAX} characters`};
 if(typeof again !== 'boolean' || typeof known !== 'boolean' || typeof issue !== 'string' || !/^[\w.-]{0,40}$/.test(issue)) return {error:'again and known must be true or false, issue the key of one'};
 return {op,id,name,to,say,again,known,issue};
+}
+function askedArgs(args){
+const {id} = isObj(args) ? args : {};
+return typeof id === 'string' && id && id.length <= CHAT_KEY_MAX && !/\s/.test(id) ? {op:'asked',id} : {error:'id must be that of a session'};
 }
 function photoArgs(args){
 const data = isObj(args) ? args.data : null;
@@ -10175,6 +10332,7 @@ if(a.op === 'open' || a.op === 'link' || a.op === 'answer') return deps[a.op](a.
 if(a.op === 'report-check') return deps.checkReport(a.year);
 if(a.op === 'sound') return deps.sound(a.name);
 if(a.op === 'search') return deps.search(a);
+if(a.op === 'asked') return deps.asked(a.id);
 if(REQ_OPS.includes(a.op)) return deps.requirement(a);
 if(a.op === 'retry'){
 await deps.retry();
@@ -10280,7 +10438,7 @@ this.clearTimeout(h.auto);
 if(!h.writing) h.letGo();
 }
 }
-return {VIEW_TOOL,PHOTO_OP,PHOTO_MAX_BYTES,REQ_OPS,CURSOR_MAX,isId,viewToolArgs,reqArgs,photoArgs,searchArgs,runViewTool,ViewLocks};
+return {VIEW_TOOL,PHOTO_OP,PHOTO_MAX_BYTES,REQ_OPS,CURSOR_MAX,isId,viewToolArgs,reqArgs,askedArgs,photoArgs,searchArgs,runViewTool,ViewLocks};
 })();
 
 // ---- search/chatsearch.js ----
@@ -16899,6 +17057,11 @@ else this.requirement(a).then(reply);
 } else if(m.type === 'report-check') this.checkReport(m.year).then(reply);
 else if(m.type === 'open') this.open(m.target).then(reply);
 else if(m.type === 'link') this.messageLink(m.target).then(reply);
+else if(m.type === 'asked'){
+const a = askedArgs(m);
+if(a.error) reply(refused);
+else this.asked(a.id).then(reply);
+}
 else if(m.type === 'sound') this.sound(m.name).then(reply);
 else if(m.type === 'answer') this.answer(m.target).then(reply);
 else if(m.type === 'retry') this.retryRefused().then(() => reply({ok:true}));
@@ -17217,6 +17380,7 @@ photo:(data,fileName,replaces,viewId) => this.photo(data,fileName,replaces,viewI
 checkReport:(year) => this.checkReport(year),
 search:(a) => this.search(a),
 link:(target) => this.messageLink(target),
+asked:(id) => this.asked(id),
 requirement:(a) => this.requirement(a),
 kvChanged:() => this.prefsChanged().catch(() => {}),
 };
@@ -18497,10 +18661,30 @@ if(!data.hasMore || !data.nextCursor || data.nextCursor === cursor) break;
 cursor = data.nextCursor;
 }
 const clientId = row && typeof row.clientId === 'string' ? row.clientId : '';
-const query = [clientId && `message=${encodeURIComponent(clientId)}`,t.deviceId && `device=${encodeURIComponent(t.deviceId)}`].filter(Boolean).join('&');
-return {ok:true,url:`cindy://session/${encodeURIComponent(t.sessionId)}${query ? `?${query}` : ''}`,message:Boolean(clientId)};
+return {ok:true,url:sessionUrl(t,clientId),message:Boolean(clientId)};
 } catch(e){
 return {ok:false,error:searchError(e)};
+}
+}
+async asked(id){
+const until = this.now() + LINK_MS;
+const iso = (ms) => new Date(ms).toISOString();
+try {
+const r = await askedOf(id,{
+now:this.now,sender:(x) => this.senders.of(x),lane:(x) => chatOf(this.tracker.rows.get(x)?.row) === 'group',
+read:async (x,{from,to,...args}) => {
+const data = await this.hostTool('get_chat_history',{session_ids:[x],...args,...(from ? {from:iso(from)} : {}),...(to ? {to:iso(to)} : {}),include_rewound:false,include_full_history:false},(go) => go(Math.max(1,until - this.now()),true));
+return data.messages || [];
+},
+});
+if(!r) return {ok:true,asked:null};
+const {id:at,message,...asked} = r;
+const [sessionId,deviceId] = at.split('::').reverse();
+const row = this.tracker.rows.get(at)?.row;
+const open = {kind:'session',sessionId,...(deviceId ? {deviceId} : {}),...(chatOf(row) ? {fallbackCompanionId:row.companion.id} : {})};
+return {ok:true,asked:{...asked,url:sessionUrl(open,message),open}};
+} catch(e){
+return {ok:false,error:errorCode(e)};
 }
 }
 async sound(kind){

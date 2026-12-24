@@ -311,7 +311,7 @@ test('a group chat\'s card, after the owner\'s: its conversations and where it c
   assert.deepEqual(members.map((m) => m.querySelector('.req-dot').className), ['req-dot running', 'req-dot done', 'req-dot done', 'req-dot running', 'req-dot idle', 'req-dot running']);
   // Nothing to change in it, and nothing to write: the cards are made by themselves.
   const roles = (id) => [...new Set(groupCard($, id).querySelectorAll('button, input, [data-role]').map((b) => b.dataset.role))];
-  assert.deepEqual([roles('grp-gdemo1'), roles('grp-gdemo2')], [['menu', 'desk', 'open'], ['accept', 'menu', 'desk', 'open', 'again']]);
+  assert.deepEqual([roles('grp-gdemo1'), roles('grp-gdemo2')], [['menu', 'member', 'open'], ['accept', 'menu', 'member', 'open', 'again']]);
   // Who is in it and what this is stands behind the ⋯, under what can be done with it.
   const more = head.querySelector('[data-role="menu"]');
   assert.deepEqual([more.getAttribute('aria-label'), more.getAttribute('aria-haspopup')], ['「活动报名页改版」：更多', 'dialog']);
@@ -592,7 +592,7 @@ test('an accepted group chat\'s row, by time among the owner\'s: since when and 
   click(show());
   assert.deepEqual([show().getAttribute('aria-expanded'), doc.activeElement === show()], ['true', true]);
   assert.deepEqual(row().querySelectorAll('.req-member').map((m) => ['.req-member-title', '.req-member-where', '.req-state'].map((s) => m.querySelector(s).textContent)), [['风筝群', '小葵', '做完'], ['尾翼配色', 'kite-tracker', '做完']]);
-  assert.deepEqual([...new Set(row().querySelectorAll('.req-members button').map((b) => b.dataset.role))], ['desk', 'open']);
+  assert.deepEqual([...new Set(row().querySelectorAll('.req-members button').map((b) => b.dataset.role))], ['member', 'open']);
   const opened = [];
   app._openInCindy = (target) => opened.push(target.sessionId);
   click(row().querySelectorAll('[data-role="open"]')[0]);

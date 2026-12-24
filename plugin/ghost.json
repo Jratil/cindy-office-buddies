@@ -4,8 +4,8 @@
   "name": "Cindy Office Buddies",
   "description": "A pixel office of your Cindy buddies and tasks: who is busy, waiting for you, stuck or done.\n· Open chats and answer buddies; it replies only when you click\n· Search chats and group related ones\n· Use your own characters\n· Optional Multica board\nOpen source: github.com/Jratil/cindy-office-buddies",
   "whenToUse": "See which buddies and tasks are working, waiting, done or in trouble in a pixel office, customize their characters, or read, search, edit and comment on Multica issues using the active Office Buddies connection. Also: a message with \"Requirement no. …\", or a requirement to read, make or hand in.",
-  "version": "0.2.1",
-  "releaseNotes": "「需求」改版：写下要做的事，派给伙伴、群聊里的一位或某个会话，他们为它新开的会话自动归进来。AI 做完先到「待验收」，你点「验收」才算完成；没做好就点「继续做」写一句，直接发回去；已完成的也能继续做。左边缘的「需求」现在一直在，不想要的在「更多」→「显示哪些」里关掉。AI 在对话里也能查需求、新建需求和交付，做完后在对话末尾出一张卡片问你。另外，群聊改按编号认，不再把话题当成群。更新时 Cindy 会请你确认一次新权限：需求用的两个工具（调用时不弹框）、对话里的卡片，以及让这两个工具知道是哪条对话在调用；Cindy 会一起给出那条对话的项目文件夹，插件不用它。",
+  "version": "0.2.1.1",
+  "releaseNotes": "修复：① 需求页上，群聊里的会话点一下会关掉页面跳到小人，现在和普通需求一样就地展开；② 让 AI 把已有的会话加成需求时，会话没有归进去，现在把会话链接给它就能直接归进去。增加：① 会话展开后能看到群里的原话、总结或最后一条回复、做了多久，下面有三个去处：打开会话、去群聊、看小人；② 从群聊派出来的活，小人的详情里也有群里的原话和「去群聊」。Cindy 还不让插件直接打开群聊页面，所以「去群聊」会停在离那条消息最近的地方：群里直接交代的任务停在那条消息上，点它上方的「来自群…」就进群聊；伙伴转派的，打开那位伙伴在群里的会话，停在他的回复。这次没有新权限。",
   "minCindyVersion": "0.1.168",
   "entry": "main.js",
   "launch": "on-demand",
@@ -168,7 +168,7 @@
     },
     {
       "name": "requirement_update",
-      "description": "Write down, hand in or settle a requirement in Office Buddies. create: a new one, when the owner asks for it. edit: its name or what is to be done; the answer has how it was before. join: this conversation works on it. report: the work is over; summary says what was done and where to look at it. It then waits for the owner, whom a card at the end of the turn asks. accept: mark it done, only after the owner has said so in this conversation; owner_said is their whole sentence exactly as they wrote it, and is checked against the conversation. Never agree in their place. In a group chat, a turn that somebody else began can only hand in. Changes only what the plugin keeps on this computer; sends no message and starts no conversation.",
+      "description": "Write down, hand in or settle a requirement in Office Buddies. create: a new one, when the owner asks for it. edit: its name or what is to be done; the answer has how it was before. join: this conversation works on it, or the ones given in conversations. report: the work is over; summary says what was done and where to look at it. It then waits for the owner, whom a card at the end of the turn asks. accept: mark it done, only after the owner has said so in this conversation; owner_said is their whole sentence exactly as they wrote it, and is checked against the conversation. Never agree in their place. In a group chat, a turn that somebody else began can only hand in. Changes only what the plugin keeps on this computer; sends no message and starts no conversation.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -181,7 +181,7 @@
               "report",
               "accept"
             ],
-            "description": "create a new one, edit one, join: put this conversation in it, report: hand it in when the work is over, accept: mark it done after the owner said so."
+            "description": "create a new one, edit one, join: put this conversation in it, or the ones given, report: hand it in when the work is over, accept: mark it done after the owner said so."
           },
           "id": {
             "type": "string",
@@ -197,6 +197,15 @@
             "type": "string",
             "maxLength": 4000,
             "description": "For create and edit: what is to be done, and when it counts as done. In edit it replaces the whole text."
+          },
+          "conversations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "maxItems": 20,
+            "description": "For create and join: the conversations that work on it, by their links (cindy://session/…) or ids, when that is not this one. Only those are put in it then."
           },
           "summary": {
             "type": "string",

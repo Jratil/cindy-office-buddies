@@ -118,3 +118,21 @@ export class DemoHandouts {
     return this.start;
   }
 }
+
+/** What the demo's group chats said that somebody is at: by the id of the task or of the buddy's chat. `lane`: that chat, where a buddy was asked. */
+const SAID = {
+  'demo-t9': { by: '小何', ago: 3 * HOUR, text: '@Cindy 设计稿里的颜色变量改过一轮了，帮忙同步到代码里，名字保持不变。' },
+  'demo-t11': { by: '小何', ago: 42 * MIN, lane: 'demo-s21', buddy: 'demo-buddy-apricot', text: '@阿杏 报名页里按钮和输入框的间距不统一，先把设计规范里的间距和图标大小理一遍吧。\n\n- 间距都用 8 的倍数\n- 图标大小只留三档\n- 旧写法列一张对照表，大家改的时候照着来' },
+  'demo-t18': { by: '小林', ago: 26 * MIN, lane: 'demo-s22', buddy: 'demo-buddy-xiaoman', text: '@小满 活动当天要是下雨就改到室内，报名页能不能提前三天显示天气？' },
+  'demo-s21': { by: '小林', ago: 11 * MIN, lane: 'demo-s21', buddy: 'demo-buddy-apricot', text: '@阿杏 手机号填错时只有一个红框，看不出哪里错了，提示能写清楚一点吗？' },
+  'demo-s22': { by: '小何', ago: 31 * MIN, lane: 'demo-s22', buddy: 'demo-buddy-xiaoman', text: '@小满 上周的报名转化率有数了吗？周会上要用。' },
+  'demo-s23': { by: '小林', ago: 34 * MIN, lane: 'demo-s23', buddy: BEAN, text: '@豆豆 场地还剩多少名额？报名页上的数字好像没更新。' },
+  'demo-s7': { by: '姐姐', ago: 2 * HOUR, lane: 'demo-s7', buddy: BEAN, text: '@豆豆 周六中午聚餐，在群里提醒一下大家。' },
+};
+
+/** As the logic page answers it (host/asked.js); the demo has nothing to open. */
+export function demoAsked(id, lang = 'zh', now = Date.now()) {
+  const tr = wordsIn(lang);
+  const x = SAID[id];
+  return { ok: true, asked: x ? { by: tr(x.by), text: tr(x.text), at: now - x.ago, group: null, itself: !x.lane, url: '', open: { kind: 'session', sessionId: x.lane || id, ...(x.buddy ? { fallbackCompanionId: x.buddy } : {}) } } : null };
+}

@@ -111,6 +111,7 @@ test('one way to open for the whole page: by its id, else by its link, else the 
 test('from a requirement’s row the details come up on that chat, and their button opens it, not the buddy’s chat with the owner', async () => {
   const { app, $, press, row, chat, chats, did, doc } = office();
   app.bench.open('reqs');
+  await press(row(BOOKS, 'member'));
   await press(row(BOOKS, 'desk'));
   assert.equal(app.selectedId, 'companion:b1');
   assert.equal($('spOpen').textContent, '打开群聊会话');

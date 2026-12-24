@@ -234,7 +234,10 @@ test('a done one\'s row: when, how long it took, how many; pressed, what it was 
   assert.ok(doc.activeElement === ctl(row(), 'show'));
   const inside = row().querySelector('.req-card-body');
   assert.deepEqual([inside.querySelector('.req-text').textContent, inside.querySelector('.req-report span').textContent, inside.querySelectorAll('.req-member-title').map((x) => x.textContent)], ['第一行\n第二行', '都好了', ['风筝线长度计算']]);
-  assert.deepEqual([...new Set(inside.querySelectorAll('.req-members button').map((b) => b.dataset.role))], ['desk', 'open'], 'only to go to');
+  const roles = () => [...new Set(inside.querySelectorAll('.req-members button').map((b) => b.dataset.role))];
+  assert.deepEqual(roles(), ['member', 'open']);
+  click(inside.querySelector('[data-role="member"]'));
+  assert.deepEqual(roles(), ['member', 'open', 'desk'], 'only to go to: not to take it out');
   click(ctl(row(), 'show'));
   assert.equal(row().querySelector('.req-card-body').textContent, '');
   assert.equal($('reqDoneList').children.length, 2);

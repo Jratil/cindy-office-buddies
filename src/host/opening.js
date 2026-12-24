@@ -1,9 +1,10 @@
 // Opening a task or a conversation in Cindy, from any part of the office's page.
 
-/** The address of a task or conversation, as Cindy opens it; '' for anything else. */
-export function sessionUrl(target) {
+/** The address of a task or conversation, as Cindy opens it, at one of its messages (`message`: its clientId) or where it was; '' for anything else. */
+export function sessionUrl(target, message = '') {
   const id = target && (target.taskId || target.sessionId);
-  return id ? `cindy://session/${encodeURIComponent(id)}${target.deviceId ? `?device=${encodeURIComponent(target.deviceId)}` : ''}` : '';
+  const query = Object.entries({ message, device: target?.deviceId }).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  return id ? `cindy://session/${encodeURIComponent(id)}${query && `?${query}`}` : '';
 }
 
 /** Whether bridge.openLink says the link was followed; it may answer with nothing. */

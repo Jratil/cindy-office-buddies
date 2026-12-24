@@ -73,11 +73,11 @@ export function kvStore(initial = {}) {
 }
 
 /**
- * What the logic page answers: { asked: [[type, payload]], items, start, info, fail (the error of the next hand-out), refuse (of every text),
- * wait() (its answers come once the function that this returns is called), patience: type → how long the page waits for an answer }.
+ * What the logic page answers: { asked: [[type, payload]], items, start, info, words (what group chats said, by session: host/asked.js), fail
+ * (the error of the next hand-out), refuse (of every text), wait() (its answers come once the function that this returns is called), patience: type → how long the page waits for an answer }.
  */
 export function logicPage(kv, items = {}) {
-  const v = { asked: [], items, start: { model: '', permission: 'ask' }, info: 1, rev: 1, fail: '', refuse: '', held: null, patience: {} };
+  const v = { asked: [], items, words: {}, start: { model: '', permission: 'ask' }, info: 1, rev: 1, fail: '', refuse: '', held: null, patience: {} };
   v.wait = () => { let go; v.held = new Promise((r) => { go = r; }); return () => { v.held = null; go(); }; };
   v.item = (id) => (v.items[id] ||= { text: '', sends: [] });
   const does = {
@@ -98,6 +98,7 @@ export function logicPage(kv, items = {}) {
       if (kv) kv.value.requirements = applyReqOp(validateRequirements(kv.value.requirements), { kind: 'again', id, now, members: to.entity ? [to.entity] : [] });
       return { ok: true, rev: v.info };
     },
+    asked: ({ id }) => (v.words[id] instanceof Error ? { ok: false, error: v.words[id].message } : { ok: true, asked: v.words[id] || null }),
     'req-start': ({ set, permission }) => {
       if (v.fail) return { ok: false, error: v.fail };
       v.start = set === 'model' ? { ...v.start, model: 'sonnet' } : { ...v.start, permission };

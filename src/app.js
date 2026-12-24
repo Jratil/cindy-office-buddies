@@ -2,13 +2,14 @@
 // title-bar view; or the demo), the bars, cards, panels and windows around the canvas, and the loop of frames.
 // office/render.js draws.
 
-import { truncateText, formatDuration, formatAgo, isDecember, xmasOn, isSpringFestival, springOn, isWinter, SPRING_FESTIVAL, isObj, jsonBytes } from './shared/util.js';
+import { truncateText, formatDuration, formatAgo, isDecember, xmasOn, isSpringFestival, springOn, isWinter, SPRING_FESTIVAL, isObj, jsonBytes, plainReply } from './shared/util.js';
 import { DEMO_TIMES, demoAge, demoTimeAt, setDemoClock, realNow } from './demo/democlock.js';
 import { makeT, resolveLang, hasString } from './shared/i18n.js';
 import { buildModel, attentionList, ME_LOOK, standaloneKeepId, standaloneKeepMs, STANDALONE_KEEP_DEFAULT, standaloneAtId, STANDALONE_AT_DEFAULT } from './office/model.js';
 import { validateGroups, cleanGroupName } from './requirements/groups.js';
 import { goTo, sentLine, helpsIn, peopleList, workList, OWN_CHAT, SENT_SHOWN } from './ui/sentlist.js';
 import { openTarget } from './host/opening.js';
+import { AskedWords, askedHtml, followAsked, fromGroup } from './ui/askedwords.js';
 import { windowIn, windowOut, popIn, popOut, expandIn, canMove, MOTION, playMotion, stopMotion, withoutMotion,
   appear, disappear, toggleSurface, statusText, swapContent, turnPage, rowMotion, foldPart } from './ui/motion.js';
 import { escHtml, setHtml, pillClass, reqStyle, reqSwatch, reqSource, counted, joinNames, menuBack, MENU_MORE, reqFormHtml } from './workbench/parts.js';
@@ -23,7 +24,7 @@ import { CORNER_NAMES, cornersOff } from './office/corners.js';
 import { THEMES, themeWithTokens } from './office/palette.js';
 import { Office, TICK_MS, TILE, sameSeats } from './office/behavior.js';
 import { demoSnapshot, applyDemoAnswers, demoSearch, demoSummaries, demoRecap, demoRequirements, relabelDemoRequirements, shiftDemoRequirements, demoNotes } from './demo/demo.js';
-import { DemoHandouts } from './demo/demohandouts.js';
+import { DemoHandouts, demoAsked } from './demo/demohandouts.js';
 import { Renderer, pickScale, sizeScale, blockName } from './office/render.js';
 import { placeCard } from './ui/placement.js';
 import { validateOrder, rememberOrder, keepOrder, blockKey, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './office/arrange.js';
@@ -63,24 +64,6 @@ import { NotesPanel } from './ui/notespanel.js';
 
 const CHANNEL_NAME = 'office-buddies-v1';
 
-/** A reply as plain text, its Markdown marks taken out. */
-function plainReply(text) {
-  return String(text || '')
-    .split(/\r?\n/)
-    .filter((l) => !/^\s*(```|~~~)/.test(l) && !/^\s*\|?\s*:?-{3,}/.test(l))
-    .map((l) =>
-      l
-        .replace(/^\s{0,3}#{1,6}\s+/, '')
-        .replace(/^\s*>\s?/, '')
-        .replace(/^\s*[-*+]\s+/, '• ')
-        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-        .replace(/(\*\*|__|`)/g, ''),
-    )
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
 const HEARTBEAT_MS = 5000;
 /** The breathing dots' opacity, frame by frame: a second and a half for one breath (office.css --co-breath). */
 const BREATH = Array.from({ length: 12 }, (_, i) => (1 - 0.325 * (1 - Math.cos((i * Math.PI) / 6))).toFixed(2));
@@ -611,6 +594,8 @@ export class App {
     this.reqReadAt = 0;
     this.reqMenu = null; // the details panel's menu: { id (whose), form (the new requirement's name, while it is one) }
     this.bench = new Workbench(this._benchHost()); // the requirements and the board, in one window beside the office or over it
+    // What a group chat said that somebody is at.
+    this.askedWords = new AskedWords({ ask: (id) => (this.prefs.demo || !this.bridge ? demoAsked(id, this._l()) : this.bridge.request('asked', { id })), came: (id) => this._askedCame(id) });
     this.only = null; // what alone is at full strength, as office/only.js onlyThis has it
     this.officeMenu = new OfficeMenu(this, CHIP_ICONS); // the menu on a right-click in the office, and the double click
     this.notes = new Notes(this._notesHost()); // the owner's notes on the whiteboard, and their part of its details
@@ -737,6 +722,7 @@ export class App {
     // Those the owner named keep their name.
     if (this.demoReqs) this.demoReqs = relabelDemoRequirements(this.demoReqs, this._l());
     this.demoInfo?.relabel(this._l());
+    if (this.prefs.demo) this.askedWords.clear(); // the demo's words, in the other language
     this.notes.demo = demoNotes(this._l(), this.notes.demo);
     const now = Date.now();
     if (this.prefs.demo && !this.fixedSnapshot) this._ingest(this._demoNow(now));
@@ -999,6 +985,12 @@ export class App {
         $('spFields').querySelectorAll('.sp-work [data-pick]')[SENT_SHOWN]?.focus({ preventScroll: true });
         return;
       }
+      const asked = ev.target.closest('[data-asked]');
+      if (asked) {
+        if (asked.dataset.asked === 'go') return void this._toGroup(this.selectedId);
+        this.askedWhole = this.askedWhole === this.selectedId ? null : this.selectedId;
+        return this._renderPanel();
+      }
       const chat = ev.target.closest('[data-chat]');
       if (chat) {
         this._openChat(this.model?.entities.get(this.selectedId), chat.dataset.chat);
@@ -1082,6 +1074,8 @@ export class App {
    * was searched. The people and what hangs on them go with _freshOffice.
    */
   _dataSwitched() {
+    this.askedWords.clear();
+    this.askedWhole = null;
     this._awayAfresh();
     const live = $('srLive');
     if (live) live.textContent = '';
@@ -4412,7 +4406,7 @@ export class App {
     // Its requirement, or a way to put it in one, comes first.
     if (reqAssignable(e)) rows.push([t('reqs_field'), this._reqControl(e.id, e.title || t('untitled'))]);
     const sender = sentLine(e, this.model.entities, t, this.groups, true);
-    if (sender) rows.push([t('sent_from'), sender]);
+    if (sender) rows.push([t('sent_from'), sender + this._askedPart(e)]);
     // `recap`: its summary as written for the search; `summary`: what they are doing now, from Cindy.
     const recap = this._recapOf(e);
     if (recap) {
@@ -4468,7 +4462,7 @@ export class App {
     });
     if (work) rows.push([t(work.key), work.html, work.wide]);
     const html = rows.map(([k, v, wide]) => `<dt${wide ? ' class="is-wide"' : ''}>${this._esc(k)}</dt><dd${wide ? ' class="is-wide"' : ''}>${v}</dd>`).join('');
-    setButtons($('spFields'), html, 'reqFor', 'pick', 'chat');
+    setButtons($('spFields'), html, 'reqFor', 'pick', 'chat', 'asked');
     const open = $('spOpen');
     const chat = this._chatOf(e);
     setText('spOpen', t(!chat ? 'openInCindy' : chat.group ? 'openGroupChat' : 'openThisChat'));
@@ -4489,6 +4483,67 @@ export class App {
     this._announce(e);
     this._fitSheet();
     this._syncReqMenu(); // under its button, as the panel is now
+  }
+
+  // ── What a group chat said that somebody is at (ui/askedwords.js) ──
+
+  /** Whose an id is: someone in the office, or a buddy's chat. */
+  _whose(id) {
+    const { who, chat } = this.model ? this.bench.whose(id) : {};
+    return chat || who || null;
+  }
+
+  _askedOf(id) {
+    return this.askedWords.of(id, this._askedMark(this._whose(id)));
+  }
+
+  /** Another one when there may be other words by now: a buddy's chat goes on in the same conversation, a task is given more work. */
+  _askedMark(e) {
+    return (e?.group === true ? e.lastActivityAt : e?.handedAt) || 0;
+  }
+
+  /** In the details of someone who was sent from a group chat: what was said there, and the way to it. */
+  _askedPart(e) {
+    if (!fromGroup(e)) return '';
+    const t = this.t;
+    const words = askedHtml(this._askedOf(e.id), { t, lang: this._l(), whole: this.askedWhole === e.id, attrs: 'data-asked="words"' });
+    return `${words}<button type="button" class="secondary is-small" data-asked="go" aria-label="${this._esc(t('reqs_toGroupLabel', { title: truncateText(this._nameOf(e), 40) }))}">${this._esc(t('reqs_toGroup'))}</button>`;
+  }
+
+  _askedCame(id) {
+    if (this.selectedId === id) this._renderPanel();
+    this.bench.reqs.askedCame(id);
+  }
+
+  /** To what the group chat said, in Cindy: as near to it as that lets the page. What opened, or why nothing did, is told. */
+  async _toGroup(id) {
+    const e = this._whose(id);
+    if (!e) return;
+    const asked = await this.askedWords.found(id, this._askedMark(e));
+    const tell = (text) => this._tell(text);
+    if (!asked) {
+      // Then at least the conversation in that chat that it came from.
+      const buddy = this.model?.entities.get(e.sentBy);
+      const chat = e.sentIn?.id || '';
+      return e.group === true ? this._openInCindy(e.open, tell) : buddy && chat.startsWith('session:') ? this._openChat(buddy, chat, tell) : tell(this.t('asked_none'));
+    }
+    const link = !this.prefs.demo && this.bridge && await followAsked(this.bridge, asked);
+    if (!link) return this._openInCindy(asked.open, tell);
+    const buddy = this.model?.entities.get(`companion:${asked.open.fallbackCompanionId}`);
+    tell(asked.itself ? this.t('asked_itself') : this.t('asked_atLane', { name: buddy?.name || this.t('kind_companion') }));
+  }
+
+  /** The latest there is to say of somebody, or of a buddy's chat: { what, text, at (ms, 0: not known) }, or null. */
+  _latestOf(e) {
+    if (!e) return null;
+    const t = this.t;
+    const [ask] = e.interactions || [];
+    if (e.status === 'awaiting' && ask) return { what: t('reqs_is_awaiting'), text: friendlyRequestTitle(ask, this._l()) || t('req_' + (ask.kind || 'other')), at: 0 };
+    if (e.status === 'error' && (e.errorText || e.usageLimit)) return { what: t('reqs_is_error'), text: e.usageLimit ? t('usage_limit') : e.errorText, at: 0 };
+    const recap = this._recapOf(e);
+    if (recap) return { what: t('field_summary'), text: recap.text, at: recap.at || recap.made };
+    const text = e.reply && plainReply(e.reply.text);
+    return text ? { what: t('field_reply'), text, at: 0 } : null;
   }
 
   /** The summary of a task or conversation: { text, at, count, made (ms, 0: not known) }, or null. The demo has its own. */
@@ -6912,6 +6967,9 @@ export class App {
       unhover: () => app._setHover(null),
       select: (id, chat) => app._select(id, true, chat),
       open: (target) => app._openInCindy(target, (text) => app._tell(text)),
+      askedOf: (id) => app._askedOf(id),
+      latestOf: (e) => app._latestOf(e),
+      toGroup: (id) => app._toGroup(id),
       tell: (text) => app._tell(text),
       get only() { return app.only && app.only.what; },
       lookAt: (what) => app._setOnly(what),
@@ -7696,11 +7754,11 @@ export class App {
   }
 
   /** Opens one of a buddy's chats, by its id: one on them, one that work was sent from earlier, or their own with the owner. */
-  _openChat(e, id) {
+  _openChat(e, id, say = null) {
     if (!e || !e.open) return null;
     if (id === OWN_CHAT) return this._openInCindy(e.open);
     const known = (e.sideChats || []).find((c) => c.id === id);
-    return this._openInCindy(known ? known.open : { kind: 'session', sessionId: id.replace(/^session:/, ''), fallbackCompanionId: e.open.companionId });
+    return this._openInCindy(known ? known.open : { kind: 'session', sessionId: id.replace(/^session:/, ''), fallbackCompanionId: e.open.companionId }, say);
   }
 
   /** Opens something in Cindy. What there is to say about it, when it did not work or something else opened, stands in the details, or goes to `say`. */
