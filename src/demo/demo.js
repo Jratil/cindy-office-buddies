@@ -2,7 +2,7 @@
 // tests are reproducible. Same snapshot shape as live data.
 
 import { reportYear } from '../office/history.js';
-import { applyReqOp } from '../requirements/requirements.js';
+import { applyReqOp, reqMemberKey } from '../requirements/requirements.js';
 import { cleanQuery, queryTerms, matchRanges, searchBuddies, searchSessions, searchSummaries, messageRow, sessionKey, searchSince } from '../search/search.js';
 import { exceptKeys } from '../summaries/sumsettings.js';
 
@@ -172,6 +172,7 @@ const EN = {
   '家庭群：周末聚餐提醒': 'Family chat: weekend dinner reminder',
   '家庭群': 'Family chat',
   '圣诞装饰': 'Christmas decor',
+  '报名表导出成表格': 'Export the sign-ups to a sheet', '活动海报的三个尺寸': 'Event poster in three sizes', '订周六中午的位子': 'Book a table for Saturday noon',
   '新手引导改版': 'Onboarding redesign',
   '天气卡片性能排查': 'Weather card slowness',
   '活动报名页改版': 'Sign-up page redesign',
@@ -750,20 +751,40 @@ const DEMO_REQS = [
   ['demohead', '报表加上表头', 'rose', gone(16, 17), { done: 15 * DAY, took: 4 * HOUR }],
 ];
 
+// What was accepted of the group chats' work and has left the office since: [group, conversation, title, project, who sent it out, accepted ms ago].
+const DEMO_PIECES = [
+  ['gdemo1', 'task:demo-past-1', '报名表导出成表格', 'weather-app', '小满', 20 * HOUR],
+  ['gdemo1', 'task:demo-past-2', '活动海报的三个尺寸', 'design-tokens', '阿杏', 3 * DAY],
+  ['gdemo2', 'task:demo-past-3', '订周六中午的位子', '', '豆豆', 26 * HOUR],
+];
+const demoPieceId = ([group, entity]) => `grp-${group}/${reqMemberKey(entity)}`;
+
+/** What they are called, as the logic page notes it (requirements/book.js pieceNote). */
+export function demoPieces(lang = 'zh') {
+  const tr = wordsIn(lang);
+  const names = new Map(DEMO_GROUPS.map((g) => [g.key, g.name]));
+  return new Map(DEMO_PIECES.map((x) => {
+    const [group, entity, title, where, by] = x;
+    return [demoPieceId(x), { entity, title: tr(title), group: tr(names.get(group)), where, by: tr(by) }];
+  }));
+}
+
 /** The demo's requirements as it starts: as applyReqOp makes them, dated from `now`. */
 export function demoRequirements(lang = 'zh', now = Date.now()) {
   const tr = wordsIn(lang);
-  return DEMO_REQS.reduce((list, [id, name, color, members, at = {}]) => {
+  const own = DEMO_REQS.reduce((list, [id, name, color, members, at = {}]) => {
     const { review, done, took = DAY } = at;
     const made = applyReqOp(list, { kind: 'add', id, name: tr(name), color, members, now: now - (review || done || 0) - took });
     return done ? applyReqOp(made, { kind: 'accept', ids: [id], now: now - done }) : review ? applyReqOp(made, { kind: 'review', ids: [id], now: now - review }) : made;
   }, []);
+  return DEMO_PIECES.reduce((list, x) => applyReqOp(list, { kind: 'accept', ids: [demoPieceId(x)], now: now - x[5] }), own);
 }
 
 /** The same requirements with the demo's clock moved by so many ms: as long ago as they were. */
 export function shiftDemoRequirements(list, by) {
   const moved = (q) => Object.fromEntries(['createdAt', 'since', 'reviewAt', 'doneAt'].filter((k) => q[k]).map((k) => [k, q[k] + by]));
-  return by ? list.map((q) => ({ ...q, ...moved(q) })) : list;
+  const pieces = (q) => (q.pieces ? { pieces: Object.fromEntries(Object.entries(q.pieces).map(([key, x]) => [key, moved(x)])) } : {});
+  return by ? list.map((q) => ({ ...q, ...moved(q), ...pieces(q) })) : list;
 }
 
 const DEMO_NOTES = [['demonote1', '周五前定下首页配色'], ['demonote2', '给奶茶买猫粮']];

@@ -1,5 +1,5 @@
-// Whoever is picked on the office stays where it was picked: the sheet of a narrow page comes up over nothing that matters (app.js _keepInSight),
-// and a desk is a desk also while its owner is somewhere else.
+// Picking somebody on the office moves nothing: it stays where it is, also when the sheet of a narrow page comes up over them (app.js _select). Going
+// to somebody by their name does. And a desk is a desk also while its owner is somewhere else.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { App } from '../../src/app.js';
@@ -39,50 +39,31 @@ function office({ width = 480, scrollTop = 0 } = {}) {
   return { app, page, $, sc, who, went, click, id: who.id };
 }
 
-test('a desk picked while its owner is somewhere else: the desk stays in sight above the sheet, moved no more than it needs', () => {
-  // Under where the sheet comes: up just as far as its lower edge and a little room need (300 px are left of the office).
-  const o = office();
-  assert.deepEqual(o.click({ id: o.id, desk: true }), [300 + 90 + 24 - 300]);
-  assert.equal(o.app.selectedId, o.id);
-  assert.equal(o.$('sheetSpacer').style.height, '500px', 'so that the last rows can stand above it too');
-  // In sight already, or only just not at the top.
-  assert.deepEqual(office({ scrollTop: 200 }).click({ id: o.id, desk: true }), []);
-  assert.deepEqual(office({ scrollTop: 290 }).click({ id: o.id, desk: true }), [300 - 24]);
-  // Picked at themselves: where they are.
-  assert.deepEqual(office({ scrollTop: 1300 }).click({ id: o.id }), []);
-  assert.deepEqual(office({ scrollTop: 1000 }).click({ id: o.id }), [1500 + 40 + 24 - 300]);
-  // At their desk they are the desk.
-  const at = office({ scrollTop: 1300 });
-  at.who.mode = 'sitting';
-  assert.deepEqual(at.click({ id: at.id, desk: true }), []);
+test('picked at themselves or at their desk, in sight above the sheet or under it: the office stays where it is', () => {
+  for (const width of [480, 1200]) {
+    for (const scrollTop of [0, 290, 1000, 1300]) {
+      for (const desk of [true, false]) {
+        const o = office({ width, scrollTop });
+        assert.deepEqual([o.click({ id: o.id, desk }), o.sc.scrollTop, o.app.selectedId, o.app.selectedDesk], [[], scrollTop, o.id, desk], `${width} px, at ${scrollTop}`);
+      }
+    }
+  }
 });
 
-test('higher than what is left of the office, its top is in sight; near the edge the room around it shrinks', () => {
-  const o = office();
-  o.app.renderer.quietBox = () => ({ ...DESK, h: 400 });
-  assert.deepEqual(o.click({ id: o.id, desk: true }), [300]);
-  const p = office();
-  p.app.renderer.quietBox = () => ({ ...DESK, h: 280 });
-  assert.deepEqual(p.click({ id: p.id, desk: true }), [300 + 280 + 10 - 300]);
-  const q = office({ scrollTop: 40 });
-  q.app.renderer.quietBox = () => ({ ...DESK, y: 10 });
-  assert.deepEqual(q.click({ id: q.id, desk: true }), [0], 'never above the office');
-});
-
-test('one after another with the sheet up; nothing moves on a wide page, nor when the picking ends', () => {
-  const o = office();
+test('one after another with the sheet up, and when the picking ends: still nothing moves; there is room below for the last rows to be scrolled above the sheet by hand', () => {
+  const o = office({ scrollTop: 40 });
   o.click({ id: o.id, desk: true });
+  assert.equal(o.$('sheetSpacer').style.height, '500px');
   const other = [...o.app.office.actors.values()].find((a) => a.id !== o.id && a.entity.kind === 'task' && o.app.layout.desks.has(a.id));
   other.mode = 'activity';
   o.app.renderer.quietBox = () => ({ ...DESK, y: 700 });
-  assert.deepEqual(o.click({ id: other.id, desk: true }), [700 + 90 + 24 - 300]);
-  assert.deepEqual([o.click(null), o.app.selectedId, o.app.selectedDesk], [[], null, false]);
+  assert.deepEqual([o.click({ id: other.id, desk: true }), o.app.selectedId], [[], other.id]);
+  o.app._renderPanel(); // what is said of them changes
+  assert.deepEqual([o.click(null), o.app.selectedId, o.app.selectedDesk, o.sc.scrollTop], [[], null, false, 40]);
   assert.equal(o.$('sheetSpacer').style.height, '0px');
-  const wide = office({ width: 1200 });
-  assert.deepEqual(wide.click({ id: wide.id, desk: true }), []);
 });
 
-test('named in a list, it is themselves the office goes to; from the menu on their desk it stays there', () => {
+test('named in a list, it is themselves the office goes to; from the menu on their desk it stays where it is', () => {
   const o = office();
   const frame = [];
   globalThis.requestAnimationFrame = (f) => frame.push(f);
@@ -97,7 +78,7 @@ test('named in a list, it is themselves the office goes to; from the menu on the
     const at = m.app.officeMenu.under(5, 5);
     m.app.officeMenu.open(at);
     m.app.officeMenu.rows.find((r) => r.id === act).run(m.app, at);
-    assert.deepEqual([m.app.selectedId, m.app.selectedDesk, m.went], [m.id, true, [114]], act);
+    assert.deepEqual([m.app.selectedId, m.app.selectedDesk, m.went], [m.id, true, []], act);
   }
 });
 

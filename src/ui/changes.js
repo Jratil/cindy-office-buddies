@@ -4,6 +4,19 @@
 /** Newest first, the first being this version: [a few words, a sentence] each, the same in both languages. */
 export const CHANGES = [
   {
+    version: '0.2.2',
+    zh: [
+      ['群里的活逐条验收', '群聊里的每一条单独验收、单独继续做，不用整个群一起。三段都按群列着，验收过的也留得住。'],
+      ['继续做写在那一行', '群聊里点「继续做」，就在那一行下面写，直接发到做它的会话。'],
+      ['点小人画面不动', '点谁都只从下面弹出详情，办公室停在原处，不再滚动。'],
+    ],
+    en: [
+      ['Group chats one by one', 'Every task from a group chat is accepted and gone on with by itself. All three parts are sorted by group, and what you accepted stays listed.'],
+      ['Keep going in place', 'Write what is missing right below the row. It goes to the conversation that did the work.'],
+      ['The office stays put', 'Clicking someone opens their details from below and scrolls nothing.'],
+    ],
+  },
+  {
     version: '0.2.1.1',
     zh: [
       ['群聊里的会话能展开了', '点一下不再关掉页面跳走，就地看总结、做了多久和群里的原话，再选打开会话、去群聊或看小人。'],
@@ -29,27 +42,6 @@ export const CHANGES = [
       ['Done when you accept', 'When the work is over it waits for you: Accept marks it done, Keep going sends a line back.'],
       ['In your chats too', 'Agents can look requirements up and write new ones down. When the work is over, a card at the end of the chat asks you.'],
       ['Always at the left edge', 'Switch it off under More → What is shown if you do not want it.'],
-    ],
-  },
-  {
-    version: '0.2.0',
-    zh: [
-      ['需求', '把做同一件事的会话归到一起，从左边缘的小把手随时看进展。群聊里派出去的活会自动归好。'],
-      ['会议室', '就在你的办公室旁边。一起做事的人不时来开个短会，你也可以自己叫人来。'],
-      ['四个小角落', '健身角、小花园、乒乓球台、收发角。不想要的在「更多」→「显示哪些」里关掉。'],
-      ['右键菜单', '在办公室里点右键：只看某个人或项目、归到需求、叫人开会。双击小人直接打开对话。'],
-      ['一屏看到更多', '项目按窗口宽度自动排开，每个铺一块印着名字的地毯。办公室大小也能调。'],
-      ['白板便签', '点一下白板，给自己写一句提醒。'],
-      ['Multica 看板', '可选，默认关闭。在办公室里看 Multica 任务、写评论，或者交给 Cindy 开一个会话去做。'],
-    ],
-    en: [
-      ['Requirements', 'Group the conversations that work on one thing and follow them from the handle on the left edge. Work sent out from a group chat is grouped by itself.'],
-      ['Meeting room', 'Next to your own office. People who work together hold a short stand-up there now and then, and you can call one.'],
-      ['Four corners', 'A gym, a garden, table tennis and a post corner. Switch off what you do not want under More → What is shown.'],
-      ['Right-click menu', 'Right-click in the office to look at one person or project only, sort them into a requirement or call a meeting. Double-click someone to open their conversation.'],
-      ['More in one view', 'Projects spread over the width of the window, each on a mat with its name. The office can be drawn bigger or smaller.'],
-      ['Whiteboard notes', 'Click the whiteboard to leave yourself a reminder.'],
-      ['Multica board', 'Optional and off by default: read issues, comment, or start a task from an issue without leaving the office.'],
     ],
   },
 ];

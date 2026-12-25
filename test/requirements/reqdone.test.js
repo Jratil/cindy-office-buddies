@@ -152,16 +152,16 @@ test('「全部验收」 is there from two on and accepts them all, a group chat
   const { $, app, ctl, click, parts } = v;
   app.bench.open('reqs');
   const all = () => ctl($('reqReviewPart').children[0], 'accept-all');
-  assert.deepEqual(parts()[0], ['待验收 3', ['aaaa1111', 'bbbb2222', 'grp-ga']]);
+  assert.deepEqual(parts()[0], ['待验收 3', ['aaaa1111', 'bbbb2222', 'grp-ga:review']]);
   assert.deepEqual([all().textContent, all().getAttribute('aria-label')], ['全部验收', '验收这 3 个']);
   app.bench.reqs.search('会');
   assert.equal(all(), null);
   app.bench.reqs.endFind();
   click(all());
-  assert.deepEqual(parts(), [['已完成 3', ['aaaa1111', 'bbbb2222', 'grp-ga']]]);
+  assert.deepEqual(parts(), [['已完成 3', ['aaaa1111', 'bbbb2222', 'grp-ga:done']]]);
   assert.equal($('reqUndo').querySelector('.req-undo-text').textContent, '3 个已验收');
   click(ctl($('reqUndo'), 'undo'));
-  assert.deepEqual(parts(), [['待验收 3', ['aaaa1111', 'bbbb2222', 'grp-ga']]]);
+  assert.deepEqual(parts(), [['待验收 3', ['aaaa1111', 'bbbb2222', 'grp-ga:review']]]);
   for (const id of ['aaaa1111', 'bbbb2222']) click(ctl(v.card(id), 'accept'));
   assert.equal(all(), null, 'one left: its own button will do');
   // Not with words searched for either, though two of them fit: it would accept those that are not on show as well.
@@ -198,6 +198,14 @@ test('what an agent said when its work was over is on the card that waits: who a
     await v.live();
     assert.match(said().querySelector('small').textContent, words);
   }
+  // The focus stays on it, however many conversations there are below.
+  const lanes = Array.from({ length: 7 }, (_, i) => lane(`l${i}`, 'b1', `群聊·小葵 · 第 ${i} 段`, Date.now(), { ago: 30 * MIN }));
+  const w = await reqOffice({ snap: { lanes }, list: [stored('aaaa1111', '起飞表', lanes.map((c) => `session:${c.id}`), waits())], items: { aaaa1111: { text: '', sends: [], report: { text: '表做好了。', at } } } });
+  w.app.bench.open('reqs');
+  const whole = () => w.ctl(w.card('aaaa1111'), 'report');
+  whole().focus();
+  w.click(whole());
+  assert.deepEqual([w.card('aaaa1111').querySelectorAll('.req-member').length, whole().getAttribute('aria-expanded'), w.doc.activeElement === whole()], [7, 'true', true]);
 });
 
 test('「直接完成」 behind the ⋯ of one in progress: done without waiting first, and back in progress when it is taken back', async () => {

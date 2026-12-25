@@ -98,7 +98,7 @@ test('by the channel and by the tool alike: the text kept, one handed out, and a
   for (const way of ['channel', 'tool']) {
     const s = await office();
     assert.deepEqual(s.p.snapshot().reqs, { rev: 0, info: 0 });
-    assert.deepEqual(await s.ask('req-info', {}, way), { ok: true, rev: 0, items: {}, start: { model: '', permission: 'ask' } });
+    assert.deepEqual(await s.ask('req-info', {}, way), { ok: true, rev: 0, items: {}, pieces: {}, start: { model: '', permission: 'ask' } });
     assert.deepEqual(await s.ask('req-text', { id: ID, text: '按日期筛选。\r\n' }, way), { ok: true, rev: 1 });
     assert.deepEqual(await s.ask('req-send', { id: ID, name: '订单导出（改名）', say: '周五前要', to: BUDDY, again: false, known: false }, way), { ok: true, rev: 3 });
     const [a] = s.cindy.sent();
@@ -128,6 +128,52 @@ test('what a page asks is checked first: refused, and nothing sent or written', 
   // The same function for whoever else hands one out in the logic page: a card in a conversation, say.
   assert.deepEqual(await s.p.handouts.send({ id: ID, to: BUDDY, say: '再改一下颜色', again: true, known: true }), { ok: true });
   assert.match(s.cindy.sent()[0].text, /^【需求】订单导出支持筛选 · 继续做\n\n再改一下颜色\n\n/);
+});
+
+test('what a group chat\'s pieces are called is noted while the office has them, and told to the pages; forgotten once nothing is kept of one any more', async () => {
+  const piece = (entity) => `grp-${TRIP}/${reqMemberKey(entity)}`;
+  const record = (...entities) => ({ id: `grp-${TRIP}`, members: [], pieces: Object.fromEntries(entities.map((x) => [reqMemberKey(x), { doneAt: NOW }])) });
+  const s = await office();
+  // Accepted in a page, which then has it read again.
+  s.kv.requirements.push(record('task:t1', 'session:lane-a', 'task:elsewhere'));
+  await s.ask('prefs');
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  const told = async () => (await s.ask('req-info')).pieces;
+  assert.deepEqual(await told(), {
+    [piece('task:t1')]: { entity: 'task:t1', title: '会话 t1', group: '春游', where: 'app' },
+    [piece('session:lane-a')]: { entity: 'session:lane-a', title: '集合时间', group: '春游', where: '阿杏', companionId: 'bot-a' },
+  });
+  assert.ok(s.p.snapshot().reqs.info > 0, 'the pages hear that there is something new');
+  // They leave the office: still there, and in the next run too. One more is found at the next look.
+  s.tasks = [];
+  s.sessions = s.sessions.filter((x) => !['t1', 'lane-a'].includes(x.id));
+  s.sessions.push(s.row('elsewhere', { workspaceKind: 'project', workingDir: '/p/app', title: '订大巴' }));
+  s.tasks = [{ id: 'elsewhere', title: '订大巴', status: 'done', lastActivityAt: NOW }];
+  await s.poll(1);
+  assert.equal(Object.keys(await told()).length, 2, 'not looked for in every round');
+  await s.poll(7);
+  assert.deepEqual(Object.values(await told()).map((x) => x.title).sort(), ['会话 t1', '订大巴', '集合时间'].sort());
+  // Not kept any more: forgotten.
+  s.kv.requirements = s.kv.requirements.filter((q) => q.id === ID).concat(record('task:t1'));
+  await s.poll(14);
+  assert.deepEqual(Object.keys(await told()), [piece('task:t1')]);
+  assert.deepEqual(Object.keys(JSON.parse(s.files.get('requirements.json')).pieces), [piece('task:t1')]);
+});
+
+test('an issue of the board keeps its title to itself: not noted for a piece, and in an agent\'s answer only that one is without, also while no page of the office is open', async () => {
+  const store = new Map();
+  const fs = async ({ op, path, content }) => {
+    if (op === 'write') store.set(path, content);
+    return store.has(path) ? { ok: true, content: store.get(path) } : { ok: false, errorCode: 'NOT_FOUND' };
+  };
+  const s = await office({ extra: { fs } });
+  const { office: look } = s.p.reqDeps();
+  assert.ok(!s.p.multica.data, 'nobody has read yet which are the board\'s');
+  assert.equal((await look()).entities.get('task:t1').hideInPhoto, undefined, 'read before anything is told');
+  s.p.multica.protectedIds.add('t1');
+  assert.equal((await look()).entities.get('task:t1').hideInPhoto, true);
+  const ids = ['task:t1', 'session:lane-a'].map((x) => `grp-${TRIP}/${reqMemberKey(x)}`);
+  assert.deepEqual([...s.p.piecesNow(ids).keys()], [ids[1]]);
 });
 
 test('a Cindy that sends nothing for a plugin: the page is told that there is no start; a file out of reach is an error, not an empty one', async () => {

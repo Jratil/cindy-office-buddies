@@ -2,8 +2,8 @@
 // handed in. In real use the logic page has all that (requirements/book.js tellItem); this stands in for it in the page's memory, and has whoever
 // gets one read it and answer after a while.
 
-import { groupOfCard } from '../requirements/requirements.js';
-import { wordsIn } from './demo.js';
+import { pieceOf } from '../requirements/requirements.js';
+import { demoPieces, wordsIn } from './demo.js';
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -31,6 +31,7 @@ export class DemoHandouts {
   constructor(lang = 'zh', now = Date.now()) {
     this.lang = lang;
     this.start = { model: '', permission: 'ask' };
+    this.pieces = demoPieces(lang);
     this.items = new Map(Object.entries(ABOUT).map(([id, { text, sends = [], report }]) => [id, this.said({
       text,
       sends: sends.map(({ ago, went, ...h }) => ({ ...h, at: now - ago, seenAt: now - ago + SEEN_MS, ...(went ? { endAt: now - ago + went } : { goes: true }) })),
@@ -63,6 +64,7 @@ export class DemoHandouts {
   relabel(lang) {
     if (lang === this.lang) return;
     this.lang = lang;
+    this.pieces = demoPieces(lang);
     this.items = new Map([...this.items].map(([id, x]) => [id, this.said(ABOUT[id] ? this.original(id, x) : x)]));
     this.map();
   }
@@ -104,7 +106,7 @@ export class DemoHandouts {
 
   /** One handed out: noted, and the change to the list that goes with it. In a group chat that has a card itself it is only said. */
   send({ id, to }, now) {
-    if (groupOfCard(id)) return { kind: 'again', id, now };
+    if (pieceOf(id)) return { kind: 'again', id, now };
     const { kind, companionId, group, entity } = to;
     const project = kind === 'new' ? to.project.split('/').pop() : undefined;
     const sent = Object.fromEntries(Object.entries({ kind, companionId, group, entity, project, at: now }).filter(([, v]) => v !== undefined));

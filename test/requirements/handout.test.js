@@ -107,20 +107,25 @@ test('what was added is kept as long as it may have to go again, and no longer',
   assert.deepEqual([seen.seenAt, 'say' in seen], [NOW + MIN, false]);
 });
 
-test('in a group chat that has a card itself, only what the owner says goes out, posted by the buddy who is asked', async () => {
+test('to a piece of a group chat\'s only what the owner says goes out: posted in the group by the buddy who is asked, or said in its conversation as it is', async () => {
   const s = await setup();
-  const card = 'grp-' + TRIP.key;
-  const speak = (over = {}) => s.h.send({ id: card, to: GROUP, name: '春游', again: true, ...over });
+  const card = 'grp-' + TRIP.key, key = reqMemberKey('task:t1');
+  const CHAT = { kind: 'chat', entity: 'task:t1' };
+  const speak = (over = {}) => s.h.send({ id: `${card}/${key}`, to: GROUP, name: '订大巴', again: true, ...over });
   assert.deepEqual(await speak({ say: ' 改到周日。\n' }), { ok: true });
   const [a] = s.cindy.sent();
   assert.deepEqual([a.target, a.text.split('———\n')[1].split('\n———')[0]], [{ kind: 'bot', id: 'bot-a' }, '改到周日。'], 'no number, nothing about handing in');
   assert.ok(a.context.includes('send_group_message') && !/requirement_/.test(a.text + a.context));
-  assert.deepEqual([s.kv.requirements.at(-1), s.file.items[card]], [{ id: card, members: [], since: NOW }, undefined]);
-  // Nothing to say, or not to that group.
-  for (const over of [{ say: ' \n' }, { say: 'x', to: BUDDY }, { say: 'x', to: { ...GROUP, group: { key: 'g2', name: '春游' } } }]) assert.deepEqual(await speak(over), { ok: false, error: 'INVALID_ARGS' });
-  assert.equal(s.cindy.sent().length, 1);
+  assert.deepEqual([s.kv.requirements.at(-1), Object.keys(s.file.items).filter((k) => k.startsWith('grp-'))], [{ id: card, members: [], pieces: { [key]: { since: NOW } } }, []]);
+  assert.deepEqual(await speak({ say: '座位多要两个', to: CHAT }), { ok: true });
+  const said = s.cindy.sent().at(-1);
+  assert.deepEqual([said.target, said.text, said.context], [{ kind: 'task', id: 't1' }, '座位多要两个', undefined]);
+  // Nothing to say, not to that group or conversation, or a group chat as a whole.
+  for (const over of [{ say: ' \n' }, { say: 'x', to: BUDDY }, { say: 'x', to: { ...GROUP, group: { key: 'g2', name: '春游' } } }, { say: 'x', to: { ...CHAT, entity: 'task:t2' } }]) assert.deepEqual(await speak(over), { ok: false, error: 'INVALID_ARGS' });
+  assert.deepEqual(await speak({ say: 'x', id: card }), { ok: false, error: 'NOT_FOUND' });
+  assert.equal(s.cindy.sent().length, 2);
   // Not taken, or nobody knows: said as it is, and the card stays. Every press is a request of its own.
-  const stands = () => s.kv.requirements.at(-1).since;
+  const stands = () => s.kv.requirements.at(-1).pieces[key].since;
   s.clock.now += MIN;
   for (const [fail, error] of [[{ code: 'TASK_BUSY', at: 'first' }, 'TASK_BUSY'], [{ code: 'TIMEOUT', at: 'kept' }, 'DELIVERY_UNCERTAIN']]) {
     s.cindy.fail = fail;
@@ -131,7 +136,7 @@ test('in a group chat that has a card itself, only what the owner says goes out,
   assert.deepEqual(await speak({ say: '改到周日' }), { ok: true }, 'said, though the list cannot be written');
   s.kvFails = false;
   assert.deepEqual(await speak({ say: '再晚一周' }), { ok: true });
-  assert.deepEqual([stands(), new Set(s.cindy.sent().map((x) => x.requestKey)).size], [NOW + MIN, 5]);
+  assert.deepEqual([stands(), new Set(s.cindy.sent().map((x) => x.requestKey)).size], [NOW + MIN, 6]);
 });
 
 test('whom to, checked: only what can be one is taken', () => {

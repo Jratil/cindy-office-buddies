@@ -43,7 +43,7 @@ const isHere = (e) => !e.device || e.device.isSelf !== false;
 
 /**
  * One of them as it is shown: { mark (HTML), text, at (who in a group chat, the end of `text`) }, or null when there is nobody like that in the
- * office any more. `host`: what the office hands the workbench (app.js _benchHost).
+ * office any more; a conversation that left it goes by its `title`. `host`: what the office hands the workbench (app.js _benchHost).
  */
 export function toWords(to, { model, groups, projects, t }) {
   if (!to) return null;
@@ -52,6 +52,7 @@ export function toWords(to, { model, groups, projects, t }) {
     return p ? { mark: wbIcon('plus', 13, 1.7), text: t('reqs_toNew', { project: p.name }) } : null;
   }
   const e = model?.entities.get(to.kind === 'chat' ? to.entity : `companion:${to.companionId}`);
+  if (!e && to.kind === 'chat' && to.title) return { mark: '<span class="req-dot quiet" aria-hidden="true"></span>', text: to.title };
   if (!e || !isHere(e)) return null;
   if (to.kind === 'chat') return { mark: `<span class="req-dot ${escHtml(e.quiet ? 'quiet' : e.status)}" aria-hidden="true"></span>`, text: e.title || t('untitled') };
   if (to.kind === 'group') return { mark: GROUP_MARK, text: `${groupNameOf(to.group, groups)} @${e.name}`, at: ` @${e.name}` };
@@ -94,7 +95,7 @@ export function whoHtml(words, none, of, open, t) {
 
 /**
  * The window under that button, in three pages: the buddies, the group chats with the buddies in them, and the conversations, from which it goes on
- * to a new one in a project. A group chat's own card only asks who in it.
+ * to a new one in a project.
  */
 export class WhoMenu {
   /** `page`: the requirements' page, for its menu and what the office has. */
@@ -108,11 +109,11 @@ export class WhoMenu {
   /** Its head, its list and its foot. */
   get parts() { return this.menu.el.querySelector('.menu-page').children; }
 
-  /** `from()`: its button. `group`: of a group chat's card, { key, name }. */
-  open(form, from, group = null) {
+  /** `from()`: its button. */
+  open(form, from) {
     const { t } = this.page.host;
     const tab = { group: 'group', chat: 'chat', new: 'chat' }[form.to?.kind] || 'buddy';
-    Object.assign(this, { form, from, group, tab: group ? 'group' : tab, view: '', q: '', help: false });
+    Object.assign(this, { form, from, tab, view: '', q: '', help: false });
     this.menu.show({
       key: 'who', from, role: 'dialog', look: 'req-pop', label: t('reqs_who_title'),
       html: '<div class="menu-page"><div class="req-pop-head"></div><div class="req-pop-list"></div><div class="req-pop-foot"></div></div>',
@@ -136,7 +137,7 @@ export class WhoMenu {
     const find = many >= FILTER_FROM ? `<input type="search" class="req-picker-search" data-role="who-find" maxlength="100" placeholder="${escHtml(t(this.view ? 'reqs_findProject' : 'reqs_search'))}" aria-label="${escHtml(t(this.view ? 'reqs_findProject' : 'reqs_searchLabel'))}" autocomplete="off" spellcheck="false">` : '';
     const back = (name) => `<button type="button" class="req-pop-back" data-role="who-back">${wbIcon('fold', 14, 1.7)}<span>${escHtml(name)}</span></button>`;
     const tabs = () => `<div class="mc-seg" role="group" aria-label="${escHtml(t('reqs_who_title'))}">${TABS.map((k) => `<button type="button" data-role="who-tab" data-tab="${k}" aria-pressed="${k === this.tab}">${escHtml(t('reqs_who_' + k))}</button>`).join('')}</div>`;
-    if (setPart(head, (this.view ? back(t(this.view === 'projects' ? 'reqs_whoProjects' : 'reqs_permission')) : this.group ? '' : tabs()) + find) && find) head.querySelector('input').value = this.q;
+    if (setPart(head, (this.view ? back(t(this.view === 'projects' ? 'reqs_whoProjects' : 'reqs_permission')) : tabs()) + find) && find) head.querySelector('input').value = this.q;
     head.hidden = !head.children.length;
     setPart(list, this.view === 'projects' ? this.projectsHtml(projects) : this.view === 'permission' ? this.permissionHtml() :
       { buddy: () => this.buddiesHtml(), group: () => this.groupsHtml(), chat: () => this.chatsHtml(chats) }[this.tab]());
@@ -179,10 +180,10 @@ export class WhoMenu {
   groupsHtml() {
     const { t, model, groups } = this.page.host;
     const has = (g, cid) => model?.entities.get(`companion:${cid}`);
-    const all = (groups?.items || []).filter((g) => (!this.group || g.key === this.group.key) && g.bots.some((cid) => has(g, cid)));
+    const all = (groups?.items || []).filter((g) => g.bots.some((cid) => has(g, cid)));
     const help = `<p class="req-pop-help">${escHtml(t('reqs_whoGroupHelp'))}</p>`;
     if (!all.length) return this.none('reqs_whoNoGroup') + help;
-    return `<div class="req-pop-say"><span>${escHtml(t(this.group ? 'reqs_whoInGroup' : 'reqs_whoGroup'))}</span><button type="button" class="req-q" data-role="who-help" aria-expanded="${this.help}" aria-label="${escHtml(t('reqs_whoGroupHelp'))}">?</button></div>${this.help ? help : ''}` +
+    return `<div class="req-pop-say"><span>${escHtml(t('reqs_whoGroup'))}</span><button type="button" class="req-q" data-role="who-help" aria-expanded="${this.help}" aria-label="${escHtml(t('reqs_whoGroupHelp'))}">?</button></div>${this.help ? help : ''}` +
       all.map((g) => `<div class="req-group" role="group" aria-label="${escHtml(g.name)}"><div>${GROUP_MARK}<span class="wb-name">${escHtml(g.name)}</span></div><div class="req-ats">` +
         g.bots.map((cid) => has(g, cid)).filter(Boolean).map((e) => `<button type="button"${this.to({ kind: 'group', companionId: e.open.companionId, group: { key: g.key, name: g.name } })}${isHere(e) && e.status !== 'offline' ? '' : ' disabled'}>@ ${escHtml(e.name)}</button>`).join('') + '</div></div>').join('');
   }

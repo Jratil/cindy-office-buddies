@@ -34,6 +34,37 @@ test('changes to the list are merged into what is stored, together, and told onc
   assert.deepEqual([s.book.rev, s.told], [1, 1]);
 });
 
+test('what the pieces of the group chats are called: asked once for those not known yet, kept beside the rest of the file, gone with the record; nothing new writes nothing', async () => {
+  const s = openBook({ kv: { requirements: [] } });
+  const [a, b] = ['grp-g1/abc', 'grp-g1/xyz'];
+  const asked = [];
+  const find = (known) => (ids) => { asked.push(ids); return new Map(ids.filter((id) => known[id]).map((id) => [id, known[id]])); };
+  await s.book.notePieces(find({}));
+  assert.deepEqual([asked, s.writes], [[], 0], 'there is none');
+  await s.book.change(add('aaaa1111'), { kind: 'accept', ids: [a, b], now: 5 });
+  await s.book.edit('aaaa1111', () => ({ text: '做这个' }));
+  const [writes, rev] = [s.writes, s.book.infoRev];
+  await s.book.notePieces(find({ [a]: { entity: 'task:t', title: ' 订大巴\n', group: '春游', where: '', by: 7, more: 'x' } }));
+  assert.deepEqual([asked, s.writes - writes, s.book.infoRev - rev], [[[a, b]], 1, 1]);
+  assert.deepEqual(s.file, { v: 1, items: s.file.items, pieces: { [a]: { entity: 'task:t', title: '订大巴', group: '春游' } } });
+  await s.book.notePieces(find({ [a]: { entity: 'task:t', title: '改名了', group: '春游' } }));
+  assert.deepEqual([asked.at(-1), s.writes - writes], [[b], 1], 'what is known is not asked for again');
+  // The next run has it, what somebody else wrote into the file only where it is right; the rest of the file stays through all of it.
+  s.file.pieces.bad = { entity: 'x', title: 'x', group: 'x' };
+  s.file.pieces[b] = { title: 'x' };
+  const again = openBook({ kv: s.kv, file: s.file });
+  assert.equal((await again.book.info()).get('aaaa1111').text, '做这个');
+  assert.deepEqual([...again.book.pieces.keys()], [a]);
+  await again.book.edit('aaaa1111', () => ({ text: '做那个' }));
+  assert.deepEqual(Object.keys(again.file.pieces), [a]);
+  await again.book.change({ kind: 'unaccept', was: [{ id: a }] });
+  await again.book.notePieces(find({}));
+  assert.deepEqual([again.book.pieces.size, 'pieces' in again.file, again.file.items.aaaa1111.text], [0, false, '做那个']);
+  again.fail = 'write';
+  await assert.rejects(again.book.notePieces(find({ [b]: { entity: 'task:u', title: 'x', group: '春游' } })), /STORE_FAILED/);
+  assert.equal(again.book.pieces.size, 0, 'not kept, not told');
+});
+
 test('text, hand-outs and report of one: kept as they should be, read back by the next run; the pages are told no ids of Cindy\'s', async () => {
   const s = openBook({ kv: { requirements: [] } });
   await s.book.change(add('aaaa1111'));

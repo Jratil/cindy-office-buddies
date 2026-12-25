@@ -20,7 +20,7 @@ See your [Cindy](https://github.com/makecindy/cindy) buddies and tasks in a pixe
 | 6 | Task origins | Hover over a task to see who sent it and highlight desks with the same origin. |
 | 7 | Requirements | Track related conversations across projects on one card. |
 | 8 | Assign and review | Send work to a buddy or chat, then accept the result or ask for changes. |
-| 9 | Group chats | See who’s involved, follow related tasks and find the original request. |
+| 9 | Group chats | See who’s involved, follow and accept each task by itself, and find the original request. |
 | 10 | Focus mode | Right-click to focus on a project, buddy, requirement or group chat. |
 | 11 | Full-text search | Press `/` to find buddies, chats and summaries, or search messages across devices. |
 | 12 | AI summaries | Summarize local chats from the past 3, 7 or 30 days. Off by default. |

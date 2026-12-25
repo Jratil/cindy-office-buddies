@@ -170,6 +170,7 @@
 .wb-link:hover { color: var(--co-text); text-decoration: underline; }
 .req-refs { display: flex; flex-wrap: wrap; gap: 3px 12px; margin: 0 0 4px; color: var(--co-text-2); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .req-card-body > .req-muted { padding: 4px 0; }
+.req-card-body > .wb-more { margin: 2px 0 4px 12px; }
 /* What is to be done: two lines of it, all of it in the form that a press opens. */
 .req-text, .req-report > span, .said > span { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.55; text-align: left; }
 .req-text { width: 100%; margin: 0 0 4px; padding: 1px 6px 1px 1px; border-radius: 6px; -webkit-line-clamp: 2; color: var(--co-text-2); font-size: 13px; }
@@ -200,8 +201,9 @@ span.wb-chat:hover { background: none; }
 .req-in .req-swatch.is-group, .req-group-mark .req-swatch.is-group { display: inline-block; vertical-align: -1px; }
 .req-in .req-swatch.is-group { margin-right: 4px; }
 .req-members { list-style: none; margin: 0; padding: 0; }
-/* Its own ground: while one opens or closes, those below it move over what is in it. */
-.req-member { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; background: var(--co-paper); }
+/* Its own ground: while one opens or closes, those below it move over what is in it. What can be done with it lies over the end of its line. */
+.req-member { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; background: var(--co-paper); }
+.req-member > :is(.wb-chat, .req-acts) { grid-area: 1 / 1; }
 .wb-chat { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 0 6px 0 2px; border-radius: 7px; text-align: left; }
 .wb-chat:hover { background: var(--co-hover); }
 .req-member-where { margin-left: 7px; font-size: 11.5px; color: var(--co-text-3); }
@@ -210,12 +212,18 @@ span.wb-chat:hover { background: none; }
 .req-member .req-dot { margin-right: 3px; }
 .req-member > .wb-chat > .wb-i { flex: none; opacity: .5; }
 .req-member > .wb-chat[aria-expanded="true"] > .wb-i { rotate: 180deg; }
-.req-acts { flex: none; display: flex; align-items: center; }
+.req-acts { justify-self: end; display: flex; align-items: center; }
+/* A piece of a group chat's is accepted at the end of its line; one that was has a tick in the place of the dot. */
+.req-ok { height: 24px; margin-left: 6px; padding: 0 10px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--co-line); font-size: 12px; font-weight: 550; }
+.req-ok:hover { background: var(--co-hover); }
+.is-open > .req-ok { align-self: start; margin-top: 3px; }
+.req-tick { flex: none; display: grid; width: 12px; margin: 0 1px 0 -2px; color: var(--co-done); }
+.is-open > .wb-chat .req-tick { margin-top: 4px; }
 .wb-out { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--co-text-2); }
 .wb-out:hover { background: var(--co-hover); color: var(--co-text); }
 /* What can be done with a row takes the place of its state while it is pointed at or focused. Where there is no pointing the row is opened for it. */
 @media (hover: hover) {
-  .req-acts { position: absolute; right: 22px; opacity: 0; }
+  .req-acts { margin-right: 22px; opacity: 0; }
   .req-member:not(.is-open):is(:hover, :focus-within) .req-acts { opacity: 1; }
   .req-member:not(.is-open):is(:hover, :focus-within) .req-state { visibility: hidden; }
 }
@@ -228,7 +236,7 @@ span.wb-chat:hover { background: none; }
 .is-open > .wb-chat .req-dot { margin-top: 6px; }
 .is-open > .wb-chat .req-state { line-height: 20px; }
 .is-open > .wb-chat > .wb-i { margin-top: 4px; }
-.req-inside { flex: 0 0 100%; min-width: 0; padding: 3px 0 8px 17px; }
+.req-inside { grid-column: 1 / -1; min-width: 0; padding: 3px 0 8px 17px; }
 .req-inside > .req-report { margin: 6px 0 2px 3px; width: calc(100% - 3px); }
 .req-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin: 3px 0 0 -1px; }
 .req-ways .wb-i { opacity: .8; }
@@ -273,7 +281,9 @@ span.wb-chat:hover { background: none; }
 /* Whom it goes to. */
 .req-who { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 60px; height: 28px; padding: 0 8px; border-radius: 8px; background: var(--co-chip); color: var(--co-text); font-size: 12px; font-weight: 550; }
 .req-send .req-who { background: var(--co-paper); }
-.req-who:hover { background: color-mix(in srgb, var(--co-text) 9%, var(--co-paper)); }
+button.req-who:hover { background: color-mix(in srgb, var(--co-text) 9%, var(--co-paper)); }
+/* There is nobody else to pick. */
+.req-send span.req-who { padding: 0 2px; background: none; }
 .req-who > span:not(.req-dot, .req-group-mark) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .req-who > .req-who-at { flex: none; max-width: 120px; margin-left: -3px; }
 .req-who > .wb-i { flex: none; opacity: .55; }

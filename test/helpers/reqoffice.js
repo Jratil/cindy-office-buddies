@@ -2,7 +2,7 @@
 // logic page does with the requirements (requirements/book.js, and handing them out).
 import assert from 'node:assert/strict';
 import { App } from '../../src/app.js';
-import { applyReqOp, reqMemberKey, validateRequirements } from '../../src/requirements/requirements.js';
+import { applyReqOp, pieceOf, reqMemberKey, validateRequirements } from '../../src/requirements/requirements.js';
 import { THEMES } from '../../src/office/palette.js';
 import { makeT } from '../../src/shared/i18n.js';
 import { openPage, stubRenderer } from './minidom.js';
@@ -73,15 +73,15 @@ export function kvStore(initial = {}) {
 }
 
 /**
- * What the logic page answers: { asked: [[type, payload]], items, start, info, words (what group chats said, by session: host/asked.js), fail
+ * What the logic page answers: { asked: [[type, payload]], items, pieces (what those of group chats are called: requirements/book.js pieceNote), start, info, words (what group chats said, by session: host/asked.js), fail
  * (the error of the next hand-out), refuse (of every text), wait() (its answers come once the function that this returns is called), patience: type → how long the page waits for an answer }.
  */
-export function logicPage(kv, items = {}) {
-  const v = { asked: [], items, words: {}, start: { model: '', permission: 'ask' }, info: 1, rev: 1, fail: '', refuse: '', held: null, patience: {} };
+export function logicPage(kv, items = {}, pieces = {}) {
+  const v = { asked: [], items, pieces, words: {}, start: { model: '', permission: 'ask' }, info: 1, rev: 1, fail: '', refuse: '', held: null, patience: {} };
   v.wait = () => { let go; v.held = new Promise((r) => { go = r; }); return () => { v.held = null; go(); }; };
   v.item = (id) => (v.items[id] ||= { text: '', sends: [] });
   const does = {
-    'req-info': () => ({ ok: true, rev: v.info, items: structuredClone(v.items), start: v.start }),
+    'req-info': () => ({ ok: true, rev: v.info, items: structuredClone(v.items), pieces: structuredClone(v.pieces), start: v.start }),
     'req-text': ({ id, text }) => {
       if (v.refuse) return { ok: false, error: v.refuse };
       Object.assign(v.item(id), { text, textAt: Date.now() });
@@ -92,7 +92,7 @@ export function logicPage(kv, items = {}) {
       const sent = { kind: to.kind, at: now, ...(to.companionId ? { companionId: to.companionId } : {}), ...(to.group ? { group: to.group } : {}), ...(to.entity ? { entity: to.entity } : {}), ...(to.project ? { project: to.project.split('/').pop() } : {}), ...(again ? { again: true } : {}) };
       const error = v.fail;
       v.fail = '';
-      v.item(id).sends = [...v.item(id).sends, { ...sent, ...(error ? { error } : {}) }].slice(-5);
+      if (!pieceOf(id)) v.item(id).sends = [...v.item(id).sends, { ...sent, ...(error ? { error } : {}) }].slice(-5);
       v.info++;
       if (error) return { ok: false, error };
       if (kv) kv.value.requirements = applyReqOp(validateRequirements(kv.value.requirements), { kind: 'again', id, now, members: to.entity ? [to.entity] : [] });
@@ -121,15 +121,15 @@ export function logicPage(kv, items = {}) {
 export const stored = (id, name, members = [], more = {}) => ({ id, name, color: 'teal', members: members.map(reqMemberKey), createdAt: Date.now() - 24 * 60 * MIN, ...more });
 
 /**
- * The full page on the made-up office. `list`: the requirements in /kv; `items`: what the logic page has of them; `start`: what new conversations
+ * The full page on the made-up office. `list`: the requirements in /kv; `items`, `pieces`: what the logic page has of them; `start`: what new conversations
  * begin with, null with a Cindy that sends nothing for a plugin; `snap`: as for reqSnapshot, or a whole snapshot. Every change this page makes to
  * the list is in app.ops, what it saves of its settings in app.saved.
  */
-export async function reqOffice({ list = [], items = {}, snap = {}, lang = 'zh-CN', width = 1200, demo = false, start = undefined } = {}) {
+export async function reqOffice({ list = [], items = {}, pieces = {}, snap = {}, lang = 'zh-CN', width = 1200, demo = false, start = undefined } = {}) {
   const page = openPage();
   page.win.innerWidth = width;
   const kv = kvStore({ requirements: list });
-  const logic = logicPage(kv, items);
+  const logic = logicPage(kv, items, pieces);
   if (start !== undefined) logic.start = start;
   const app = new App({ mode: 'plugin' });
   Object.assign(app, { lang, t: makeT(lang), canvas: page.$('office'), renderer: Object.assign(stubRenderer(), { drawBrand() {} }), theme: THEMES.light, kvFetch: kv.fetch, kvLocks: kv.locks, sounds: { play() {}, unlock() {} }, reducedMotion: true, ops: [], saved: [] });

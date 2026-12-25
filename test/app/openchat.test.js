@@ -150,10 +150,11 @@ test('the arrow at the end of a row goes straight to Cindy and leaves the office
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { app, press, row, did, $ } = office();
   app.bench.open('reqs');
-  assert.equal(row(KITES, 'open').getAttribute('aria-label'), '在 Cindy 里打开「风筝节报名」');
-  await press(row(KITES, 'open'));
+  assert.equal(row(KITES, 'open'), null, 'the task it sent out stands for it');
+  assert.equal(row(BOOKS, 'open').getAttribute('aria-label'), '在 Cindy 里打开「读书会选书」');
+  await press(row(BOOKS, 'open'));
   await press(row('task:k1', 'open'));
-  assert.deepEqual(did, ['link cindy://session/lane-1', 'task k1']);
+  assert.deepEqual(did, ['link cindy://session/lane-2', 'task k1']);
   assert.equal(app.selectedId, null);
   // What there is to say stands where one pressed.
   app.bridge.request = async () => ({ ok: false, error: 'REMOTE_UNAVAILABLE' });

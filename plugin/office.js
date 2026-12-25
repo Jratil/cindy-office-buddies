@@ -533,7 +533,7 @@ if(child) playMotion(child,[{opacity:0},{opacity:1}],opening ? MOTION.fade :
 if(old) depart(old,{clipPath:`inset(0 0 ${Math.max(0,from - to)}px 0)`,opacity:0},timing,{clipPath:'inset(0)'});
 };
 }
-function rowMotion(root,selector,keyOf,reduced,kind = 'list'){
+function rowMotion(root,selector,keyOf,reduced,kind = 'list',paced = null){
 if(!canMove(root,reduced)) return null;
 const clip = root.closest('.look-body,.search-body') || root;
 if(!measurable(clip,false)) return null;
@@ -591,7 +591,7 @@ depart(ghost,{opacity:0,transform},search ? MOTION.popoverOut : MOTION.rowOut);
 }
 for(const {el,key,dx,dy} of changes){
 if(dx === undefined) appear(el,'translateY(5px) scale(.99)',MOTION.row,false,id(key));
-else playMotion(el,[{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],search ? MOTION.tab : kind === 'member' ? MOTION.expand : MOTION.move);
+else playMotion(el,[{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],search ? MOTION.tab : kind === 'member' || paced?.size ? MOTION.expand : MOTION.move);
 }
 };
 }
@@ -1833,6 +1833,7 @@ custom_prompt_full:'图 1 是我的角色，图 2 是像素小人动作模板：
 reqs_title:'需求',
 reqs_handle:'需求，进行中 {n} 个',
 reqs_handleWaits:'需求，待验收 {m} 个，进行中 {n} 个',
+reqs_peekWaits:'待验收 {n}',
 reqs_peekDone:'都做完了',
 reqs_peekNone:'现在都不在办公室里',
 reqs_peekQuiet:'都没在动',
@@ -1934,10 +1935,13 @@ reqs_accept:'验收',
 reqs_acceptLabel:'验收「{name}」',
 reqs_acceptAll:'全部验收',
 reqs_acceptAllLabel:'验收这 {n} 个',
+reqs_acceptThese:'验收这 {n} 个',
+reqs_acceptTheseLabel:'验收群聊「{name}」里的这 {n} 个',
 reqs_accepted:'「{name}」已验收',
 reqs_acceptedMany:'{n} 个已验收',
 reqs_back:'放回「进行中」',
 reqs_backGroup:'放回「待验收」',
+reqs_backLabel:'把「{name}」放回「待验收」',
 reqs_saidBack:'「{name}」放回去了',
 reqs_report:'交付',
 reqs_reportBy:'{who}交付',
@@ -1958,6 +1962,7 @@ reqs_toAt:'{when} 派的',
 reqs_someChat:'一个会话',
 reqs_sending:'正在发…',
 reqs_saidSent:'「{name}」派给了{who}',
+reqs_saidOn:'发过去了，「{name}」回到「进行中」',
 reqs_unseen:'还没看到',
 reqs_notSent:'没发出去',
 reqs_notPosted:'没发到群里',
@@ -1982,7 +1987,6 @@ reqs_who_group:'群聊',
 reqs_who_chat:'会话',
 reqs_whoNoBuddy:'还没有伙伴',
 reqs_whoGroup:'派到哪个群，让谁来做',
-reqs_whoInGroup:'让群里的谁来做',
 reqs_whoGroupHelp:'消息由被 @ 的那位以你的身份发到群里。这里列的是伙伴说过话的群；没列出来的，先在群里和伙伴说一句话就有了。',
 reqs_whoNoGroup:'还没有伙伴在群里说过话',
 reqs_whoNew:'在项目里新开一个',
@@ -2000,6 +2004,7 @@ reqs_mayBe_ask:'先问你',
 reqs_mayBe_auto:'有风险才问',
 reqs_mayBe_bypassPermissions:'不再问',
 reqs_finish:'直接完成',
+reqs_finishLabel:'直接完成「{name}」',
 reqs_finished:'「{name}」已完成',
 reqs_undo:'撤销',
 reqs_undoLabel:'撤销：把「{name}」放回原处',
@@ -2012,7 +2017,7 @@ reqs_doneTookLess:'不到一天',
 reqs_doneN:'{n} 个会话',
 reqs_doneN_one:'{n} 个会话',
 reqs_doneNone:'没有会话',
-reqs_grpHint:'伙伴在群里的对话和从群里派出去的任务，没归到哪个需求的，按群自动归在这里。做完后等你验收；验收后群里有新动静，会自己回到「进行中」。要改里面有谁，就把会话归到需求里。',
+reqs_grpHint:'从群里派出去的任务和伙伴在群里的对话，没归到哪个需求的，按群列在这里，每一条单独验收。验收后它又有新动静，会自己回到「进行中」。只在群里回了话的，离开办公室后不再列出。要改里面有谁，就把会话归到需求里。',
 reqs_grpUnavailable:'现在读不到群聊：Cindy 还没登录，或者群聊还没准备好。',
 reqs_grpNone:'最近 6 小时没有伙伴在群里干活。',
 reqs_grpAllIn:'伙伴在群里的对话都归到需求里了。',
@@ -3058,6 +3063,7 @@ custom_prompt_full:"Image 1 is my character. Image 2 is a pixel-art sprite sheet
 reqs_title:'Requirements',
 reqs_handle:'Requirements, {n} in progress',
 reqs_handleWaits:'Requirements, {m} to review, {n} in progress',
+reqs_peekWaits:'{n} to review',
 reqs_peekDone:'All done',
 reqs_peekNone:'None in the office now',
 reqs_peekQuiet:'Nothing moving',
@@ -3159,10 +3165,13 @@ reqs_accept:'Accept',
 reqs_acceptLabel:'Accept “{name}”',
 reqs_acceptAll:'Accept all',
 reqs_acceptAllLabel:'Accept these {n}',
+reqs_acceptThese:'Accept these {n}',
+reqs_acceptTheseLabel:'Accept these {n} of the group chat “{name}”',
 reqs_accepted:'“{name}” accepted',
 reqs_acceptedMany:'{n} accepted',
 reqs_back:'Back to In progress',
 reqs_backGroup:'Back to To review',
+reqs_backLabel:'Put “{name}” back to To review',
 reqs_saidBack:'“{name}” is back',
 reqs_report:'Handed in',
 reqs_reportBy:'Handed in by {who}',
@@ -3183,6 +3192,7 @@ reqs_toAt:'sent {when}',
 reqs_someChat:'A conversation',
 reqs_sending:'Sending…',
 reqs_saidSent:'“{name}” went to {who}',
+reqs_saidOn:'Sent. “{name}” is in progress again',
 reqs_unseen:'Not read yet',
 reqs_notSent:'Not sent',
 reqs_notPosted:'Not posted',
@@ -3207,7 +3217,6 @@ reqs_who_group:'Group chats',
 reqs_who_chat:'Conversations',
 reqs_whoNoBuddy:'No buddies yet',
 reqs_whoGroup:'Which chat, and who does it',
-reqs_whoInGroup:'Who in the chat does it',
 reqs_whoGroupHelp:'Whoever is mentioned posts the message in your name. Listed are the chats a buddy has written in; for another one, say a word to a buddy there first.',
 reqs_whoNoGroup:'No buddy has written in a group chat yet',
 reqs_whoNew:'New one in a project',
@@ -3225,6 +3234,7 @@ reqs_mayBe_ask:'asks you first',
 reqs_mayBe_auto:'asks when it is risky',
 reqs_mayBe_bypassPermissions:'does not ask',
 reqs_finish:'Mark as done',
+reqs_finishLabel:'Mark “{name}” as done',
 reqs_finished:'“{name}” is done',
 reqs_undo:'Undo',
 reqs_undoLabel:'Undo: put “{name}” back where it was',
@@ -3237,7 +3247,7 @@ reqs_doneTookLess:'under a day',
 reqs_doneN:'{n} conversations',
 reqs_doneN_one:'{n} conversation',
 reqs_doneNone:'no conversations',
-reqs_grpHint:"Buddies' conversations in group chats, and the tasks sent from there, are grouped by chat when they are in no requirement. Once they are over they wait for you to accept them, and are in progress again when something new happens there. To change what is in one, put it in a requirement.",
+reqs_grpHint:"The tasks sent out from group chats, and buddies' conversations there, stand here by chat when they are in no requirement. Each is accepted by itself, and is in progress again when something new happens in it. What a buddy only said in the chat is off the list once it leaves the office. To change what is in here, put it in a requirement.",
 reqs_grpUnavailable:"Group chats can't be read now: Cindy is not signed in, or its group chats are not ready.",
 reqs_grpNone:'No buddy has worked in a group chat in the last 6 hours.',
 reqs_grpAllIn:"Every buddy's conversation in a group chat is in a requirement.",
@@ -4027,7 +4037,7 @@ return {ARRIVAL_MS,WELCOME_MS,BOX_MS,CLAP_MS,HUNDRED_DAYS,timeOf,anniversaryOf,j
 })();
 
 // ---- requirements/groups.js ----
-const {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName} = (function(){
+const {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,withPieces,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName} = (function(){
 const GROUPS_MAX = 40;
 const GROUP_NAME_MAX = 40;
 const GROUP_BOTS_MAX = 50;
@@ -4067,6 +4077,12 @@ if(items.length < GROUPS_MAX && !groupNamed({key,title:name},items)) items.push(
 }
 return items.length > part.items.length ? {state:'ok',items} : part;
 }
+function withPieces(part,pieces){
+const items = part?.items || [];
+const more = new Map([...(pieces || [])].map(([id,x]) => [id.slice(4,id.indexOf('/')),x.group]));
+for(const g of items) more.delete(g.key);
+return more.size ? {...part,items:items.concat([...more].map(([key,name]) => ({key,name,bots:[],colleagues:0})))} : part;
+}
 function validateGroups(v){
 const state = v && typeof v === 'object' && ['ok','unavailable','unknown'].includes(v.state) ? v.state : 'unknown';
 const items = [];
@@ -4084,11 +4100,8 @@ items.push({key:g.key,name,bots,colleagues});
 return {state,items};
 }
 const fold = (s) => String(s || '').toLowerCase().replace(/\s+/g,' ').trim();
-function laneTitle(title){
-const s = typeof title === 'string' ? title : '';
-const parts = s.startsWith('群聊·') || s.startsWith('Group') ? s.split(' · ') : [];
-return (parts.length > 1 && parts[parts.length - 1].trim()) || s;
-}
+const LANE_TITLE = /^(?:群聊|Group(?:[^·]*[^·\s])?)·\S.*? ·\s+(?=\S)/;
+const laneTitle = (title) => (typeof title === 'string' ? title.replace(LANE_TITLE,'') : '');
 function groupsFromChats(chats){
 const byKey = new Map();
 const byName = new Map();
@@ -4135,7 +4148,7 @@ const keys = laneGroupKeys(title,buddyId,items);
 const g = keys.length === 1 && items.find((x) => x.key === keys[0]);
 return g ? g.name : laneTitle(title);
 }
-return {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName};
+return {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,withPieces,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName};
 })();
 
 // ---- office/sentwork.js ----
@@ -4154,7 +4167,7 @@ const by = buddy ? entities.get(`companion:${buddy}`) : sender && (entities.get(
 e.sentBy = by && by.id !== e.id ? by.id : null;
 e.sentIn = chatRef(sender);
 e.handedAt = (sender && sender.handed && sender.at) || 0;
-if(sender && !buddy) e.sentFrom = (by && by.title) || sender.title || '';
+if(sender && !buddy) e.sentFrom = laneTitle((by && by.title) || sender.title);
 }
 }
 const sameChat = (a,b) => a.sentBy === b.sentBy && (a.sentIn ? a.sentIn.id : '') === (b.sentIn ? b.sentIn.id : '');
@@ -4598,6 +4611,7 @@ else if(t.kind === 'project' && t.desk && t.desk.since) t.since = t.desk.since;
 markSent(entities,sources);
 for(const e of entities.values()) e.lookKey = lookKeyOf(e,teamById.get(e.teamId));
 markCoveredRequests(entities);
+for(const e of entities.values()) if(e.sentIn && e.sentIn.group) e.title = e.name = laneTitle(e.title);
 const counts = countPeople(shown,entities,now);
 const canAnswer = comp.answer === true;
 return {teams:shown,entities,counts,hiddenTeams:hidden.size,problems,canAnswer,stats};
@@ -4658,12 +4672,13 @@ return {NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,ST
 })();
 
 // ---- requirements/requirements.js ----
-const {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById} = (function(){
+const {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,PIECES_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,pieceOf,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById} = (function(){
 const REQ_MAX = 20;
 const REQ_DONE_MAX = 50;
 const REQ_NAME_MAX = 40;
 const REQ_MEMBERS_MAX = 50;
 const REQ_OUT_MAX = 20;
+const PIECES_MAX = 240;
 const REQ_COLORS = Object.freeze(['teal','rose','olive','cyan','brown','plum']);
 const GROUP_COLOR = 'violet';
 const REQ_HEX = Object.freeze({
@@ -4677,9 +4692,14 @@ violet:'#8a63d2',
 });
 const GROUP_ID = 'grp-';
 const isGroupId = (id) => typeof id === 'string' && /^grp-g[0-9a-z]{1,7}$/.test(id);
-const groupOfCard = (id) => (isGroupId(id) ? id.slice(GROUP_ID.length) : '');
+const PIECE_ID = /^(grp-(g[0-9a-z]{1,7}))\/([0-9a-z]{1,7})$/;
+function pieceOf(id){
+const [,card,group,key] = (typeof id === 'string' && PIECE_ID.exec(id)) || [];
+return card ? {card,group,key} : null;
+}
 const REST_MS = 2 * 60000;
 const NO_WORD_MS = 10 * 60000;
+const BUSY = ['running','awaiting','error'];
 const REQ_KINDS = ['task','session'];
 const reqMemberKey = (entityId) => (hashStr(String(entityId)) >>> 0).toString(36);
 const KEY = /^[0-9a-z]{1,7}$/;
@@ -4693,14 +4713,14 @@ const ids = new Set();
 const taken = new Set();
 let open = 0;
 for(const item of v){
-if(!item || typeof item !== 'object' || Array.isArray(item)) continue;
+if(!isObj(item)) continue;
 const doneAt = time(item.doneAt);
 const reviewAt = doneAt ? 0 : time(item.reviewAt);
 if(isGroupId(item.id)){
-const since = time(item.since);
-if(!(doneAt || reviewAt || since) || ids.has(item.id)) continue;
+const pieces = Object.entries(isObj(item.pieces) ? item.pieces : {}).map(([k,x]) => [k,KEY.test(k) && saidOf(x)]).filter(([,x]) => x);
+const record = ids.has(item.id) ? null : groupRecord(item.id,doneAt,Object.fromEntries(pieces));
+if(record) out.push(record);
 ids.add(item.id);
-out.push(groupRecord(item.id,doneAt ? {doneAt} : reviewAt ? {reviewAt} : {since}));
 continue;
 }
 const id = typeof item.id === 'string' && ID.test(item.id) ? item.id : null;
@@ -4734,15 +4754,31 @@ out.push(card);
 }
 return keepDone(out);
 }
-const groupRecord = (id,said) => ({id,members:[],...said});
+function saidOf(x){
+const k = isObj(x) && ['doneAt','reviewAt','since'].find((name) => time(x[name]));
+return k ? {[k]:time(x[k])} : null;
+}
+const groupRecord = (id,doneAt,pieces) => (doneAt || Object.keys(pieces).length ? {id,members:[],...(doneAt ? {doneAt} : {}),...(Object.keys(pieces).length ? {pieces} : {})} : null);
 const openReqs = (list) => (list || []).filter((q) => !q.doneAt && !isGroupId(q.id));
 const saidLast = (q) => q.doneAt || q.reviewAt || q.since || 0;
 const lastFirst = (a,b) => saidLast(b) - saidLast(a);
 const doneReqs = (list) => (list || []).filter((q) => q.doneAt && !isGroupId(q.id)).sort(lastFirst);
 function keepDone(list){
-const groups = list.filter((q) => isGroupId(q.id)).sort(lastFirst);
+const last = (q) => Math.max(q.doneAt || 0,...Object.values(q.pieces || {}).map(saidLast));
+const groups = list.filter((q) => isGroupId(q.id)).sort((a,b) => last(b) - last(a));
 const keep = new Set([...openReqs(list),...doneReqs(list).slice(0,REQ_DONE_MAX),...groups.slice(0,GROUPS_MAX)]);
-return keep.size === list.length ? list : list.filter((q) => keep.has(q));
+return fewer(keep.size === list.length ? list : list.filter((q) => keep.has(q)));
+}
+function fewer(list){
+const all = list.flatMap((q) => Object.entries(q.pieces || {}).map(([key,x]) => ({q,key,x})));
+if(all.length <= PIECES_MAX) return list;
+const gone = all.sort((a,b) => !a.x.doneAt - !b.x.doneAt || saidLast(a.x) - saidLast(b.x)).slice(0,all.length - PIECES_MAX);
+return list.map((q) => {
+const mine = gone.filter((g) => g.q === q);
+if(!mine.length) return q;
+const keys = mine.map((g) => g.key);
+return groupRecord(q.id,Math.max(q.doneAt || 0,...mine.map((g) => g.x.doneAt || 0)),Object.fromEntries(Object.entries(q.pieces).filter(([k]) => !keys.includes(k))));
+}).filter(Boolean);
 }
 function nextReqColor(list){
 const used = new Map(REQ_COLORS.map((c) => [c,0]));
@@ -4767,14 +4803,18 @@ const out = {...q,...times};
 for(const k of Object.keys(times)) if(!out[k]) delete out[k];
 return out;
 }
-function turn(list,ids,own,group){
+function turn(list,ids,own,piece){
 let out = list;
 for(const id of new Set(Array.isArray(ids) ? ids : [])){
-const q = out.find((x) => x.id === id);
-if(isGroupId(id)){
-const times = group(q);
-if(times) out = [...out.filter((x) => x !== q),...(saidLast(times) ? [groupRecord(id,times)] : [])];
-} else if(q){
+const p = pieceOf(id);
+const q = out.find((x) => x.id === (p ? p.card : id));
+if(p){
+const {[p.key]:was,...rest} = q?.pieces || {};
+const times = piece(was || {});
+if(!times || !(was || saidLast(times))) continue;
+const record = groupRecord(p.card,q?.doneAt || 0,saidLast(times) ? {...rest,[p.key]:times} : rest);
+out = [...out.filter((x) => x !== q),...(record ? [record] : [])];
+} else if(q && !isGroupId(id)){
 const times = own(q);
 if(times) out = out.map((x) => (x === q ? said(q,times) : x));
 }
@@ -4841,18 +4881,18 @@ const more = keysOf(op.members).filter((k) => !taken.has(k)).slice(0,REQ_MEMBERS
 return more.length ? put(at,{...cur[at],members:[...cur[at].members,...more]}) : cur;
 }
 case 'review':
-return turn(cur,op.ids,(q) => (q.doneAt || q.reviewAt ? null : {reviewAt:now}),(q) => (q && Math.max(q.doneAt || 0,q.reviewAt || 0) >= now ? null : {reviewAt:now}));
+return turn(cur,op.ids,(q) => (q.doneAt || q.reviewAt ? null : {reviewAt:now}),(x) => (Math.max(x.doneAt || 0,x.reviewAt || 0) >= now ? null : {reviewAt:now}));
 case 'resume':
-return turn(cur,op.ids,(q) => (q.reviewAt ? {reviewAt:0} : null),(q) => (q ? {} : null));
+return turn(cur,op.ids,(q) => (q.reviewAt ? {reviewAt:0} : null),(x) => (x.reviewAt ? {} : null));
 case 'accept':
-return turn(cur,op.ids,(q) => (q.doneAt ? null : {doneAt:now,reviewAt:0}),(q) => (q && q.doneAt >= now ? null : {doneAt:now}));
+return turn(cur,op.ids,(q) => (q.doneAt ? null : {doneAt:now,reviewAt:0}),(x) => (x.doneAt >= now ? null : {doneAt:now}));
 case 'unaccept':{
-const was = new Map((Array.isArray(op.was) ? op.was : []).filter((w) => w && typeof w === 'object').map((w) => [w.id,time(w.reviewAt)]));
-return turn(cur,[...was.keys()],(q) => (q.doneAt ? {doneAt:0,reviewAt:was.get(q.id)} : null),(q) => (q && q.doneAt ? (was.get(q.id) ? {reviewAt:was.get(q.id)} : {}) : null));
+const was = (Array.isArray(op.was) ? op.was : []).filter(isObj);
+return was.reduce((out,{id,reviewAt}) => turn(out,[id],(q) => (q.doneAt ? {doneAt:0,reviewAt:time(reviewAt)} : null),() => (time(reviewAt) ? {reviewAt:time(reviewAt)} : {})),cur);
 }
 case 'again':{
-if(isGroupId(op.id)) return turn(cur,[op.id],null,() => ({since:now}));
-if(at < 0 || (cur[at].doneAt && openReqs(cur).length >= REQ_MAX)) return cur;
+if(pieceOf(op.id)) return turn(cur,[op.id],null,() => ({since:now}));
+if(at < 0 || isGroupId(op.id) || (cur[at].doneAt && openReqs(cur).length >= REQ_MAX)) return cur;
 const taken = new Set(openReqs(cur).filter((q) => q.id !== op.id).flatMap((q) => q.members));
 const members = [...new Set([...cur[at].members,...keysOf(op.members)])].filter((k) => !taken.has(k)).slice(0,REQ_MEMBERS_MAX);
 return put(at,said(putIn(cur[at],members),{doneAt:0,reviewAt:0,since:now}));
@@ -4905,6 +4945,8 @@ const items = groups && Array.isArray(groups.items) ? groups.items : [];
 const records = new Map((list || []).filter((q) => isGroupId(q.id)).map((q) => [q.id,q]));
 const byKey = new Map();
 for(const q of reqs) for(const k of q.members) byKey.set(k,q);
+const doneWith = new Map();
+for(const q of doneReqs(list)) for(const k of q.members) doneWith.set(k,Math.max(doneWith.get(k) || 0,q.doneAt));
 const byEntity = new Map();
 const laneGroups = new Map();
 const buddyReqs = new Map();
@@ -4930,19 +4972,28 @@ const q = {id:GROUP_ID + g.key,auto:true,key:g.key,name:g.name,color:GROUP_COLOR
 shown.set(key,q);
 members.set(q.id,[]);
 counts.set(q.id,zero());
+work.set(q.id,[]);
 return q;
 };
+const work = new Map();
+const sentOut = new Map();
 const buddies = [];
 const sent = [];
 for(const e of entities ? entities.values() : []){
 if(reqAssignable(e)){
-const q = byKey.get(reqMemberKey(e.id));
+const key = reqMemberKey(e.id);
+const q = byKey.get(key);
 const status = e.quiet ? 'idle' : e.status;
+const it = {entity:e.id,key,status,at:e.lastActivityAt || 0,lane:false};
+if(e.sentIn && e.sentIn.group) sentOut.set(e.sentIn.id,(sentOut.get(e.sentIn.id) || []).concat(it));
 if(!q && e.sentIn && e.sentIn.group){
 const by = entities.get(e.sentBy);
 const qs = sentGroupKeys(e.sentIn,(by && by.open && by.open.companionId) || e.delegatedById,items).map(groupOf).filter(Boolean);
 if(qs.length) sent.push([e,qs]);
-for(const x of qs) count(x,status,e.lastActivityAt);
+for(const x of qs){
+count(x,status,e.lastActivityAt);
+work.get(x.id).push(it);
+}
 }
 if(!q) continue;
 byEntity.set(e.id,q);
@@ -4953,7 +5004,8 @@ const cid = e.open && e.open.companionId;
 if(cid) buddies.push([e,cid]);
 for(const c of Array.isArray(e.sideChats) ? e.sideChats : []){
 if(!c) continue;
-const q = byKey.get(reqMemberKey(c.id));
+const key = reqMemberKey(c.id);
+const q = byKey.get(key);
 const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title,cid,items,c.inGroup).map(groupOf).filter(Boolean) : [];
 if(!qs.length) continue;
 if(q) byEntity.set(c.id,q);
@@ -4962,6 +5014,7 @@ const mine = buddyReqs.get(e.id) || [];
 buddyReqs.set(e.id,mine.concat(qs.filter((x) => !mine.includes(x))));
 for(const x of qs){
 if(q && !members.get(x.id).includes(e.id)) members.get(x.id).push(e.id);
+if(!q) work.get(x.id).push({entity:c.id,key,status:c.status,at:c.lastActivityAt || 0,lane:true});
 count(x,c.status,c.lastActivityAt);
 }
 }
@@ -4985,34 +5038,53 @@ for(const id of records.keys()) groupOf(id.slice(GROUP_ID.length));
 const state = new Map();
 const turned = {review:[],resume:[]};
 let next = Infinity;
-const settle = (q,at,since) => {
-const c = counts.get(q.id);
-const when = last.get(q.id) || 0;
-let review = Boolean(at);
-if(c.running || c.awaiting || c.error){
-review = Boolean(at) && !q.auto && now < at + REST_MS;
+const stands = (id,{busy,when,at = 0,since = 0,piece = false,keep = true}) => {
+let review = at > 0;
+if(busy){
+review = review && !piece && now < at + REST_MS;
 if(review) next = Math.min(next,at + REST_MS);
-else if(at) turned.resume.push(q.id);
-} else if(!at && (when > since || (q.auto && since))){
+else if(at) turned.resume.push(id);
+} else if(!at && (when > since || (piece && since))){
 const from = when > since ? when + REST_MS : since + NO_WORD_MS;
 review = now >= from;
-if(review) turned.review.push(q.id);
-else next = Math.min(next,from);
+if(!review) next = Math.min(next,from);
+else if(keep) turned.review.push(id);
 }
-state.set(q.id,review ? 'review' : 'open');
+return review ? 'review' : 'open';
 };
-for(const q of reqs) settle(q,q.reviewAt || 0,q.since || q.createdAt || 0);
-for(const q of shown.values()){
-const {doneAt = 0,reviewAt = 0,since = 0} = records.get(q.id) || {};
+for(const q of reqs){
 const c = counts.get(q.id);
-const when = last.get(q.id) || 0;
-if(doneAt >= when && doneAt && !c.running) q.doneAt = doneAt;
-else settle(q,reviewAt >= when ? reviewAt : 0,since);
+state.set(q.id,stands(q.id,{busy:BUSY.some((k) => c[k]),when:last.get(q.id) || 0,at:q.reviewAt,since:q.since || q.createdAt}));
+}
+const pieces = new Map();
+for(const q of shown.values()){
+const {doneAt:all = 0,pieces:kept = {}} = records.get(q.id) || {};
+const accepted = ({key,status,at}) => {
+const then = Math.max((kept[key] ? kept[key].doneAt : all) || 0,doneWith.get(key) || 0);
+return status !== 'running' && !byKey.has(key) && then >= at ? then : 0;
+};
+const alone = ({entity,key,status,at}) => BUSY.includes(status) || saidLast(kept[key] || {}) >= Math.max(1,at) ||
+(sentOut.get(entity) || []).every((x) => accepted(x) && accepted(x) < at);
+const its = work.get(q.id);
+const list = its.filter((p) => (!p.lane || alone(p)) && !(accepted(p) && doneWith.get(p.key) >= p.at)).map((p) => {
+const {reviewAt = 0,since = 0} = kept[p.key] || {};
+const id = `${q.id}/${p.key}`;
+const doneAt = accepted(p);
+return {id,entity:p.entity,at:p.at,doneAt,state:doneAt ? 'done' : stands(id,{busy:BUSY.includes(p.status),when:p.at,at:reviewAt >= p.at ? reviewAt : 0,since,piece:true,keep:!p.lane})};
+});
+for(const [key,x] of Object.entries(kept)){
+if(its.some((p) => p.key === key) || byKey.has(key) || doneWith.get(key) >= saidLast(x)) continue;
+const id = `${q.id}/${key}`;
+list.push({id,entity:'',at:0,doneAt:x.doneAt || 0,state:x.doneAt ? 'done' : stands(id,{busy:false,when:0,at:x.reviewAt,since:x.since,piece:true})});
+}
+pieces.set(q.id,list);
+if(list.some((p) => p.state !== 'done')) state.set(q.id,list.some((p) => p.state === 'open') ? 'open' : 'review');
+else q.doneAt = Math.max(0,...list.map((p) => p.doneAt));
 }
 const byName = (a,b) => a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1);
-const groupList = [...shown.values()].filter((q) => !q.doneAt).sort(byName);
+const groupList = [...shown.values()].filter((q) => state.has(q.id)).sort(byName);
 const past = [...shown.values()].filter((q) => q.doneAt).sort((a,b) => lastFirst(a,b) || byName(a,b));
-const places = new Map([...reqs,...groupList,...past].map((q,i) => [q,i]));
+const places = new Map([...new Set([...reqs,...groupList,...past,...shown.values()])].map((q,i) => [q,i]));
 const inOrder = (qs) => [...qs].sort((a,b) => places.get(a) - places.get(b));
 const buddyGroups = new Map();
 for(const [e,cid] of buddies){
@@ -5030,7 +5102,7 @@ for(const [e,qs] of sent){
 laneGroups.set(e.id,inOrder(qs));
 for(const q of qs) members.get(q.id).push(e.id);
 }
-return {list:reqs,groups:groupList,past,state,turn:turned,last,byEntity,laneGroups,buddyReqs,buddyGroups,members,counts,next};
+return {list:reqs,groups:groupList,past,pieces,state,turn:turned,last,byEntity,laneGroups,buddyReqs,buddyGroups,members,counts,next};
 }
 function reqsAt(view,id){
 if(!view || !id) return [];
@@ -5045,7 +5117,7 @@ function reqById(view,id){
 if(!view || !id) return null;
 return [...view.list,...view.groups,...view.past].find((q) => q.id === id) || null;
 }
-return {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById};
+return {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,PIECES_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,pieceOf,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById};
 })();
 
 // ---- requirements/message.js ----
@@ -19464,7 +19536,7 @@ reqHover(state){
 if(!state.reqs || this.camera || (state.arrange && state.arrange.on)) return [];
 if(state.reqPreview){
 const q = reqById(state.reqs,state.reqPreview);
-return q ? [q] : [];
+return q ? [state.reqPreviewIds ? {...q,only:state.reqPreviewIds} : q] : [];
 }
 const id = state.hoverId;
 if(!id){
@@ -19556,7 +19628,7 @@ const {night} = this.theme;
 const done = new Map();
 for(const q of this.reqLit){
 const color = this.reqColor(q);
-for(const r of this.placeBoxes(q.sent || state.reqs.members.get(q.id) || [],state)){
+for(const r of this.placeBoxes(q.sent || q.only || state.reqs.members.get(q.id) || [],state)){
 const n = Math.max(...r.ids.map((id) => done.get(id) || 0));
 for(const id of r.ids) done.set(id,n + 1);
 this.outline(r,3 * n,withAlpha(color,night ? 0.75 : 0.6),n ? null : withAlpha(color,night ? 0.1 : 0.07));
@@ -21247,7 +21319,7 @@ return {RULES_MAX,EXCEPT_MAX,DEFAULT_RULES,summaryRules,summaryExcept,exceptKeys
 })();
 
 // ---- demo/demo.js ----
-const {demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements} = (function(){
+const {demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoPieces,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements} = (function(){
 const MIN = 60000;
 const DAY = 24 * 60 * MIN;
 const PHASES = ['thinking','replying','reading-file','saving-file','searching','searching-files','reading-web','testing','checking','compacting','processing'];
@@ -21392,6 +21464,7 @@ const EN = {
 '家庭群：周末聚餐提醒':'Family chat: weekend dinner reminder',
 '家庭群':'Family chat',
 '圣诞装饰':'Christmas decor',
+'报名表导出成表格':'Export the sign-ups to a sheet','活动海报的三个尺寸':'Event poster in three sizes','订周六中午的位子':'Book a table for Saturday noon',
 '新手引导改版':'Onboarding redesign',
 '天气卡片性能排查':'Weather card slowness',
 '活动报名页改版':'Sign-up page redesign',
@@ -21877,17 +21950,33 @@ const DEMO_REQS = [
 ['demoicons','图标只留三档大小','teal',gone(14,15),{done:12 * DAY,took:DAY}],
 ['demohead','报表加上表头','rose',gone(16,17),{done:15 * DAY,took:4 * HOUR}],
 ];
+const DEMO_PIECES = [
+['gdemo1','task:demo-past-1','报名表导出成表格','weather-app','小满',20 * HOUR],
+['gdemo1','task:demo-past-2','活动海报的三个尺寸','design-tokens','阿杏',3 * DAY],
+['gdemo2','task:demo-past-3','订周六中午的位子','','豆豆',26 * HOUR],
+];
+const demoPieceId = ([group,entity]) => `grp-${group}/${reqMemberKey(entity)}`;
+function demoPieces(lang = 'zh'){
+const tr = wordsIn(lang);
+const names = new Map(DEMO_GROUPS.map((g) => [g.key,g.name]));
+return new Map(DEMO_PIECES.map((x) => {
+const [group,entity,title,where,by] = x;
+return [demoPieceId(x),{entity,title:tr(title),group:tr(names.get(group)),where,by:tr(by)}];
+}));
+}
 function demoRequirements(lang = 'zh',now = Date.now()){
 const tr = wordsIn(lang);
-return DEMO_REQS.reduce((list,[id,name,color,members,at = {}]) => {
+const own = DEMO_REQS.reduce((list,[id,name,color,members,at = {}]) => {
 const {review,done,took = DAY} = at;
 const made = applyReqOp(list,{kind:'add',id,name:tr(name),color,members,now:now - (review || done || 0) - took});
 return done ? applyReqOp(made,{kind:'accept',ids:[id],now:now - done}) : review ? applyReqOp(made,{kind:'review',ids:[id],now:now - review}) : made;
 },[]);
+return DEMO_PIECES.reduce((list,x) => applyReqOp(list,{kind:'accept',ids:[demoPieceId(x)],now:now - x[5]}),own);
 }
 function shiftDemoRequirements(list,by){
 const moved = (q) => Object.fromEntries(['createdAt','since','reviewAt','doneAt'].filter((k) => q[k]).map((k) => [k,q[k] + by]));
-return by ? list.map((q) => ({...q,...moved(q)})) : list;
+const pieces = (q) => (q.pieces ? {pieces:Object.fromEntries(Object.entries(q.pieces).map(([key,x]) => [key,moved(x)]))} : {});
+return by ? list.map((q) => ({...q,...moved(q),...pieces(q)})) : list;
 }
 const DEMO_NOTES = [['demonote1','周五前定下首页配色'],['demonote2','给奶茶买猫粮']];
 function demoNotes(lang = 'zh',list = DEMO_NOTES.map(([id]) => ({id}))){
@@ -21906,7 +21995,7 @@ return {...q,name:tr(d[1])};
 });
 return changed ? out : list;
 }
-return {demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements};
+return {demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoPieces,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements};
 })();
 
 // ---- demo/demohandouts.js ----
@@ -21934,6 +22023,7 @@ class DemoHandouts {
 constructor(lang = 'zh',now = Date.now()){
 this.lang = lang;
 this.start = {model:'',permission:'ask'};
+this.pieces = demoPieces(lang);
 this.items = new Map(Object.entries(ABOUT).map(([id,{text,sends = [],report}]) => [id,this.said({
 text,
 sends:sends.map(({ago,went,...h}) => ({...h,at:now - ago,seenAt:now - ago + SEEN_MS,...(went ? {endAt:now - ago + went} : {goes:true})})),
@@ -21960,6 +22050,7 @@ this.map();
 relabel(lang){
 if(lang === this.lang) return;
 this.lang = lang;
+this.pieces = demoPieces(lang);
 this.items = new Map([...this.items].map(([id,x]) => [id,this.said(ABOUT[id] ? this.original(id,x) : x)]));
 this.map();
 }
@@ -21992,7 +22083,7 @@ if(changed) this.map();
 }
 write(id,text){this.put(id,{text});}
 send({id,to},now){
-if(groupOfCard(id)) return {kind:'again',id,now};
+if(pieceOf(id)) return {kind:'again',id,now};
 const {kind,companionId,group,entity} = to;
 const project = kind === 'new' ? to.project.split('/').pop() : undefined;
 const sent = Object.fromEntries(Object.entries({kind,companionId,group,entity,project,at:now}).filter(([,v]) => v !== undefined));
@@ -23030,6 +23121,19 @@ return {NAMES_AFTER_MS,MESSAGES_AFTER_MS,TITLES_AGAIN_MS,TITLES_TRIES,MORE_ROW,E
 const {CHANGES,THIS_VERSION,isVersion,isLater,updatedFrom,newsNames} = (function(){
 const CHANGES = [
 {
+version:'0.2.2',
+zh:[
+['群里的活逐条验收','群聊里的每一条单独验收、单独继续做，不用整个群一起。三段都按群列着，验收过的也留得住。'],
+['继续做写在那一行','群聊里点「继续做」，就在那一行下面写，直接发到做它的会话。'],
+['点小人画面不动','点谁都只从下面弹出详情，办公室停在原处，不再滚动。'],
+],
+en:[
+['Group chats one by one','Every task from a group chat is accepted and gone on with by itself. All three parts are sorted by group, and what you accepted stays listed.'],
+['Keep going in place','Write what is missing right below the row. It goes to the conversation that did the work.'],
+['The office stays put','Clicking someone opens their details from below and scrolls nothing.'],
+],
+},
+{
 version:'0.2.1.1',
 zh:[
 ['群聊里的会话能展开了','点一下不再关掉页面跳走，就地看总结、做了多久和群里的原话，再选打开会话、去群聊或看小人。'],
@@ -23055,27 +23159,6 @@ en:[
 ['Done when you accept','When the work is over it waits for you: Accept marks it done, Keep going sends a line back.'],
 ['In your chats too','Agents can look requirements up and write new ones down. When the work is over, a card at the end of the chat asks you.'],
 ['Always at the left edge','Switch it off under More → What is shown if you do not want it.'],
-],
-},
-{
-version:'0.2.0',
-zh:[
-['需求','把做同一件事的会话归到一起，从左边缘的小把手随时看进展。群聊里派出去的活会自动归好。'],
-['会议室','就在你的办公室旁边。一起做事的人不时来开个短会，你也可以自己叫人来。'],
-['四个小角落','健身角、小花园、乒乓球台、收发角。不想要的在「更多」→「显示哪些」里关掉。'],
-['右键菜单','在办公室里点右键：只看某个人或项目、归到需求、叫人开会。双击小人直接打开对话。'],
-['一屏看到更多','项目按窗口宽度自动排开，每个铺一块印着名字的地毯。办公室大小也能调。'],
-['白板便签','点一下白板，给自己写一句提醒。'],
-['Multica 看板','可选，默认关闭。在办公室里看 Multica 任务、写评论，或者交给 Cindy 开一个会话去做。'],
-],
-en:[
-['Requirements','Group the conversations that work on one thing and follow them from the handle on the left edge. Work sent out from a group chat is grouped by itself.'],
-['Meeting room','Next to your own office. People who work together hold a short stand-up there now and then, and you can call one.'],
-['Four corners','A gym, a garden, table tennis and a post corner. Switch off what you do not want under More → What is shown.'],
-['Right-click menu','Right-click in the office to look at one person or project only, sort them into a requirement or call a meeting. Double-click someone to open their conversation.'],
-['More in one view','Projects spread over the width of the window, each on a mat with its name. The office can be drawn bigger or smaller.'],
-['Whiteboard notes','Click the whiteboard to leave yourself a reminder.'],
-['Multica board','Optional and off by default: read issues, comment, or start a task from an issue without leaving the office.'],
 ],
 },
 ];
@@ -36241,7 +36324,7 @@ return {MulticaPanel,MulticaLink,PLACE_FOOT,issueLabel,issueWaits,mcStatusIcon,m
 })();
 
 // ---- workbench/parts.js ----
-const {escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu} = (function(){
+const {escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,countOf,inSight,wbIcon,WbMenu} = (function(){
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g,(c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 function setHtml(el,html){
 if(!el || el.__html === html) return false;
@@ -36307,12 +36390,13 @@ if(lang === 'zh') return `${year ? d.getFullYear() + '年' : ''}${d.getMonth() +
 const md = d.toLocaleDateString('en',{month:'short',day:'numeric'});
 return year ? `${md}, ${d.getFullYear()}` : md;
 }
+const countOf = (list) => list.reduce((n,q) => n + (q.pieces ? q.pieces.length : 1),0);
 const inSight = (el) => Boolean(el && el.isConnected && el.getClientRects().length);
 const PATHS = {
 flag:'M4 14V2.2M4 3h8l-1.8 3L12 9H4',issue:'M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2M8 6.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2',
 search:'M7 2.6a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 0 0 0-8.8M10.3 10.3l3.2 3.2',plus:'M8 3v10M3 8h10',
 close:'M4 4l8 8M12 4l-8 8',expand:'M9.4 2.6h4v4M13.2 2.8 9 7M6.6 13.4h-4v-4M2.8 13.2 7 9',dock:'M2.6 3.2h10.8v9.6H2.6zM6.4 3.2v9.6',fold:'M9.6 4 5.6 8l4 4',
-out:'M5.5 4h6.5v6.5M11.6 4.4 4 12',down:'m4 6 4 4 4-4',right:'m6 4 4 4-4 4',dots:'M3.4 8h.01M8 8h.01M12.6 8h.01',
+out:'M5.5 4h6.5v6.5M11.6 4.4 4 12',check:'m3.4 8.4 3 3 6.2-6.8',down:'m4 6 4 4 4-4',right:'m6 4 4 4-4 4',dots:'M3.4 8h.01M8 8h.01M12.6 8h.01',
 chat:'M3 3.2h10v7H8l-3 2.6v-2.6H3z',person:'M8 2.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8M3.4 13.2c.4-2.5 2.2-3.7 4.6-3.7s4.2 1.2 4.6 3.7',
 send:'M13.4 2.8 2.8 7l4.3 1.9 1.9 4.3zM7.1 8.9l3-3',again:'M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.7h2.7',
 };
@@ -36386,7 +36470,7 @@ button?.setAttribute('aria-expanded','false');
 if(refocus) button?.focus({preventScroll:true});
 }
 }
-return {escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu};
+return {escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,countOf,inSight,wbIcon,WbMenu};
 })();
 
 // ---- ui/askedwords.js ----
@@ -36537,6 +36621,7 @@ const p = projects.find((x) => x.path === to.project);
 return p ? {mark:wbIcon('plus',13,1.7),text:t('reqs_toNew',{project:p.name})} : null;
 }
 const e = model?.entities.get(to.kind === 'chat' ? to.entity : `companion:${to.companionId}`);
+if(!e && to.kind === 'chat' && to.title) return {mark:'<span class="req-dot quiet" aria-hidden="true"></span>',text:to.title};
 if(!e || !isHere(e)) return null;
 if(to.kind === 'chat') return {mark:`<span class="req-dot ${escHtml(e.quiet ? 'quiet' : e.status)}" aria-hidden="true"></span>`,text:e.title || t('untitled')};
 if(to.kind === 'group') return {mark:GROUP_MARK,text:`${groupNameOf(to.group,groups)} @${e.name}`,at:` @${e.name}`};
@@ -36567,10 +36652,10 @@ Object.assign(this,{page,form:null,tab:'buddy',view:'',q:'',help:false,all:new M
 get menu(){return this.page.bench.menu;}
 get isOpen(){return Boolean(this.form) && this.menu.key === 'who';}
 get parts(){return this.menu.el.querySelector('.menu-page').children;}
-open(form,from,group = null){
+open(form,from){
 const {t} = this.page.host;
 const tab = {group:'group',chat:'chat',new:'chat'}[form.to?.kind] || 'buddy';
-Object.assign(this,{form,from,group,tab:group ? 'group' : tab,view:'',q:'',help:false});
+Object.assign(this,{form,from,tab,view:'',q:'',help:false});
 this.menu.show({
 key:'who',from,role:'dialog',look:'req-pop',label:t('reqs_who_title'),
 html:'<div class="menu-page"><div class="req-pop-head"></div><div class="req-pop-list"></div><div class="req-pop-foot"></div></div>',
@@ -36593,7 +36678,7 @@ const many = this.view === 'projects' ? projects.length : chats.reduce((n,g) => 
 const find = many >= FILTER_FROM ? `<input type="search" class="req-picker-search" data-role="who-find" maxlength="100" placeholder="${escHtml(t(this.view ? 'reqs_findProject' : 'reqs_search'))}" aria-label="${escHtml(t(this.view ? 'reqs_findProject' : 'reqs_searchLabel'))}" autocomplete="off" spellcheck="false">` : '';
 const back = (name) => `<button type="button" class="req-pop-back" data-role="who-back">${wbIcon('fold',14,1.7)}<span>${escHtml(name)}</span></button>`;
 const tabs = () => `<div class="mc-seg" role="group" aria-label="${escHtml(t('reqs_who_title'))}">${TABS.map((k) => `<button type="button" data-role="who-tab" data-tab="${k}" aria-pressed="${k === this.tab}">${escHtml(t('reqs_who_' + k))}</button>`).join('')}</div>`;
-if(setPart(head,(this.view ? back(t(this.view === 'projects' ? 'reqs_whoProjects' : 'reqs_permission')) : this.group ? '' : tabs()) + find) && find) head.querySelector('input').value = this.q;
+if(setPart(head,(this.view ? back(t(this.view === 'projects' ? 'reqs_whoProjects' : 'reqs_permission')) : tabs()) + find) && find) head.querySelector('input').value = this.q;
 head.hidden = !head.children.length;
 setPart(list,this.view === 'projects' ? this.projectsHtml(projects) : this.view === 'permission' ? this.permissionHtml() :
 {buddy:() => this.buddiesHtml(),group:() => this.groupsHtml(),chat:() => this.chatsHtml(chats)}[this.tab]());
@@ -36627,10 +36712,10 @@ return this.buddies().map((e) => `<button type="button" class="req-opt"${this.to
 groupsHtml(){
 const {t,model,groups} = this.page.host;
 const has = (g,cid) => model?.entities.get(`companion:${cid}`);
-const all = (groups?.items || []).filter((g) => (!this.group || g.key === this.group.key) && g.bots.some((cid) => has(g,cid)));
+const all = (groups?.items || []).filter((g) => g.bots.some((cid) => has(g,cid)));
 const help = `<p class="req-pop-help">${escHtml(t('reqs_whoGroupHelp'))}</p>`;
 if(!all.length) return this.none('reqs_whoNoGroup') + help;
-return `<div class="req-pop-say"><span>${escHtml(t(this.group ? 'reqs_whoInGroup' : 'reqs_whoGroup'))}</span><button type="button" class="req-q" data-role="who-help" aria-expanded="${this.help}" aria-label="${escHtml(t('reqs_whoGroupHelp'))}">?</button></div>${this.help ? help : ''}` +
+return `<div class="req-pop-say"><span>${escHtml(t('reqs_whoGroup'))}</span><button type="button" class="req-q" data-role="who-help" aria-expanded="${this.help}" aria-label="${escHtml(t('reqs_whoGroupHelp'))}">?</button></div>${this.help ? help : ''}` +
 all.map((g) => `<div class="req-group" role="group" aria-label="${escHtml(g.name)}"><div>${GROUP_MARK}<span class="wb-name">${escHtml(g.name)}</span></div><div class="req-ats">` +
 g.bots.map((cid) => has(g,cid)).filter(Boolean).map((e) => `<button type="button"${this.to({kind:'group',companionId:e.open.companionId,group:{key:g.key,name:g.name}})}${isHere(e) && e.status !== 'offline' ? '' : ' disabled'}>@ ${escHtml(e.name)}</button>`).join('') + '</div></div>').join('');
 }
@@ -36763,7 +36848,7 @@ q:'',top:0,
 });
 class RequirementsPage {
 constructor(bench){
-Object.assign(this,{bench,host:bench.host,ui:fresh(),lit:null,drafts:new Map(),written:new Map(),texted:new Map(),turned:new Map(),drawn:false});
+Object.assign(this,{bench,host:bench.host,ui:fresh(),lit:null,drafts:new Map(),written:new Map(),texted:new Map(),turned:new Map(),paced:new Set(),drawn:false});
 this.who = new WhoMenu(this);
 }
 bind(){
@@ -36805,11 +36890,19 @@ body.addEventListener('scroll',() => (this.who.isOpen ? this.who.follow(body) : 
 }
 w(key,params){return escHtml(this.host.t(key,params));}
 light(el){
-const card = this.bench.size === 'dock' && el && el.closest ? el.closest('.req-card, .req-done-row.is-group') : null;
+const card = this.bench.size === 'dock' && el && el.closest ? el.closest('.req-card') : null;
 const id = card ? card.dataset.req : '';
-if(id === (this.lit?.req || '')) return;
-this.lit = id ? {req:id} : null;
+if(id === (this.lit?.card || '')) return;
+const q = id && this.find(id);
+this.lit = q ? {card:id,req:q.chat || id,...(q.pieces ? {ids:this.atThese(q)} : {})} : null;
 this.host.paint();
+}
+atThese(q){
+const ids = q.pieces.flatMap((p) => {
+const {who,chat} = p.entity ? this.bench.whose(p.entity) : {};
+return !who ? [] : chat ? [who.id] : [who.id,who.sentBy];
+});
+return [...new Set(ids.filter(Boolean))];
 }
 rows(){
 const {model,view,t} = this.host;
@@ -36835,21 +36928,43 @@ return groups;
 flat(){return this.rows().flatMap((g) => g.rows);}
 chats(){return this.rows().map((g) => ({...g,rows:g.rows.filter((r) => r.here)})).filter((g) => g.rows.length);}
 mine(q,rows){
-if(q.auto) return rows.filter((r) => (this.host.view.laneGroups.get(r.id) || []).includes(q));
+if(q.pieces) return q.pieces.map((p) => this.rowOf(p,rows)).filter(Boolean);
 return rows.filter((r) => (q.doneAt ? q.members.includes(reqMemberKey(r.id)) : r.req && r.req.id === q.id));
 }
+rowOf(p,rows){
+const {t,info} = this.host;
+const known = info.pieces?.get(p.id);
+const here = rows.find((r) => r.id === (p.entity || known?.entity));
+if(here || !known) return here ? {...here,piece:p} : null;
+return {id:known.entity,title:known.title,where:known.where || '',by:known.by ? t('via',{name:known.by}) : '',status:'quiet',at:0,here:false,req:null,gone:true,piece:p};
+}
 lists(){
-const {reqs,view} = this.host;
-const all = [...openReqs(reqs),...(view?.groups || [])];
+const {reqs,view,info} = this.host;
+const mine = openReqs(reqs);
 const waits = (q) => view?.state.get(q.id) === 'review';
+const groups = [...(view?.groups || []),...(view?.past || [])];
+const cards = (part) => groups.map((g) => {
+const pieces = view.pieces.get(g.id).filter((p) => p.state === part && (p.entity || info.pieces?.has(p.id)));
+if(part === 'done') pieces.sort((a,b) => b.doneAt - a.doneAt);
+return {...g,id:`${g.id}:${part}`,chat:g.id,pieces,doneAt:part === 'done' && pieces.length ? pieces[0].doneAt : 0};
+}).filter((q) => q.pieces.length);
 return {
-review:all.filter(waits),
-open:all.filter((q) => !waits(q)),
-done:[...doneReqs(reqs),...(view?.past || [])].sort((a,b) => b.doneAt - a.doneAt),
+review:[...mine.filter(waits),...cards('review')],
+open:[...mine.filter((q) => !waits(q)),...cards('open')],
+done:[...doneReqs(reqs),...cards('done')].sort((a,b) => b.doneAt - a.doneAt),
 };
 }
-partOf(id,lists = this.lists()){return Object.keys(PARTS).find((k) => lists[k].some((q) => q.id === id)) || '';}
-find(id){return reqById(this.host.view,id) || this.host.reqs.find((q) => q.id === id) || null;}
+partOf(id,lists = this.lists()){return Object.keys(PARTS).find((k) => lists[k].some((q) => q.id === id || q.pieces?.some((p) => p.id === id))) || '';}
+find(id){return pieceOf(id) ? this.piece(id) : Object.values(this.lists()).flat().find((q) => q.id === id || q.chat === id) || null;}
+piece(id){
+const {view} = this.host;
+const {card} = pieceOf(id);
+const p = view?.pieces.get(card)?.find((x) => x.id === id);
+const row = p && this.rowOf(p,this.flat());
+if(!row) return null;
+const {key,name} = [...view.groups,...view.past].find((g) => g.id === card);
+return {id,auto:true,name:truncateText(row.title,40),row,state:p.state,at:p.at,group:{key,name}};
+}
 info(q){
 const {text = '',textAt = 0,sends = [],report = null} = this.host.info.items.get(q.id) || {};
 return {text:this.written.get(q.id) ?? text,textAt,sends,report};
@@ -36883,7 +36998,7 @@ let moved = null;
 const move = () => {
 if(moved || !kind || still) return;
 moved = rowMotion(body,'.req-sec-head, .req-card, .req-done-row, .req-member',(el) =>
-(el.dataset.rowId ? `${el.closest('[data-req]').dataset.req}:${el.dataset.rowId}` : el.matches('.req-card') ? el.dataset.req : el.dataset.req ? 'done:' + el.dataset.req : 'part:' + el.parentNode.id),false,kind);
+(el.dataset.rowId ? `${el.closest('[data-req]').dataset.req}:${el.dataset.rowId}` : el.matches('.req-card') ? el.dataset.req : el.dataset.req ? 'done:' + el.dataset.req : 'part:' + el.parentNode.id),false,kind,this.paced);
 };
 if(kind !== 'sync') move();
 const hidden = !R.undo;
@@ -36904,6 +37019,7 @@ host.faces(body);
 this.drawMenu();
 this.who.draw();
 moved?.();
+this.paced.clear();
 if(!still && !hidden && undoBefore) appear(undo,'translateY(-4px)',MOTION.undo,false);
 }
 forget(lists){
@@ -36913,7 +37029,7 @@ if(R.edit && !open(R.edit.id)) R.edit = null;
 if(R.pick && !open(R.pick.id)) R.pick = null;
 if(R.send && !this.partOf(R.send.id,lists)) R.send = null;
 if(R.confirm && !host.reqs.some((q) => q.id === R.confirm)) R.confirm = null;
-if(R.undo && !R.undo.ids.every((id) => lists.done.some((q) => q.id === id))) R.undo = null;
+if(R.undo && !R.undo.ids.every((id) => this.partOf(id,lists) === 'done')) R.undo = null;
 }
 drawTop(){
 const {t,reqs} = this.host;
@@ -36946,16 +37062,16 @@ const fits = lists[part].map((q) => this.look(q,part,rows,hit)).filter(Boolean);
 const folded = !term && this.folded(part);
 const least = part === 'done' && !term && !R.all && fits.length > DONE_SHOWN ? DONE_SHOWN : fits.length;
 found += fits.length;
-return {part,folded,n:fits.length,rest:folded ? 0 : fits.length - least,shown:folded ? [] : fits.slice(0,least)};
+return {part,folded,n:fits.reduce((n,x) => n + x.n,0),many:fits.length > 1,rest:folded ? 0 : fits.length - least,shown:folded ? [] : fits.slice(0,least)};
 });
-const same = (li,x) => li?.dataset.req === x.q.id && li.children[0].__html === x.head && li.children[2].__html === x.body;
+const same = (li,x) => li?.dataset.req === x.q.id && li.children[0].__html === x.head && li.children[2].__html === x.body && (li.children[4].__html || '') === x.after;
 const listOf = (part) => $(PARTS[part]).children[1];
 if(drawn.some(({part,shown}) => listOf(part).children.length !== shown.length || !shown.every((x,i) => same(listOf(part).children[i],x)))) move();
-for(const {part,folded,n,rest,shown} of drawn){
+for(const {part,folded,n,many,rest,shown} of drawn){
 const box = $(PARTS[part]);
 const ul = listOf(part);
 setHidden(box,!n);
-setPart(box.children[0],n ? this.partHead(part,n,folded,term) : '');
+setPart(box.children[0],n ? this.partHead(part,n,folded,many && !term) : '');
 setHidden(ul,folded);
 setAttrs(ul,{'aria-label':this.host.t('reqs_part_' + part)});
 this.place(ul,shown,part,part === 'done' ? rowsDone : had,groups);
@@ -36963,19 +37079,28 @@ setPart(box.children[2],rest ? button('all','wb-more',this.w('reqs_rest',{n:rest
 }
 return found;
 }
-partHead(part,n,folded,term){
+partHead(part,n,folded,all){
 return button('fold','req-sec-fold',`${wbIcon('down',13,1.8)}${this.w('reqs_part_' + part)} <span>${n}</span>`,'',` data-sec="${part}" aria-expanded="${!folded}"`) + '<span class="wb-grow"></span>' +
-(part === 'review' && n > 1 && !term ? button('accept-all','wb-more',this.w('reqs_acceptAll'),this.host.t('reqs_acceptAllLabel',{n})) : '');
+(part === 'review' && all ? button('accept-all','wb-more',this.w('reqs_acceptAll'),this.host.t('reqs_acceptAllLabel',{n})) : '');
 }
 look(q,part,rows,hit){
 const {ui:R} = this;
 const mine = this.mine(q,rows);
 const {text,sends} = this.info(q);
 const whole = hit(q.name) || hit(text) || sends.some((h) => hit(this.whom(h).name));
-const fits = whole ? mine : mine.filter((r) => hit(r.title) || hit(r.where) || hit(r.by));
+const goesOn = (r) => r.piece?.id === R.send?.id && Boolean(R.send);
+const fits = whole ? mine : mine.filter((r) => hit(r.title) || hit(r.where) || hit(r.by) || goesOn(r));
 if(!whole && !fits.length && ![R.edit?.id,R.pick?.id,R.send?.id].includes(q.id)) return null;
-return part === 'done' ? {q,head:this.doneHead(q,mine),body:R.shown.has(q.id) ? this.doneBody(q,fits) : ''}
-: {q,head:this.head(q,part),body:this.body(q,part,mine,fits)};
+if(q.pieces){
+const at = fits.findIndex(goesOn) + 1;
+const shown = part !== 'done' || R.shown.has(q.id) || R.q.trim() ? fits : fits.slice(0,Math.max(DONE_SHOWN,at));
+const more = shown.length < fits.length ? button('show','wb-more',this.w('reqs_rest',{n:fits.length - shown.length}),'',of(q)) : '';
+const cut = at || shown.length;
+const [above,below] = [shown.slice(0,cut),shown.slice(cut)].map((list) => this.pieces(part,list));
+return {q,n:fits.length,head:this.head(q,part),body:above + (below ? '' : more),after:below && below + more};
+}
+return part === 'done' ? {q,n:1,head:this.doneHead(q,mine),body:R.shown.has(q.id) ? this.doneBody(q,fits) : '',after:''}
+: {q,n:1,head:this.head(q,part),body:this.body(q,part,mine,fits),after:''};
 }
 place(ul,shown,part,had,groups){
 const {ui:R,host} = this;
@@ -36983,39 +37108,49 @@ const want = shown.map(({q}) => {
 const li = had.get(q.id) || document.createElement('li');
 if(li.children.length) return li;
 li.dataset.req = q.id;
-li.innerHTML = '<div class="req-card-head"></div><div class="req-form" role="group" hidden></div><div class="req-card-body"></div><div class="req-card-add"></div>';
+li.innerHTML = '<div class="req-card-head"></div><div class="req-form" role="group" hidden></div><div class="req-card-body"></div><div class="req-card-add"></div><div class="req-card-body" hidden></div>';
 return li;
 });
 for(const li of [...ul.children]) if(!want.includes(li)) li.remove();
 const from = want.findIndex((li,i) => ul.children[i] !== li);
 if(from >= 0) for(const li of want.slice(from)) ul.append(li);
-shown.forEach(({q,head,body},i) => {
+shown.forEach(({q,head,body,after},i) => {
 const li = want[i];
-const [top,form,inside,foot] = li.children;
+const [top,form,inside,foot,rest] = li.children;
 const E = R.edit?.id === q.id ? R.edit : null;
-const cls = `${part === 'done' ? 'req-done-row' : 'req-card'}${q.auto ? ' is-group' : ''}${E ? ' is-edit' : ''}${li.classList.contains('is-sought') ? ' is-sought' : ''}`;
+const cls = `${part === 'done' && !q.pieces ? 'req-done-row' : 'req-card'}${q.auto ? ' is-group' : ''}${E ? ' is-edit' : ''}${li.classList.contains('is-sought') ? ' is-sought' : ''}`;
 if(li.className !== cls) li.className = cls;
 setAttrs(li,{style:reqStyle(q.color)});
 const besides = () => (E ? [form.querySelector('.req-form-foot')] : [...inside.children].slice(inside.querySelector('.req-text') ? 1 : 0).concat(foot));
 const row = this.turned.get(q.id);
-const parts = form.hidden === Boolean(E) ? besides : row === undefined ? null : () => [...inside.querySelectorAll('.req-inside')].filter((el) => el.parentNode.dataset.rowId === row);
+const goesOn = q.pieces?.some((p) => p.id === R.send?.id);
+const says = Boolean(goesOn) !== Boolean(foot.querySelector('.req-send'));
+const opened = () => [...li.querySelectorAll('.req-inside')].filter((el) => el.parentNode.dataset.rowId === row).concat(q.pieces && says && goesOn ? foot : []);
+const others = q.pieces && (says || li.querySelectorAll('.req-member').length !== (body + after).split('<li ').length - 1);
+const parts = form.hidden === Boolean(E) ? besides : row === undefined && !others ? null : opened;
 const shape = !host.reduced && top.children[0] && parts ? reshape(li,false,parts) : null;
+if(shape && parts === opened) this.paced.add(q.id);
 for(const el of [top,inside,foot]) setHidden(el,Boolean(E));
 setHidden(form,!E);
+setHidden(rest,!after);
 this.drawForm(form,E,of(q));
 setPart(top,head);
 setPart(inside,body);
+setPart(rest,after);
 const opening = [R.pick?.id,R.send?.id].includes(q.id);
-const fold = !host.reduced && foot.children[0] && opening !== Boolean(foot.querySelector('.req-picker, .req-send')) ? foldPart(foot,opening,false) : null;
-this.drawFoot(foot,q,part,groups);
+const fold = !host.reduced && !q.pieces && foot.children[0] && opening !== Boolean(foot.querySelector('.req-picker, .req-send')) ? foldPart(foot,opening,false) : null;
+if(goesOn) this.drawSend(foot,this.find(R.send.id),R.send);
+else this.drawFoot(foot,q,part,groups);
 fold?.();
 shape?.();
 });
 }
 head(q,part){
 const {t} = this.host;
-return `${reqSwatch(q)}<h3 class="req-name">${escHtml(q.name)}</h3>${this.issue(q)}<span class="wb-grow"></span>${q.auto ? `<small class="req-from">${this.w('reqs_from')}</small>` : ''}` +
-(part === 'review' ? button('accept','primary is-small',this.w('reqs_accept'),t('reqs_acceptLabel',q),of(q)) : '') + this.dots(q);
+const n = q.pieces?.length;
+const accept = part !== 'review' || (n === 1 || (n && this.ui.q.trim())) ? '' : n ? button('accept','wb-more',this.w('reqs_acceptThese',{n}),t('reqs_acceptTheseLabel',{n,name:q.name}),of(q)) :
+button('accept','primary is-small',this.w('reqs_accept'),t('reqs_acceptLabel',q),of(q));
+return `${reqSwatch(q)}<h3 class="req-name">${escHtml(q.name)}</h3>${this.issue(q)}<span class="wb-grow"></span>${q.auto ? `<small class="req-from">${this.w('reqs_from')}</small>` : ''}${accept}${this.dots(q)}`;
 }
 dots(q){
 return button('menu','mc-ibtn',wbIcon('dots'),this.host.t('reqs_more',q),`${of(q)} aria-haspopup="${q.auto ? 'dialog' : 'menu'}" aria-expanded="false"`);
@@ -37028,9 +37163,9 @@ body(q,part,mine,fits){
 const {t} = this.host;
 const {text,sends,report} = this.info(q);
 const {shown,told} = this.handouts(q,mine);
-const gone = q.auto ? 0 : Math.max(0,q.members.length - mine.length);
+const gone = Math.max(0,q.members.length - mine.length);
 const words = (inner,cls = '') => button('edit',`req-text${cls}`,inner,'',`${of(q)} title="${this.w('reqs_edit')}"`);
-return this.numbers(q) + (q.auto ? '' : text ? words(escHtml(text)) : !sends.length && !q.members.length ? words(this.w('reqs_noText'),' is-empty') : '') +
+return this.numbers(q) + (text ? words(escHtml(text)) : !sends.length && !q.members.length ? words(this.w('reqs_noText'),' is-empty') : '') +
 (part === 'review' && report ? this.report(q,report) : '') + shown.map((h) => this.sent(q,h)).join('') + this.members(q,fits,told) +
 (gone ? `<p class="req-muted">${escHtml(counted(t,'reqs_gone',gone))}</p>` : '');
 }
@@ -37081,20 +37216,33 @@ return `<div class="req-to${h.error ? ' is-bad' : ''}">${e ? button('open-to','w
 }
 members(q,rows,told = new Map()){
 const {t} = this.host;
-const where = (r,h,on) => {
-const facts = [r.where,r.by,h && t('reqs_toAt',{when:this.when(h.at,false)}),on && this.since(r)].filter(Boolean).map(escHtml);
-return (on ? facts.map((x) => `<span>${x}</span>`) : facts).join(' · ');
-};
 const members = rows.map((r) => {
 const h = told.get(r.id);
-const on = this.ui.inside.has(`${q.id}:${r.id}`);
-const state = h && !h.seenAt && !h.endAt ? 'reqs_unseen' : 'reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status);
-return `<li class="req-member${on ? ' is-open' : ''}" data-row-id="${escHtml(r.id)}">${button('member','wb-chat',`<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
-`<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${where(r,h,on)}</small></span>` +
-`<small class="req-state">${this.w(state)}</small>${wbIcon('down',12)}`,'',`${of(q)} data-member="${escHtml(r.id)}" aria-expanded="${on}"${on ? '' : ` title="${escHtml(r.title)}"`}`)}` +
-`${on ? this.inside(q,r) : this.acts(q,r)}</li>`;
+return this.line(q,r,{
+on:this.ui.inside.has(`${q.id}:${r.id}`),fact:h && t('reqs_toAt',{when:this.when(h.at,false)}),state:h && !h.seenAt && !h.endAt ? t('reqs_unseen') : this.stateOf(r),
+});
 }).join('');
 return members && `<ul class="req-members">${members}</ul>`;
+}
+pieces(part,rows){
+const {t} = this.host;
+const lines = rows.map((r) => {
+const q = {id:r.piece.id,auto:true,name:truncateText(r.title,40)};
+return this.line(q,r,{
+on:this.ui.inside.has(q.id),state:part === 'open' ? this.stateOf(r) : part === 'done' ? this.when(r.piece.doneAt,false) : '',
+mark:part === 'done' ? `<span class="req-tick" aria-hidden="true">${wbIcon('check',12,2.2)}</span>` : '',
+end:part === 'review' ? button('accept','req-ok',this.w('reqs_accept'),t('reqs_acceptLabel',q),of(q)) : '',
+});
+}).join('');
+return lines && `<ul class="req-members">${lines}</ul>`;
+}
+stateOf(r){return this.host.t('reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status));}
+line(q,r,{on,fact = '',state = '',mark = '',end = ''}){
+const facts = [r.where,r.by,fact,on && this.since(r)].filter(Boolean).map(escHtml);
+return `<li class="req-member${on ? ' is-open' : ''}" data-row-id="${escHtml(r.id)}">${button('member','wb-chat',(mark || `<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>`) +
+`<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${(on ? facts.map((x) => `<span>${x}</span>`) : facts).join(' · ')}</small></span>` +
+`${state && `<small class="req-state">${escHtml(state)}</small>`}${wbIcon('down',12)}`,'',`${of(q)} data-member="${escHtml(r.id)}" aria-expanded="${on}"${on ? '' : ` title="${escHtml(r.title)}"`}`)}` +
+`${on ? '' : this.acts(q,r)}${end}${on ? this.inside(q,r) : ''}</li>`;
 }
 since(r){
 const {t,lang} = this.host;
@@ -37107,7 +37255,7 @@ acts(q,r){
 const {t} = this.host;
 const title = truncateText(r.title,40);
 const member = ` data-member="${escHtml(r.id)}"`;
-return `<span class="req-acts">${button('open','wb-more wb-out',wbIcon('out',14),t('reqs_openLabel',{title}),`${member} title="${this.w('openInCindy')}"`)}` +
+return `<span class="req-acts">${button('open','wb-more wb-out',wbIcon('out',14),t('reqs_openLabel',{title}),`${of(q)}${member} title="${this.w('openInCindy')}"`)}` +
 `${q.auto || q.doneAt ? '' : button('out','wb-more',this.w('reqs_remove'),t('reqs_removeLabel',{title,name:q.name}),of(q) + member)}</span>`;
 }
 inside(q,r){
@@ -37123,11 +37271,22 @@ const said = host.latestOf(e);
 const last = said?.text === this.info(q).report?.text ? null : said;
 return `<div class="req-inside">${group ? askedHtml(host.askedOf(r.id),{t,lang,whole:R.whole.has('asked:' + r.id),attrs:`data-role="asked"${member}`}) : ''}` +
 `${last ? this.words('latest','latest:' + r.id,[last.what,last.at && this.when(last.at,false)],last.text,member) : ''}` +
-`<div class="req-ways">${way('open','out','reqs_openIt','reqs_openLabel')}${group ? way('group','chat','reqs_toGroup','reqs_toGroupLabel') : ''}${way('desk','person','reqs_toDesk','reqs_toDeskLabel')}` +
-`${q.auto || q.doneAt ? '' : `<span class="wb-grow"></span>${way('out','','reqs_remove','reqs_removeLabel',of(q) + member)}`}</div></div>`;
+`<div class="req-ways">${way('open','out','reqs_openIt','reqs_openLabel',of(q) + member)}${group ? way('group','chat','reqs_toGroup','reqs_toGroupLabel') : ''}${who ? way('desk','person','reqs_toDesk','reqs_toDeskLabel') : ''}` +
+`<span class="wb-grow"></span>${r.piece ? this.does(q,r) : q.doneAt ? '' : way('out','','reqs_remove','reqs_removeLabel',of(q) + member)}</div></div>`;
+}
+does(q,r){
+const {t,canSend} = this.host;
+const {state} = r.piece;
+const act = (role,words,label,icon = '',cls = '') => button(role,`wb-add${cls}`,icon + this.w(words),t(label,q),of(q));
+if(state === 'open') return r.status === 'running' ? '' : act('finish','reqs_finish','reqs_finishLabel');
+return (state === 'done' ? act('back','reqs_backGroup','reqs_backLabel') : '') +
+(this.ui.send?.id !== q.id && this.toOfPiece(r) ? act('again','reqs_again','reqs_againLabel',wbIcon('again',13,1.5),canSend ? '' : ' is-off') : '');
 }
 askedCame(member){
-const cards = [...this.ui.inside].filter((key) => key.endsWith(':' + member)).map((key) => key.slice(0,-member.length - 1));
+const cards = [...this.ui.inside].map((key) => {
+const p = pieceOf(key) && this.piece(key);
+return p ? p.row.id === member && `${pieceOf(key).card}:${p.state}` : key.endsWith(':' + member) && key.slice(0,-member.length - 1);
+}).filter(Boolean);
 if(!cards.length) return;
 for(const id of cards) this.turned.set(id,'');
 this.draw('member');
@@ -37141,18 +37300,15 @@ doneHead(q,mine){
 const {t,lang,reqs} = this.host;
 const {text,report} = this.info(q);
 const said = [t('reqs_doneAt',{when:doneWhen(q.doneAt,Date.now(),t,lang).replace(/\d$/,lang === 'en' ? '$&' : '$& ')})];
-if(q.auto) said.push(t('reqs_from'),counted(t,'reqs_doneN',mine.length));
-else {
 if(q.createdAt > 0 && q.doneAt >= q.createdAt){
 const days = Math.floor((q.doneAt - q.createdAt) / 86400000);
 said.push(days < 1 ? t('reqs_doneTookLess') : counted(t,'reqs_doneTook',days));
 }
 said.push(q.members.length ? counted(t,'reqs_doneN',q.members.length) : t('reqs_doneNone'));
-}
 const on = this.ui.shown.has(q.id);
 const more = Boolean(text || report || mine.length);
 const words = `<span class="req-name">${escHtml(q.name)}<span class="req-done-tick" aria-hidden="true"> ✓</span></span><span class="req-muted">${escHtml(said.map((x) => x.replace(/ /g,'\u00a0')).join(' · '))}${more ? wbIcon('down',12) : ''}</span>`;
-const full = !q.auto && openReqs(reqs).length >= REQ_MAX;
+const full = openReqs(reqs).length >= REQ_MAX;
 return `${reqSwatch(q)}${more ? button('show','req-done-text',words,'',`${of(q)} aria-expanded="${on}"`) : `<span class="req-done-text">${words}</span>`}${this.issue(q)}` +
 button('again','req-text-btn',this.w('reqs_again'),t('reqs_againLabel',q),of(q) + (full ? ` disabled title="${this.w('reqs_fullWhy',{n:REQ_MAX})}"` : '')) + this.dots(q);
 }
@@ -37173,9 +37329,8 @@ if(!q) return '';
 const item = (role,words,attrs = '') => button(role,'wb-qr',this.w(words),'',of(q) + (q.auto ? '' : ' role="menuitem"') + attrs);
 const only = this.onlyHtml(q);
 if(q.auto){
-const names = joinNames((view.members.get(key) || []).map((id) => host.model.entities.get(id)).filter((e) => e && e.kind === 'companion').map((e) => e.name),host.lang);
-const acts = only + (q.doneAt ? item('back','reqs_backGroup') : this.partOf(key) === 'open' && !view.counts.get(key).running ? item('finish','reqs_finish') : '');
-return (acts && acts + '<hr>') + (names ? note(q.colleagues > 0 ? counted(t,'reqs_grpMeta',q.colleagues,{names}) : names) : '') + note(t('reqs_grpHint'));
+const names = joinNames((view.members.get(q.chat) || []).map((id) => host.model.entities.get(id)).filter((e) => e && e.kind === 'companion').map((e) => e.name),host.lang);
+return (only && only + '<hr>') + (names ? note(q.colleagues > 0 ? counted(t,'reqs_grpMeta',q.colleagues,{names}) : names) : '') + note(t('reqs_grpHint'));
 }
 const full = openReqs(host.reqs).length >= REQ_MAX;
 if(q.doneAt) return item('back','reqs_back',full ? ` disabled title="${this.w('reqs_fullWhy',{n:REQ_MAX})}"` : '') + this.deleteHtml(q);
@@ -37189,8 +37344,9 @@ return button('delete',`wb-qr is-danger${asked ? ' is-asked' : ''}`,this.w(asked
 }
 onlyHtml(q){
 const {view,only} = this.host;
-const on = only?.kind === 'req' && only.id === q.id;
-return !q.doneAt && view?.members.get(q.id)?.length ? button('only','wb-qr',this.w(on ? 'only_all' : 'only_req'),'',of(q) + (q.auto ? '' : ' role="menuitem"')) : '';
+const id = q.chat || q.id;
+const on = only?.kind === 'req' && only.id === id;
+return !q.doneAt && view?.members.get(id)?.length ? button('only','wb-qr',this.w(on ? 'only_all' : 'only_req'),'',of(q) + (q.auto ? '' : ' role="menuitem"')) : '';
 }
 allIn(){
 const {model,view} = this.host;
@@ -37250,13 +37406,14 @@ const {t,canSend} = this.host;
 if(R.send?.id === q.id) return this.drawSend(box,q,R.send);
 if(R.pick?.id === q.id) return this.drawPick(box,q,R.pick,groups);
 const act = (role,icon,words,label,size,width) => button(role,`wb-add${canSend || role === 'add' ? '' : ' is-off'}`,wbIcon(icon,size,width) + this.w(words),t(label,q),of(q));
-setPart(box,part === 'done' ? '' : part === 'review' ? act('again','again','reqs_again','reqs_againLabel',13,1.5) : q.auto ? '' :
+setPart(box,part === 'done' || q.pieces ? '' : part === 'review' ? act('again','again','reqs_again','reqs_againLabel',13,1.5) :
 act('send','send','reqs_send','reqs_sendLabel',13,1.5) + act('add','plus','reqs_add','reqs_addLabel',12,1.8));
 }
 drawSend(box,q,S){
 const {t} = this.host;
 if(setPart(box,sayHtml(t,of(q),S.again,S.must))) box.querySelector('.f-text').value = S.say;
-this.drawEnd(box,S,`${this.w(S.again ? 'reqs_toAgain' : 'reqs_to')} ${this.whoHtml(S,t('reqs_toPick'),of(q))}`,
+const whom = S.must ? toWords(S.to,this.host) : null;
+this.drawEnd(box,S,`${this.w(S.again ? 'reqs_toAgain' : 'reqs_to')} ${S.must ? `<span class="req-who">${whom ? `${whom.mark}<span>${escHtml(whom.text)}</span>` : ''}</span>` : this.whoHtml(S,t('reqs_toPick'),of(q))}`,
 button('cancel-send','secondary is-small',this.w('reqs_cancel'),'',of(q)) +
 button('go','primary is-small',this.w(S.busy ? 'reqs_sending' : S.again ? 'reqs_again' : 'reqs_send'),'',of(q) + (S.busy || (S.must && !S.say.trim()) ? ' disabled' : '')));
 }
@@ -37318,19 +37475,21 @@ case 'undo':return this.undo();
 case 'desk':return bench.toDesk(member);
 case 'group':return void host.toGroup(member);
 case 'member':{
-const key = `${id}:${member}`;
+const key = pieceOf(id) ? id : `${id}:${member}`;
 const on = !R.inside.delete(key);
 if(on) R.inside.add(key);
-this.turned.set(id,on ? member : '');
+this.turned.set(b.closest('.req-card, .req-done-row').dataset.req,on ? member : '');
 return this.draw('member');
 }
-case 'open':return bench.openInCindy(member);
+case 'open':return bench.openInCindy(member,host.info.pieces?.get(id)?.companionId);
 case 'menu':return this.openMenu(id);
 case 'who':return this.ask(id ? R.send : R.adding,id);
-case 'only':
+case 'only':{
+const what = this.find(id)?.chat || id;
 bench.toOffice();
-host.lookAt(host.only?.id === id ? null : {kind:'req',id});
+host.lookAt(host.only?.id === what ? null : {kind:'req',id:what});
 return void this.focus(id,['menu']);
+}
 case 'all':
 R.all = true;
 this.draw('all');
@@ -37338,8 +37497,11 @@ return void $('reqDoneList').children[DONE_SHOWN]?.querySelector('button')?.focu
 case 'show':case 'report':case 'asked':case 'latest':{
 const set = role === 'show' ? R.shown : R.whole;
 const key = member ? `${role}:${member}` : id;
+const card = b.closest('.req-card');
+const had = card?.querySelectorAll('.req-member').length;
 if(!set.delete(key)) set.add(key);
-return this.draw(role);
+this.draw(role);
+return role !== 'show' || b.isConnected ? undefined : void card?.querySelectorAll('.req-member')[had]?.querySelector('button').focus({preventScroll:true});
 }
 default:
 }
@@ -37387,15 +37549,19 @@ this.draw('fold');
 accept(list){
 const {ui:R,host} = this;
 const {t} = host;
-if(!list.length) return;
-const asked = list.every((q) => this.partOf(q.id) === 'review');
-const ids = list.map((q) => q.id);
-const was = ids.map((id) => ({id,reviewAt:host.reqs.find((x) => x.id === id)?.reviewAt || 0}));
-const said = list.length > 1 ? t('reqs_acceptedMany',{n:list.length}) : t(asked ? 'reqs_accepted' : 'reqs_finished',{name:list[0].name});
-const undo = {ids,was,said,name:list.map((q) => q.name).join(host.lang === 'en' ? ', ' : '、')};
-for(const {id} of list) if(R.send?.id === id) this.close();
-const now = Math.max(Date.now(),...list.filter((q) => q.auto).map((q) => host.view.last.get(q.id) || 0));
-if(!host.change({kind:'accept',ids,now},() => {R.undo = undo;})) return;
+const all = list.flatMap((q) => (q.pieces ? q.pieces.map((p) => this.piece(p.id)).filter(Boolean) : [q]));
+if(!all.length) return;
+const lists = this.lists();
+const asked = all.every((q) => this.partOf(q.id,lists) === 'review');
+const ids = all.flatMap((q) => this.idsOf(q));
+const was = ids.map((id) => ({id,reviewAt:this.waitsSince(id)}));
+const said = all.length > 1 ? t('reqs_acceptedMany',{n:all.length}) : t(asked ? 'reqs_accepted' : 'reqs_finished',{name:all[0].name});
+const undo = {ids,was,said,name:all.map((q) => q.name).join(host.lang === 'en' ? ', ' : '、')};
+for(const id of ids){
+if(R.send?.id === id) this.close();
+R.inside.delete(id);
+}
+if(!host.change({kind:'accept',ids,now:host.pieceNow(ids)},() => {R.undo = undo;})) return;
 clearTimeout(this.undoTimer);
 this.undoTimer = setTimeout(() => {
 if(R.undo !== undo) return;
@@ -37405,23 +37571,34 @@ this.draw('expire');
 $('reqUndo').querySelector('[data-role="undo"]')?.focus({preventScroll:true});
 this.note(said);
 }
+idsOf(q){
+const {key} = pieceOf(q.id) || {};
+return key ? [...new Set([q.id,...(this.host.view.laneGroups.get(q.row.id) || []).map((g) => `${g.id}/${key}`)])] : [q.id];
+}
+waitsSince(id){
+const {card,key} = pieceOf(id) || {};
+const q = this.host.reqs.find((x) => x.id === (card || id));
+return (card ? q?.pieces?.[key]?.reviewAt : q?.reviewAt) || 0;
+}
 undo(){
 const {ui:R,host} = this;
 const {was,ids,name} = R.undo || {};
 if(!ids || !host.change({kind:'unaccept',was},() => {R.undo = null;})) return;
 clearTimeout(this.undoTimer);
-this.focus(ids[0],['accept','send','menu']);
+this.focus(ids[0],['accept','send','member','menu']);
 this.note(host.t('reqs_saidBack',{name}));
 }
 takeBack(q){
-const {host} = this;
-const {done} = this.lists();
-const at = done.findIndex((x) => x.id === q.id);
+const {host,ui:R} = this;
+const done = this.lists().done.flatMap((x) => (x.pieces ? x.pieces : [x])).map((x) => x.id);
+const at = done.indexOf(q.id);
 const next = done[at + 1] || done[at - 1];
-const now = Date.now();
+const ids = this.idsOf(q);
+const now = host.pieceNow(ids);
 this.bench.menu.close(false);
-if(!host.change(q.auto ? {kind:'unaccept',was:[{id:q.id,reviewAt:now}]} : {kind:'again',id:q.id,now})) return;
-if(!next || !this.focus(next.id,['again','menu'])) this.focus(q.id,['menu']);
+R.inside.delete(q.id);
+if(!host.change(q.auto ? {kind:'unaccept',was:ids.map((id) => ({id,reviewAt:now}))} : {kind:'again',id:q.id,now})) return;
+if(!next || !this.focus(next,['again','member','menu'])) this.focus(q.id,['member','menu']);
 this.note(host.t('reqs_saidBack',{name:q.name}));
 }
 remove(q){
@@ -37561,10 +37738,10 @@ sending(q,again,h = null){
 const {id} = q;
 this.close();
 const {sends} = this.info(q);
-const to = (h ? [h] : [...sends].reverse()).map(toOf).find((x) => toWords(x,this.host)) || this.lastAt(q,again);
-this.ui.send = {id,say:this.drafts.get(id) || h?.say || '',to,again:h ? h.again === true : again,must:q.auto === true,busy:false,error:h?.error ? sendError(h.error,this.host.t) : ''};
+const to = q.row ? this.toOfPiece(q.row) : (h ? [h] : [...sends].reverse()).map(toOf).find((x) => toWords(x,this.host)) || this.lastAt(q,again);
+this.ui.send = {id,say:this.drafts.get(id) || h?.say || '',to,again:h ? h.again === true : again,must:Boolean(q.row),busy:false,error:h?.error ? sendError(h.error,this.host.t) : ''};
 this.drafts.delete(id);
-this.draw();
+this.draw(q.row ? 'member' : undefined);
 this.into(id,'say','go');
 if(!to) this.ask(this.ui.send,id);
 }
@@ -37575,27 +37752,29 @@ this.el(id,field)?.focus({preventScroll:true});
 if(!this.host.reduced) setTimeout(() => see('smooth'),MOTION.expand.duration + 20);
 }
 lastAt(q,again){
-const {model} = this.host;
-if(q.auto){
-const lanes = [...(model?.entities.values() || [])].filter((e) => e.kind === 'companion').flatMap((e) => (e.sideChats || []).filter((c) => (this.host.view.laneGroups.get(c.id) || []).includes(q)).map((c) => [c.lastActivityAt || 0,e]));
-const [,e] = lanes.sort((a,b) => b[0] - a[0])[0] || [];
-const to = e && {kind:'group',companionId:e.open.companionId,group:{key:q.key,name:q.name}};
-return toWords(to,this.host) ? to : null;
-}
 const [last] = again ? this.mine(q,this.flat()).filter((r) => r.here).sort((a,b) => b.at - a.at) : [];
 return last ? {kind:'chat',entity:last.id} : null;
+}
+toOfPiece(r){
+const {host} = this;
+const {who,chat} = this.bench.whose(r.id);
+const buddy = chat ? who.open.companionId : r.gone ? host.info.pieces.get(r.piece.id).companionId : '';
+if(!buddy && (r.here || (r.gone && !r.id.includes('::')))) return {kind:'chat',entity:r.id,title:r.title};
+const {card} = pieceOf(r.piece.id);
+const {key,name,bots} = [...host.view.groups,...host.view.past].find((g) => g.id === card);
+const sender = /^companion:(.+)$/.exec(who?.sentBy || '')?.[1];
+return [buddy || sender,...bots].filter(Boolean).map((companionId) => ({kind:'group',companionId,group:{key,name}})).find((to) => toWords(to,host)) || null;
 }
 cancelSend(){
 const S = this.ui.send;
 if(!S) return;
 this.ui.send = null;
-this.draw();
+this.draw(S.must ? 'member' : undefined);
 this.focus(S.id,['send','again','menu']);
 }
 ask(F,id = ''){
 if(!F || F.busy) return;
-const q = id && this.find(id);
-this.who.open(F,() => (id ? this.el(id,'who') : $('reqNew').querySelector('[data-role="who"]')),q && q.auto ? {key:q.key,name:q.name} : null);
+this.who.open(F,() => (id ? this.el(id,'who') : $('reqNew').querySelector('[data-role="who"]')));
 this.draw();
 }
 async go(q){
@@ -37604,7 +37783,8 @@ const {t} = host;
 const S = this.ui.send;
 if(!S || S.id !== q.id || S.busy) return;
 const to = this.goes(S) ? S.to : null;
-if(!to) return this.ask(S,q.id);
+if(S.must && !to) S.error = t('reqs_errGone');
+if(!to) return S.must ? this.draw() : this.ask(S,q.id);
 if(S.must && !S.say.trim()) return;
 const {kind,companionId,group,entity,project} = to;
 const had = this.info(q).sends.filter((h) => !h.error && toKey(toOf(h)) === toKey(to)).at(-1);
@@ -37618,9 +37798,9 @@ S.busy = false;
 const here = this.ui.send === S;
 if(r.ok){
 if(here) this.ui.send = null;
-this.draw('send');
-if(here) this.focus(q.id,['open-to','send','again','menu']);
-return this.note(t('reqs_saidSent',{name:q.name,who:toWords(to,host)?.text || ''}));
+this.draw(S.must ? 'member' : 'send');
+if(here) this.focus(q.id,['open-to','send','again','member','menu']);
+return this.note(S.must ? t('reqs_saidOn',q) : t('reqs_saidSent',{name:q.name,who:toWords(to,host)?.text || ''}));
 }
 if(/^CANCEL/.test(r.error || '')) return this.draw();
 S.error = sendError(r.error,t);
@@ -37725,6 +37905,7 @@ return true;
 }
 open({id = '',act = ''} = {}){
 if(id){
+id = this.find(id)?.id || id;
 this.unfilter();
 this.ui.unfolded.add(this.partOf(id));
 }
@@ -37895,12 +38076,12 @@ this.there = shown;
 box.hidden = !shown;
 if(!shown) return this.hide(false);
 const reqs = $('reqHandle');
-const count = (list) => (list.length ? `<span class="wb-n">${reqSwatch(list[0],true)}<em>${list.length}</em></span>` : '');
+const count = (list) => (list.length ? `<span class="wb-n">${reqSwatch(list[0],true)}<em>${countOf(list)}</em></span>` : '');
 const waits = (n) => (n ? `<i>${n}</i>` : '');
 reqs.hidden = !host.reqHandle;
-setHtml(reqs,wbIcon('flag',15) + count(going.filter((q) => !q.auto)) + count(going.filter((q) => q.auto)) + waits(review.length));
+setHtml(reqs,wbIcon('flag',15) + count(going.filter((q) => !q.auto)) + count(going.filter((q) => q.auto)) + waits(countOf(review)));
 const open = {'aria-expanded':String(this.open)};
-setAttrs(reqs,{...open,'aria-label':t(review.length ? 'reqs_handleWaits' : 'reqs_handle',{n:going.length,m:review.length})});
+setAttrs(reqs,{...open,'aria-label':t(review.length ? 'reqs_handleWaits' : 'reqs_handle',{n:countOf(going),m:countOf(review)})});
 const issues = $('mcHandle');
 const n = bench.seen?.waiting || 0;
 issues.hidden = !bench.board;
@@ -37950,7 +38131,7 @@ drawList(){
 const {bench,host} = this;
 const {t} = host;
 const {review,open:going} = this.lists();
-const all = [...review,...going];
+const all = [...review,...going.filter((q) => !review.some((x) => x.chat && x.chat === q.chat))];
 const head = (key,name,n,more) => `<h4>${escHtml(name)}<span>${n || ''}</span><button type="button" class="wb-more" data-peek-all="${key}" aria-label="${escHtml(t('wb_allOf_' + key))}">${escHtml(t('wb_all') + (more ? ' ' + more : ''))}</button></h4>`;
 const none = (text) => `<p class="wb-none">${escHtml(text)}</p>`;
 const parts = [];
@@ -37970,11 +38151,12 @@ setPart(list,parts.join('<hr>'));
 reqRow(q,waits){
 const {host} = this;
 const {t} = host;
-const c = host.view?.counts.get(q.id) || {done:0,total:0};
+const id = q.chat || q.id;
+const c = host.view?.counts.get(id) || {done:0,total:0};
 const busy = ['running','awaiting','error'].filter((k) => c[k]).map((k) => t('reqs_n_' + k,{n:c[k]}));
 const given = q.auto || q.members.length > 0 || (host.info.sends.get(q.id) || []).length > 0;
-const state = waits ? t('reqs_part_review') : busy.length ? busy.join(host.lang === 'en' ? ', ' : '、') : t(!given ? 'reqs_peekNew' : c.total === 0 ? 'reqs_peekNone' : c.done === c.total ? 'reqs_peekDone' : 'reqs_peekQuiet');
-return `<button type="button" class="wb-qr" data-req-peek="${escHtml(q.id)}" style="${reqStyle(q.color)}" aria-label="${escHtml(t(q.auto ? 'reqs_grpPeekRow' : 'reqs_peekRow',{name:q.name,state}))}">` +
+const state = waits ? (q.pieces ? t('reqs_peekWaits',{n:q.pieces.length}) : t('reqs_part_review')) : busy.length ? busy.join(host.lang === 'en' ? ', ' : '、') : t(!given ? 'reqs_peekNew' : c.total === 0 ? 'reqs_peekNone' : c.done === c.total ? 'reqs_peekDone' : 'reqs_peekQuiet');
+return `<button type="button" class="wb-qr" data-req-peek="${escHtml(id)}" style="${reqStyle(q.color)}" aria-label="${escHtml(t(q.auto ? 'reqs_grpPeekRow' : 'reqs_peekRow',{name:q.name,state}))}">` +
 `${reqSwatch(q)}<span class="wb-name">${escHtml(q.name)}</span><small${waits ? ' class="wb-hot"' : ''}>${escHtml(state)}</small></button>`;
 }
 get makes(){return this.bench.board && this.bench.seen?.create ? 'issues' : 'reqs';}
@@ -38215,10 +38397,11 @@ if(!who) return;
 this.toOffice();
 this.host.select(who.id,chat?.id);
 }
-openInCindy(id){
+openInCindy(id,companionId){
 const {who,chat} = this.whose(id);
-const {open} = chat || who || {};
-if(open) this.host.open(open);
+const [,kind,at] = /^(task|session):(.+)$/.exec(id) || [];
+const [sessionId,deviceId] = (at || '').split('::').reverse();
+this.host.open((chat || who)?.open || (kind === 'task' ? {kind,taskId:at} : {kind:'session',sessionId,...(deviceId ? {deviceId} : {}),...(companionId ? {fallbackCompanionId:companionId} : {})}));
 }
 toOffice(){
 if(this.size === 'full' && window.innerWidth >= DOCK_FROM) this.sizeTo('dock');
@@ -38228,7 +38411,7 @@ pages(){
 const {host,seen,visit} = this;
 const {t} = host;
 const {review,open} = this.reqs.lists();
-const list = [{key:'reqs',name:t('reqs_title'),icon:'flag',group:0,n:review.length + open.length,badge:review.length}];
+const list = [{key:'reqs',name:t('reqs_title'),icon:'flag',group:0,n:countOf([...review,...open]),badge:countOf(review)}];
 if(host.bridge) list.push(...(visit?.panel.places() || [{key:'issues',name:t('wb_issues'),icon:'issue',group:0}]));
 const at = this.page === 'reqs' ? 'reqs' : visit?.panel.place;
 return list.map((x) => ({...x,...(x.key === 'issues' && x.n === undefined && seen?.at && {n:seen.total,badge:seen.waiting}),on:x.key === at}));
@@ -39572,7 +39755,7 @@ this.summariesAt = 0;
 this.help = {};
 this.liveReqs = [];
 this.demoReqs = null;
-this.liveInfo = {rev:null,items:new Map(),sends:new Map(),start:null};
+this.liveInfo = {rev:null,items:new Map(),sends:new Map(),start:null,pieces:new Map()};
 this.demoInfo = null;
 this.infoReading = null;
 this.infoStale = false;
@@ -39611,7 +39794,7 @@ if(!this.demoInfo) this.demoInfo = new DemoHandouts(this._l());
 return this.demoInfo;
 }
 _viewReqs(now = Date.now()){
-return this.model ? requirementView(this.reqs,this.model.entities,this.groups,now,this.reqInfo.sends) : null;
+return this.model ? requirementView(this.reqs,this.model.entities,withPieces(this.groups,this.reqInfo.pieces),now,this.reqInfo.sends) : null;
 }
 async start(){
 this.canvas = $('office');
@@ -40584,6 +40767,7 @@ arrange:this.arrange,
 helpers:this.helpers,
 reqs:this.reqView,
 reqPreview:lit?.req || null,
+reqPreviewIds:lit?.ids || null,
 meeting:this.meetRoom.shown(),
 });
 }
@@ -42523,18 +42707,7 @@ const goes = e || ((id === BOARD_ID || id === MEET_ID) && scroll);
 const focus = goes && this._focusOf(id);
 if(focus) this._scrollTo(focus.anchor);
 this._renderPanel();
-if(!goes) this._keepInSight();
 if(chat) $('spFields').querySelector('.sp-lane.is-picked')?.scrollIntoView({block:'nearest'});
-}
-_keepInSight(){
-const sheet = this._sheetHeight();
-const box = sheet && this._focusOf(this.selectedId,this.selectedDesk)?.box;
-if(!box) return;
-const sc = $('scroller');
-const room = sc.clientHeight - sheet;
-const gap = Math.max(0,Math.min(24,(room - box.h) / 2));
-const top = Math.max(0,Math.min(Math.max(sc.scrollTop,box.y + box.h + gap - room),box.y - gap));
-if(top !== sc.scrollTop) sc.scrollTo({top,behavior:this.reducedMotion ? 'auto' : 'smooth'});
 }
 _scrollTo(p){
 const sc = $('scroller');
@@ -44743,9 +44916,15 @@ _turnReqs(){
 const {review = [],resume = []} = this.reqView?.turn || {};
 if(this.reqTurning || !(review.length || resume.length) || !this._reqsKnown()) return;
 this.reqTurning = true;
-if(review.length) this._reqOp({kind:'review',ids:review,now:Date.now()});
+const own = review.filter((id) => !pieceOf(id));
+if(own.length) this._reqOp({kind:'review',ids:own,now:Date.now()});
+if(own.length < review.length) this._reqOp({kind:'review',ids:review.filter(pieceOf),now:this._pieceNow(review)});
 if(resume.length) this._reqOp({kind:'resume',ids:resume});
 this.reqTurning = false;
+}
+_pieceNow(ids){
+const at = [...(this.reqView?.pieces.values() || [])].flat().filter((p) => ids.includes(p.id)).map((p) => p.at);
+return Math.max(Date.now(),...at);
 }
 _reqsKnown(){
 if(this.prefs.demo || !this.liveSnapshot) return true;
@@ -44770,7 +44949,8 @@ const r = await this.bridge.request('req-info',{});
 this.infoFailed = r && r.ok ? 0 : realNow();
 if(this.infoFailed) continue;
 const items = new Map(Object.entries(isObj(r.items) ? r.items : {}).filter(([,x]) => isObj(x) && Array.isArray(x.sends)));
-this.liveInfo = {rev:r.rev ?? told,items,sends:new Map([...items].map(([id,x]) => [id,x.sends])),start:isObj(r.start) ? r.start : null};
+const pieces = new Map(Object.entries(isObj(r.pieces) ? r.pieces : {}).filter(([id,x]) => pieceOf(id) && isObj(x) && x.title && x.group));
+this.liveInfo = {rev:r.rev ?? told,items,sends:new Map([...items].map(([id,x]) => [id,x.sends])),start:isObj(r.start) ? r.start : null,pieces};
 this.infoFor = told;
 if(!this.prefs.demo) this._reqsChanged();
 }
@@ -45056,6 +45236,7 @@ get view(){return app.reqView;},
 get groups(){return app.groups;},
 get reqs(){return app.reqs;},
 get info(){return app.reqInfo;},
+pieceNow:(ids) => app._pieceNow(ids),
 get canSend(){return app.reqInfo.rev === null || Boolean(app.reqInfo.start);},
 get fold(){return app.prefs.reqFold;},
 get reqHandle(){return app.prefs.reqHandle;},
@@ -45782,5 +45963,5 @@ if(booted) booted.hostContextChanged();
 return {prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged};
 })();
 
-root.CindyOffice = {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply,EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,fitMenu,turnTab,turnPage,reshape,foldPart,rowMotion,toggleSurface,statusText,resizeWindow,DEMO_TIMES,realNow,setDemoClock,nextFullMoon,demoAge,demoTimeAt,TILE_FREE,TILE_BLOCKED,TILE_GOAL_ONLY,within,TileGrid,createSearch,findPath,PathPlanner,STRINGS,resolveLang,makeT,hasString,MAX_ORDER,blockKey,validateOrder,mergeOrder,keepOrder,rememberOrder,tierOfKey,tierPosition,moveInTier,moveBy,moveNextTo,dropTarget,rowOutcome,MAX_QUESTIONS,requestDetail,requestList,answerTarget,checkAnswer,requestOfTask,requestsFor,oneClick,answerErrorKey,SOUND_KINDS,SOUND_GAP_MS,SOUND_REPEAT_MS,HIDDEN_CLAIM_DELAY_MS,SOUND_VOLUME,soundOf,SoundGate,tonesFor,playTones,SoundPlayer,DESK_TIERS,DESK_THINGS,deskTier,buddyIdTime,daysIn,reportYear,cleanReport,statsPart,deskFacts,ARRIVAL_MS,WELCOME_MS,BOX_MS,CLAP_MS,HUNDRED_DAYS,timeOf,anniversaryOf,justMade,isArrival,isNewProject,hasBox,welcomeNames,claps,dayLine,GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName,chatRef,markSent,sentTogether,sentOut,sentWords,NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList,REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById,REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,reqMessage,reqCall,reqContext,relayMessage,sameOnly,onlyChoices,onlyThis,onlyName,fadedPlaces,friendlyRequestTitle,describeEntity,CORNER_W,CORNER_H,CORNER_PAD_TOP,CORNER_NAMES,cornersOff,cornerSpot,acrossFrom,placeCorner,cornersMark,placeDock,SHARED_PLACE_W,AREA_FREE,AREA_FREE_TIGHT,DESK_CELL_H,SHARED_TOP,UNIT_H,CORNER_STEP,gridPlaces,rowTops,gridPlan,workFloor,LOUNGE_PLACES,loungeAtId,LOUNGE_H,LOUNGE_WALL,LOUNGE_OPEN_SHIFT,LOUNGE_H_OPEN,SUMMARY_BOARD,LOUNGE_MAX_W,loungeSplit,loungeStations,EXTRA_ROWS,isExtraSpot,extraLounges,extrasMark,extrasHeight,BENCH_END,BENCH_AISLE,BUDDY_H,buddyBenchBreaks,assignSeats,openBuddy,deskFronts,frontDesks,placesOf,OPEN_MIN_W,ME_W,ME_H_OPEN,MEET_W,MEET_W_BIG,BOARD_W,BOARD_GAP,openArea,openWidth,openPlan,DESK_CELL_W,WALL_FACE,ME_W_ROOMS,roomsWidth,deskArea,buddyRoom,roomsPlan,OUTER_WALL,NORTH_WALL_OPEN,ME_QUEUE_MAX,OFFICE_SIZES,officeSizeId,officeStyle,buildLayout,doorLine,layoutSignature,planHelpers,foldStatus,WAVE_AFTER_MS,CAT_AFTER_MS,STUCK_AFTER_MS,waitedMs,waitedLong,longestWaiter,quietMs,looksStuck,stuckList,MOMENT_MS,momentFor,ERRAND_MAX_MS,DROP_MS,FILE_STAYS_MS,ERRAND_MAX_STEPS,bringsFile,HANDED_FRESH_MS,broughtMore,returnsResult,PETS_MAX,dayKey,petsToday,addPets,LUNCH_GAP_MS,LUNCH_GAP_SPAN_MS,LUNCH_BACK_SLOTS,LUNCH_BACK_STEP_MS,TEA_DRINK_MS,TEA_DRINK_SPAN_MS,teaCount,TEA_FETCH_GAP_MS,todayAt,lunchLeaving,lunchBack,lunchOut,lunchGroup,teaTime,SANTA_TEA_FROM,SANTA_TEA_TO,santaWeek,santaTea,BOARD_ID,dayStart,daySummary,THEMES,themeWithTokens,SKINS,HAIR_STYLES,FEMALE_STYLES,HAIR_CLIP,companionLook,lookFor,mixHex,greyHex,OWNER_LOOK,ownerQueue,GLASS_TINTS,glassOf,sunTimes,skyAt,overcast,SYNODIC_DAYS,moonPhase,RAIN_CHANCE,FLASH_SLOT_MS,FLASH_CHANCE,FLASH_MS,seasonOf,rainyDay,isNight,weatherAt,lightningAt,nextLightning,parseColor,PixelBuffer,CHAR_W,CHAR_H,CHAR_FOOT_Y,greyLook,PARTY_HAT_COUNT,BIRTHDAY_HAT,paintPartyHat,paintSantaHat,paintNewYearScarf,greyPixels,paintCharacter,paintFoldBadge,paintStatusIcon,paintPhaseIcon,paintStuckIcon,paintLeisureIcon,paintPaper,paintBox,paintCake,paintCat,paintTeaBag,paintCatBowl,makeCanvas,bufferToCanvas,SpriteCache,REINDEER_W,REINDEER_H,REINDEER_FOOT_Y,REINDEER_CENTER_X,SLEIGH_W,SLEIGH_H,SLEIGH_FOOT_Y,SLEIGH_CENTER_X,SANTA_SACK_W,SANTA_SACK_H,SANTA_SACK_NECK_Y,paintReindeer,paintSleigh,sleighHand,sleighHead,reindeerHitch,sleighHitch,harnessColour,paintSantaSack,PARTY_FROM_HOUR,COUNTDOWN_S,YEAR_FLASH_MS,COUNTDOWN_DAYS,isNewYearsEve,isNewYearsDay,isCountdownDays,isNewYearDays,newYearOn,newYearOf,msToNewYear,fireworksNoteKey,partyTime,countdownSecond,yearFlash,fireworksLevel,FW_RISE,FW_BLOOM,fireworksAt,fireworksStill,paintDigits,SLOTS,SLOT_COUNT,ROW_SIZES,SLOT_ROWS,STAND,THREE,KINDS,slotOf,shifted,frameFor,STOOL_FOLD,headDrop,MAX_SIDE,convertPicture,KEY_COLOR,TEMPLATE_GAP,templateFromFrames,PRESET_REF,BUDDY_LOOKS,PRESETS,presetById,TEMPLATE_PRESET,ROBOT_ID,ROUND_MS,ROUND_SPAN_MS,DOCK_MS,DOCK_SPAN_MS,SAY_MS,Robot,paintRobot,paintDock,drawRobot,paintCornerMat,feetOf,drawCornerMats,paintCan,paintCornerPiece,cornerStand,cornerPose,ballAt,scoreAt,drawCornerBits,drawCornerHands,drawCan,meetCarpet,meetTable,DISPLAY_SHIFT,meetDisplay,meetLight,meetPortrait,T,BENCH_DROP,paintHeldGuitar,paintWreath,paintNote,paintLantern,paintFuSign,paintPaperCut,paintCouplet,paintFurniture,FLAT_TYPES,AWAY_MS,AWAY_DEMO_MS,PRESENCE_GRACE_MS,AWAY_CARD_MS,GREET_MS,present,Presence,awaySummary,awayTime,awayCard,WATER_GAP_MS,WATER_GAP_SPAN_MS,WATER_MS,Watering,MEET_ID,MEET_FIRST_MS,MEET_GAP_MS,MEET_GAP_SPAN_MS,MEET_AGAIN_MS,MEET_GATHER_MS,MEET_SAY_MS,MEET_CLOSE_MS,mayMeet,crewsOf,comers,Meetings,crewName,MeetingRoom,TILE,TICK_MS,CAT_HOP_MS,PET_ROLL_MS,PET_STILL_MS,CAT_EAT_MS,CAT_RIDE_MS,COURIER_DROP_MS,COURIER_CALL_MS,TEA_CALL_READ_MS,SLEIGH_BEHIND,PUT_DOWN_MS,PAT_MS,ACK_MS,desiredPlace,sameSeats,Office,MAX_BACKING_PX,cameraPose,PLATE_H,PLATE_CHARS,placePlates,crispScales,baseScale,sizeScale,pickScale,pxLine,showsSentTag,iconFor,cueOf,blockName,figureNeck,SCARF_NECK,paintCustomLook,PORTRAITS_KEPT,Renderer,encodePng,toBase64,PHOTO_FACTOR,photoFactor,photoDate,photoFileName,STAMP_DIGITS,STAMP_INK,STAMP_SCALE,paintStamp,stampPlace,renderPhoto,photoPng,REPORT_PAGE_W,REPORT_PAGE_H,REPORT_SHEET_FACTOR,digitsWidth,countText,prettyModel,yearOver,reportFileName,reportPages,reportWords,wrapText,photoPlace,renderReportPage,reportScale,reportSheetLayout,reportSheetFactors,renderReportSheet,QUERY_MAX,GROUP_MAX,SNIPPET_CHARS,TITLE_MAX,cleanQuery,fold,queryTerms,matchRanges,titleParts,snippetParts,partsText,messageText,titleRank,searchBuddies,searchSince,searchSessions,searchSummaries,messageRow,sessionKey,RULES_MAX,EXCEPT_MAX,DEFAULT_RULES,summaryRules,summaryExcept,exceptKeys,demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements,DemoHandouts,demoAsked,sessionUrl,followed,openTarget,overlaps,placeCard,NAMES_AFTER_MS,MESSAGES_AFTER_MS,TITLES_AGAIN_MS,TITLES_TRIES,MORE_ROW,EXCEPT_SHOWN,cleanAnswer,messagesWorth,moveTo,SearchBox,opensSearch,searchKey,openRow,openErrorText,SUMMARIES_CHOICES,summariesPick,summariesNow,summariesDays,summariesText,summariesDaysText,searchView,searchSaid,partsHtml,searchListHtml,searchLinesHtml,searchFootHtml,summariesHtml,settingRowsHtml,rulesState,rulesPageHtml,exceptGroups,exceptPageHtml,modelPageHtml,keptPageHtml,openModelSettings,searchBlankHtml,CHANGES,THIS_VERSION,isVersion,isLater,updatedFrom,newsNames,TIP_FOR,MORE_GROUPS,MORE_ITEMS,moreGroups,chipTip,menuItem,demoTimeItems,keepItems,standaloneAtItems,loungeItems,partsItems,sizeItems,statTip,placeTip,KV_LOCK,readKv,updateKv,pageLocks,LOOKS_BUDGET,LIBRARY_REF,encodeLook,decodeLook,libraryId,resolveLook,roomOf,looksFromStore,saveLook,keepLook,deleteLibraryLook,renameLibraryLook,MAX_PICTURE_BYTES,LOOKS_LOCAL_KEY,sniffPicture,pictureSize,pictureProblem,pickPictureFile,lookTarget,lookWords,lookMessages,recognisedText,budgetText,lookPrompt,copyKeys,looksBackend,localKvFetch,lookRev,LOOK_NAME_MAX,libraryTiles,lookOwners,ownerNames,inUseText,cindyTarget,cindyMessage,nextLookName,libraryUseText,previewRows,walkLoop,previewTile,Pictures,VIEW_TOOL,HELLO_VISIBLE_MS,HELLO_HIDDEN_MS,KV_BODY_MAX,ANSWER_TIMEOUT_MS,SEARCH_TIMEOUT_MS,PHOTO_MAX_BYTES,viewToolData,callViewTool,photoViaTool,savePhotoFile,toolKvFetch,toolLocks,hostTheme,hostLocale,hostStyleVariables,AppBridge,NOTES_MAX,NOTE_MAX,cleanNote,validateNotes,openNotes,applyNoteOp,Notes,MulticaPanel,MulticaLink,PLACE_FOOT,issueLabel,issueWaits,mcStatusIcon,mcStatusKind,WAIT,waitLayer,waitButton,NoticeStack,copyText,BarSearch,searchBar,findsKey,findKeyName,escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,inSight,wbIcon,WbMenu,fromGroup,AskedWords,followAsked,fewLines,askedHtml,SENT_SHOWN,CHATS_SHOWN,goTo,OWN_CHAT,sentLine,helpsIn,peopleList,workList,toKey,toOf,faceHtml,groupNameOf,toWords,sendError,formHtml,sayHtml,whoHtml,WhoMenu,RequirementsPage,WorkbenchHandle,Workbench,MENU_MAX,sessionLink,OFFICE_MENU,menuFor,menuPlace,OfficeMenu,NotesPanel,prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged};
+root.CindyOffice = {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply,EASE_OUT,MOTION,withoutMotion,canMove,stopMotion,playMotion,originIn,windowIn,windowOut,appear,disappear,popIn,popOut,edgeIn,edgeOut,expandIn,swapContent,fitMenu,turnTab,turnPage,reshape,foldPart,rowMotion,toggleSurface,statusText,resizeWindow,DEMO_TIMES,realNow,setDemoClock,nextFullMoon,demoAge,demoTimeAt,TILE_FREE,TILE_BLOCKED,TILE_GOAL_ONLY,within,TileGrid,createSearch,findPath,PathPlanner,STRINGS,resolveLang,makeT,hasString,MAX_ORDER,blockKey,validateOrder,mergeOrder,keepOrder,rememberOrder,tierOfKey,tierPosition,moveInTier,moveBy,moveNextTo,dropTarget,rowOutcome,MAX_QUESTIONS,requestDetail,requestList,answerTarget,checkAnswer,requestOfTask,requestsFor,oneClick,answerErrorKey,SOUND_KINDS,SOUND_GAP_MS,SOUND_REPEAT_MS,HIDDEN_CLAIM_DELAY_MS,SOUND_VOLUME,soundOf,SoundGate,tonesFor,playTones,SoundPlayer,DESK_TIERS,DESK_THINGS,deskTier,buddyIdTime,daysIn,reportYear,cleanReport,statsPart,deskFacts,ARRIVAL_MS,WELCOME_MS,BOX_MS,CLAP_MS,HUNDRED_DAYS,timeOf,anniversaryOf,justMade,isArrival,isNewProject,hasBox,welcomeNames,claps,dayLine,GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,withPieces,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName,chatRef,markSent,sentTogether,sentOut,sentWords,NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList,REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,PIECES_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,pieceOf,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById,REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,reqMessage,reqCall,reqContext,relayMessage,sameOnly,onlyChoices,onlyThis,onlyName,fadedPlaces,friendlyRequestTitle,describeEntity,CORNER_W,CORNER_H,CORNER_PAD_TOP,CORNER_NAMES,cornersOff,cornerSpot,acrossFrom,placeCorner,cornersMark,placeDock,SHARED_PLACE_W,AREA_FREE,AREA_FREE_TIGHT,DESK_CELL_H,SHARED_TOP,UNIT_H,CORNER_STEP,gridPlaces,rowTops,gridPlan,workFloor,LOUNGE_PLACES,loungeAtId,LOUNGE_H,LOUNGE_WALL,LOUNGE_OPEN_SHIFT,LOUNGE_H_OPEN,SUMMARY_BOARD,LOUNGE_MAX_W,loungeSplit,loungeStations,EXTRA_ROWS,isExtraSpot,extraLounges,extrasMark,extrasHeight,BENCH_END,BENCH_AISLE,BUDDY_H,buddyBenchBreaks,assignSeats,openBuddy,deskFronts,frontDesks,placesOf,OPEN_MIN_W,ME_W,ME_H_OPEN,MEET_W,MEET_W_BIG,BOARD_W,BOARD_GAP,openArea,openWidth,openPlan,DESK_CELL_W,WALL_FACE,ME_W_ROOMS,roomsWidth,deskArea,buddyRoom,roomsPlan,OUTER_WALL,NORTH_WALL_OPEN,ME_QUEUE_MAX,OFFICE_SIZES,officeSizeId,officeStyle,buildLayout,doorLine,layoutSignature,planHelpers,foldStatus,WAVE_AFTER_MS,CAT_AFTER_MS,STUCK_AFTER_MS,waitedMs,waitedLong,longestWaiter,quietMs,looksStuck,stuckList,MOMENT_MS,momentFor,ERRAND_MAX_MS,DROP_MS,FILE_STAYS_MS,ERRAND_MAX_STEPS,bringsFile,HANDED_FRESH_MS,broughtMore,returnsResult,PETS_MAX,dayKey,petsToday,addPets,LUNCH_GAP_MS,LUNCH_GAP_SPAN_MS,LUNCH_BACK_SLOTS,LUNCH_BACK_STEP_MS,TEA_DRINK_MS,TEA_DRINK_SPAN_MS,teaCount,TEA_FETCH_GAP_MS,todayAt,lunchLeaving,lunchBack,lunchOut,lunchGroup,teaTime,SANTA_TEA_FROM,SANTA_TEA_TO,santaWeek,santaTea,BOARD_ID,dayStart,daySummary,THEMES,themeWithTokens,SKINS,HAIR_STYLES,FEMALE_STYLES,HAIR_CLIP,companionLook,lookFor,mixHex,greyHex,OWNER_LOOK,ownerQueue,GLASS_TINTS,glassOf,sunTimes,skyAt,overcast,SYNODIC_DAYS,moonPhase,RAIN_CHANCE,FLASH_SLOT_MS,FLASH_CHANCE,FLASH_MS,seasonOf,rainyDay,isNight,weatherAt,lightningAt,nextLightning,parseColor,PixelBuffer,CHAR_W,CHAR_H,CHAR_FOOT_Y,greyLook,PARTY_HAT_COUNT,BIRTHDAY_HAT,paintPartyHat,paintSantaHat,paintNewYearScarf,greyPixels,paintCharacter,paintFoldBadge,paintStatusIcon,paintPhaseIcon,paintStuckIcon,paintLeisureIcon,paintPaper,paintBox,paintCake,paintCat,paintTeaBag,paintCatBowl,makeCanvas,bufferToCanvas,SpriteCache,REINDEER_W,REINDEER_H,REINDEER_FOOT_Y,REINDEER_CENTER_X,SLEIGH_W,SLEIGH_H,SLEIGH_FOOT_Y,SLEIGH_CENTER_X,SANTA_SACK_W,SANTA_SACK_H,SANTA_SACK_NECK_Y,paintReindeer,paintSleigh,sleighHand,sleighHead,reindeerHitch,sleighHitch,harnessColour,paintSantaSack,PARTY_FROM_HOUR,COUNTDOWN_S,YEAR_FLASH_MS,COUNTDOWN_DAYS,isNewYearsEve,isNewYearsDay,isCountdownDays,isNewYearDays,newYearOn,newYearOf,msToNewYear,fireworksNoteKey,partyTime,countdownSecond,yearFlash,fireworksLevel,FW_RISE,FW_BLOOM,fireworksAt,fireworksStill,paintDigits,SLOTS,SLOT_COUNT,ROW_SIZES,SLOT_ROWS,STAND,THREE,KINDS,slotOf,shifted,frameFor,STOOL_FOLD,headDrop,MAX_SIDE,convertPicture,KEY_COLOR,TEMPLATE_GAP,templateFromFrames,PRESET_REF,BUDDY_LOOKS,PRESETS,presetById,TEMPLATE_PRESET,ROBOT_ID,ROUND_MS,ROUND_SPAN_MS,DOCK_MS,DOCK_SPAN_MS,SAY_MS,Robot,paintRobot,paintDock,drawRobot,paintCornerMat,feetOf,drawCornerMats,paintCan,paintCornerPiece,cornerStand,cornerPose,ballAt,scoreAt,drawCornerBits,drawCornerHands,drawCan,meetCarpet,meetTable,DISPLAY_SHIFT,meetDisplay,meetLight,meetPortrait,T,BENCH_DROP,paintHeldGuitar,paintWreath,paintNote,paintLantern,paintFuSign,paintPaperCut,paintCouplet,paintFurniture,FLAT_TYPES,AWAY_MS,AWAY_DEMO_MS,PRESENCE_GRACE_MS,AWAY_CARD_MS,GREET_MS,present,Presence,awaySummary,awayTime,awayCard,WATER_GAP_MS,WATER_GAP_SPAN_MS,WATER_MS,Watering,MEET_ID,MEET_FIRST_MS,MEET_GAP_MS,MEET_GAP_SPAN_MS,MEET_AGAIN_MS,MEET_GATHER_MS,MEET_SAY_MS,MEET_CLOSE_MS,mayMeet,crewsOf,comers,Meetings,crewName,MeetingRoom,TILE,TICK_MS,CAT_HOP_MS,PET_ROLL_MS,PET_STILL_MS,CAT_EAT_MS,CAT_RIDE_MS,COURIER_DROP_MS,COURIER_CALL_MS,TEA_CALL_READ_MS,SLEIGH_BEHIND,PUT_DOWN_MS,PAT_MS,ACK_MS,desiredPlace,sameSeats,Office,MAX_BACKING_PX,cameraPose,PLATE_H,PLATE_CHARS,placePlates,crispScales,baseScale,sizeScale,pickScale,pxLine,showsSentTag,iconFor,cueOf,blockName,figureNeck,SCARF_NECK,paintCustomLook,PORTRAITS_KEPT,Renderer,encodePng,toBase64,PHOTO_FACTOR,photoFactor,photoDate,photoFileName,STAMP_DIGITS,STAMP_INK,STAMP_SCALE,paintStamp,stampPlace,renderPhoto,photoPng,REPORT_PAGE_W,REPORT_PAGE_H,REPORT_SHEET_FACTOR,digitsWidth,countText,prettyModel,yearOver,reportFileName,reportPages,reportWords,wrapText,photoPlace,renderReportPage,reportScale,reportSheetLayout,reportSheetFactors,renderReportSheet,QUERY_MAX,GROUP_MAX,SNIPPET_CHARS,TITLE_MAX,cleanQuery,fold,queryTerms,matchRanges,titleParts,snippetParts,partsText,messageText,titleRank,searchBuddies,searchSince,searchSessions,searchSummaries,messageRow,sessionKey,RULES_MAX,EXCEPT_MAX,DEFAULT_RULES,summaryRules,summaryExcept,exceptKeys,demoSnapshot,wordsIn,applyDemoAnswers,demoSearch,demoSummaries,demoRecap,demoPieces,demoRequirements,shiftDemoRequirements,demoNotes,relabelDemoRequirements,DemoHandouts,demoAsked,sessionUrl,followed,openTarget,overlaps,placeCard,NAMES_AFTER_MS,MESSAGES_AFTER_MS,TITLES_AGAIN_MS,TITLES_TRIES,MORE_ROW,EXCEPT_SHOWN,cleanAnswer,messagesWorth,moveTo,SearchBox,opensSearch,searchKey,openRow,openErrorText,SUMMARIES_CHOICES,summariesPick,summariesNow,summariesDays,summariesText,summariesDaysText,searchView,searchSaid,partsHtml,searchListHtml,searchLinesHtml,searchFootHtml,summariesHtml,settingRowsHtml,rulesState,rulesPageHtml,exceptGroups,exceptPageHtml,modelPageHtml,keptPageHtml,openModelSettings,searchBlankHtml,CHANGES,THIS_VERSION,isVersion,isLater,updatedFrom,newsNames,TIP_FOR,MORE_GROUPS,MORE_ITEMS,moreGroups,chipTip,menuItem,demoTimeItems,keepItems,standaloneAtItems,loungeItems,partsItems,sizeItems,statTip,placeTip,KV_LOCK,readKv,updateKv,pageLocks,LOOKS_BUDGET,LIBRARY_REF,encodeLook,decodeLook,libraryId,resolveLook,roomOf,looksFromStore,saveLook,keepLook,deleteLibraryLook,renameLibraryLook,MAX_PICTURE_BYTES,LOOKS_LOCAL_KEY,sniffPicture,pictureSize,pictureProblem,pickPictureFile,lookTarget,lookWords,lookMessages,recognisedText,budgetText,lookPrompt,copyKeys,looksBackend,localKvFetch,lookRev,LOOK_NAME_MAX,libraryTiles,lookOwners,ownerNames,inUseText,cindyTarget,cindyMessage,nextLookName,libraryUseText,previewRows,walkLoop,previewTile,Pictures,VIEW_TOOL,HELLO_VISIBLE_MS,HELLO_HIDDEN_MS,KV_BODY_MAX,ANSWER_TIMEOUT_MS,SEARCH_TIMEOUT_MS,PHOTO_MAX_BYTES,viewToolData,callViewTool,photoViaTool,savePhotoFile,toolKvFetch,toolLocks,hostTheme,hostLocale,hostStyleVariables,AppBridge,NOTES_MAX,NOTE_MAX,cleanNote,validateNotes,openNotes,applyNoteOp,Notes,MulticaPanel,MulticaLink,PLACE_FOOT,issueLabel,issueWaits,mcStatusIcon,mcStatusKind,WAIT,waitLayer,waitButton,NoticeStack,copyText,BarSearch,searchBar,findsKey,findKeyName,escHtml,setHtml,MENU_MORE,menuBack,reqFormHtml,setPart,setHidden,setAttrs,pillClass,reqStyle,reqSwatch,reqSource,counted,joinNames,clockTime,doneWhen,countOf,inSight,wbIcon,WbMenu,fromGroup,AskedWords,followAsked,fewLines,askedHtml,SENT_SHOWN,CHATS_SHOWN,goTo,OWN_CHAT,sentLine,helpsIn,peopleList,workList,toKey,toOf,faceHtml,groupNameOf,toWords,sendError,formHtml,sayHtml,whoHtml,WhoMenu,RequirementsPage,WorkbenchHandle,Workbench,MENU_MAX,sessionLink,OFFICE_MENU,menuFor,menuPlace,OfficeMenu,NotesPanel,prefsFromStore,prefsToStore,validLogicMessage,reqHoverHtml,Bridge,App,boot,hostContextChanged};
 })(typeof self !== 'undefined' ? self : globalThis);

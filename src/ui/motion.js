@@ -443,8 +443,9 @@ export function foldPart(box, opening, reduced) {
 }
 
 // Rows that come, go and move up: called before they are made again, it returns what to call after it. Only the places of
-// those in sight are read; one that is gone is copied from the element that was there.
-export function rowMotion(root, selector, keyOf, reduced, kind = 'list') {
+// those in sight are read; one that is gone is copied from the element that was there. `paced`: the cards whose own height changes
+// along with it (reshape), known by then.
+export function rowMotion(root, selector, keyOf, reduced, kind = 'list', paced = null) {
   if (!canMove(root, reduced)) return null;
   const clip = root.closest('.look-body,.search-body') || root;
   if (!measurable(clip, false)) return null;
@@ -505,8 +506,8 @@ export function rowMotion(root, selector, keyOf, reduced, kind = 'list') {
     }
     for (const { el, key, dx, dy } of changes) {
       if (dx === undefined) appear(el, 'translateY(5px) scale(.99)', MOTION.row, false, id(key));
-      // One that opens or closes inside a card pushes those below it along with the card's edge (reshape).
-      else playMotion(el, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], search ? MOTION.tab : kind === 'member' ? MOTION.expand : MOTION.move);
+      // One that opens or closes inside a card pushes those below it along with the card's edge.
+      else playMotion(el, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], search ? MOTION.tab : kind === 'member' || paced?.size ? MOTION.expand : MOTION.move);
     }
   };
 }

@@ -133,15 +133,15 @@ test('work that is over waits to be accepted though nothing new comes to say so,
     chat.lastActivityAt = Date.now() - OVER_MS + 5000;
     o.app._ingest(o.app.liveSnapshot);
     o.open(whole);
-    const cards = (list) => o.page.$(list).children.filter((li) => li.classList.contains('is-group')).length;
+    const at = () => ['review', 'open'].filter((part) => o.page.$(part === 'review' ? 'reqReview' : 'reqList').children.some((li) => li.dataset.req === `grp-gdemo2:${part}`));
     o.pass(4000);
-    assert.deepEqual([cards('reqReview'), cards('reqList')], [0, 2], String(whole));
+    assert.deepEqual(at(), ['open'], String(whole));
     o.pass(3000);
-    assert.deepEqual([cards('reqReview'), cards('reqList')], [1, 1], String(whole));
+    assert.deepEqual(at(), ['review'], String(whole));
     // Something is said there again: it goes on.
     chat.lastActivityAt = Date.now();
     o.app._ingest(o.app.liveSnapshot);
-    assert.deepEqual([cards('reqReview'), cards('reqList')], [0, 2], String(whole));
+    assert.deepEqual(at(), ['open'], String(whole));
     o.app.bench.close();
   }
 });

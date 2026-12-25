@@ -8,7 +8,7 @@ import { lane, reqOffice, reqSnapshot, settle, stored } from '../helpers/reqoffi
 
 const MIN = 60000;
 const zh = makeT('zh-CN');
-const GA = 'grp-ga', LANE = 'session:l1', SENT = 'task:k3', OWN = 'task:k1';
+const GA = 'grp-ga:open', LANE = 'session:l1', SENT = 'task:k3', OWN = 'task:k1';
 
 /** What a group chat said, as the logic page answers it. */
 const words = (text, more = {}) => ({ by: '小周', text, at: Date.now() - 3 * MIN, group: { key: 'ga', name: '风筝群' }, itself: false, url: 'cindy://session/l1?message=m1', open: { kind: 'session', sessionId: 'l1', fallbackCompanionId: 'b1' }, ...more });

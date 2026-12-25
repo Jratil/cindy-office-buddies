@@ -2,7 +2,7 @@
 // board's issues, and the quick list beside it while it is pointed at (a first touch shows the list, the next one opens the window).
 import { issueLabel, mcStatusIcon, mcStatusKind } from '../multica/page.js';
 import { popIn, popOut, edgeIn, edgeOut, stopMotion } from '../ui/motion.js';
-import { escHtml, setHtml, setPart, setAttrs, reqStyle, reqSwatch, wbIcon } from './parts.js';
+import { escHtml, setHtml, setPart, setAttrs, reqStyle, reqSwatch, countOf, wbIcon } from './parts.js';
 
 const REQS = 6; // rows of the quick list: requirements
 const ISSUES = 4; // and issues
@@ -127,13 +127,14 @@ export class WorkbenchHandle {
     box.hidden = !shown;
     if (!shown) return this.hide(false);
     const reqs = $('reqHandle');
-    // How many of each kind are in progress, by the mark of the first of them, and in orange how many wait for the owner.
-    const count = (list) => (list.length ? `<span class="wb-n">${reqSwatch(list[0], true)}<em>${list.length}</em></span>` : '');
+    // How many of each kind are in progress, by the mark of the first of them, and in orange how many wait for the owner. Of the group chats
+    // every conversation counts.
+    const count = (list) => (list.length ? `<span class="wb-n">${reqSwatch(list[0], true)}<em>${countOf(list)}</em></span>` : '');
     const waits = (n) => (n ? `<i>${n}</i>` : '');
     reqs.hidden = !host.reqHandle;
-    setHtml(reqs, wbIcon('flag', 15) + count(going.filter((q) => !q.auto)) + count(going.filter((q) => q.auto)) + waits(review.length));
+    setHtml(reqs, wbIcon('flag', 15) + count(going.filter((q) => !q.auto)) + count(going.filter((q) => q.auto)) + waits(countOf(review)));
     const open = { 'aria-expanded': String(this.open) };
-    setAttrs(reqs, { ...open, 'aria-label': t(review.length ? 'reqs_handleWaits' : 'reqs_handle', { n: going.length, m: review.length }) });
+    setAttrs(reqs, { ...open, 'aria-label': t(review.length ? 'reqs_handleWaits' : 'reqs_handle', { n: countOf(going), m: countOf(review) }) });
     const issues = $('mcHandle');
     const n = bench.seen?.waiting || 0;
     issues.hidden = !bench.board;
@@ -189,7 +190,8 @@ export class WorkbenchHandle {
     const { bench, host } = this;
     const { t } = host;
     const { review, open: going } = this.lists();
-    const all = [...review, ...going];
+    // A group chat has one row, also with something in both.
+    const all = [...review, ...going.filter((q) => !review.some((x) => x.chat && x.chat === q.chat))];
     // `more`: how many there are when not all of them are listed.
     const head = (key, name, n, more) => `<h4>${escHtml(name)}<span>${n || ''}</span><button type="button" class="wb-more" data-peek-all="${key}" aria-label="${escHtml(t('wb_allOf_' + key))}">${escHtml(t('wb_all') + (more ? ' ' + more : ''))}</button></h4>`;
     const none = (text) => `<p class="wb-none">${escHtml(text)}</p>`;
@@ -209,15 +211,16 @@ export class WorkbenchHandle {
     setPart(list, parts.join('<hr>'));
   }
 
-  /** `waits`: for the owner to accept it. */
+  /** `waits`: for the owner to accept it, or what is in it. */
   reqRow(q, waits) {
     const { host } = this;
     const { t } = host;
-    const c = host.view?.counts.get(q.id) || { done: 0, total: 0 };
+    const id = q.chat || q.id;
+    const c = host.view?.counts.get(id) || { done: 0, total: 0 };
     const busy = ['running', 'awaiting', 'error'].filter((k) => c[k]).map((k) => t('reqs_n_' + k, { n: c[k] }));
     const given = q.auto || q.members.length > 0 || (host.info.sends.get(q.id) || []).length > 0;
-    const state = waits ? t('reqs_part_review') : busy.length ? busy.join(host.lang === 'en' ? ', ' : '、') : t(!given ? 'reqs_peekNew' : c.total === 0 ? 'reqs_peekNone' : c.done === c.total ? 'reqs_peekDone' : 'reqs_peekQuiet');
-    return `<button type="button" class="wb-qr" data-req-peek="${escHtml(q.id)}" style="${reqStyle(q.color)}" aria-label="${escHtml(t(q.auto ? 'reqs_grpPeekRow' : 'reqs_peekRow', { name: q.name, state }))}">` +
+    const state = waits ? (q.pieces ? t('reqs_peekWaits', { n: q.pieces.length }) : t('reqs_part_review')) : busy.length ? busy.join(host.lang === 'en' ? ', ' : '、') : t(!given ? 'reqs_peekNew' : c.total === 0 ? 'reqs_peekNone' : c.done === c.total ? 'reqs_peekDone' : 'reqs_peekQuiet');
+    return `<button type="button" class="wb-qr" data-req-peek="${escHtml(id)}" style="${reqStyle(q.color)}" aria-label="${escHtml(t(q.auto ? 'reqs_grpPeekRow' : 'reqs_peekRow', { name: q.name, state }))}">` +
       `${reqSwatch(q)}<span class="wb-name">${escHtml(q.name)}</span><small${waits ? ' class="wb-hot"' : ''}>${escHtml(state)}</small></button>`;
   }
 

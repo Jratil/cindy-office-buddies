@@ -260,12 +260,13 @@ test('how a group chat stands is stored with the requirements: so it is after a 
   const app = await office(openPage(), { kv, snap });
   await app._reqsSaved();
   assert.deepEqual(shown(app), [['风筝节'], [['羽毛球群', 'review']], []], 'its conversation has rested: it waits');
-  assert.deepEqual(kv.value.requirements.slice(1).map((q) => [q.id, q.members, q.reviewAt > 0]), [['grp-ga', [], true]]);
-  app._reqOp({ kind: 'accept', ids: ['grp-ga'], now: Date.now() });
+  assert.deepEqual(kv.value.requirements.slice(1), [], 'a conversation in the group is not kept as waiting');
+  const [{ id }] = app.reqView.pieces.get('grp-ga');
+  app._reqOp({ kind: 'accept', ids: [id], now: Date.now() });
   await app._reqsSaved();
   const next = await office(openPage(), { kv, snap });
   assert.deepEqual(shown(next), [['风筝节'], [], ['羽毛球群']]);
-  kv.value.requirements = applyReqOp(kv.value.requirements, { kind: 'unaccept', was: [{ id: 'grp-ga', reviewAt: Date.now() }] });
+  kv.value.requirements = applyReqOp(kv.value.requirements, { kind: 'unaccept', was: [{ id, reviewAt: Date.now() }] });
   await next._readReqs(true);
   assert.deepEqual(shown(next), [['风筝节'], [['羽毛球群', 'review']], []]);
 });
@@ -546,7 +547,7 @@ test('More → 需求, right after arrange: says how many there are; opens the w
   assert.deepEqual(other.$('reqList').querySelectorAll('.req-name').slice(0, 2).map((n) => n.textContent), ['Dark theme launch', 'Promo video']);
   const make = other.$('reqTop').querySelector('[data-role="new"]');
   assert.deepEqual([make.textContent, make.getAttribute('aria-label')], ['New', 'New requirement']);
-  assert.deepEqual(other.$('reqBody').querySelectorAll('.req-sec-fold').map((b) => b.textContent.trim()), ['To review 2', 'In progress 4', 'Done 7'], 'the group chats counted');
+  assert.deepEqual(other.$('reqBody').querySelectorAll('.req-sec-fold').map((b) => b.textContent.trim()), ['To review 4', 'In progress 6', 'Done 10'], 'every conversation of the group chats counted');
   app2.bench.close();
 });
 

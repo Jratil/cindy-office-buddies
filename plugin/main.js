@@ -1182,6 +1182,7 @@ custom_prompt_full:'图 1 是我的角色，图 2 是像素小人动作模板：
 reqs_title:'需求',
 reqs_handle:'需求，进行中 {n} 个',
 reqs_handleWaits:'需求，待验收 {m} 个，进行中 {n} 个',
+reqs_peekWaits:'待验收 {n}',
 reqs_peekDone:'都做完了',
 reqs_peekNone:'现在都不在办公室里',
 reqs_peekQuiet:'都没在动',
@@ -1283,10 +1284,13 @@ reqs_accept:'验收',
 reqs_acceptLabel:'验收「{name}」',
 reqs_acceptAll:'全部验收',
 reqs_acceptAllLabel:'验收这 {n} 个',
+reqs_acceptThese:'验收这 {n} 个',
+reqs_acceptTheseLabel:'验收群聊「{name}」里的这 {n} 个',
 reqs_accepted:'「{name}」已验收',
 reqs_acceptedMany:'{n} 个已验收',
 reqs_back:'放回「进行中」',
 reqs_backGroup:'放回「待验收」',
+reqs_backLabel:'把「{name}」放回「待验收」',
 reqs_saidBack:'「{name}」放回去了',
 reqs_report:'交付',
 reqs_reportBy:'{who}交付',
@@ -1307,6 +1311,7 @@ reqs_toAt:'{when} 派的',
 reqs_someChat:'一个会话',
 reqs_sending:'正在发…',
 reqs_saidSent:'「{name}」派给了{who}',
+reqs_saidOn:'发过去了，「{name}」回到「进行中」',
 reqs_unseen:'还没看到',
 reqs_notSent:'没发出去',
 reqs_notPosted:'没发到群里',
@@ -1331,7 +1336,6 @@ reqs_who_group:'群聊',
 reqs_who_chat:'会话',
 reqs_whoNoBuddy:'还没有伙伴',
 reqs_whoGroup:'派到哪个群，让谁来做',
-reqs_whoInGroup:'让群里的谁来做',
 reqs_whoGroupHelp:'消息由被 @ 的那位以你的身份发到群里。这里列的是伙伴说过话的群；没列出来的，先在群里和伙伴说一句话就有了。',
 reqs_whoNoGroup:'还没有伙伴在群里说过话',
 reqs_whoNew:'在项目里新开一个',
@@ -1349,6 +1353,7 @@ reqs_mayBe_ask:'先问你',
 reqs_mayBe_auto:'有风险才问',
 reqs_mayBe_bypassPermissions:'不再问',
 reqs_finish:'直接完成',
+reqs_finishLabel:'直接完成「{name}」',
 reqs_finished:'「{name}」已完成',
 reqs_undo:'撤销',
 reqs_undoLabel:'撤销：把「{name}」放回原处',
@@ -1361,7 +1366,7 @@ reqs_doneTookLess:'不到一天',
 reqs_doneN:'{n} 个会话',
 reqs_doneN_one:'{n} 个会话',
 reqs_doneNone:'没有会话',
-reqs_grpHint:'伙伴在群里的对话和从群里派出去的任务，没归到哪个需求的，按群自动归在这里。做完后等你验收；验收后群里有新动静，会自己回到「进行中」。要改里面有谁，就把会话归到需求里。',
+reqs_grpHint:'从群里派出去的任务和伙伴在群里的对话，没归到哪个需求的，按群列在这里，每一条单独验收。验收后它又有新动静，会自己回到「进行中」。只在群里回了话的，离开办公室后不再列出。要改里面有谁，就把会话归到需求里。',
 reqs_grpUnavailable:'现在读不到群聊：Cindy 还没登录，或者群聊还没准备好。',
 reqs_grpNone:'最近 6 小时没有伙伴在群里干活。',
 reqs_grpAllIn:'伙伴在群里的对话都归到需求里了。',
@@ -2407,6 +2412,7 @@ custom_prompt_full:"Image 1 is my character. Image 2 is a pixel-art sprite sheet
 reqs_title:'Requirements',
 reqs_handle:'Requirements, {n} in progress',
 reqs_handleWaits:'Requirements, {m} to review, {n} in progress',
+reqs_peekWaits:'{n} to review',
 reqs_peekDone:'All done',
 reqs_peekNone:'None in the office now',
 reqs_peekQuiet:'Nothing moving',
@@ -2508,10 +2514,13 @@ reqs_accept:'Accept',
 reqs_acceptLabel:'Accept “{name}”',
 reqs_acceptAll:'Accept all',
 reqs_acceptAllLabel:'Accept these {n}',
+reqs_acceptThese:'Accept these {n}',
+reqs_acceptTheseLabel:'Accept these {n} of the group chat “{name}”',
 reqs_accepted:'“{name}” accepted',
 reqs_acceptedMany:'{n} accepted',
 reqs_back:'Back to In progress',
 reqs_backGroup:'Back to To review',
+reqs_backLabel:'Put “{name}” back to To review',
 reqs_saidBack:'“{name}” is back',
 reqs_report:'Handed in',
 reqs_reportBy:'Handed in by {who}',
@@ -2532,6 +2541,7 @@ reqs_toAt:'sent {when}',
 reqs_someChat:'A conversation',
 reqs_sending:'Sending…',
 reqs_saidSent:'“{name}” went to {who}',
+reqs_saidOn:'Sent. “{name}” is in progress again',
 reqs_unseen:'Not read yet',
 reqs_notSent:'Not sent',
 reqs_notPosted:'Not posted',
@@ -2556,7 +2566,6 @@ reqs_who_group:'Group chats',
 reqs_who_chat:'Conversations',
 reqs_whoNoBuddy:'No buddies yet',
 reqs_whoGroup:'Which chat, and who does it',
-reqs_whoInGroup:'Who in the chat does it',
 reqs_whoGroupHelp:'Whoever is mentioned posts the message in your name. Listed are the chats a buddy has written in; for another one, say a word to a buddy there first.',
 reqs_whoNoGroup:'No buddy has written in a group chat yet',
 reqs_whoNew:'New one in a project',
@@ -2574,6 +2583,7 @@ reqs_mayBe_ask:'asks you first',
 reqs_mayBe_auto:'asks when it is risky',
 reqs_mayBe_bypassPermissions:'does not ask',
 reqs_finish:'Mark as done',
+reqs_finishLabel:'Mark “{name}” as done',
 reqs_finished:'“{name}” is done',
 reqs_undo:'Undo',
 reqs_undoLabel:'Undo: put “{name}” back where it was',
@@ -2586,7 +2596,7 @@ reqs_doneTookLess:'under a day',
 reqs_doneN:'{n} conversations',
 reqs_doneN_one:'{n} conversation',
 reqs_doneNone:'no conversations',
-reqs_grpHint:"Buddies' conversations in group chats, and the tasks sent from there, are grouped by chat when they are in no requirement. Once they are over they wait for you to accept them, and are in progress again when something new happens there. To change what is in one, put it in a requirement.",
+reqs_grpHint:"The tasks sent out from group chats, and buddies' conversations there, stand here by chat when they are in no requirement. Each is accepted by itself, and is in progress again when something new happens in it. What a buddy only said in the chat is off the list once it leaves the office. To change what is in here, put it in a requirement.",
 reqs_grpUnavailable:"Group chats can't be read now: Cindy is not signed in, or its group chats are not ready.",
 reqs_grpNone:'No buddy has worked in a group chat in the last 6 hours.',
 reqs_grpAllIn:"Every buddy's conversation in a group chat is in a requirement.",
@@ -3206,7 +3216,7 @@ return {ARRIVAL_MS,WELCOME_MS,BOX_MS,CLAP_MS,HUNDRED_DAYS,timeOf,anniversaryOf,j
 })();
 
 // ---- requirements/groups.js ----
-const {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName} = (function(){
+const {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,withPieces,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName} = (function(){
 const GROUPS_MAX = 40;
 const GROUP_NAME_MAX = 40;
 const GROUP_BOTS_MAX = 50;
@@ -3246,6 +3256,12 @@ if(items.length < GROUPS_MAX && !groupNamed({key,title:name},items)) items.push(
 }
 return items.length > part.items.length ? {state:'ok',items} : part;
 }
+function withPieces(part,pieces){
+const items = part?.items || [];
+const more = new Map([...(pieces || [])].map(([id,x]) => [id.slice(4,id.indexOf('/')),x.group]));
+for(const g of items) more.delete(g.key);
+return more.size ? {...part,items:items.concat([...more].map(([key,name]) => ({key,name,bots:[],colleagues:0})))} : part;
+}
 function validateGroups(v){
 const state = v && typeof v === 'object' && ['ok','unavailable','unknown'].includes(v.state) ? v.state : 'unknown';
 const items = [];
@@ -3263,11 +3279,8 @@ items.push({key:g.key,name,bots,colleagues});
 return {state,items};
 }
 const fold = (s) => String(s || '').toLowerCase().replace(/\s+/g,' ').trim();
-function laneTitle(title){
-const s = typeof title === 'string' ? title : '';
-const parts = s.startsWith('群聊·') || s.startsWith('Group') ? s.split(' · ') : [];
-return (parts.length > 1 && parts[parts.length - 1].trim()) || s;
-}
+const LANE_TITLE = /^(?:群聊|Group(?:[^·]*[^·\s])?)·\S.*? ·\s+(?=\S)/;
+const laneTitle = (title) => (typeof title === 'string' ? title.replace(LANE_TITLE,'') : '');
 function groupsFromChats(chats){
 const byKey = new Map();
 const byName = new Map();
@@ -3314,7 +3327,7 @@ const keys = laneGroupKeys(title,buddyId,items);
 const g = keys.length === 1 && items.find((x) => x.key === keys[0]);
 return g ? g.name : laneTitle(title);
 }
-return {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName};
+return {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,withPieces,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName};
 })();
 
 // ---- office/sentwork.js ----
@@ -3333,7 +3346,7 @@ const by = buddy ? entities.get(`companion:${buddy}`) : sender && (entities.get(
 e.sentBy = by && by.id !== e.id ? by.id : null;
 e.sentIn = chatRef(sender);
 e.handedAt = (sender && sender.handed && sender.at) || 0;
-if(sender && !buddy) e.sentFrom = (by && by.title) || sender.title || '';
+if(sender && !buddy) e.sentFrom = laneTitle((by && by.title) || sender.title);
 }
 }
 const sameChat = (a,b) => a.sentBy === b.sentBy && (a.sentIn ? a.sentIn.id : '') === (b.sentIn ? b.sentIn.id : '');
@@ -3777,6 +3790,7 @@ else if(t.kind === 'project' && t.desk && t.desk.since) t.since = t.desk.since;
 markSent(entities,sources);
 for(const e of entities.values()) e.lookKey = lookKeyOf(e,teamById.get(e.teamId));
 markCoveredRequests(entities);
+for(const e of entities.values()) if(e.sentIn && e.sentIn.group) e.title = e.name = laneTitle(e.title);
 const counts = countPeople(shown,entities,now);
 const canAnswer = comp.answer === true;
 return {teams:shown,entities,counts,hiddenTeams:hidden.size,problems,canAnswer,stats};
@@ -7105,12 +7119,13 @@ return {SESSION_KEEP_MS,STANDALONE_KINDS,ORIGINS_KEPT,sessionsQuery,isLocal,chat
 })();
 
 // ---- requirements/requirements.js ----
-const {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById} = (function(){
+const {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,PIECES_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,pieceOf,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById} = (function(){
 const REQ_MAX = 20;
 const REQ_DONE_MAX = 50;
 const REQ_NAME_MAX = 40;
 const REQ_MEMBERS_MAX = 50;
 const REQ_OUT_MAX = 20;
+const PIECES_MAX = 240;
 const REQ_COLORS = Object.freeze(['teal','rose','olive','cyan','brown','plum']);
 const GROUP_COLOR = 'violet';
 const REQ_HEX = Object.freeze({
@@ -7124,9 +7139,14 @@ violet:'#8a63d2',
 });
 const GROUP_ID = 'grp-';
 const isGroupId = (id) => typeof id === 'string' && /^grp-g[0-9a-z]{1,7}$/.test(id);
-const groupOfCard = (id) => (isGroupId(id) ? id.slice(GROUP_ID.length) : '');
+const PIECE_ID = /^(grp-(g[0-9a-z]{1,7}))\/([0-9a-z]{1,7})$/;
+function pieceOf(id){
+const [,card,group,key] = (typeof id === 'string' && PIECE_ID.exec(id)) || [];
+return card ? {card,group,key} : null;
+}
 const REST_MS = 2 * 60000;
 const NO_WORD_MS = 10 * 60000;
+const BUSY = ['running','awaiting','error'];
 const REQ_KINDS = ['task','session'];
 const reqMemberKey = (entityId) => (hashStr(String(entityId)) >>> 0).toString(36);
 const KEY = /^[0-9a-z]{1,7}$/;
@@ -7140,14 +7160,14 @@ const ids = new Set();
 const taken = new Set();
 let open = 0;
 for(const item of v){
-if(!item || typeof item !== 'object' || Array.isArray(item)) continue;
+if(!isObj(item)) continue;
 const doneAt = time(item.doneAt);
 const reviewAt = doneAt ? 0 : time(item.reviewAt);
 if(isGroupId(item.id)){
-const since = time(item.since);
-if(!(doneAt || reviewAt || since) || ids.has(item.id)) continue;
+const pieces = Object.entries(isObj(item.pieces) ? item.pieces : {}).map(([k,x]) => [k,KEY.test(k) && saidOf(x)]).filter(([,x]) => x);
+const record = ids.has(item.id) ? null : groupRecord(item.id,doneAt,Object.fromEntries(pieces));
+if(record) out.push(record);
 ids.add(item.id);
-out.push(groupRecord(item.id,doneAt ? {doneAt} : reviewAt ? {reviewAt} : {since}));
 continue;
 }
 const id = typeof item.id === 'string' && ID.test(item.id) ? item.id : null;
@@ -7181,15 +7201,31 @@ out.push(card);
 }
 return keepDone(out);
 }
-const groupRecord = (id,said) => ({id,members:[],...said});
+function saidOf(x){
+const k = isObj(x) && ['doneAt','reviewAt','since'].find((name) => time(x[name]));
+return k ? {[k]:time(x[k])} : null;
+}
+const groupRecord = (id,doneAt,pieces) => (doneAt || Object.keys(pieces).length ? {id,members:[],...(doneAt ? {doneAt} : {}),...(Object.keys(pieces).length ? {pieces} : {})} : null);
 const openReqs = (list) => (list || []).filter((q) => !q.doneAt && !isGroupId(q.id));
 const saidLast = (q) => q.doneAt || q.reviewAt || q.since || 0;
 const lastFirst = (a,b) => saidLast(b) - saidLast(a);
 const doneReqs = (list) => (list || []).filter((q) => q.doneAt && !isGroupId(q.id)).sort(lastFirst);
 function keepDone(list){
-const groups = list.filter((q) => isGroupId(q.id)).sort(lastFirst);
+const last = (q) => Math.max(q.doneAt || 0,...Object.values(q.pieces || {}).map(saidLast));
+const groups = list.filter((q) => isGroupId(q.id)).sort((a,b) => last(b) - last(a));
 const keep = new Set([...openReqs(list),...doneReqs(list).slice(0,REQ_DONE_MAX),...groups.slice(0,GROUPS_MAX)]);
-return keep.size === list.length ? list : list.filter((q) => keep.has(q));
+return fewer(keep.size === list.length ? list : list.filter((q) => keep.has(q)));
+}
+function fewer(list){
+const all = list.flatMap((q) => Object.entries(q.pieces || {}).map(([key,x]) => ({q,key,x})));
+if(all.length <= PIECES_MAX) return list;
+const gone = all.sort((a,b) => !a.x.doneAt - !b.x.doneAt || saidLast(a.x) - saidLast(b.x)).slice(0,all.length - PIECES_MAX);
+return list.map((q) => {
+const mine = gone.filter((g) => g.q === q);
+if(!mine.length) return q;
+const keys = mine.map((g) => g.key);
+return groupRecord(q.id,Math.max(q.doneAt || 0,...mine.map((g) => g.x.doneAt || 0)),Object.fromEntries(Object.entries(q.pieces).filter(([k]) => !keys.includes(k))));
+}).filter(Boolean);
 }
 function nextReqColor(list){
 const used = new Map(REQ_COLORS.map((c) => [c,0]));
@@ -7214,14 +7250,18 @@ const out = {...q,...times};
 for(const k of Object.keys(times)) if(!out[k]) delete out[k];
 return out;
 }
-function turn(list,ids,own,group){
+function turn(list,ids,own,piece){
 let out = list;
 for(const id of new Set(Array.isArray(ids) ? ids : [])){
-const q = out.find((x) => x.id === id);
-if(isGroupId(id)){
-const times = group(q);
-if(times) out = [...out.filter((x) => x !== q),...(saidLast(times) ? [groupRecord(id,times)] : [])];
-} else if(q){
+const p = pieceOf(id);
+const q = out.find((x) => x.id === (p ? p.card : id));
+if(p){
+const {[p.key]:was,...rest} = q?.pieces || {};
+const times = piece(was || {});
+if(!times || !(was || saidLast(times))) continue;
+const record = groupRecord(p.card,q?.doneAt || 0,saidLast(times) ? {...rest,[p.key]:times} : rest);
+out = [...out.filter((x) => x !== q),...(record ? [record] : [])];
+} else if(q && !isGroupId(id)){
 const times = own(q);
 if(times) out = out.map((x) => (x === q ? said(q,times) : x));
 }
@@ -7288,18 +7328,18 @@ const more = keysOf(op.members).filter((k) => !taken.has(k)).slice(0,REQ_MEMBERS
 return more.length ? put(at,{...cur[at],members:[...cur[at].members,...more]}) : cur;
 }
 case 'review':
-return turn(cur,op.ids,(q) => (q.doneAt || q.reviewAt ? null : {reviewAt:now}),(q) => (q && Math.max(q.doneAt || 0,q.reviewAt || 0) >= now ? null : {reviewAt:now}));
+return turn(cur,op.ids,(q) => (q.doneAt || q.reviewAt ? null : {reviewAt:now}),(x) => (Math.max(x.doneAt || 0,x.reviewAt || 0) >= now ? null : {reviewAt:now}));
 case 'resume':
-return turn(cur,op.ids,(q) => (q.reviewAt ? {reviewAt:0} : null),(q) => (q ? {} : null));
+return turn(cur,op.ids,(q) => (q.reviewAt ? {reviewAt:0} : null),(x) => (x.reviewAt ? {} : null));
 case 'accept':
-return turn(cur,op.ids,(q) => (q.doneAt ? null : {doneAt:now,reviewAt:0}),(q) => (q && q.doneAt >= now ? null : {doneAt:now}));
+return turn(cur,op.ids,(q) => (q.doneAt ? null : {doneAt:now,reviewAt:0}),(x) => (x.doneAt >= now ? null : {doneAt:now}));
 case 'unaccept':{
-const was = new Map((Array.isArray(op.was) ? op.was : []).filter((w) => w && typeof w === 'object').map((w) => [w.id,time(w.reviewAt)]));
-return turn(cur,[...was.keys()],(q) => (q.doneAt ? {doneAt:0,reviewAt:was.get(q.id)} : null),(q) => (q && q.doneAt ? (was.get(q.id) ? {reviewAt:was.get(q.id)} : {}) : null));
+const was = (Array.isArray(op.was) ? op.was : []).filter(isObj);
+return was.reduce((out,{id,reviewAt}) => turn(out,[id],(q) => (q.doneAt ? {doneAt:0,reviewAt:time(reviewAt)} : null),() => (time(reviewAt) ? {reviewAt:time(reviewAt)} : {})),cur);
 }
 case 'again':{
-if(isGroupId(op.id)) return turn(cur,[op.id],null,() => ({since:now}));
-if(at < 0 || (cur[at].doneAt && openReqs(cur).length >= REQ_MAX)) return cur;
+if(pieceOf(op.id)) return turn(cur,[op.id],null,() => ({since:now}));
+if(at < 0 || isGroupId(op.id) || (cur[at].doneAt && openReqs(cur).length >= REQ_MAX)) return cur;
 const taken = new Set(openReqs(cur).filter((q) => q.id !== op.id).flatMap((q) => q.members));
 const members = [...new Set([...cur[at].members,...keysOf(op.members)])].filter((k) => !taken.has(k)).slice(0,REQ_MEMBERS_MAX);
 return put(at,said(putIn(cur[at],members),{doneAt:0,reviewAt:0,since:now}));
@@ -7352,6 +7392,8 @@ const items = groups && Array.isArray(groups.items) ? groups.items : [];
 const records = new Map((list || []).filter((q) => isGroupId(q.id)).map((q) => [q.id,q]));
 const byKey = new Map();
 for(const q of reqs) for(const k of q.members) byKey.set(k,q);
+const doneWith = new Map();
+for(const q of doneReqs(list)) for(const k of q.members) doneWith.set(k,Math.max(doneWith.get(k) || 0,q.doneAt));
 const byEntity = new Map();
 const laneGroups = new Map();
 const buddyReqs = new Map();
@@ -7377,19 +7419,28 @@ const q = {id:GROUP_ID + g.key,auto:true,key:g.key,name:g.name,color:GROUP_COLOR
 shown.set(key,q);
 members.set(q.id,[]);
 counts.set(q.id,zero());
+work.set(q.id,[]);
 return q;
 };
+const work = new Map();
+const sentOut = new Map();
 const buddies = [];
 const sent = [];
 for(const e of entities ? entities.values() : []){
 if(reqAssignable(e)){
-const q = byKey.get(reqMemberKey(e.id));
+const key = reqMemberKey(e.id);
+const q = byKey.get(key);
 const status = e.quiet ? 'idle' : e.status;
+const it = {entity:e.id,key,status,at:e.lastActivityAt || 0,lane:false};
+if(e.sentIn && e.sentIn.group) sentOut.set(e.sentIn.id,(sentOut.get(e.sentIn.id) || []).concat(it));
 if(!q && e.sentIn && e.sentIn.group){
 const by = entities.get(e.sentBy);
 const qs = sentGroupKeys(e.sentIn,(by && by.open && by.open.companionId) || e.delegatedById,items).map(groupOf).filter(Boolean);
 if(qs.length) sent.push([e,qs]);
-for(const x of qs) count(x,status,e.lastActivityAt);
+for(const x of qs){
+count(x,status,e.lastActivityAt);
+work.get(x.id).push(it);
+}
 }
 if(!q) continue;
 byEntity.set(e.id,q);
@@ -7400,7 +7451,8 @@ const cid = e.open && e.open.companionId;
 if(cid) buddies.push([e,cid]);
 for(const c of Array.isArray(e.sideChats) ? e.sideChats : []){
 if(!c) continue;
-const q = byKey.get(reqMemberKey(c.id));
+const key = reqMemberKey(c.id);
+const q = byKey.get(key);
 const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title,cid,items,c.inGroup).map(groupOf).filter(Boolean) : [];
 if(!qs.length) continue;
 if(q) byEntity.set(c.id,q);
@@ -7409,6 +7461,7 @@ const mine = buddyReqs.get(e.id) || [];
 buddyReqs.set(e.id,mine.concat(qs.filter((x) => !mine.includes(x))));
 for(const x of qs){
 if(q && !members.get(x.id).includes(e.id)) members.get(x.id).push(e.id);
+if(!q) work.get(x.id).push({entity:c.id,key,status:c.status,at:c.lastActivityAt || 0,lane:true});
 count(x,c.status,c.lastActivityAt);
 }
 }
@@ -7432,34 +7485,53 @@ for(const id of records.keys()) groupOf(id.slice(GROUP_ID.length));
 const state = new Map();
 const turned = {review:[],resume:[]};
 let next = Infinity;
-const settle = (q,at,since) => {
-const c = counts.get(q.id);
-const when = last.get(q.id) || 0;
-let review = Boolean(at);
-if(c.running || c.awaiting || c.error){
-review = Boolean(at) && !q.auto && now < at + REST_MS;
+const stands = (id,{busy,when,at = 0,since = 0,piece = false,keep = true}) => {
+let review = at > 0;
+if(busy){
+review = review && !piece && now < at + REST_MS;
 if(review) next = Math.min(next,at + REST_MS);
-else if(at) turned.resume.push(q.id);
-} else if(!at && (when > since || (q.auto && since))){
+else if(at) turned.resume.push(id);
+} else if(!at && (when > since || (piece && since))){
 const from = when > since ? when + REST_MS : since + NO_WORD_MS;
 review = now >= from;
-if(review) turned.review.push(q.id);
-else next = Math.min(next,from);
+if(!review) next = Math.min(next,from);
+else if(keep) turned.review.push(id);
 }
-state.set(q.id,review ? 'review' : 'open');
+return review ? 'review' : 'open';
 };
-for(const q of reqs) settle(q,q.reviewAt || 0,q.since || q.createdAt || 0);
-for(const q of shown.values()){
-const {doneAt = 0,reviewAt = 0,since = 0} = records.get(q.id) || {};
+for(const q of reqs){
 const c = counts.get(q.id);
-const when = last.get(q.id) || 0;
-if(doneAt >= when && doneAt && !c.running) q.doneAt = doneAt;
-else settle(q,reviewAt >= when ? reviewAt : 0,since);
+state.set(q.id,stands(q.id,{busy:BUSY.some((k) => c[k]),when:last.get(q.id) || 0,at:q.reviewAt,since:q.since || q.createdAt}));
+}
+const pieces = new Map();
+for(const q of shown.values()){
+const {doneAt:all = 0,pieces:kept = {}} = records.get(q.id) || {};
+const accepted = ({key,status,at}) => {
+const then = Math.max((kept[key] ? kept[key].doneAt : all) || 0,doneWith.get(key) || 0);
+return status !== 'running' && !byKey.has(key) && then >= at ? then : 0;
+};
+const alone = ({entity,key,status,at}) => BUSY.includes(status) || saidLast(kept[key] || {}) >= Math.max(1,at) ||
+(sentOut.get(entity) || []).every((x) => accepted(x) && accepted(x) < at);
+const its = work.get(q.id);
+const list = its.filter((p) => (!p.lane || alone(p)) && !(accepted(p) && doneWith.get(p.key) >= p.at)).map((p) => {
+const {reviewAt = 0,since = 0} = kept[p.key] || {};
+const id = `${q.id}/${p.key}`;
+const doneAt = accepted(p);
+return {id,entity:p.entity,at:p.at,doneAt,state:doneAt ? 'done' : stands(id,{busy:BUSY.includes(p.status),when:p.at,at:reviewAt >= p.at ? reviewAt : 0,since,piece:true,keep:!p.lane})};
+});
+for(const [key,x] of Object.entries(kept)){
+if(its.some((p) => p.key === key) || byKey.has(key) || doneWith.get(key) >= saidLast(x)) continue;
+const id = `${q.id}/${key}`;
+list.push({id,entity:'',at:0,doneAt:x.doneAt || 0,state:x.doneAt ? 'done' : stands(id,{busy:false,when:0,at:x.reviewAt,since:x.since,piece:true})});
+}
+pieces.set(q.id,list);
+if(list.some((p) => p.state !== 'done')) state.set(q.id,list.some((p) => p.state === 'open') ? 'open' : 'review');
+else q.doneAt = Math.max(0,...list.map((p) => p.doneAt));
 }
 const byName = (a,b) => a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1);
-const groupList = [...shown.values()].filter((q) => !q.doneAt).sort(byName);
+const groupList = [...shown.values()].filter((q) => state.has(q.id)).sort(byName);
 const past = [...shown.values()].filter((q) => q.doneAt).sort((a,b) => lastFirst(a,b) || byName(a,b));
-const places = new Map([...reqs,...groupList,...past].map((q,i) => [q,i]));
+const places = new Map([...new Set([...reqs,...groupList,...past,...shown.values()])].map((q,i) => [q,i]));
 const inOrder = (qs) => [...qs].sort((a,b) => places.get(a) - places.get(b));
 const buddyGroups = new Map();
 for(const [e,cid] of buddies){
@@ -7477,7 +7549,7 @@ for(const [e,qs] of sent){
 laneGroups.set(e.id,inOrder(qs));
 for(const q of qs) members.get(q.id).push(e.id);
 }
-return {list:reqs,groups:groupList,past,state,turn:turned,last,byEntity,laneGroups,buddyReqs,buddyGroups,members,counts,next};
+return {list:reqs,groups:groupList,past,pieces,state,turn:turned,last,byEntity,laneGroups,buddyReqs,buddyGroups,members,counts,next};
 }
 function reqsAt(view,id){
 if(!view || !id) return [];
@@ -7492,7 +7564,7 @@ function reqById(view,id){
 if(!view || !id) return null;
 return [...view.list,...view.groups,...view.past].find((q) => q.id === id) || null;
 }
-return {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,groupOfCard,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById};
+return {REQ_MAX,REQ_DONE_MAX,REQ_NAME_MAX,REQ_MEMBERS_MAX,PIECES_MAX,REQ_COLORS,GROUP_COLOR,REQ_HEX,pieceOf,REST_MS,NO_WORD_MS,reqMemberKey,cleanReqName,validateRequirements,openReqs,doneReqs,nextReqColor,newReqId,applyReqOp,linkedRequirements,reqAssignable,requirementView,reqsAt,reqById};
 })();
 
 // ---- host/senders.js ----
@@ -7975,7 +8047,7 @@ return {REQ_TEXT_MAX,REQ_SAY_MAX,REQ_REPORT_MAX,cleanReqText,reqMark,markedReq,r
 })();
 
 // ---- requirements/book.js ----
-const {REQ_FILE,SENDS_MAX,SEND_KINDS,tellItem,ReqBook} = (function(){
+const {REQ_FILE,SENDS_MAX,SEND_KINDS,pieceNote,tellItem,ReqBook} = (function(){
 const REQ_FILE = 'requirements.json';
 const SENDS_MAX = 5;
 const LOST_MS = 24 * 3600 * 1000;
@@ -8006,12 +8078,17 @@ if(!isObj(v)) return null;
 const sends = (Array.isArray(v.sends) ? v.sends : []).map(sendOf).filter(Boolean).slice(-SENDS_MAX);
 return {at:time(v.at) || 0,text:cleanReqText(v.text),sends,...only({textAt:time(v.textAt),report:reportOf(v.report)})};
 }
+function pieceNote(v){
+if(!isObj(v)) return null;
+const [title,group,entity] = [nameLine(v.title,120),cleanGroupName(v.group),short(v.entity,220)];
+return title && group && entity ? only({entity,title,group,where:nameLine(v.where,80) || undefined,by:nameLine(v.by,80) || undefined,companionId:short(v.companionId,80)}) : null;
+}
 const tellItem = ({text,textAt,sends,report}) => ({
 text,...(textAt ? {textAt} : {}),sends:sends.map(({key,sessionId,messageId,...said}) => said),...(report ? {report:(({callId,sessionId,...said}) => said)(report)} : {}),
 });
 class ReqBook {
 constructor({fetchFn,locks = null,file,now = Date.now,changed = () => {}}){
-Object.assign(this,{fetchFn,locks,file,now,changed,rev:0,infoRev:0,items:null,line:Promise.resolve()});
+Object.assign(this,{fetchFn,locks,file,now,changed,rev:0,infoRev:0,items:null,pieces:new Map(),line:Promise.resolve()});
 }
 async list(){
 return this.fetchFn ? validateRequirements((await readKv(this.fetchFn)).requirements) : [];
@@ -8043,17 +8120,35 @@ raw = await this.file.read();
 } catch(e){
 if(!(e instanceof SyntaxError)) throw e;
 }
+const of = (name) => Object.entries(isObj(raw) && raw.v === VERSION && isObj(raw[name]) ? raw[name] : {});
 const items = new Map();
-for(const [id,v] of Object.entries(isObj(raw) && raw.v === VERSION && isObj(raw.items) ? raw.items : {})){
+for(const [id,v] of of('items')){
 const item = ID.test(id) && itemOf(v);
 if(item) items.set(id,item);
 }
+this.pieces = new Map(of('pieces').map(([id,v]) => [id,pieceOf(id) && pieceNote(v)]).filter(([,v]) => v));
 this.items = items;
+}
+async write({items = this.items,pieces = this.pieces}){
+await this.file.write({v:VERSION,items:Object.fromEntries(items),...(pieces.size ? {pieces:Object.fromEntries(pieces)} : {})});
+Object.assign(this,{items,pieces});
+this.infoRev++;
+this.changed();
 }
 info(){
 return this.inLine(async () => {
 await this.load();
 return new Map(this.items);
+});
+}
+notePieces(find){
+return this.inLine(async () => {
+await this.load();
+const ids = (await this.list()).flatMap((q) => Object.keys(q.pieces || {}).map((key) => `${q.id}/${key}`));
+const news = ids.filter((id) => !this.pieces.has(id));
+const found = news.length ? find(news) : new Map();
+const pieces = new Map(ids.map((id) => [id,this.pieces.get(id) || pieceNote(found.get(id))]).filter(([,v]) => v));
+if(pieces.size !== this.pieces.size || ids.some((id) => pieces.has(id) && !this.pieces.has(id))) await this.write({pieces});
 });
 }
 edit(id,edit){
@@ -8068,15 +8163,12 @@ if(JSON.stringify({...next,at:0}) === JSON.stringify({...was,at:0})) return was;
 const kept = new Set((await this.list()).map((q) => q.id));
 const items = new Map([...this.items].filter(([k,x]) => k === id || kept.has(k) || this.now() - x.at < LOST_MS));
 items.set(id,next);
-await this.file.write({v:VERSION,items:Object.fromEntries(items)});
-this.items = items;
-this.infoRev++;
-this.changed();
+await this.write({items});
 return next;
 });
 }
 }
-return {REQ_FILE,SENDS_MAX,SEND_KINDS,tellItem,ReqBook};
+return {REQ_FILE,SENDS_MAX,SEND_KINDS,pieceNote,tellItem,ReqBook};
 })();
 
 // ---- requirements/joined.js ----
@@ -8239,13 +8331,13 @@ this.asked = new Map();
 }
 async send({id,to:given,...rest}){
 const to = handoutTo(given);
-const group = groupOfCard(id);
-if(!to || (group && !(to.kind === 'group' && to.group.key === group))) return {ok:false,error:'INVALID_ARGS'};
+const piece = pieceOf(id);
+if(!to || (piece && !(to.kind === 'group' ? to.group.key === piece.group : to.kind === 'chat' && reqMemberKey(to.entity) === piece.key))) return {ok:false,error:'INVALID_ARGS'};
 const place = JSON.stringify([id,to]);
 if(this.busy.has(place)) return {ok:false,error:'TASK_BUSY'};
 this.busy.add(place);
 try {
-await (group ? this.speak(id,to,rest) : this.deliver(id,to,rest));
+await (piece ? this.speak(id,to,rest) : this.deliver(id,to,rest));
 return {ok:true};
 } catch(e){
 return {ok:false,error:codeOf(e)};
@@ -8258,8 +8350,8 @@ this.able();
 const message = cleanReqText(say,REQ_SAY_MAX);
 if(!message) throw coded('INVALID_ARGS');
 const {label,...target} = await this.there(targetOf(to));
-const {text:words,context} = relayMessage({group:to.group.name,message,handIn:false,lang:await this.lang()});
-const what = {target,...this.folded(await this.can(),words,context)};
+const relay = to.kind === 'group' && relayMessage({group:to.group.name,message,handIn:false,lang:await this.lang()});
+const what = {target,...(relay ? this.folded(await this.can(),relay.text,relay.context) : {text:message})};
 const at = this.now();
 try {
 await this.pass(this.key(),what);
@@ -8267,6 +8359,7 @@ await this.pass(this.key(),what);
 throw coded(e.outcome || codeOf(e));
 }
 await this.book.change({kind:'again',id,now:at}).catch(() => {});
+this.given({kind:to.kind,sessionId:''});
 }
 able(){
 if(typeof this.host.targets?.send !== 'function') throw coded('UNSUPPORTED_CAPABILITY');
@@ -8275,7 +8368,7 @@ async deliver(id,to,{name = '',say:added = '',again = false,known = false,issue 
 this.able();
 const say = cleanReqText(added,REQ_SAY_MAX);
 const list = await this.book.list();
-const q = list.find((x) => x.id === id);
+const q = list.find((x) => x.id === id && x.name);
 if(!q) throw coded('NOT_FOUND');
 if(q.doneAt && openReqs(list).length >= REQ_MAX) throw coded('FULL');
 const {label,...target} = await this.there(targetOf(to));
@@ -10244,7 +10337,7 @@ if(op === 'req-start'){
 if(args.set === 'model') return {op,set:'model'};
 return args.set === 'permission' && START_PERMISSIONS.includes(args.permission) ? {op,set:args.set,permission:args.permission} : {error:`set must be model, or permission with one of ${START_PERMISSIONS.join(', ')}`};
 }
-if(typeof id !== 'string' || !(/^[0-9a-z]{4,12}$/.test(id) || (op === 'req-send' && groupOfCard(id)))) return {error:'id must be that of a requirement'};
+if(typeof id !== 'string' || !(/^[0-9a-z]{4,12}$/.test(id) || (op === 'req-send' && pieceOf(id)))) return {error:'id must be that of a requirement'};
 const words = (v,max) => (typeof v === 'string' && v.length <= max * 2 ? v : null);
 if(op === 'req-text') return words(args.text,REQ_TEXT_MAX) === null ? {error:`text must be text of at most ${REQ_TEXT_MAX} characters`} : {op,id,text:args.text};
 const {say = '',again = false,known = false,issue = ''} = args;
@@ -16540,6 +16633,7 @@ const MAX_PROJECTS = 60;
 const DISCOVERY_PAGES = 20;
 const PROJECT_RETRY_MS = [6000,12000,24000,48000,96000,120000];
 const NOT_PROJECT_RETRY_MS = 10 * 60000;
+const PIECES_MS = 5 * 60000;
 const RECENT_TASK_MS = 6 * 3600 * 1000;
 const DAY_TASK_MS = 24 * 3600 * 1000;
 const DEVICES_MS = 60000;
@@ -16936,6 +17030,7 @@ wait:(ms) => new Promise((resolve) => this.setTimeout(resolve,ms)),
 live:() => this.running,
 });
 this.historyCounts = null;
+this.piecesAt = 0;
 this.handed = new HandedWork();
 this.senders = new Senders({
 tracker:this.tracker,projects:() => this.projects.values(),projectOf:(row) => this.folders.nearest(projectRootOf(row.workingDir)),history:this.history,handed:this.handed,now:this.now,
@@ -17280,8 +17375,9 @@ return row || entity ? {entity,chat,companionId:chat ? row.companion.id : ''} : 
 messages:async (id,{roles,limit,to}) => (await this.hostTool('get_chat_history',{session_ids:[id],roles,limit,order:'desc',...(to ? {to:new Date(to).toISOString()} : {}),include_rewound:false,include_full_history:false},(go) => go(LINK_MS,true))).messages || [],
 office:async () => {
 await look();
-const snapshot = this.snapshot();
-return {entities:buildModel(snapshot,{now:this.now(),standaloneKeepMs:this.tracker.standaloneKeepMs}).entities,groups:validateGroups(snapshot.groups)};
+if(this.host?.fs) await this.multica.load().catch(() => {});
+const {entities,groups} = this.officeNow();
+return {entities,groups};
 },
 issueOf:(q) => (this.multica.enabled && q.originKey && this.multica.data.bindings.find((b) => reqMemberKey('binding:' + b.id) === q.originKey)?.key) || '',
 send:(what) => this.handouts.send(what),
@@ -17576,6 +17672,7 @@ left -= await this.readRooms(left);
 await this.saveOrigins();
 await this.readHandedWork();
 await this.joinRequirements(left);
+if(this.now() - this.piecesAt >= PIECES_MS) await this.notePieces();
 await this.readSpecialists();
 await this.readTaskDetails();
 this.sessions = {state:'ok',items:this.sessionItems()};
@@ -17668,6 +17765,7 @@ this.tracker.standaloneKeepMs = ms;
 return true;
 }
 async prefsChanged(){
+this.notePieces();
 const was = this.tracker.standaloneKeepMs;
 if(!(await this.loadKeep())) return;
 if(this.tracker.standaloneKeepMs > was) this.discovery = {...this.discovery,soon:true};
@@ -18794,7 +18892,7 @@ async requirement(a){
 try {
 if(a.op === 'req-info'){
 const items = Object.fromEntries([...await this.book.info()].map(([id,item]) => [id,tellItem(item)]));
-return {ok:true,rev:this.book.infoRev,items,start:typeof this.host?.targets?.send === 'function' ? await this.tellStart() : null};
+return {ok:true,rev:this.book.infoRev,items,pieces:Object.fromEntries(this.book.pieces),start:typeof this.host?.targets?.send === 'function' ? await this.tellStart() : null};
 }
 if(a.op === 'req-start'){
 await this.chooseStart(a);
@@ -18830,6 +18928,31 @@ if(!this.fetch || !this.joined.due(this.now())) return;
 try {
 await this.joined.settle(items,await this.book.list(),await this.book.info(),budget,this.now());
 } catch(_){}
+}
+officeNow(){
+const snapshot = this.snapshot();
+const {teams,entities} = buildModel(snapshot,{now:this.now(),standaloneKeepMs:this.tracker.standaloneKeepMs});
+return {teams,entities,groups:validateGroups(snapshot.groups)};
+}
+async notePieces(){
+if(!this.fetch) return;
+this.piecesAt = this.now();
+try {
+await this.book.notePieces((ids) => this.piecesNow(ids));
+} catch(_){}
+}
+piecesNow(ids){
+const {teams,entities,groups} = this.officeNow();
+const here = new Map();
+const note = (e,more) => {if(e && !this._mcPrivate(e.id.slice(e.id.indexOf(':') + 1))) here.set(reqMemberKey(e.id),{entity:e.id,title:e.title,...more});};
+for(const team of teams){
+for(const e of [...team.members.map((id) => entities.get(id)),...(team.rest || [])]){
+if(e?.kind === 'companion') for(const chat of e.sideChats) note(chat,{where:e.name,companionId:e.open.companionId});
+else if(reqAssignable(e)) note(e,{where:team.kind === 'standalone' ? '' : team.title,by:e.delegatedBy});
+}
+}
+const names = new Map(groups.items.map((g) => [g.key,g.name]));
+return new Map(ids.map((id) => [id,pieceOf(id)]).filter(([,p]) => here.has(p.key)).map(([id,p]) => [id,{...here.get(p.key),group:names.get(p.group)}]));
 }
 buddyNow(id){
 const c = (this.companions.items || []).find((x) => x.id === id);

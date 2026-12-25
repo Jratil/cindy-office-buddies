@@ -312,7 +312,7 @@ test('the foot: 「搜索」 opens the page in its filter, 「新建需求」 wi
   assert.equal(doc.activeElement.dataset.role, 'form-name');
 });
 
-test('arrange mode puts the handle away (and its list); on demo data it counts the demo\'s and its two group chats', () => {
+test('arrange mode puts the handle away (and its list); on demo data it counts the demo\'s and what goes on in its two group chats', () => {
   const page = openPage();
   const { $ } = page;
   const app = office(page);
@@ -325,7 +325,7 @@ test('arrange mode puts the handle away (and its list); on demo data it counts t
   assert.equal($('wbHandle').hidden, false);
   const demoPage = openPage();
   office(demoPage, { demo: true });
-  assert.equal(demoPage.$('reqHandle').getAttribute('aria-label'), '需求，待验收 2 个，进行中 4 个');
+  assert.equal(demoPage.$('reqHandle').getAttribute('aria-label'), '需求，待验收 4 个，进行中 6 个');
   assert.equal(demoPage.$('mcHandle').hidden, true, 'the demo has no board');
 });
 

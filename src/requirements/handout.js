@@ -10,7 +10,7 @@ import { coded, isObj } from '../shared/util.js';
 import { groupMessage, wordsOf } from '../host/handed.js';
 import { cleanGroupName } from './groups.js';
 import { REQ_SAY_MAX, cleanReqText, markedReq, relayMessage, reqCall, reqContext, reqMessage } from './message.js';
-import { REQ_MAX, cleanReqName, groupOfCard, openReqs } from './requirements.js';
+import { REQ_MAX, cleanReqName, openReqs, pieceOf, reqMemberKey } from './requirements.js';
 import { saidAt } from './joined.js';
 
 const MIN_MS = 60000;
@@ -103,17 +103,17 @@ export class Handouts {
   /**
    * Hands one out: { ok: true } or { ok: false, error }. `id`: the requirement, `to`: whom to (handoutTo), `say`: what the owner adds; `again`:
    * there is more to do, `known`: whoever gets it has had its text; `name` when it is not the stored one, `issue`: of the board's. With the `id`
-   * of a group chat's card `say` goes to that group (speak).
+   * of a group chat's piece `say` goes to its conversation or to that group (speak).
    */
   async send({ id, to: given, ...rest }) {
     const to = handoutTo(given);
-    const group = groupOfCard(id);
-    if (!to || (group && !(to.kind === 'group' && to.group.key === group))) return { ok: false, error: 'INVALID_ARGS' };
+    const piece = pieceOf(id);
+    if (!to || (piece && !(to.kind === 'group' ? to.group.key === piece.group : to.kind === 'chat' && reqMemberKey(to.entity) === piece.key))) return { ok: false, error: 'INVALID_ARGS' };
     const place = JSON.stringify([id, to]);
     if (this.busy.has(place)) return { ok: false, error: 'TASK_BUSY' };
     this.busy.add(place);
     try {
-      await (group ? this.speak(id, to, rest) : this.deliver(id, to, rest));
+      await (piece ? this.speak(id, to, rest) : this.deliver(id, to, rest));
       return { ok: true };
     } catch (e) {
       return { ok: false, error: codeOf(e) };
@@ -123,16 +123,17 @@ export class Handouts {
   }
 
   /**
-   * What the owner says to a buddy in a group chat that has a card of its own: posted there by that buddy, and that is all. The card has neither a
-   * number to look for nor a place in the book, so when Cindy cannot say what became of it, the owner is told so and sends it again or not.
+   * What the owner has to add to a piece of a group chat's: said in its conversation, or posted in the group by the buddy whose chat it is, and that
+   * is all. A piece has neither a number to look for nor hand-outs in the book, so when Cindy cannot say what became of it, the owner is told so and
+   * sends it again or not.
    */
   async speak(id, to, { say = '' }) {
     this.able();
     const message = cleanReqText(say, REQ_SAY_MAX);
     if (!message) throw coded('INVALID_ARGS');
     const { label, ...target } = await this.there(targetOf(to));
-    const { text: words, context } = relayMessage({ group: to.group.name, message, handIn: false, lang: await this.lang() });
-    const what = { target, ...this.folded(await this.can(), words, context) };
+    const relay = to.kind === 'group' && relayMessage({ group: to.group.name, message, handIn: false, lang: await this.lang() });
+    const what = { target, ...(relay ? this.folded(await this.can(), relay.text, relay.context) : { text: message }) };
     const at = this.now();
     try {
       await this.pass(this.key(), what);
@@ -140,6 +141,7 @@ export class Handouts {
       throw coded(e.outcome || codeOf(e));
     }
     await this.book.change({ kind: 'again', id, now: at }).catch(() => {}); // it was said, whatever the list says
+    this.given({ kind: to.kind, sessionId: '' });
   }
 
   able() {
@@ -150,7 +152,7 @@ export class Handouts {
     this.able();
     const say = cleanReqText(added, REQ_SAY_MAX);
     const list = await this.book.list();
-    const q = list.find((x) => x.id === id);
+    const q = list.find((x) => x.id === id && x.name); // not a group chat's record
     if (!q) throw coded('NOT_FOUND');
     if (q.doneAt && openReqs(list).length >= REQ_MAX) throw coded('FULL');
     const { label, ...target } = await this.there(targetOf(to));

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   REQ_MAX, REQ_DONE_MAX, REQ_NAME_MAX, REQ_MEMBERS_MAX, REQ_COLORS, REQ_HEX, reqMemberKey, cleanReqName, validateRequirements,
-  nextReqColor, newReqId, applyReqOp, linkedRequirements, reqAssignable, requirementView, reqsAt, openReqs, doneReqs, REST_MS,
+  nextReqColor, newReqId, applyReqOp, linkedRequirements, reqAssignable, requirementView, reqsAt, openReqs, doneReqs, REST_MS, pieceOf, PIECES_MAX,
 } from '../../src/requirements/requirements.js';
 import { GROUPS_MAX } from '../../src/requirements/groups.js';
 
@@ -288,44 +288,68 @@ test(`done ones kept: the ${REQ_DONE_MAX} accepted last; read back with their ke
   assert.deepEqual(ids(doneReqs([done('a000', 'a', [], 5), done('b000', 'b', [], 9)])), ['b000', 'a000'], 'the last accepted first');
 });
 
-test('of a group chat only what the owner has yet to say, or said, is in the list, by its key and when; it is no requirement and takes no room from one', () => {
-  const mark = (id, doneAt) => ({ id, members: [], doneAt });
-  const wait = (id, reviewAt) => ({ id, members: [], reviewAt });
+test('of the group chats only what the owner said of their pieces, or has yet to say, is in the list, by the keys of both; they are no requirements and take no room from one', () => {
+  const record = (id, pieces, more = {}) => ({ id, members: [], ...more, pieces });
+  const P = 'grp-g1/abc', Q = 'grp-g1/xyz';
   const full = Array.from({ length: REQ_MAX }, (_, i) => req('open' + String(i).padStart(4, '0'), 'n'));
-  let list = applyReqOp(full, { kind: 'review', ids: ['grp-g1'], now: 40 });
-  assert.deepEqual(list.at(-1), wait('grp-g1', 40));
+  let list = applyReqOp(full, { kind: 'review', ids: [P], now: 40 });
+  assert.deepEqual(list.at(-1), record('grp-g1', { abc: { reviewAt: 40 } }));
   assert.deepEqual([openReqs(list).length, doneReqs(list).length], [REQ_MAX, 0]);
-  assert.equal(applyReqOp(list, { kind: 'review', ids: ['grp-g1'], now: 40 }), list, 'another page said so already');
-  assert.deepEqual(applyReqOp(list, { kind: 'resume', ids: ['grp-g1'] }), full, 'something new in it');
-  assert.equal(applyReqOp(full, { kind: 'resume', ids: ['grp-g1'] }), full);
-  list = applyReqOp(list, { kind: 'accept', ids: ['grp-g1'], now: 50.7 });
-  assert.deepEqual(list.filter((q) => q.id === 'grp-g1'), [mark('grp-g1', 50)]);
+  assert.equal(applyReqOp(list, { kind: 'review', ids: [P], now: 40 }), list, 'another page said so already');
+  assert.deepEqual(applyReqOp(list, { kind: 'resume', ids: [P] }), full, 'something new in it');
+  assert.equal(applyReqOp(full, { kind: 'resume', ids: [P] }), full);
+  // Each for itself.
+  list = applyReqOp(list, { kind: 'accept', ids: [Q], now: 50.7 });
+  assert.deepEqual(list.at(-1), record('grp-g1', { abc: { reviewAt: 40 }, xyz: { doneAt: 50 } }));
   // Accepted again later: the later time. An older word of another page changes nothing.
-  list = applyReqOp(list, { kind: 'accept', ids: ['grp-g1'], now: 90 });
-  assert.deepEqual(list.filter((q) => q.id === 'grp-g1'), [mark('grp-g1', 90)]);
-  assert.equal(applyReqOp(list, { kind: 'accept', ids: ['grp-g1'], now: 70 }), list);
-  assert.equal(applyReqOp(list, { kind: 'review', ids: ['grp-g1'], now: 80 }), list);
-  assert.deepEqual(applyReqOp(list, { kind: 'review', ids: ['grp-g1'], now: 95 }).at(-1), wait('grp-g1', 95), 'more was done in it since');
-  // Taken back at once, also while there is no room for a requirement.
-  assert.deepEqual(applyReqOp(list, { kind: 'unaccept', was: [{ id: 'grp-g1', reviewAt: 40 }] }).at(-1), wait('grp-g1', 40));
-  assert.deepEqual(applyReqOp(list, { kind: 'unaccept', was: [{ id: 'grp-g1', reviewAt: 0 }] }), full);
+  list = applyReqOp(list, { kind: 'accept', ids: [P, Q], now: 90 });
+  assert.deepEqual(list.at(-1).pieces, { abc: { doneAt: 90 }, xyz: { doneAt: 90 } });
+  for (const op of [{ kind: 'accept', ids: [P], now: 70 }, { kind: 'review', ids: [P], now: 80 }, { kind: 'resume', ids: [P] }]) assert.equal(applyReqOp(list, op), list, op.kind);
+  assert.deepEqual(applyReqOp(list, { kind: 'review', ids: [P], now: 95 }).at(-1).pieces, { xyz: { doneAt: 90 }, abc: { reviewAt: 95 } }, 'more was done in it since');
+  // Taken back at once, also while there is no room for a requirement: waiting since then, or as things stand.
+  assert.deepEqual(applyReqOp(list, { kind: 'unaccept', was: [{ id: P, reviewAt: 40 }] }).at(-1).pieces, { xyz: { doneAt: 90 }, abc: { reviewAt: 40 } });
+  assert.deepEqual(applyReqOp(list, { kind: 'unaccept', was: [{ id: P, reviewAt: 0 }, { id: Q }] }), full, 'nothing is left to keep of the group');
   // The owner asked for more: what was said before then is no matter.
-  const on = applyReqOp(list, { kind: 'again', id: 'grp-g1', now: 100 });
-  assert.deepEqual([on.length, on.at(-1)], [REQ_MAX + 1, { id: 'grp-g1', members: [], since: 100 }]);
+  const on = applyReqOp(list, { kind: 'again', id: P, now: 100 });
+  assert.deepEqual([on.length, on.at(-1).pieces], [REQ_MAX + 1, { xyz: { doneAt: 90 }, abc: { since: 100 } }]);
   assert.deepEqual(validateRequirements(JSON.parse(JSON.stringify(on))), on);
-  // Read back: once each, with one time, and only what is a group chat's key.
-  const odd = [mark('grp-g1', 90), mark('grp-g1', 95), { id: 'grp-g2' }, wait('grp-g2', 5), mark('grp-x', 5), mark('grp-g123456789', 5), { ...mark('grp-g3', 7), reviewAt: 9, members: ['abc'], name: 'n', more: 1 }];
-  assert.deepEqual(validateRequirements([...odd, ...full]), [mark('grp-g1', 90), wait('grp-g2', 5), mark('grp-g3', 7), ...full]);
-  // Of the done requirements and of these the last ones are kept, neither at the cost of the other.
-  const many = [...Array.from({ length: REQ_DONE_MAX + 1 }, (_, i) => done('done' + String(i).padStart(4, '0'), 'n', [], i + 1)), ...Array.from({ length: GROUPS_MAX + 1 }, (_, i) => (i % 2 ? wait : mark)('grp-g' + i, i + 1)), req('aaaa1111', 'a')];
+  // Nothing is said of a group as a whole any more, nor of what is no piece.
+  for (const id of ['grp-g1', 'grp-g1/', 'grp-g1/a/b', 'grp-g1/ABC', 'grp-x/abc', 'aaaa1111/abc']) {
+    for (const op of [{ kind: 'accept', ids: [id] }, { kind: 'review', ids: [id] }, { kind: 'again', id }]) assert.equal(applyReqOp(list, { ...op, now: 999 }), list, `${op.kind} ${id}`);
+  }
+  assert.deepEqual([pieceOf(P), pieceOf('grp-g1'), pieceOf('aaaa1111'), pieceOf(null)], [{ card: 'grp-g1', group: 'g1', key: 'abc' }, null, null, null]);
+  // Read back: once each, one time for a piece, and only what is a key.
+  const odd = [
+    record('grp-g1', { abc: { doneAt: 90, reviewAt: 95, more: 1 }, 'a b': { doneAt: 9 }, toolongakey: { doneAt: 9 }, no: {}, nor: 7, xyz: { since: 3.9 } }), record('grp-g1', { abc: { doneAt: 1 } }),
+    record('grp-g2', { no: { doneAt: -1 } }), { id: 'grp-g3', members: ['abc'], name: 'n', doneAt: 7, reviewAt: 9 }, record('grp-x', { abc: { doneAt: 5 } }), { id: 'grp-g4', members: [], reviewAt: 5 }, { id: 'grp-g5', pieces: [1] },
+  ];
+  assert.deepEqual(validateRequirements([...odd, ...full]), [record('grp-g1', { abc: { doneAt: 90 }, xyz: { since: 3 } }), { id: 'grp-g3', members: [], doneAt: 7 }, ...full], 'a group that an earlier version kept as done is still, one that waited is found out anew');
+  // The board's links leave them alone.
+  const link = { active: 'c', bindings: [{ id: 'l', issueId: 'i', alias: 'Work', taskId: 'desk', connectionId: 'c' }] };
+  assert.deepEqual(linkedRequirements({ requirements: [record('grp-g1', { abc: { doneAt: 90 } })] }, link, 1).requirements.map((q) => q.name || q.id), ['grp-g1', 'Work']);
+});
+
+test('of the done requirements and of the group chats the last ones are kept, neither at the cost of the other; of the pieces those that something was last said of', () => {
+  const record = (id, at) => ({ id, members: [], pieces: { abc: { doneAt: at } } });
+  const many = [...Array.from({ length: REQ_DONE_MAX + 1 }, (_, i) => done('done' + String(i).padStart(4, '0'), 'n', [], i + 1)), ...Array.from({ length: GROUPS_MAX + 1 }, (_, i) => record('grp-g' + i, i + 1)), req('aaaa1111', 'a')];
   const kept = validateRequirements(many);
   assert.equal(kept.length, REQ_DONE_MAX + GROUPS_MAX + 1);
   assert.deepEqual(many.filter((q) => !kept.some((x) => x.id === q.id)).map((q) => q.id), ['done0000', 'grp-g0']);
-  const more = applyReqOp(kept, { kind: 'accept', ids: ['grp-gnew'], now: 999 });
-  assert.deepEqual([more.length, more.some((q) => q.id === 'grp-g1'), more.at(-1)], [kept.length, false, mark('grp-gnew', 999)]);
-  // The board's links leave them alone.
-  const link = { active: 'c', bindings: [{ id: 'l', issueId: 'i', alias: 'Work', taskId: 'desk', connectionId: 'c' }] };
-  assert.deepEqual(linkedRequirements({ requirements: [mark('grp-g1', 90)] }, link, 1).requirements.map((q) => q.name || q.id), ['grp-g1', 'Work']);
+  const more = applyReqOp(kept, { kind: 'accept', ids: ['grp-gnew/abc'], now: 999 });
+  assert.deepEqual([more.length, more.some((q) => q.id === 'grp-g1'), more.at(-1)], [kept.length, false, record('grp-gnew', 999)]);
+  // No more than PIECES_MAX of them. Those accepted longest ago stay done, by a time for their whole group.
+  const all = (from, n, x = (i) => ({ doneAt: i })) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['k' + (from + i), x(from + i)]));
+  const list = [{ id: 'grp-g1', members: [], pieces: all(1, 3) }, { id: 'grp-g2', members: [], pieces: all(10, PIECES_MAX - 2) }];
+  const [one, two] = validateRequirements(list);
+  assert.deepEqual([one, Object.keys(two.pieces).length], [{ id: 'grp-g1', members: [], doneAt: 1, pieces: all(2, 2) }, PIECES_MAX - 2]);
+  // One that waits, or was asked to go on, is no history: it stays, from however long ago it is.
+  const waits = { id: 'grp-g1', members: [], pieces: { k: { reviewAt: 1 }, l: { since: 2 } } };
+  const [first, second] = validateRequirements([waits, { id: 'grp-g2', members: [], pieces: all(10, PIECES_MAX) }]);
+  assert.deepEqual([first, second.doneAt, Object.keys(second.pieces).length], [waits, 11, PIECES_MAX - 2]);
+  // With nothing but those, the ones from longest ago are forgotten, and count as done by nobody's word.
+  const [left] = validateRequirements([{ id: 'grp-g1', members: [], pieces: all(1, PIECES_MAX + 1, (i) => ({ reviewAt: i })) }]);
+  assert.deepEqual(['doneAt' in left, 'k1' in left.pieces, Object.keys(left.pieces).length], [false, false, PIECES_MAX]);
+  assert.ok(JSON.stringify(validateRequirements([{ id: 'grp-g1', members: [], pieces: all(1800000000000, PIECES_MAX) }])).length < 12000, 'a part of /kv');
 });
 
 // ── How one stands in the office ──

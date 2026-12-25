@@ -6,7 +6,7 @@ import { truncateText, formatDuration, formatAgo, isDecember, xmasOn, isSpringFe
 import { DEMO_TIMES, demoAge, demoTimeAt, setDemoClock, realNow } from './demo/democlock.js';
 import { makeT, resolveLang, hasString } from './shared/i18n.js';
 import { buildModel, attentionList, ME_LOOK, standaloneKeepId, standaloneKeepMs, STANDALONE_KEEP_DEFAULT, standaloneAtId, STANDALONE_AT_DEFAULT } from './office/model.js';
-import { validateGroups, cleanGroupName } from './requirements/groups.js';
+import { validateGroups, cleanGroupName, withPieces } from './requirements/groups.js';
 import { goTo, sentLine, helpsIn, peopleList, workList, OWN_CHAT, SENT_SHOWN } from './ui/sentlist.js';
 import { openTarget } from './host/opening.js';
 import { AskedWords, askedHtml, followAsked, fromGroup } from './ui/askedwords.js';
@@ -15,7 +15,7 @@ import { windowIn, windowOut, popIn, popOut, expandIn, canMove, MOTION, playMoti
 import { escHtml, setHtml, pillClass, reqStyle, reqSwatch, reqSource, counted, joinNames, menuBack, MENU_MORE, reqFormHtml } from './workbench/parts.js';
 import { Workbench } from './workbench/frame.js';
 import { NoticeStack, WAIT, copyText, findKeyName, waitButton, waitLayer } from './multica/page.js';
-import { REQ_MAX, reqMemberKey, cleanReqName, validateRequirements, newReqId, applyReqOp, reqAssignable, requirementView, reqsAt, openReqs } from './requirements/requirements.js';
+import { REQ_MAX, reqMemberKey, cleanReqName, validateRequirements, newReqId, applyReqOp, reqAssignable, requirementView, reqsAt, openReqs, pieceOf } from './requirements/requirements.js';
 import { cleanReqText } from './requirements/message.js';
 import { describeEntity, friendlyRequestTitle } from './office/oneliner.js';
 import { buildLayout, layoutSignature, officeStyle, officeSizeId, OFFICE_SIZES } from './office/layout.js';
@@ -576,7 +576,7 @@ export class App {
     this.demoReqs = null;
     // What only the logic page has of them (requirements/book.js tellItem): the texts, whom each was handed to, what an agent handed in; and what a
     // new conversation starts with. As of its revision `rev`. The demo has its own, in this page only.
-    this.liveInfo = { rev: null, items: new Map(), sends: new Map(), start: null };
+    this.liveInfo = { rev: null, items: new Map(), sends: new Map(), start: null, pieces: new Map() };
     this.demoInfo = null;
     this.infoReading = null; // the reading under way, and whether something is new since it began
     this.infoStale = false;
@@ -614,7 +614,10 @@ export class App {
     else this.liveReqs = list;
   }
 
-  /** What there is to them besides, of the data in use: { items (id → { text, sends, report }), sends (id → those alone), start }. */
+  /**
+   * What there is to them besides, of the data in use: { items (id → { text, sends, report }), sends (id → those alone), start, pieces (what the
+   * conversations of the group chats are called that wait or were accepted, by their id in requirementView: requirements/book.js pieceNote) }.
+   */
   get reqInfo() {
     if (!this.prefs.demo) return this.liveInfo;
     if (!this.demoInfo) this.demoInfo = new DemoHandouts(this._l());
@@ -623,7 +626,7 @@ export class App {
 
   /** The requirements over the office as it is now; null without one. */
   _viewReqs(now = Date.now()) {
-    return this.model ? requirementView(this.reqs, this.model.entities, this.groups, now, this.reqInfo.sends) : null;
+    return this.model ? requirementView(this.reqs, this.model.entities, withPieces(this.groups, this.reqInfo.pieces), now, this.reqInfo.sends) : null;
   }
 
   async start() {
@@ -1763,6 +1766,7 @@ export class App {
       helpers: this.helpers,
       reqs: this.reqView,
       reqPreview: lit?.req || null,
+      reqPreviewIds: lit?.ids || null, // of a group chat only these
       meeting: this.meetRoom.shown(),
     });
   }
@@ -4014,23 +4018,11 @@ export class App {
     const e = id && scroll ? this.model?.entities.get(id) : null;
     if (e) this._sayDoing(e);
     const goes = e || ((id === BOARD_ID || id === MEET_ID) && scroll);
+    // For someone picked on the office itself it does not move, also when the details come over them: the owner is looking right there.
     const focus = goes && this._focusOf(id);
     if (focus) this._scrollTo(focus.anchor);
     this._renderPanel();
-    if (!goes) this._keepInSight();
     if (chat) $('spFields').querySelector('.sp-lane.is-picked')?.scrollIntoView({ block: 'nearest' });
-  }
-
-  /** What was picked on the office stays in sight above the bottom sheet of a narrow page: the office moves when it has to, and no further. */
-  _keepInSight() {
-    const sheet = this._sheetHeight();
-    const box = sheet && this._focusOf(this.selectedId, this.selectedDesk)?.box;
-    if (!box) return;
-    const sc = $('scroller');
-    const room = sc.clientHeight - sheet;
-    const gap = Math.max(0, Math.min(24, (room - box.h) / 2));
-    const top = Math.max(0, Math.min(Math.max(sc.scrollTop, box.y + box.h + gap - room), box.y - gap));
-    if (top !== sc.scrollTop) sc.scrollTo({ top, behavior: this.reducedMotion ? 'auto' : 'smooth' });
   }
 
   /** Scroll so a point on the canvas (CSS px) sits in the middle of the visible area. */
@@ -6570,9 +6562,17 @@ export class App {
     const { review = [], resume = [] } = this.reqView?.turn || {};
     if (this.reqTurning || !(review.length || resume.length) || !this._reqsKnown()) return;
     this.reqTurning = true;
-    if (review.length) this._reqOp({ kind: 'review', ids: review, now: Date.now() });
+    const own = review.filter((id) => !pieceOf(id));
+    if (own.length) this._reqOp({ kind: 'review', ids: own, now: Date.now() });
+    if (own.length < review.length) this._reqOp({ kind: 'review', ids: review.filter(pieceOf), now: this._pieceNow(review) });
     if (resume.length) this._reqOp({ kind: 'resume', ids: resume });
     this.reqTurning = false;
+  }
+
+  /** Now, for something to say of these pieces of the group chats: not before the last thing in any of them, which may bear the time of another computer. */
+  _pieceNow(ids) {
+    const at = [...(this.reqView?.pieces.values() || [])].flat().filter((p) => ids.includes(p.id)).map((p) => p.at);
+    return Math.max(Date.now(), ...at);
   }
 
   _reqsKnown() {
@@ -6605,7 +6605,8 @@ export class App {
         this.infoFailed = r && r.ok ? 0 : realNow();
         if (this.infoFailed) continue;
         const items = new Map(Object.entries(isObj(r.items) ? r.items : {}).filter(([, x]) => isObj(x) && Array.isArray(x.sends)));
-        this.liveInfo = { rev: r.rev ?? told, items, sends: new Map([...items].map(([id, x]) => [id, x.sends])), start: isObj(r.start) ? r.start : null };
+        const pieces = new Map(Object.entries(isObj(r.pieces) ? r.pieces : {}).filter(([id, x]) => pieceOf(id) && isObj(x) && x.title && x.group));
+        this.liveInfo = { rev: r.rev ?? told, items, sends: new Map([...items].map(([id, x]) => [id, x.sends])), start: isObj(r.start) ? r.start : null, pieces };
         this.infoFor = told;
         if (!this.prefs.demo) this._reqsChanged();
       }
@@ -6942,6 +6943,7 @@ export class App {
       get groups() { return app.groups; },
       get reqs() { return app.reqs; },
       get info() { return app.reqInfo; },
+      pieceNow: (ids) => app._pieceNow(ids),
       /** Whether this Cindy sends anything for a plugin: not when the logic page has nothing that a new conversation could start with. */
       get canSend() { return app.reqInfo.rev === null || Boolean(app.reqInfo.start); },
       /** The parts of the requirements' page that are folded, and whether the requirements are at the office's edge. */

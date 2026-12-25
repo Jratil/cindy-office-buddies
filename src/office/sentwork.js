@@ -28,7 +28,7 @@ export function markSent(entities, sources) {
     e.sentBy = by && by.id !== e.id ? by.id : null;
     e.sentIn = chatRef(sender);
     e.handedAt = (sender && sender.handed && sender.at) || 0;
-    if (sender && !buddy) e.sentFrom = (by && by.title) || sender.title || '';
+    if (sender && !buddy) e.sentFrom = laneTitle((by && by.title) || sender.title);
   }
 }
 

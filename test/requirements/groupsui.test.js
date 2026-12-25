@@ -1,5 +1,5 @@
-// Group chats in the page: each one more requirement made by itself, on the hover card, in the details panel, among the cards and on the handle; it
-// waits to be accepted once everything in it is over.
+// Group chats in the page: each one more requirement made by itself, on the hover card, in the details panel, among the cards and on the handle. On
+// the cards every conversation of one waits, and is accepted, by itself (more of that: pieces.test.js).
 // Driven on the page's real markup (test/helpers/minidom.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -290,30 +290,36 @@ test('the details panel: a chat that could be in either of its buddy\'s two grou
 
 // ── The window ──
 
-test('a group chat\'s card, after the owner\'s: its conversations and where it comes from; accepted or gone on with once it waits, and else only to look at', () => {
+test('a group chat\'s cards, after the owner\'s: one in each part that something of it is in, with the conversations that are, and where they come from', () => {
   const page = openPage();
   const { $, click, press, doc } = page;
   const app = office(page, { demo: true });
   app.bench.open();
-  assert.deepEqual([parts($).review, parts($).open], [['demologs', 'grp-gdemo2'], ['demodark', 'demopromo', 'demoexport', 'grp-gdemo1']]);
-  const card = groupCard($, 'grp-gdemo1');
-  assert.deepEqual([card.className, card.getAttribute('style')], ['req-card is-group', VIOLET]);
-  // Its first line: the two little people, the name, where it comes from.
-  const head = card.querySelector('.req-card-head');
-  assert.ok(head.querySelector('svg.req-swatch.is-group'));
-  assert.deepEqual([head.querySelector('.req-name').textContent, head.querySelector('.req-from').textContent], ['活动报名页改版', '来自群聊']);
-  // Its conversations: status dot, title, the buddy, the state.
-  const members = card.querySelectorAll('.req-member');
-  assert.deepEqual(members.map((m) => ['.req-member-title', '.req-member-where', '.req-state'].map((s) => m.querySelector(s).textContent)),
-    [['报名页表单的校验提示', '阿杏', '在忙'], ['统计报名转化率', '小满', '做完'], ['活动报名页改版：核对场地名额', '豆豆', '做完'],
-      // And the tasks sent from them, or by the group itself, with their project and who sent them.
-      ['整理设计规范', 'design-tokens · 阿杏派的', '在忙'], ['同步 Figma 变量', 'design-tokens', '安静'], ['活动当天的天气提示', 'weather-app · 小满派的', '在忙']]);
-  assert.deepEqual(members.map((m) => m.querySelector('.req-dot').className), ['req-dot running', 'req-dot done', 'req-dot done', 'req-dot running', 'req-dot idle', 'req-dot running']);
-  // Nothing to change in it, and nothing to write: the cards are made by themselves.
+  assert.deepEqual([parts($).review, parts($).open], [['demologs', 'grp-gdemo2:review', 'grp-gdemo1:review'], ['demodark', 'demopromo', 'demoexport', 'grp-gdemo1:open']]);
+  assert.deepEqual(parts($).done.filter((id) => id.startsWith('grp-')), ['grp-gdemo1:done', 'grp-gdemo2:done'], 'by when something of it was last accepted');
+  const card = groupCard($, 'grp-gdemo1:open');
+  // The same look in all three: the two little people, the name, where it comes from.
+  for (const part of ['review', 'open', 'done']) {
+    const one = groupCard($, `grp-gdemo1:${part}`);
+    assert.deepEqual([one.className, one.getAttribute('style')], ['req-card is-group', VIOLET]);
+    const head = one.querySelector('.req-card-head');
+    assert.ok(head.querySelector('svg.req-swatch.is-group'));
+    assert.deepEqual([head.querySelector('.req-name').textContent, head.querySelector('.req-from').textContent], ['活动报名页改版', '来自群聊']);
+  }
+  // The conversations: status dot, title, the buddy or the project and who sent it, the state. One that sent out what is here is not here itself.
+  const lines = (part) => groupCard($, `grp-gdemo1:${part}`).querySelectorAll('.req-member').map((m) => ['.req-member-title', '.req-member-where', '.req-state'].map((s) => m.querySelector(s)?.textContent));
+  assert.deepEqual(lines('open'), [['报名页表单的校验提示', '阿杏', '在忙'], ['整理设计规范', 'design-tokens · 阿杏派的', '在忙'], ['活动当天的天气提示', 'weather-app · 小满派的', '在忙']]);
+  // What waits has 「验收」 at the end of its line, in the place of a state; what is done has there when it was, and a tick for the dot.
+  assert.deepEqual(lines('review'), [['活动报名页改版：核对场地名额', '豆豆', undefined], ['同步 Figma 变量', 'design-tokens', undefined]]);
+  assert.deepEqual(lines('done').map((x) => x.slice(0, 2)), [['报名表导出成表格', 'weather-app · 小满派的'], ['活动海报的三个尺寸', 'design-tokens · 阿杏派的']]);
+  assert.match(lines('done')[0][2], /^(今天|昨天) \d\d:\d\d$/);
+  const marks = (part) => groupCard($, `grp-gdemo1:${part}`).querySelectorAll('.req-member').map((m) => m.querySelector('.req-dot, .req-tick').className);
+  assert.deepEqual([marks('open'), marks('review'), marks('done')], [Array(3).fill('req-dot running'), ['req-dot done', 'req-dot idle'], ['req-tick', 'req-tick']]);
+  // Nothing to write: the cards are made by themselves.
   const roles = (id) => [...new Set(groupCard($, id).querySelectorAll('button, input, [data-role]').map((b) => b.dataset.role))];
-  assert.deepEqual([roles('grp-gdemo1'), roles('grp-gdemo2')], [['menu', 'member', 'open'], ['accept', 'menu', 'member', 'open', 'again']]);
+  assert.deepEqual(['grp-gdemo1:open', 'grp-gdemo1:review', 'grp-gdemo2:review', 'grp-gdemo1:done'].map(roles), [['menu', 'member', 'open'], ['accept', 'menu', 'member', 'open'], ['menu', 'member', 'open', 'accept'], ['menu', 'member', 'open']]);
   // Who is in it and what this is stands behind the ⋯, under what can be done with it.
-  const more = head.querySelector('[data-role="menu"]');
+  const more = card.querySelector('[data-role="menu"]');
   assert.deepEqual([more.getAttribute('aria-label'), more.getAttribute('aria-haspopup')], ['「活动报名页改版」：更多', 'dialog']);
   const said = (id) => {
     click(role(groupCard($, id), 'menu'));
@@ -321,16 +327,18 @@ test('a group chat\'s card, after the owner\'s: its conversations and where it c
     assert.equal(pop.getAttribute('role'), 'dialog');
     assert.equal(doc.activeElement, pop, 'read out');
     const words = pop.querySelectorAll('p').map((p) => p.textContent);
+    const can = pop.querySelectorAll('button').map((x) => x.dataset.role);
     press('Escape');
     assert.equal($('reqDialog').querySelector('.wb-pop'), null);
-    return words;
+    return [words, can];
   };
-  assert.deepEqual(said('grp-gdemo1'), ['阿杏、小满、豆豆，另有 2 位同事', '伙伴在群里的对话和从群里派出去的任务，没归到哪个需求的，按群自动归在这里。做完后等你验收；验收后群里有新动静，会自己回到「进行中」。要改里面有谁，就把会话归到需求里。']);
-  assert.equal(said('grp-gdemo2')[0], '豆豆，另有 3 位同事');
+  for (const part of ['review', 'open']) assert.deepEqual(said('grp-gdemo1:' + part), [['阿杏、小满、豆豆，另有 2 位同事', zh('reqs_grpHint')], ['only']]);
+  assert.deepEqual(said('grp-gdemo2:review')[0][0], '豆豆，另有 3 位同事');
+  assert.deepEqual(said('grp-gdemo1:done')[1], [], 'there is nobody to look at');
   // One of its conversations put in a requirement meanwhile: off the card at once.
-  app._reqOp({ kind: 'assign', entityId: 'session:demo-s22', id: 'demopromo' });
-  assert.ok(groupCard($, 'grp-gdemo1') === card, 'the same card');
-  assert.deepEqual(card.querySelectorAll('.req-member-title').map((x) => x.textContent), ['报名页表单的校验提示', '活动报名页改版：核对场地名额', '整理设计规范', '同步 Figma 变量', '活动当天的天气提示'], 'what was sent from it stays with the group');
+  app._reqOp({ kind: 'assign', entityId: 'session:demo-s21', id: 'demopromo' });
+  assert.ok(groupCard($, 'grp-gdemo1:open') === card, 'the same card');
+  assert.deepEqual(card.querySelectorAll('.req-member-title').map((x) => x.textContent), ['整理设计规范', '活动当天的天气提示']);
   // Closed: nothing of it kept.
   app.bench.close();
   assert.equal($('reqBody').querySelectorAll('.req-card').length, 0);
@@ -340,7 +348,7 @@ test('a group chat\'s card, after the owner\'s: its conversations and where it c
   app.prefs.demo = false;
   app._ingest(alone);
   app.bench.open();
-  assert.deepEqual(said('grp-gz').length, 1);
+  assert.deepEqual(said('grp-gz:open')[0].length, 1);
 });
 
 test('why no group chat has a card is behind the page\'s ⋯: group chats cannot be read now, no buddy at work in one, or every such conversation in a requirement', () => {
@@ -376,7 +384,7 @@ test('why no group chat has a card is behind the page\'s ⋯: group chats cannot
   // Taken out of it: its group shows up at once, the line goes.
   app._reqOp({ kind: 'assign', entityId: 'session:l1', id: null });
   assert.deepEqual(why(), []);
-  assert.deepEqual($('reqList').children.map((c) => c.dataset.req), ['aaaa1111', 'grp-ga']);
+  assert.deepEqual($('reqList').children.map((c) => c.dataset.req), ['aaaa1111', 'grp-ga:open']);
   // In English.
   ({ why } = open(snapshot(now, { lanes, groups: { state: 'unavailable', items: [] } }), undefined, 'en'));
   assert.deepEqual(why(), ["Group chats can't be read now: Cindy is not signed in, or its group chats are not ready."]);
@@ -388,7 +396,7 @@ test('the window opened at a group chat (a row of the handle\'s list): its card 
   const { $, doc } = page;
   const app = office(page, { demo: true });
   app.bench.open('reqs', { id: 'grp-gdemo1' });
-  const card = groupCard($, 'grp-gdemo1');
+  const card = groupCard($, 'grp-gdemo1:review'); // what waits for the owner first
   assert.ok(card.classList.contains('is-sought'));
   assert.equal(card.getAttribute('tabindex'), '-1');
   assert.ok(doc.activeElement === card);
@@ -405,7 +413,7 @@ test('the window opened at a group chat (a row of the handle\'s list): its card 
   // In English: where it comes from.
   app._switchLang('en');
   app.bench.open('reqs', { id: 'grp-gdemo1' });
-  assert.equal(groupCard($, 'grp-gdemo1').querySelector('.req-from').textContent, 'Group chat');
+  assert.equal(groupCard($, 'grp-gdemo1:review').querySelector('.req-from').textContent, 'Group chat');
 });
 
 // ── The handle and its list ──
@@ -416,21 +424,21 @@ test('the handle counts the group chats too, in progress and waiting; its list h
   const app = office(page, { demo: true });
   const h = $('wbHandle');
   const handle = $('reqHandle');
-  assert.equal(handle.getAttribute('aria-label'), '需求，待验收 2 个，进行中 4 个');
-  // In progress by what they are, each number behind its mark; then those that wait.
-  assert.deepEqual(handle.querySelectorAll('.wb-n').map((x) => [Boolean(x.querySelector('.req-swatch.is-group')), x.querySelector('em').textContent]), [[false, '3'], [true, '1']]);
-  assert.deepEqual(handle.querySelectorAll('i').map((x) => x.textContent), ['2']);
+  assert.equal(handle.getAttribute('aria-label'), '需求，待验收 4 个，进行中 6 个');
+  // In progress by what they are, each number behind its mark; then those that wait. Of the group chats every conversation is one.
+  assert.deepEqual(handle.querySelectorAll('.wb-n').map((x) => [Boolean(x.querySelector('.req-swatch.is-group')), x.querySelector('em').textContent]), [[false, '3'], [true, '3']]);
+  assert.deepEqual(handle.querySelectorAll('i').map((x) => x.textContent), ['4']);
   h.dispatchEvent(ev('pointerenter'));
   const list = $('wbQuick');
   assert.equal(list.hidden, false);
-  // What waits comes first, group chats after the owner's in both.
-  assert.deepEqual(peekRows($).map((r) => r.dataset.reqPeek), ['demologs', 'grp-gdemo2', 'demodark', 'demopromo', 'demoexport', 'grp-gdemo1']);
+  // What waits comes first, group chats after the owner's in both; one with something in both has one row.
+  assert.deepEqual(peekRows($).map((r) => r.dataset.reqPeek), ['demologs', 'grp-gdemo2', 'grp-gdemo1', 'demodark', 'demopromo', 'demoexport']);
   const row = (id) => peekRows($).find((r) => r.dataset.reqPeek === id);
   assert.equal(row('grp-gdemo1').getAttribute('style'), VIOLET);
   assert.ok(row('grp-gdemo1').querySelector('svg.req-swatch.is-group'));
   assert.deepEqual(['grp-gdemo1', 'grp-gdemo2'].map((id) => [row(id).querySelector('.wb-name').textContent, row(id).querySelector('small').className, row(id).querySelector('small').textContent, row(id).getAttribute('aria-label')]), [
-    ['活动报名页改版', '', '在忙 3', '群聊「活动报名页改版」：在忙 3。点开看这个群'], // a conversation and two tasks sent from the group
-    ['家庭群', 'wb-hot', '待验收', '群聊「家庭群」：待验收。点开看这个群'],
+    ['活动报名页改版', 'wb-hot', '待验收 2', '群聊「活动报名页改版」：待验收 2。点开看这个群'],
+    ['家庭群', 'wb-hot', '待验收 1', '群聊「家庭群」：待验收 1。点开看这个群'],
   ]);
   // Pointed at or focused: that group lit (office/render.js finds it by its id).
   row('grp-gdemo1').dispatchEvent(ev('pointerover'));
@@ -451,9 +459,14 @@ test('the handle counts the group chats too, in progress and waiting; its list h
   row('grp-gdemo2').click();
   assert.equal(app.bench.size, 'dock');
   assert.deepEqual([list.hidden, h.hidden], [true, true]);
-  assert.ok(groupCard($, 'grp-gdemo2').classList.contains('is-sought'));
-  assert.ok(doc.activeElement === groupCard($, 'grp-gdemo2'));
+  assert.ok(groupCard($, 'grp-gdemo2:review').classList.contains('is-sought'));
+  assert.ok(doc.activeElement === groupCard($, 'grp-gdemo2:review'));
   app.bench.close();
+  // With nothing of it waiting: what goes on there, a conversation and two tasks sent from the group.
+  app._reqOp({ kind: 'accept', ids: app.reqView.pieces.get('grp-gdemo1').filter((p) => p.state === 'review').map((p) => p.id), now: Date.now() });
+  h.dispatchEvent(ev('pointerenter'));
+  assert.equal(row('grp-gdemo1').getAttribute('aria-label'), '群聊「活动报名页改版」：在忙 3。点开看这个群');
+  app.bench.handle.hide(false);
   // In English, the states separated as English separates them.
   app._switchLang('en');
   h.dispatchEvent(ev('pointerenter'));
@@ -471,7 +484,7 @@ test('group chats alone: the handle counts and lists them, one that failed as wh
   h.dispatchEvent(ev('pointerenter'));
   assert.deepEqual(peekRows($).map((r) => r.getAttribute('aria-label')), ['群聊「风筝群」：出错 1。点开看这个群']);
   peekRows($)[0].click();
-  assert.ok(doc.activeElement === groupCard($, 'grp-ga'));
+  assert.ok(doc.activeElement === groupCard($, 'grp-ga:open'));
   app.bench.close();
   app._ingest(snapshot(Date.now(), { lanes: [lane('l1', 'b1', '表单提示', 'errored')], groups: { state: 'ok', items: [] } }));
   assert.deepEqual([h.hidden, $('reqHandle').getAttribute('aria-label'), $('reqHandle').querySelectorAll('em, i').length], [false, '需求，进行中 0 个', 0]);
@@ -491,7 +504,7 @@ function three(now = Date.now(), over = {}) {
   return snap;
 }
 
-test('everything in a group chat over: it waits to be accepted once it has rested, without a new snapshot; accepted, it is out of the office; back with something new', (t) => {
+test('once all of a group chat is accepted it is out of the office: no mark, no meeting, nothing to look at alone; back with something new', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: T0 });
   const page = openPage();
   const { $, click } = page;
@@ -505,162 +518,24 @@ test('everything in a group chat over: it waits to be accepted once it has reste
   };
   const seen = () => [crews(), choices(), hover('companion:b1')];
   const there = [['风筝群'], ['grp-ga'], ['群聊「风筝群」']];
-  assert.deepEqual(seen(), there);
   app.bench.open();
-  assert.deepEqual(parts($), { review: [], open: ['grp-gb', 'grp-gc', 'grp-ga'], done: [] });
-  // Two minutes after the last word, and not before that.
-  t.mock.timers.tick(REST_MS - MIN - 1);
-  app._frame();
-  assert.deepEqual([parts($).review, app.ops], [[], []]);
-  t.mock.timers.tick(1);
-  app._frame();
-  assert.deepEqual(parts($), { review: ['grp-ga'], open: ['grp-gb', 'grp-gc'], done: [] }, 'at work and failed ones stay');
-  const waitsFrom = T0 + REST_MS - MIN;
-  assert.deepEqual(app.ops, [{ kind: 'review', ids: ['grp-ga'], now: waitsFrom }], 'kept');
-  assert.deepEqual(seen(), there, 'as it was, while it waits');
-  // Accepted.
-  const go = role(groupCard($, 'grp-ga'), 'accept');
-  assert.deepEqual([go.textContent, go.getAttribute('aria-label')], ['验收', '验收「风筝群」']);
-  click(go);
-  assert.deepEqual(app.ops.at(-1), { kind: 'accept', ids: ['grp-ga'], now: waitsFrom });
-  assert.deepEqual(parts($), { review: [], open: ['grp-gb', 'grp-gc'], done: ['grp-ga'] });
-  assert.deepEqual([$('reqUndo').querySelector('.req-undo-text').textContent, $('reqNote').textContent], ['「风筝群」已验收', '「风筝群」已验收']);
-  assert.deepEqual(seen(), [[], [], []]);
+  // The task that was sent from the chat waits; the chat itself, where the last word was a minute ago, is no other thing to accept.
+  assert.deepEqual([parts($), seen()], [{ review: ['grp-ga:review'], open: ['grp-gb:open', 'grp-gc:open'], done: [] }, there]);
+  click(role(groupCard($, 'grp-ga:review'), 'accept'));
+  assert.deepEqual([parts($), seen()], [{ review: [], open: ['grp-gb:open', 'grp-gc:open'], done: ['grp-ga:done'] }, [[], [], []]]);
   assert.deepEqual(hover('task:k2'), ['群聊「风筝群」'], 'what was sent from it still says so');
-  // A word in it: in progress again, and it waits once more when that has rested.
+  // A word in the chat: in progress again, and it waits when that has rested.
   app._ingest(three(Date.now(), { l1: { lastActivityAt: Date.now() + 1 } }));
-  assert.deepEqual(parts($), { review: [], open: ['grp-gb', 'grp-gc', 'grp-ga'], done: [] });
-  assert.deepEqual(seen(), there);
+  assert.deepEqual([parts($), seen()], [{ review: [], open: ['grp-gb:open', 'grp-gc:open', 'grp-ga:open'], done: ['grp-ga:done'] }, there]);
   t.mock.timers.tick(REST_MS + 1);
   app._frame();
-  assert.deepEqual(parts($).review, ['grp-ga']);
-  app.bench.close();
-});
-
-test('「撤销」 puts a group chat back where it waited; its last word may be from a computer whose clock is ahead', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: T0 });
-  const page = openPage();
-  const { $, click, doc } = page;
-  const app = office(page, { snap: three(T0, { l1: { lastActivityAt: T0 - 5 * MIN } }) });
-  app.bench.open();
-  assert.deepEqual(parts($).review, ['grp-ga']);
-  app._ingest(three(T0, { l1: { lastActivityAt: T0 + 5000 } }));
-  // Something was said since: in progress. Done all the same, on the owner's word.
-  assert.deepEqual(parts($).open, ['grp-gb', 'grp-gc', 'grp-ga']);
-  click(role(groupCard($, 'grp-ga'), 'menu'));
-  click(role($('reqDialog').querySelector('.wb-pop'), 'finish'));
-  assert.deepEqual(app.ops.at(-1), { kind: 'accept', ids: ['grp-ga'], now: T0 + 5000 });
-  assert.deepEqual([parts($).done, $('reqUndo').querySelector('.req-undo-text').textContent], [['grp-ga'], '「风筝群」已完成']);
-  assert.ok(doc.activeElement === role($('reqUndo'), 'undo'));
-  click(role($('reqUndo'), 'undo'));
-  assert.deepEqual([parts($).open, parts($).done, $('reqUndo').hidden], [['grp-gb', 'grp-gc', 'grp-ga'], [], true]);
-  assert.ok(doc.activeElement === role(groupCard($, 'grp-ga'), 'menu'));
-  // One that failed can be done with as well, not one somebody works on: it would be back at once.
-  const menu = (id) => {
-    click(role(groupCard($, id), 'menu'));
-    const has = $('reqDialog').querySelector('.wb-pop').querySelectorAll('button').map((b) => b.dataset.role);
-    page.press('Escape');
-    return has;
-  };
-  assert.deepEqual([menu('grp-gb'), menu('grp-gc')], [['only'], ['only', 'finish']]);
-  // While it waits there is only 「验收」 for that.
-  t.mock.timers.tick(REST_MS + 5000);
-  app._frame();
-  assert.deepEqual([parts($).review, menu('grp-ga')], [['grp-ga'], ['only']]);
-  app.bench.close();
-});
-
-test('an accepted group chat\'s row, by time among the owner\'s: since when and how many; pressed, its conversations; 「放回「待验收」」 behind its ⋯', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: T0 });
-  const page = openPage();
-  const { $, click, doc, press } = page;
-  const app = office(page, { snap: three(T0, { l1: { lastActivityAt: T0 - 60 * MIN } }) });
-  for (const [id, name, ago] of [['aaaa1111', '较早的', 90], ['bbbb2222', '较晚的', 5]]) {
-    app._reqOp({ kind: 'add', id, name, now: T0 - 100 * MIN });
-    app._reqOp({ kind: 'accept', ids: [id], now: T0 - ago * MIN });
-  }
-  app._reqOp({ kind: 'accept', ids: ['grp-ga'], now: T0 - 31 * MIN });
-  app.bench.open();
-  assert.deepEqual(parts($).done, ['bbbb2222', 'grp-ga', 'aaaa1111']);
-  const row = () => $('reqDoneList').children.find((r) => r.dataset.req === 'grp-ga');
-  const show = () => role(row(), 'show');
-  assert.deepEqual([row().className, row().getAttribute('style')], ['req-done-row is-group', VIOLET]);
-  assert.ok(row().querySelector('svg.req-swatch.is-group'));
-  assert.deepEqual([show().querySelector('.req-name').textContent, show().querySelector('.req-muted').textContent.replace(/\u00a0/g, ' ')], ['风筝群 ✓', '今天 11:09 验收 · 来自群聊 · 2 个会话']);
-  assert.equal(show().getAttribute('aria-expanded'), 'false');
-  // Pressed: its conversations, as on a card.
-  click(show());
-  assert.deepEqual([show().getAttribute('aria-expanded'), doc.activeElement === show()], ['true', true]);
-  assert.deepEqual(row().querySelectorAll('.req-member').map((m) => ['.req-member-title', '.req-member-where', '.req-state'].map((s) => m.querySelector(s).textContent)), [['风筝群', '小葵', '做完'], ['尾翼配色', 'kite-tracker', '做完']]);
-  assert.deepEqual([...new Set(row().querySelectorAll('.req-members button').map((b) => b.dataset.role))], ['member', 'open']);
-  const opened = [];
-  app._openInCindy = (target) => opened.push(target.sessionId);
-  click(row().querySelectorAll('[data-role="open"]')[0]);
-  assert.deepEqual(opened, ['l1']);
-  // Pointed at beside the office, its desks light up; the owner's done ones have none.
-  row().dispatchEvent(ev('pointerover'));
-  assert.equal(app.renderer.lastState.reqPreview, 'grp-ga');
-  $('reqDoneList').children[2].dispatchEvent(ev('pointerover'));
-  assert.ok(!app.renderer.lastState.reqPreview);
-  // A new snapshot leaves it open; pressed again, it closes.
-  app._ingest(three(T0, { l1: { lastActivityAt: T0 - 60 * MIN } }));
-  assert.equal(row().querySelectorAll('.req-member').length, 2);
-  click(show());
-  assert.equal(row().querySelector('.req-members'), null);
-  // Nothing to delete; not done after all, it waits again.
-  click(role(row(), 'menu'));
-  const items = $('reqDialog').querySelector('.wb-pop').querySelectorAll('button');
-  assert.deepEqual(items.map((b) => [b.dataset.role, b.textContent]), [['back', '放回「待验收」']]);
-  press('Escape');
-  click(role(row(), 'menu'));
-  click(role($('reqDialog').querySelector('.wb-pop'), 'back'));
-  assert.deepEqual(app.ops.at(-1), { kind: 'unaccept', was: [{ id: 'grp-ga', reviewAt: T0 }] });
-  assert.deepEqual([parts($).review, parts($).done, $('reqNote').textContent], [['grp-ga'], ['bbbb2222', 'aaaa1111'], '「风筝群」放回去了']);
-  assert.ok(doc.activeElement === role($('reqDoneList').children[1], 'again'), 'on to the next of the done ones');
-  app.bench.close();
-});
-
-test('searched for by a conversation of its own, by where that is or by its name; nothing in progress says nothing', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: T0 });
-  const page = openPage();
-  const { $, click } = page;
-  const app = office(page, { snap: three(T0, { l1: { lastActivityAt: T0 - 60 * MIN } }) });
-  app._reqOp({ kind: 'accept', ids: ['grp-ga'], now: T0 - 31 * MIN });
-  app.bench.open();
-  const empty = () => [$('reqEmpty').hidden, $('reqEmpty').textContent];
-  assert.deepEqual(empty(), [true, '']);
-  // Those that are done as well, and only the conversations that fit unless its name does.
-  for (const word of ['尾翼', 'kite-tr', '小葵', '风筝群']) {
-    app.bench.reqs.search(word);
-    assert.deepEqual([parts($).done, parts($).open, ...empty()], [['grp-ga'], [], true, ''], word);
-  }
-  app.bench.reqs.search('没有这个');
-  assert.deepEqual([parts($), ...empty()], [{ review: [], open: [], done: [] }, false, '没有对得上的会话']);
-  // Only a done one is left: its part alone, and no word on why there is no group chat.
-  app.bench.reqs.search('');
-  for (const id of ['l2', 'l3']) app.snapshot.sessions.items = app.snapshot.sessions.items.filter((x) => x.id !== id);
+  assert.deepEqual(parts($).review, ['grp-ga:review']);
+  // With only done ones left there is no word on why there is no group chat.
+  for (const id of ['l1', 'l2', 'l3']) app.snapshot.sessions.items = app.snapshot.sessions.items.filter((x) => x.id !== id);
   app._ingest(app.snapshot);
-  assert.deepEqual([parts($), ...empty()], [{ review: [], open: [], done: ['grp-ga'] }, true, '']);
-  assert.deepEqual(['reqReviewPart', 'reqOpenPart', 'reqDonePart'].map((id) => $(id).hidden), [true, true, false]);
+  assert.deepEqual([parts($), $('reqEmpty').hidden], [{ review: [], open: [], done: ['grp-ga:done'] }, true]);
   click($('reqTop').querySelector('[data-role="more"]'));
   assert.equal($('reqDialog').querySelectorAll('.wb-pop .wb-note').length, 2);
-});
-
-test('one that waits is there until it is accepted, also once its conversations left the office', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: T0 });
-  const page = openPage();
-  const { $, click } = page;
-  const app = office(page, { snap: three(T0, { l1: { lastActivityAt: T0 - 5 * MIN } }) });
-  app.bench.open();
-  assert.deepEqual(parts($).review, ['grp-ga']);
-  const gone = three(T0);
-  gone.sessions.items = gone.sessions.items.filter((x) => x.id !== 'l1');
-  delete gone.projects.items[0].tasks[1].sender;
-  app._ingest(gone);
-  assert.deepEqual([parts($).review, groupCard($, 'grp-ga').querySelectorAll('.req-member').length], [['grp-ga'], 0]);
-  click(role(groupCard($, 'grp-ga'), 'accept'));
-  assert.deepEqual(parts($).review, []);
-  app.bench.close();
 });
 
 // ── Words ──
@@ -668,7 +543,7 @@ test('one that waits is there until it is accepted, also once its conversations 
 test('every word of it in both languages', () => {
   const keys = ['reqs_grpHc', 'reqs_grpHcWith', 'reqs_grpHcWith_one', 'reqs_grpHcWithMore', 'reqs_grpHcWithMore_one', 'reqs_grpHcColleagues', 'reqs_grpHcColleagues_one', 'reqs_grpHcMore', 'reqs_grpHcMore_one',
     'reqs_grpHcMoreBoth', 'reqs_grpHcMoreBoth_one', 'reqs_grpLaneMore', 'reqs_grpHint', 'reqs_grpUnavailable', 'reqs_grpNone', 'reqs_grpAllIn', 'reqs_from', 'reqs_grpMeta', 'reqs_grpMeta_one',
-    'reqs_grpPeekRow', 'reqs_backGroup'];
+    'reqs_grpPeekRow', 'reqs_backGroup', 'reqs_backLabel', 'reqs_acceptThese', 'reqs_acceptTheseLabel', 'reqs_peekWaits', 'reqs_saidOn', 'reqs_finishLabel'];
   for (const lang of ['zh-CN', 'en']) for (const k of keys) assert.ok(hasString(lang, k), `${lang} ${k}`);
   assert.deepEqual(['reqs_grpHc', 'reqs_grpHcWith', 'reqs_grpHcColleagues', 'reqs_grpNone', 'reqs_from'].map((k) => zh(k, { name: 'A', names: 'B', n: 2 })),
     ['群聊「A」', '和 B 一起，另有 2 位同事', '和 2 位同事一起', '最近 6 小时没有伙伴在群里干活。', '来自群聊']);

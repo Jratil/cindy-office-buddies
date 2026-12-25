@@ -1,13 +1,14 @@
 // The logic page's side of the requirements, for whatever works on them there: handing them out, finding what came out of it, the
 // tools an agent has for them. The list itself is in /kv, which the pages write too. What is longer, or names a conversation by its id,
 // is in a file of the plugin's data folder, which only this page writes: what is to be done (`text`), whom it was handed to (`sends`)
-// and what an agent said when its work was over (`report`).
+// and what an agent said when its work was over (`report`). And what the conversations from group chats are called that wait to be
+// accepted or were (`pieces`): they are listed on when the office does not have them any more.
 
 import { isObj } from '../shared/util.js';
 import { readKv, updateKv } from '../host/kvstore.js';
-import { applyReqOp, validateRequirements } from './requirements.js';
+import { applyReqOp, pieceOf, validateRequirements } from './requirements.js';
 import { cleanReqText, REQ_REPORT_MAX, REQ_SAY_MAX } from './message.js';
-import { cleanGroupName } from './groups.js';
+import { cleanGroupName, nameLine } from './groups.js';
 
 export const REQ_FILE = 'requirements.json';
 export const SENDS_MAX = 5; // hand-outs kept of one: the latest
@@ -55,6 +56,16 @@ function itemOf(v) {
   return { at: time(v.at) || 0, text: cleanReqText(v.text), sends, ...only({ textAt: time(v.textAt), report: reportOf(v.report) }) };
 }
 
+/**
+ * What a piece of a group chat's is called, or null: { entity (its conversation, as the office calls it), title, group (the group's name), where
+ * (the project or buddy it is with), by (the buddy who sent it out), companionId (whose own conversation in the group it is) }.
+ */
+export function pieceNote(v) {
+  if (!isObj(v)) return null;
+  const [title, group, entity] = [nameLine(v.title, 120), cleanGroupName(v.group), short(v.entity, 220)];
+  return title && group && entity ? only({ entity, title, group, where: nameLine(v.where, 80) || undefined, by: nameLine(v.by, 80) || undefined, companionId: short(v.companionId, 80) }) : null;
+}
+
 /** What the pages are told of one: no request keys, and no ids of Cindy's own. */
 export const tellItem = ({ text, textAt, sends, report }) => ({
   text, ...(textAt ? { textAt } : {}), sends: sends.map(({ key, sessionId, messageId, ...said }) => said), ...(report ? { report: (({ callId, sessionId, ...said }) => said)(report) } : {}),
@@ -66,7 +77,7 @@ export class ReqBook {
    * either part is another one now (`rev` of the list as changed here, `infoRev` of the file).
    */
   constructor({ fetchFn, locks = null, file, now = Date.now, changed = () => {} }) {
-    Object.assign(this, { fetchFn, locks, file, now, changed, rev: 0, infoRev: 0, items: null, line: Promise.resolve() });
+    Object.assign(this, { fetchFn, locks, file, now, changed, rev: 0, infoRev: 0, items: null, pieces: new Map(), line: Promise.resolve() });
   }
 
   /** The list as it is in /kv now. */
@@ -105,12 +116,22 @@ export class ReqBook {
     } catch (e) {
       if (!(e instanceof SyntaxError)) throw e; // out of reach is not empty: nothing is written over it
     }
+    const of = (name) => Object.entries(isObj(raw) && raw.v === VERSION && isObj(raw[name]) ? raw[name] : {});
     const items = new Map();
-    for (const [id, v] of Object.entries(isObj(raw) && raw.v === VERSION && isObj(raw.items) ? raw.items : {})) {
+    for (const [id, v] of of('items')) {
       const item = ID.test(id) && itemOf(v);
       if (item) items.set(id, item);
     }
+    this.pieces = new Map(of('pieces').map(([id, v]) => [id, pieceOf(id) && pieceNote(v)]).filter(([, v]) => v));
     this.items = items;
+  }
+
+  /** Writes the file with these in the place of what there is of them. */
+  async write({ items = this.items, pieces = this.pieces }) {
+    await this.file.write({ v: VERSION, items: Object.fromEntries(items), ...(pieces.size ? { pieces: Object.fromEntries(pieces) } : {}) });
+    Object.assign(this, { items, pieces });
+    this.infoRev++;
+    this.changed();
   }
 
   /** Everything in the file: id → itemOf's. */
@@ -118,6 +139,21 @@ export class ReqBook {
     return this.inLine(async () => {
       await this.load();
       return new Map(this.items);
+    });
+  }
+
+  /**
+   * Notes what the pieces of the list are called that nothing is known of yet, and forgets those that the list has no more. `find(ids)`: what the
+   * office has of these now, id → pieceNote's; asked only when there are any.
+   */
+  notePieces(find) {
+    return this.inLine(async () => {
+      await this.load();
+      const ids = (await this.list()).flatMap((q) => Object.keys(q.pieces || {}).map((key) => `${q.id}/${key}`));
+      const news = ids.filter((id) => !this.pieces.has(id));
+      const found = news.length ? find(news) : new Map();
+      const pieces = new Map(ids.map((id) => [id, this.pieces.get(id) || pieceNote(found.get(id))]).filter(([, v]) => v));
+      if (pieces.size !== this.pieces.size || ids.some((id) => pieces.has(id) && !this.pieces.has(id))) await this.write({ pieces });
     });
   }
 
@@ -137,10 +173,7 @@ export class ReqBook {
       const kept = new Set((await this.list()).map((q) => q.id));
       const items = new Map([...this.items].filter(([k, x]) => k === id || kept.has(k) || this.now() - x.at < LOST_MS));
       items.set(id, next);
-      await this.file.write({ v: VERSION, items: Object.fromEntries(items) });
-      this.items = items;
-      this.infoRev++;
-      this.changed();
+      await this.write({ items });
       return next;
     });
   }

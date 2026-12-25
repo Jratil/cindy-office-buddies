@@ -4869,14 +4869,14 @@ export class Renderer {
   // ── Requirements (requirements/requirements.js) ────────────────────────────────────────
   /**
    * The requirements to light: those of whoever the pointer rests on (state.reqs, the page's requirementView), wherever they are, or the
-   * one whose row of the handle's list is pointed at (state.reqPreview). For someone in none, the work that was sent out with theirs. None
+   * one that is pointed at in the workbench (state.reqPreview), of a group chat maybe only some (state.reqPreviewIds). For someone in none, the work that was sent out with theirs. None
    * in the group photo or in arrange mode, which outlines every block itself.
    */
   reqHover(state) {
     if (!state.reqs || this.camera || (state.arrange && state.arrange.on)) return [];
     if (state.reqPreview) {
       const q = reqById(state.reqs, state.reqPreview);
-      return q ? [q] : [];
+      return q ? [state.reqPreviewIds ? { ...q, only: state.reqPreviewIds } : q] : [];
     }
     const id = state.hoverId;
     if (!id) {
@@ -4987,7 +4987,7 @@ export class Renderer {
     const done = new Map();
     for (const q of this.reqLit) {
       const color = this.reqColor(q);
-      for (const r of this.placeBoxes(q.sent || state.reqs.members.get(q.id) || [], state)) {
+      for (const r of this.placeBoxes(q.sent || q.only || state.reqs.members.get(q.id) || [], state)) {
         const n = Math.max(...r.ids.map((id) => done.get(id) || 0));
         for (const id of r.ids) done.set(id, n + 1);
         this.outline(r, 3 * n, withAlpha(color, night ? 0.75 : 0.6), n ? null : withAlpha(color, night ? 0.1 : 0.07));

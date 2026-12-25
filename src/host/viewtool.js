@@ -22,7 +22,7 @@ import { isObj, coded } from '../shared/util.js';
 import { KV_LOCK } from './kvstore.js';
 import { SOUND_KINDS } from '../office/sounds.js';
 import { QUERY_MAX, cleanQuery } from '../search/search.js';
-import { cleanReqName, groupOfCard } from '../requirements/requirements.js';
+import { cleanReqName, pieceOf } from '../requirements/requirements.js';
 import { REQ_SAY_MAX, REQ_TEXT_MAX } from '../requirements/message.js';
 import { START_PERMISSIONS, handoutTo } from '../requirements/handout.js';
 
@@ -101,7 +101,7 @@ export function viewToolArgs(args) {
 
 /**
  * What the requirements' page asks, checked (from the view, or a page on the channel), or { error }: req-info; req-text { id, text };
- * req-send { id (or that of a group chat's card), name, to (requirements/handout.js handoutTo), say?, again?, known?, issue? }; req-start { set: 'model' } or
+ * req-send { id (or that of a group chat's piece), name, to (requirements/handout.js handoutTo), say?, again?, known?, issue? }; req-start { set: 'model' } or
  * { set: 'permission', permission }. Text is cut to its length where it is kept (requirements/message.js).
  */
 export function reqArgs(args) {
@@ -112,7 +112,7 @@ export function reqArgs(args) {
     if (args.set === 'model') return { op, set: 'model' };
     return args.set === 'permission' && START_PERMISSIONS.includes(args.permission) ? { op, set: args.set, permission: args.permission } : { error: `set must be model, or permission with one of ${START_PERMISSIONS.join(', ')}` };
   }
-  if (typeof id !== 'string' || !(/^[0-9a-z]{4,12}$/.test(id) || (op === 'req-send' && groupOfCard(id)))) return { error: 'id must be that of a requirement' };
+  if (typeof id !== 'string' || !(/^[0-9a-z]{4,12}$/.test(id) || (op === 'req-send' && pieceOf(id)))) return { error: 'id must be that of a requirement' };
   const words = (v, max) => (typeof v === 'string' && v.length <= max * 2 ? v : null); // twice: with what is cleaned away
   if (op === 'req-text') return words(args.text, REQ_TEXT_MAX) === null ? { error: `text must be text of at most ${REQ_TEXT_MAX} characters` } : { op, id, text: args.text };
   const { say = '', again = false, known = false, issue = '' } = args;

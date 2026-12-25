@@ -4,7 +4,7 @@
 import { MulticaLink, MulticaPanel, PLACE_FOOT, findsKey, issueWaits } from '../multica/page.js';
 import { reqMemberKey } from '../requirements/requirements.js';
 import { edgeIn, edgeOut, resizeWindow } from '../ui/motion.js';
-import { escHtml, setHtml, setPart, setAttrs, wbIcon, inSight, WbMenu } from './parts.js';
+import { escHtml, setHtml, setPart, setAttrs, countOf, wbIcon, inSight, WbMenu } from './parts.js';
 import { WorkbenchHandle } from './handle.js';
 import { RequirementsPage } from './reqs.js';
 
@@ -290,11 +290,12 @@ export class Workbench {
     this.host.select(who.id, chat?.id);
   }
 
-  /** A task or conversation in Cindy itself. */
-  openInCindy(id) {
+  /** A task or conversation in Cindy itself, also one that the office does not have any more: by its id then, and the buddy whose it was. */
+  openInCindy(id, companionId) {
     const { who, chat } = this.whose(id);
-    const { open } = chat || who || {};
-    if (open) this.host.open(open);
+    const [, kind, at] = /^(task|session):(.+)$/.exec(id) || [];
+    const [sessionId, deviceId] = (at || '').split('::').reverse();
+    this.host.open((chat || who)?.open || (kind === 'task' ? { kind, taskId: at } : { kind: 'session', sessionId, ...(deviceId ? { deviceId } : {}), ...(companionId ? { fallbackCompanionId: companionId } : {}) }));
   }
 
   /** The office in sight: a whole window goes beside it, or where there is no room for that, away. */
@@ -307,7 +308,7 @@ export class Workbench {
     const { host, seen, visit } = this;
     const { t } = host;
     const { review, open } = this.reqs.lists();
-    const list = [{ key: 'reqs', name: t('reqs_title'), icon: 'flag', group: 0, n: review.length + open.length, badge: review.length }];
+    const list = [{ key: 'reqs', name: t('reqs_title'), icon: 'flag', group: 0, n: countOf([...review, ...open]), badge: countOf(review) }];
     // Until the panel is there, the issues stand for all it has.
     if (host.bridge) list.push(...(visit?.panel.places() || [{ key: 'issues', name: t('wb_issues'), icon: 'issue', group: 0 }]));
     const at = this.page === 'reqs' ? 'reqs' : visit?.panel.place;

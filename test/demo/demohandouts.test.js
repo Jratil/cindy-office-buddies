@@ -72,10 +72,10 @@ test('one handed out here is read after a while, and answered; one the demo has 
   assert.equal(d.sends.get('demopromo')[0].endAt, undefined);
 });
 
-test('what goes into the list with a hand-out: a conversation with it, a buddy without; to a group chat that has a card itself it is only said', () => {
+test('what goes into the list with a hand-out: a conversation with it, a buddy without; to a piece of a group chat\'s it is only said', () => {
   const d = new DemoHandouts('zh', NOW);
   assert.deepEqual(d.send({ id: 'demoexport', to: { kind: 'chat', entity: 'task:demo-t2' } }, NOW).members, ['task:demo-t2']);
-  assert.deepEqual([d.send({ id: 'grp-gdemo2', to: { kind: 'group', companionId: BEAN, group: { key: 'gdemo2', name: '家庭群' } } }, NOW), d.sends.has('grp-gdemo2')], [{ kind: 'again', id: 'grp-gdemo2', now: NOW }, false]);
+  assert.deepEqual([d.send({ id: 'grp-gdemo2/abc', to: { kind: 'group', companionId: BEAN, group: { key: 'gdemo2', name: '家庭群' } } }, NOW), d.sends.has('grp-gdemo2/abc')], [{ kind: 'again', id: 'grp-gdemo2/abc', now: NOW }, false]);
   assert.deepEqual(d.send({ id: 'demoexport', to: { kind: 'new', project: '/demo/code/reports' } }, NOW + 1), { kind: 'again', id: 'demoexport', now: NOW + 1 });
   assert.deepEqual(d.sends.get('demoexport').at(-1), { kind: 'new', project: 'reports', at: NOW + 1 }, 'the project\'s name, not its folder');
   for (let i = 2; i < 9; i++) d.send({ id: 'demoexport', to: { kind: 'buddy', companionId: BEAN } }, NOW + i);

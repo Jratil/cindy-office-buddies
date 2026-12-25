@@ -512,6 +512,8 @@ export function buildModel(snapshot, options = {}) {
   for (const e of entities.values()) e.lookKey = lookKeyOf(e, teamById.get(e.teamId));
 
   markCoveredRequests(entities);
+  // The conversation that a group chat itself works in has the same kind of title as the buddies' there.
+  for (const e of entities.values()) if (e.sentIn && e.sentIn.group) e.title = e.name = laneTitle(e.title);
   const counts = countPeople(shown, entities, now);
   // Whether this Cindy takes answers to a buddy's requests.
   const canAnswer = comp.answer === true;

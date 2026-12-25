@@ -62,6 +62,14 @@ export function withAsked(part, asked) {
   return items.length > part.items.length ? { state: 'ok', items } : part;
 }
 
+/** For the requirements: also those that only what is kept of their pieces tells of (`pieces`: piece id → requirements/book.js pieceNote's). */
+export function withPieces(part, pieces) {
+  const items = part?.items || [];
+  const more = new Map([...(pieces || [])].map(([id, x]) => [id.slice(4, id.indexOf('/')), x.group]));
+  for (const g of items) more.delete(g.key);
+  return more.size ? { ...part, items: items.concat([...more].map(([key, name]) => ({ key, name, bots: [], colleagues: 0 }))) } : part;
+}
+
 /**
  * The snapshot's `groups` as a page takes it: { state, items }. state 'ok', 'unavailable' (this Cindy cannot read group
  * chats for the plugin, or not now) or 'unknown' (not looked at: no buddy has been in a group lately).
@@ -85,15 +93,14 @@ export function validateGroups(v) {
 
 const fold = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 
+// How Cindy titles a conversation in a group chat: 「群聊·<who> · <what>」 or "Group chat·<who> · <what>".
+const LANE_TITLE = /^(?:群聊|Group(?:[^·]*[^·\s])?)·\S.*? ·\s+(?=\S)/;
+
 /**
- * A buddy's conversation in a group chat as the office calls it. Cindy's title for one is 「群聊·<buddy> · <group>」 or
- * "Group…<buddy> · <group>": the group's name alone. Any other title, an older one's too, stays as it is.
+ * A conversation in a group chat as the office calls it: by what it is about, before Cindy 0.1.202 the name of the group. Any other title, an older
+ * one's too, stays as it is.
  */
-export function laneTitle(title) {
-  const s = typeof title === 'string' ? title : '';
-  const parts = s.startsWith('群聊·') || s.startsWith('Group') ? s.split(' · ') : [];
-  return (parts.length > 1 && parts[parts.length - 1].trim()) || s;
-}
+export const laneTitle = (title) => (typeof title === 'string' ? title.replace(LANE_TITLE, '') : '');
 
 /**
  * The group chats as the buddies' chats in them tell (`chats`: [{ companionId, title, at, group: the one it is in, or null }]), for a

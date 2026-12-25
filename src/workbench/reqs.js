@@ -1,8 +1,10 @@
 // The requirements' page of the workbench, in three parts that fold: what waits for the owner to accept it, what is in progress, and what is done.
-// In each the owner's come first, then the group chats, whose cards the office makes by itself (requirements.js requirementView). What is
-// changed goes through the office: the list by host.change, what is to be done and whom it is handed to by the logic page (host.write, host.send).
+// In each the owner's come first, then what goes on in the group chats, which the office finds by itself (requirements.js requirementView): every
+// conversation there is accepted, finished and taken up again by itself, and stands in a card with the others of its group that are in the same
+// part. What is changed goes through the office: the list by host.change, what is to be done and whom it is handed to by the logic page
+// (host.write, host.send).
 import { formatAgo, formatDuration, truncateText } from '../shared/util.js';
-import { REQ_MAX, REQ_COLORS, cleanReqName, reqAssignable, reqById, reqMemberKey, openReqs, doneReqs } from '../requirements/requirements.js';
+import { REQ_MAX, REQ_COLORS, cleanReqName, reqAssignable, reqMemberKey, openReqs, doneReqs, pieceOf } from '../requirements/requirements.js';
 import { REQ_SAY_MAX, cleanReqText } from '../requirements/message.js';
 import { BarSearch, mcStatusIcon, searchBar } from '../multica/page.js';
 import { MOTION, appear, disappear, expandIn, statusText, rowMotion, foldPart, reshape } from '../ui/motion.js';
@@ -13,7 +15,7 @@ import { WhoMenu, faceHtml, formHtml, groupNameOf, sayHtml, sendError, toKey, to
 const CONFIRM_MS = 4000; // a delete asked for stays 「确认删除」 this long
 const UNDO_MS = 8000; // 「撤销」 after a requirement was accepted
 const SOUGHT_MS = 1600; // the card the window was opened at stands out this long
-const DONE_SHOWN = 5; // done ones, until the rest is asked for
+const DONE_SHOWN = 5; // done ones, and of a group chat's, until the rest is asked for
 const SENT_SHOWN = 3; // whom one was handed to, on its card
 const PARTS = { review: 'reqReviewPart', open: 'reqOpenPart', done: 'reqDonePart' };
 
@@ -25,12 +27,12 @@ const of = (q) => ` data-req="${escHtml(q.id)}"`;
 const fresh = () => ({
   adding: null, // the form of a new one: { name, text, to }
   edit: null, // of one there is: { id, name, text, was: { name, text }, error }
-  send: null, // the words one is handed out with: { id, say, to, again, must (say something), busy, error }
+  send: null, // the words one is handed out with: { id, say, to, again, must (say something, and to nobody else), busy, error }
   pick: null, // the conversations being put in one: { id, q, ticked, known }
   undo: null, // what was accepted last: { ids, name, was, said }
   confirm: null, // whose 「删除」 was pressed once
-  shown: new Set(), // done ones that are opened
-  inside: new Set(), // conversations that are: '<requirement>:<row>'
+  shown: new Set(), // done ones that are opened, or a group chat's card of done ones with all of them
+  inside: new Set(), // conversations that are: '<requirement>:<row>', or the id of a group chat's piece
   whole: new Set(), // what is shown in full: the report of a requirement, by its id, or a conversation's words, '<role>:<row>'
   unfolded: new Set(), // parts that are folded, but not this time
   all: false, // every done one is listed
@@ -41,8 +43,9 @@ export class RequirementsPage {
   constructor(bench) {
     // `lit`: as in handle.js, the card pointed at. `drafts`: what was typed in a form that Esc closed, 'new' or by requirement. `written`: a text
     // on its way to the logic page; `texted`: when one was changed from here, for whoever got the earlier one. `drawn`: there is something to clear.
-    // `turned`: the cards that a conversation opens or closes in with the next drawing, each with the one that opens ('' for none).
-    Object.assign(this, { bench, host: bench.host, ui: fresh(), lit: null, drafts: new Map(), written: new Map(), texted: new Map(), turned: new Map(), drawn: false });
+    // `turned`: the cards that a conversation opens or closes in with the next drawing, each with the one that opens ('' for none); `paced`: those
+    // whose height changes in it.
+    Object.assign(this, { bench, host: bench.host, ui: fresh(), lit: null, drafts: new Map(), written: new Map(), texted: new Map(), turned: new Map(), paced: new Set(), drawn: false });
     this.who = new WhoMenu(this);
   }
 
@@ -88,11 +91,21 @@ export class RequirementsPage {
   w(key, params) { return escHtml(this.host.t(key, params)); }
 
   light(el) {
-    const card = this.bench.size === 'dock' && el && el.closest ? el.closest('.req-card, .req-done-row.is-group') : null;
+    const card = this.bench.size === 'dock' && el && el.closest ? el.closest('.req-card') : null;
     const id = card ? card.dataset.req : '';
-    if (id === (this.lit?.req || '')) return;
-    this.lit = id ? { req: id } : null;
+    if (id === (this.lit?.card || '')) return;
+    const q = id && this.find(id);
+    this.lit = q ? { card: id, req: q.chat || id, ...(q.pieces ? { ids: this.atThese(q) } : {}) } : null;
     this.host.paint();
+  }
+
+  /** Who is at what a group chat's card has: the conversations, and the buddies who are in them or sent them out. */
+  atThese(q) {
+    const ids = q.pieces.flatMap((p) => {
+      const { who, chat } = p.entity ? this.bench.whose(p.entity) : {};
+      return !who ? [] : chat ? [who.id] : [who.id, who.sentBy];
+    });
+    return [...new Set(ids.filter(Boolean))];
   }
 
   // ── What there is ──
@@ -130,26 +143,56 @@ export class RequirementsPage {
 
   /** Its own of these rows. A done one's are by now perhaps another's as well. */
   mine(q, rows) {
-    if (q.auto) return rows.filter((r) => (this.host.view.laneGroups.get(r.id) || []).includes(q));
+    if (q.pieces) return q.pieces.map((p) => this.rowOf(p, rows)).filter(Boolean);
     return rows.filter((r) => (q.doneAt ? q.members.includes(reqMemberKey(r.id)) : r.req && r.req.id === q.id));
   }
 
-  /** What each part has: the owner's, then the group chats; of the done ones the last first. */
+  /** The row of a group chat's piece, with the `piece`: its conversation as the office has it, or by what was noted of it once it left. */
+  rowOf(p, rows) {
+    const { t, info } = this.host;
+    const known = info.pieces?.get(p.id);
+    const here = rows.find((r) => r.id === (p.entity || known?.entity));
+    if (here || !known) return here ? { ...here, piece: p } : null;
+    return { id: known.entity, title: known.title, where: known.where || '', by: known.by ? t('via', { name: known.by }) : '', status: 'quiet', at: 0, here: false, req: null, gone: true, piece: p };
+  }
+
+  /**
+   * What each part has: the owner's, then a card for each group chat that something is in, { …the group, id, chat (that of the group itself), pieces };
+   * of the done ones the last first.
+   */
   lists() {
-    const { reqs, view } = this.host;
-    const all = [...openReqs(reqs), ...(view?.groups || [])];
+    const { reqs, view, info } = this.host;
+    const mine = openReqs(reqs);
     const waits = (q) => view?.state.get(q.id) === 'review';
+    const groups = [...(view?.groups || []), ...(view?.past || [])];
+    const cards = (part) => groups.map((g) => {
+      const pieces = view.pieces.get(g.id).filter((p) => p.state === part && (p.entity || info.pieces?.has(p.id)));
+      if (part === 'done') pieces.sort((a, b) => b.doneAt - a.doneAt);
+      return { ...g, id: `${g.id}:${part}`, chat: g.id, pieces, doneAt: part === 'done' && pieces.length ? pieces[0].doneAt : 0 };
+    }).filter((q) => q.pieces.length);
     return {
-      review: all.filter(waits),
-      open: all.filter((q) => !waits(q)),
-      done: [...doneReqs(reqs), ...(view?.past || [])].sort((a, b) => b.doneAt - a.doneAt),
+      review: [...mine.filter(waits), ...cards('review')],
+      open: [...mine.filter((q) => !waits(q)), ...cards('open')],
+      done: [...doneReqs(reqs), ...cards('done')].sort((a, b) => b.doneAt - a.doneAt),
     };
   }
 
   /** The part one is in: 'review', 'open' or 'done'; '' when it is gone. */
-  partOf(id, lists = this.lists()) { return Object.keys(PARTS).find((k) => lists[k].some((q) => q.id === id)) || ''; }
+  partOf(id, lists = this.lists()) { return Object.keys(PARTS).find((k) => lists[k].some((q) => q.id === id || q.pieces?.some((p) => p.id === id))) || ''; }
 
-  find(id) { return reqById(this.host.view, id) || this.host.reqs.find((q) => q.id === id) || null; }
+  /** A requirement, a card of a group chat (by the id of that its first), or a piece of the work there. */
+  find(id) { return pieceOf(id) ? this.piece(id) : Object.values(this.lists()).flat().find((q) => q.id === id || q.chat === id) || null; }
+
+  /** A piece of a group chat's work, like a requirement called what its conversation is called: { id, auto, name, row, state, at, group }; or null. */
+  piece(id) {
+    const { view } = this.host;
+    const { card } = pieceOf(id);
+    const p = view?.pieces.get(card)?.find((x) => x.id === id);
+    const row = p && this.rowOf(p, this.flat());
+    if (!row) return null;
+    const { key, name } = [...view.groups, ...view.past].find((g) => g.id === card);
+    return { id, auto: true, name: truncateText(row.title, 40), row, state: p.state, at: p.at, group: { key, name } };
+  }
 
   /** What there is to it besides: { text, sends, report }. */
   info(q) {
@@ -197,7 +240,7 @@ export class RequirementsPage {
     const move = () => {
       if (moved || !kind || still) return;
       moved = rowMotion(body, '.req-sec-head, .req-card, .req-done-row, .req-member', (el) =>
-        (el.dataset.rowId ? `${el.closest('[data-req]').dataset.req}:${el.dataset.rowId}` : el.matches('.req-card') ? el.dataset.req : el.dataset.req ? 'done:' + el.dataset.req : 'part:' + el.parentNode.id), false, kind);
+        (el.dataset.rowId ? `${el.closest('[data-req]').dataset.req}:${el.dataset.rowId}` : el.matches('.req-card') ? el.dataset.req : el.dataset.req ? 'done:' + el.dataset.req : 'part:' + el.parentNode.id), false, kind, this.paced);
     };
     if (kind !== 'sync') move();
     const hidden = !R.undo;
@@ -219,6 +262,7 @@ export class RequirementsPage {
     this.drawMenu();
     this.who.draw();
     moved?.();
+    this.paced.clear();
     if (!still && !hidden && undoBefore) appear(undo, 'translateY(-4px)', MOTION.undo, false);
   }
 
@@ -230,7 +274,7 @@ export class RequirementsPage {
     if (R.pick && !open(R.pick.id)) R.pick = null;
     if (R.send && !this.partOf(R.send.id, lists)) R.send = null;
     if (R.confirm && !host.reqs.some((q) => q.id === R.confirm)) R.confirm = null;
-    if (R.undo && !R.undo.ids.every((id) => lists.done.some((q) => q.id === id))) R.undo = null;
+    if (R.undo && !R.undo.ids.every((id) => this.partOf(id, lists) === 'done')) R.undo = null;
   }
 
   drawTop() {
@@ -266,16 +310,16 @@ export class RequirementsPage {
       const folded = !term && this.folded(part);
       const least = part === 'done' && !term && !R.all && fits.length > DONE_SHOWN ? DONE_SHOWN : fits.length;
       found += fits.length;
-      return { part, folded, n: fits.length, rest: folded ? 0 : fits.length - least, shown: folded ? [] : fits.slice(0, least) };
+      return { part, folded, n: fits.reduce((n, x) => n + x.n, 0), many: fits.length > 1, rest: folded ? 0 : fits.length - least, shown: folded ? [] : fits.slice(0, least) };
     });
-    const same = (li, x) => li?.dataset.req === x.q.id && li.children[0].__html === x.head && li.children[2].__html === x.body;
+    const same = (li, x) => li?.dataset.req === x.q.id && li.children[0].__html === x.head && li.children[2].__html === x.body && (li.children[4].__html || '') === x.after;
     const listOf = (part) => $(PARTS[part]).children[1];
     if (drawn.some(({ part, shown }) => listOf(part).children.length !== shown.length || !shown.every((x, i) => same(listOf(part).children[i], x)))) move();
-    for (const { part, folded, n, rest, shown } of drawn) {
+    for (const { part, folded, n, many, rest, shown } of drawn) {
       const box = $(PARTS[part]);
       const ul = listOf(part);
       setHidden(box, !n);
-      setPart(box.children[0], n ? this.partHead(part, n, folded, term) : '');
+      setPart(box.children[0], n ? this.partHead(part, n, folded, many && !term) : '');
       setHidden(ul, folded);
       setAttrs(ul, { 'aria-label': this.host.t('reqs_part_' + part) });
       this.place(ul, shown, part, part === 'done' ? rowsDone : had, groups);
@@ -284,60 +328,81 @@ export class RequirementsPage {
     return found;
   }
 
-  partHead(part, n, folded, term) {
+  /** `all`: what waits can be accepted in one go, being on more than one card. */
+  partHead(part, n, folded, all) {
     return button('fold', 'req-sec-fold', `${wbIcon('down', 13, 1.8)}${this.w('reqs_part_' + part)} <span>${n}</span>`, '', ` data-sec="${part}" aria-expanded="${!folded}"`) + '<span class="wb-grow"></span>' +
-      (part === 'review' && n > 1 && !term ? button('accept-all', 'wb-more', this.w('reqs_acceptAll'), this.host.t('reqs_acceptAllLabel', { n })) : '');
+      (part === 'review' && all ? button('accept-all', 'wb-more', this.w('reqs_acceptAll'), this.host.t('reqs_acceptAllLabel', { n })) : '');
   }
 
   /**
-   * One of a list as it is to be drawn, { q, head, body }, or null when it has nothing of what is searched for. With words it has only the
-   * conversations that fit, or all of them when it fits itself; one that something is typed in stays.
+   * One of a list as it is to be drawn, { q, n (what it counts for), head, body, after (what comes below a form in it) }, or null when it has nothing
+   * of what is searched for. With words it has only the conversations that fit, or all of them when it fits itself; one that something is typed in
+   * stays.
    */
   look(q, part, rows, hit) {
     const { ui: R } = this;
     const mine = this.mine(q, rows);
     const { text, sends } = this.info(q);
     const whole = hit(q.name) || hit(text) || sends.some((h) => hit(this.whom(h).name));
-    const fits = whole ? mine : mine.filter((r) => hit(r.title) || hit(r.where) || hit(r.by));
+    const goesOn = (r) => r.piece?.id === R.send?.id && Boolean(R.send);
+    const fits = whole ? mine : mine.filter((r) => hit(r.title) || hit(r.where) || hit(r.by) || goesOn(r));
     if (!whole && !fits.length && ![R.edit?.id, R.pick?.id, R.send?.id].includes(q.id)) return null;
-    return part === 'done' ? { q, head: this.doneHead(q, mine), body: R.shown.has(q.id) ? this.doneBody(q, fits) : '' }
-      : { q, head: this.head(q, part), body: this.body(q, part, mine, fits) };
+    if (q.pieces) {
+      // The words that one goes on with stand right below it.
+      const at = fits.findIndex(goesOn) + 1;
+      const shown = part !== 'done' || R.shown.has(q.id) || R.q.trim() ? fits : fits.slice(0, Math.max(DONE_SHOWN, at));
+      const more = shown.length < fits.length ? button('show', 'wb-more', this.w('reqs_rest', { n: fits.length - shown.length }), '', of(q)) : '';
+      const cut = at || shown.length;
+      const [above, below] = [shown.slice(0, cut), shown.slice(cut)].map((list) => this.pieces(part, list));
+      return { q, n: fits.length, head: this.head(q, part), body: above + (below ? '' : more), after: below && below + more };
+    }
+    return part === 'done' ? { q, n: 1, head: this.doneHead(q, mine), body: R.shown.has(q.id) ? this.doneBody(q, fits) : '', after: '' }
+      : { q, n: 1, head: this.head(q, part), body: this.body(q, part, mine, fits), after: '' };
   }
 
-  // Cards are kept while they are there, also from one part to the next, and made again bit by bit: a head, a form in its place, what is in it, and
-  // what can be done with it.
+  // Cards are kept while they are there, also from one part to the next, and made again bit by bit: a head, a form in its place, what is in it,
+  // what can be done with it, and the rest of its rows when that is about one of them.
   place(ul, shown, part, had, groups) {
     const { ui: R, host } = this;
     const want = shown.map(({ q }) => {
       const li = had.get(q.id) || document.createElement('li');
       if (li.children.length) return li;
       li.dataset.req = q.id;
-      li.innerHTML = '<div class="req-card-head"></div><div class="req-form" role="group" hidden></div><div class="req-card-body"></div><div class="req-card-add"></div>';
+      li.innerHTML = '<div class="req-card-head"></div><div class="req-form" role="group" hidden></div><div class="req-card-body"></div><div class="req-card-add"></div><div class="req-card-body" hidden></div>';
       return li;
     });
     for (const li of [...ul.children]) if (!want.includes(li)) li.remove();
     const from = want.findIndex((li, i) => ul.children[i] !== li);
     if (from >= 0) for (const li of want.slice(from)) ul.append(li);
-    shown.forEach(({ q, head, body }, i) => {
+    shown.forEach(({ q, head, body, after }, i) => {
       const li = want[i];
-      const [top, form, inside, foot] = li.children;
+      const [top, form, inside, foot, rest] = li.children;
       const E = R.edit?.id === q.id ? R.edit : null;
-      const cls = `${part === 'done' ? 'req-done-row' : 'req-card'}${q.auto ? ' is-group' : ''}${E ? ' is-edit' : ''}${li.classList.contains('is-sought') ? ' is-sought' : ''}`;
+      const cls = `${part === 'done' && !q.pieces ? 'req-done-row' : 'req-card'}${q.auto ? ' is-group' : ''}${E ? ' is-edit' : ''}${li.classList.contains('is-sought') ? ' is-sought' : ''}`;
       if (li.className !== cls) li.className = cls;
       setAttrs(li, { style: reqStyle(q.color) });
       // Its form opens or closes: the card takes its new height. Its name and text are there all the time, and what is there besides clears.
       const besides = () => (E ? [form.querySelector('.req-form-foot')] : [...inside.children].slice(inside.querySelector('.req-text') ? 1 : 0).concat(foot));
       const row = this.turned.get(q.id);
-      const parts = form.hidden === Boolean(E) ? besides : row === undefined ? null : () => [...inside.querySelectorAll('.req-inside')].filter((el) => el.parentNode.dataset.rowId === row);
+      const goesOn = q.pieces?.some((p) => p.id === R.send?.id);
+      const says = Boolean(goesOn) !== Boolean(foot.querySelector('.req-send'));
+      const opened = () => [...li.querySelectorAll('.req-inside')].filter((el) => el.parentNode.dataset.rowId === row).concat(q.pieces && says && goesOn ? foot : []);
+      // So it does as a group chat's comes to have other rows, or the words that one of them goes on with.
+      const others = q.pieces && (says || li.querySelectorAll('.req-member').length !== (body + after).split('<li ').length - 1);
+      const parts = form.hidden === Boolean(E) ? besides : row === undefined && !others ? null : opened;
       const shape = !host.reduced && top.children[0] && parts ? reshape(li, false, parts) : null;
+      if (shape && parts === opened) this.paced.add(q.id);
       for (const el of [top, inside, foot]) setHidden(el, Boolean(E));
       setHidden(form, !E);
+      setHidden(rest, !after);
       this.drawForm(form, E, of(q));
       setPart(top, head);
       setPart(inside, body);
+      setPart(rest, after);
       const opening = [R.pick?.id, R.send?.id].includes(q.id);
-      const fold = !host.reduced && foot.children[0] && opening !== Boolean(foot.querySelector('.req-picker, .req-send')) ? foldPart(foot, opening, false) : null;
-      this.drawFoot(foot, q, part, groups);
+      const fold = !host.reduced && !q.pieces && foot.children[0] && opening !== Boolean(foot.querySelector('.req-picker, .req-send')) ? foldPart(foot, opening, false) : null;
+      if (goesOn) this.drawSend(foot, this.find(R.send.id), R.send);
+      else this.drawFoot(foot, q, part, groups);
       fold?.();
       shape?.();
     });
@@ -345,8 +410,11 @@ export class RequirementsPage {
 
   head(q, part) {
     const { t } = this.host;
-    return `${reqSwatch(q)}<h3 class="req-name">${escHtml(q.name)}</h3>${this.issue(q)}<span class="wb-grow"></span>${q.auto ? `<small class="req-from">${this.w('reqs_from')}</small>` : ''}` +
-      (part === 'review' ? button('accept', 'primary is-small', this.w('reqs_accept'), t('reqs_acceptLabel', q), of(q)) : '') + this.dots(q);
+    const n = q.pieces?.length;
+    // In a group chat's card every row has its own; with several of them they can be accepted in one go as well.
+    const accept = part !== 'review' || (n === 1 || (n && this.ui.q.trim())) ? '' : n ? button('accept', 'wb-more', this.w('reqs_acceptThese', { n }), t('reqs_acceptTheseLabel', { n, name: q.name }), of(q)) :
+      button('accept', 'primary is-small', this.w('reqs_accept'), t('reqs_acceptLabel', q), of(q));
+    return `${reqSwatch(q)}<h3 class="req-name">${escHtml(q.name)}</h3>${this.issue(q)}<span class="wb-grow"></span>${q.auto ? `<small class="req-from">${this.w('reqs_from')}</small>` : ''}${accept}${this.dots(q)}`;
   }
 
   dots(q) {
@@ -363,9 +431,9 @@ export class RequirementsPage {
     const { t } = this.host;
     const { text, sends, report } = this.info(q);
     const { shown, told } = this.handouts(q, mine);
-    const gone = q.auto ? 0 : Math.max(0, q.members.length - mine.length);
+    const gone = Math.max(0, q.members.length - mine.length);
     const words = (inner, cls = '') => button('edit', `req-text${cls}`, inner, '', `${of(q)} title="${this.w('reqs_edit')}"`);
-    return this.numbers(q) + (q.auto ? '' : text ? words(escHtml(text)) : !sends.length && !q.members.length ? words(this.w('reqs_noText'), ' is-empty') : '') +
+    return this.numbers(q) + (text ? words(escHtml(text)) : !sends.length && !q.members.length ? words(this.w('reqs_noText'), ' is-empty') : '') +
       (part === 'review' && report ? this.report(q, report) : '') + shown.map((h) => this.sent(q, h)).join('') + this.members(q, fits, told) +
       (gone ? `<p class="req-muted">${escHtml(counted(t, 'reqs_gone', gone))}</p>` : '');
   }
@@ -426,23 +494,41 @@ export class RequirementsPage {
       `${h.error && this.ui.send?.id !== q.id ? button('retry', 'wb-more', this.w('reqs_retry'), t('reqs_retryLabel', { who: name }), `${of(q)} data-at="${h.at}"`) : ''}</div>`;
   }
 
-  /** These conversations of it, each with its state; pressed, one opens on what there is to it. `told`: those it was handed to, with when, and whether it was read. */
+  /** These conversations of it, each with its state. `told`: those it was handed to, with when, and whether it was read. */
   members(q, rows, told = new Map()) {
     const { t } = this.host;
-    const where = (r, h, on) => {
-      const facts = [r.where, r.by, h && t('reqs_toAt', { when: this.when(h.at, false) }), on && this.since(r)].filter(Boolean).map(escHtml);
-      return (on ? facts.map((x) => `<span>${x}</span>`) : facts).join(' · ');
-    };
     const members = rows.map((r) => {
       const h = told.get(r.id);
-      const on = this.ui.inside.has(`${q.id}:${r.id}`);
-      const state = h && !h.seenAt && !h.endAt ? 'reqs_unseen' : 'reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status);
-      return `<li class="req-member${on ? ' is-open' : ''}" data-row-id="${escHtml(r.id)}">${button('member', 'wb-chat', `<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>` +
-        `<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${where(r, h, on)}</small></span>` +
-        `<small class="req-state">${this.w(state)}</small>${wbIcon('down', 12)}`, '', `${of(q)} data-member="${escHtml(r.id)}" aria-expanded="${on}"${on ? '' : ` title="${escHtml(r.title)}"`}`)}` +
-        `${on ? this.inside(q, r) : this.acts(q, r)}</li>`;
+      return this.line(q, r, {
+        on: this.ui.inside.has(`${q.id}:${r.id}`), fact: h && t('reqs_toAt', { when: this.when(h.at, false) }), state: h && !h.seenAt && !h.endAt ? t('reqs_unseen') : this.stateOf(r),
+      });
     }).join('');
     return members && `<ul class="req-members">${members}</ul>`;
+  }
+
+  /** The pieces of a group chat's in one part: one that waits is accepted at the end of its line, a done one has there when it was. */
+  pieces(part, rows) {
+    const { t } = this.host;
+    const lines = rows.map((r) => {
+      const q = { id: r.piece.id, auto: true, name: truncateText(r.title, 40) };
+      return this.line(q, r, {
+        on: this.ui.inside.has(q.id), state: part === 'open' ? this.stateOf(r) : part === 'done' ? this.when(r.piece.doneAt, false) : '',
+        mark: part === 'done' ? `<span class="req-tick" aria-hidden="true">${wbIcon('check', 12, 2.2)}</span>` : '',
+        end: part === 'review' ? button('accept', 'req-ok', this.w('reqs_accept'), t('reqs_acceptLabel', q), of(q)) : '',
+      });
+    }).join('');
+    return lines && `<ul class="req-members">${lines}</ul>`;
+  }
+
+  stateOf(r) { return this.host.t('reqs_is_' + (r.status === 'quiet' ? 'idle' : r.status)); }
+
+  /** One conversation, of a requirement or as a piece of a group chat's (`q`); pressed, it opens on what there is to it (`on`). `end`: what stands behind the line. */
+  line(q, r, { on, fact = '', state = '', mark = '', end = '' }) {
+    const facts = [r.where, r.by, fact, on && this.since(r)].filter(Boolean).map(escHtml);
+    return `<li class="req-member${on ? ' is-open' : ''}" data-row-id="${escHtml(r.id)}">${button('member', 'wb-chat', (mark || `<span class="req-dot ${escHtml(r.status)}" aria-hidden="true"></span>`) +
+      `<span class="wb-name"><span class="req-member-title">${escHtml(r.title)}</span><small class="req-member-where">${(on ? facts.map((x) => `<span>${x}</span>`) : facts).join(' · ')}</small></span>` +
+      `${state && `<small class="req-state">${escHtml(state)}</small>`}${wbIcon('down', 12)}`, '', `${of(q)} data-member="${escHtml(r.id)}" aria-expanded="${on}"${on ? '' : ` title="${escHtml(r.title)}"`}`)}` +
+      `${on ? '' : this.acts(q, r)}${end}${on ? this.inside(q, r) : ''}</li>`;
   }
 
   /** How long somebody has been at it, or else when there was the last sign of life; '' when it is not known. */
@@ -459,11 +545,11 @@ export class RequirementsPage {
     const { t } = this.host;
     const title = truncateText(r.title, 40);
     const member = ` data-member="${escHtml(r.id)}"`;
-    return `<span class="req-acts">${button('open', 'wb-more wb-out', wbIcon('out', 14), t('reqs_openLabel', { title }), `${member} title="${this.w('openInCindy')}"`)}` +
+    return `<span class="req-acts">${button('open', 'wb-more wb-out', wbIcon('out', 14), t('reqs_openLabel', { title }), `${of(q)}${member} title="${this.w('openInCindy')}"`)}` +
       `${q.auto || q.doneAt ? '' : button('out', 'wb-more', this.w('reqs_remove'), t('reqs_removeLabel', { title, name: q.name }), of(q) + member)}</span>`;
   }
 
-  /** What there is to a conversation: what a group chat said that it is at, how far it is, and where it can be gone to. */
+  /** What there is to a conversation: what a group chat said that it is at, how far it is, where it can be gone to and what can be done with it. */
   inside(q, r) {
     const { host, ui: R } = this;
     const { t, lang } = host;
@@ -477,13 +563,26 @@ export class RequirementsPage {
     const last = said?.text === this.info(q).report?.text ? null : said; // handed in with these very words, which stand above
     return `<div class="req-inside">${group ? askedHtml(host.askedOf(r.id), { t, lang, whole: R.whole.has('asked:' + r.id), attrs: `data-role="asked"${member}` }) : ''}` +
       `${last ? this.words('latest', 'latest:' + r.id, [last.what, last.at && this.when(last.at, false)], last.text, member) : ''}` +
-      `<div class="req-ways">${way('open', 'out', 'reqs_openIt', 'reqs_openLabel')}${group ? way('group', 'chat', 'reqs_toGroup', 'reqs_toGroupLabel') : ''}${way('desk', 'person', 'reqs_toDesk', 'reqs_toDeskLabel')}` +
-      `${q.auto || q.doneAt ? '' : `<span class="wb-grow"></span>${way('out', '', 'reqs_remove', 'reqs_removeLabel', of(q) + member)}`}</div></div>`;
+      `<div class="req-ways">${way('open', 'out', 'reqs_openIt', 'reqs_openLabel', of(q) + member)}${group ? way('group', 'chat', 'reqs_toGroup', 'reqs_toGroupLabel') : ''}${who ? way('desk', 'person', 'reqs_toDesk', 'reqs_toDeskLabel') : ''}` +
+      `<span class="wb-grow"></span>${r.piece ? this.does(q, r) : q.doneAt ? '' : way('out', '', 'reqs_remove', 'reqs_removeLabel', of(q) + member)}</div></div>`;
+  }
+
+  /** What can be done with a piece of a group chat's besides accepting it. One that somebody works on would be back at once. */
+  does(q, r) {
+    const { t, canSend } = this.host;
+    const { state } = r.piece;
+    const act = (role, words, label, icon = '', cls = '') => button(role, `wb-add${cls}`, icon + this.w(words), t(label, q), of(q));
+    if (state === 'open') return r.status === 'running' ? '' : act('finish', 'reqs_finish', 'reqs_finishLabel');
+    return (state === 'done' ? act('back', 'reqs_backGroup', 'reqs_backLabel') : '') +
+      (this.ui.send?.id !== q.id && this.toOfPiece(r) ? act('again', 'reqs_again', 'reqs_againLabel', wbIcon('again', 13, 1.5), canSend ? '' : ' is-off') : '');
   }
 
   /** The words of a group chat came in, for a conversation that may be open here. */
   askedCame(member) {
-    const cards = [...this.ui.inside].filter((key) => key.endsWith(':' + member)).map((key) => key.slice(0, -member.length - 1));
+    const cards = [...this.ui.inside].map((key) => {
+      const p = pieceOf(key) && this.piece(key);
+      return p ? p.row.id === member && `${pieceOf(key).card}:${p.state}` : key.endsWith(':' + member) && key.slice(0, -member.length - 1);
+    }).filter(Boolean);
     if (!cards.length) return;
     for (const id of cards) this.turned.set(id, '');
     this.draw('member');
@@ -501,18 +600,15 @@ export class RequirementsPage {
     const { t, lang, reqs } = this.host;
     const { text, report } = this.info(q);
     const said = [t('reqs_doneAt', { when: doneWhen(q.doneAt, Date.now(), t, lang).replace(/\d$/, lang === 'en' ? '$&' : '$& ') })];
-    if (q.auto) said.push(t('reqs_from'), counted(t, 'reqs_doneN', mine.length));
-    else {
-      if (q.createdAt > 0 && q.doneAt >= q.createdAt) {
-        const days = Math.floor((q.doneAt - q.createdAt) / 86400000);
-        said.push(days < 1 ? t('reqs_doneTookLess') : counted(t, 'reqs_doneTook', days));
-      }
-      said.push(q.members.length ? counted(t, 'reqs_doneN', q.members.length) : t('reqs_doneNone'));
+    if (q.createdAt > 0 && q.doneAt >= q.createdAt) {
+      const days = Math.floor((q.doneAt - q.createdAt) / 86400000);
+      said.push(days < 1 ? t('reqs_doneTookLess') : counted(t, 'reqs_doneTook', days));
     }
+    said.push(q.members.length ? counted(t, 'reqs_doneN', q.members.length) : t('reqs_doneNone'));
     const on = this.ui.shown.has(q.id);
     const more = Boolean(text || report || mine.length);
     const words = `<span class="req-name">${escHtml(q.name)}<span class="req-done-tick" aria-hidden="true"> ✓</span></span><span class="req-muted">${escHtml(said.map((x) => x.replace(/ /g, '\u00a0')).join(' · '))}${more ? wbIcon('down', 12) : ''}</span>`;
-    const full = !q.auto && openReqs(reqs).length >= REQ_MAX;
+    const full = openReqs(reqs).length >= REQ_MAX;
     return `${reqSwatch(q)}${more ? button('show', 'req-done-text', words, '', `${of(q)} aria-expanded="${on}"`) : `<span class="req-done-text">${words}</span>`}${this.issue(q)}` +
       button('again', 'req-text-btn', this.w('reqs_again'), t('reqs_againLabel', q), of(q) + (full ? ` disabled title="${this.w('reqs_fullWhy', { n: REQ_MAX })}"` : '')) + this.dots(q);
   }
@@ -539,10 +635,8 @@ export class RequirementsPage {
     const item = (role, words, attrs = '') => button(role, 'wb-qr', this.w(words), '', of(q) + (q.auto ? '' : ' role="menuitem"') + attrs);
     const only = this.onlyHtml(q);
     if (q.auto) {
-      const names = joinNames((view.members.get(key) || []).map((id) => host.model.entities.get(id)).filter((e) => e && e.kind === 'companion').map((e) => e.name), host.lang);
-      // While somebody works on it, it would be back at once.
-      const acts = only + (q.doneAt ? item('back', 'reqs_backGroup') : this.partOf(key) === 'open' && !view.counts.get(key).running ? item('finish', 'reqs_finish') : '');
-      return (acts && acts + '<hr>') + (names ? note(q.colleagues > 0 ? counted(t, 'reqs_grpMeta', q.colleagues, { names }) : names) : '') + note(t('reqs_grpHint'));
+      const names = joinNames((view.members.get(q.chat) || []).map((id) => host.model.entities.get(id)).filter((e) => e && e.kind === 'companion').map((e) => e.name), host.lang);
+      return (only && only + '<hr>') + (names ? note(q.colleagues > 0 ? counted(t, 'reqs_grpMeta', q.colleagues, { names }) : names) : '') + note(t('reqs_grpHint'));
     }
     const full = openReqs(host.reqs).length >= REQ_MAX;
     if (q.doneAt) return item('back', 'reqs_back', full ? ` disabled title="${this.w('reqs_fullWhy', { n: REQ_MAX })}"` : '') + this.deleteHtml(q);
@@ -559,8 +653,9 @@ export class RequirementsPage {
   /** 「只看它」 in the office, or everybody again; nothing for one that is done or has nobody there now. */
   onlyHtml(q) {
     const { view, only } = this.host;
-    const on = only?.kind === 'req' && only.id === q.id;
-    return !q.doneAt && view?.members.get(q.id)?.length ? button('only', 'wb-qr', this.w(on ? 'only_all' : 'only_req'), '', of(q) + (q.auto ? '' : ' role="menuitem"')) : '';
+    const id = q.chat || q.id;
+    const on = only?.kind === 'req' && only.id === id;
+    return !q.doneAt && view?.members.get(id)?.length ? button('only', 'wb-qr', this.w(on ? 'only_all' : 'only_req'), '', of(q) + (q.auto ? '' : ' role="menuitem"')) : '';
   }
 
   /** Whether every conversation of a buddy in a group chat is in a requirement. */
@@ -635,14 +730,15 @@ export class RequirementsPage {
     if (R.send?.id === q.id) return this.drawSend(box, q, R.send);
     if (R.pick?.id === q.id) return this.drawPick(box, q, R.pick, groups);
     const act = (role, icon, words, label, size, width) => button(role, `wb-add${canSend || role === 'add' ? '' : ' is-off'}`, wbIcon(icon, size, width) + this.w(words), t(label, q), of(q));
-    setPart(box, part === 'done' ? '' : part === 'review' ? act('again', 'again', 'reqs_again', 'reqs_againLabel', 13, 1.5) : q.auto ? '' :
+    setPart(box, part === 'done' || q.pieces ? '' : part === 'review' ? act('again', 'again', 'reqs_again', 'reqs_againLabel', 13, 1.5) :
       act('send', 'send', 'reqs_send', 'reqs_sendLabel', 13, 1.5) + act('add', 'plus', 'reqs_add', 'reqs_addLabel', 12, 1.8));
   }
 
   drawSend(box, q, S) {
     const { t } = this.host;
     if (setPart(box, sayHtml(t, of(q), S.again, S.must))) box.querySelector('.f-text').value = S.say;
-    this.drawEnd(box, S, `${this.w(S.again ? 'reqs_toAgain' : 'reqs_to')} ${this.whoHtml(S, t('reqs_toPick'), of(q))}`,
+    const whom = S.must ? toWords(S.to, this.host) : null;
+    this.drawEnd(box, S, `${this.w(S.again ? 'reqs_toAgain' : 'reqs_to')} ${S.must ? `<span class="req-who">${whom ? `${whom.mark}<span>${escHtml(whom.text)}</span>` : ''}</span>` : this.whoHtml(S, t('reqs_toPick'), of(q))}`,
       button('cancel-send', 'secondary is-small', this.w('reqs_cancel'), '', of(q)) +
       button('go', 'primary is-small', this.w(S.busy ? 'reqs_sending' : S.again ? 'reqs_again' : 'reqs_send'), '', of(q) + (S.busy || (S.must && !S.say.trim()) ? ' disabled' : '')));
   }
@@ -717,19 +813,21 @@ export class RequirementsPage {
       case 'desk': return bench.toDesk(member);
       case 'group': return void host.toGroup(member);
       case 'member': {
-        const key = `${id}:${member}`;
+        const key = pieceOf(id) ? id : `${id}:${member}`;
         const on = !R.inside.delete(key);
         if (on) R.inside.add(key);
-        this.turned.set(id, on ? member : '');
+        this.turned.set(b.closest('.req-card, .req-done-row').dataset.req, on ? member : '');
         return this.draw('member');
       }
-      case 'open': return bench.openInCindy(member);
+      case 'open': return bench.openInCindy(member, host.info.pieces?.get(id)?.companionId);
       case 'menu': return this.openMenu(id);
       case 'who': return this.ask(id ? R.send : R.adding, id);
-      case 'only':
+      case 'only': {
+        const what = this.find(id)?.chat || id;
         bench.toOffice();
-        host.lookAt(host.only?.id === id ? null : { kind: 'req', id });
+        host.lookAt(host.only?.id === what ? null : { kind: 'req', id: what });
         return void this.focus(id, ['menu']);
+      }
       case 'all':
         R.all = true;
         this.draw('all');
@@ -738,8 +836,12 @@ export class RequirementsPage {
       case 'show': case 'report': case 'asked': case 'latest': {
         const set = role === 'show' ? R.shown : R.whole;
         const key = member ? `${role}:${member}` : id;
+        const card = b.closest('.req-card');
+        const had = card?.querySelectorAll('.req-member').length;
         if (!set.delete(key)) set.add(key);
-        return this.draw(role);
+        this.draw(role);
+        // The rest of a group chat's done ones came in the place of the button.
+        return role !== 'show' || b.isConnected ? undefined : void card?.querySelectorAll('.req-member')[had]?.querySelector('button').focus({ preventScroll: true });
       }
       default:
     }
@@ -787,20 +889,23 @@ export class RequirementsPage {
     this.draw('fold');
   }
 
-  /** The owner's word that these are done. 「撤销」 comes in the same drawing in which their cards go. */
+  /** The owner's word that these are done, of a group chat's card all that is in it. 「撤销」 comes in the same drawing in which they go. */
   accept(list) {
     const { ui: R, host } = this;
     const { t } = host;
-    if (!list.length) return;
-    const asked = list.every((q) => this.partOf(q.id) === 'review');
-    const ids = list.map((q) => q.id);
-    const was = ids.map((id) => ({ id, reviewAt: host.reqs.find((x) => x.id === id)?.reviewAt || 0 }));
-    const said = list.length > 1 ? t('reqs_acceptedMany', { n: list.length }) : t(asked ? 'reqs_accepted' : 'reqs_finished', { name: list[0].name });
-    const undo = { ids, was, said, name: list.map((q) => q.name).join(host.lang === 'en' ? ', ' : '、') };
-    for (const { id } of list) if (R.send?.id === id) this.close();
-    // The last word in a group chat may bear the time of another computer, which is ahead.
-    const now = Math.max(Date.now(), ...list.filter((q) => q.auto).map((q) => host.view.last.get(q.id) || 0));
-    if (!host.change({ kind: 'accept', ids, now }, () => { R.undo = undo; })) return;
+    const all = list.flatMap((q) => (q.pieces ? q.pieces.map((p) => this.piece(p.id)).filter(Boolean) : [q]));
+    if (!all.length) return;
+    const lists = this.lists();
+    const asked = all.every((q) => this.partOf(q.id, lists) === 'review');
+    const ids = all.flatMap((q) => this.idsOf(q));
+    const was = ids.map((id) => ({ id, reviewAt: this.waitsSince(id) }));
+    const said = all.length > 1 ? t('reqs_acceptedMany', { n: all.length }) : t(asked ? 'reqs_accepted' : 'reqs_finished', { name: all[0].name });
+    const undo = { ids, was, said, name: all.map((q) => q.name).join(host.lang === 'en' ? ', ' : '、') };
+    for (const id of ids) {
+      if (R.send?.id === id) this.close();
+      R.inside.delete(id);
+    }
+    if (!host.change({ kind: 'accept', ids, now: host.pieceNow(ids) }, () => { R.undo = undo; })) return;
     clearTimeout(this.undoTimer);
     this.undoTimer = setTimeout(() => {
       if (R.undo !== undo) return;
@@ -811,25 +916,40 @@ export class RequirementsPage {
     this.note(said);
   }
 
+  /** What one is known by in the list. Work that goes with several group chats, there being no telling with which, is one piece in all of them. */
+  idsOf(q) {
+    const { key } = pieceOf(q.id) || {};
+    return key ? [...new Set([q.id, ...(this.host.view.laneGroups.get(q.row.id) || []).map((g) => `${g.id}/${key}`)])] : [q.id];
+  }
+
+  /** Since when it waits as far as the list says, 0 when that says nothing. */
+  waitsSince(id) {
+    const { card, key } = pieceOf(id) || {};
+    const q = this.host.reqs.find((x) => x.id === (card || id));
+    return (card ? q?.pieces?.[key]?.reviewAt : q?.reviewAt) || 0;
+  }
+
   undo() {
     const { ui: R, host } = this;
     const { was, ids, name } = R.undo || {};
     if (!ids || !host.change({ kind: 'unaccept', was }, () => { R.undo = null; })) return;
     clearTimeout(this.undoTimer);
-    this.focus(ids[0], ['accept', 'send', 'menu']);
+    this.focus(ids[0], ['accept', 'send', 'member', 'menu']);
     this.note(host.t('reqs_saidBack', { name }));
   }
 
-  /** A done one that is not done after all: in progress again, or a group chat's waiting, for its work is over. */
+  /** A done one that is not done after all: in progress again, or a group chat's piece waiting, for its work is over. */
   takeBack(q) {
-    const { host } = this;
-    const { done } = this.lists();
-    const at = done.findIndex((x) => x.id === q.id);
+    const { host, ui: R } = this;
+    const done = this.lists().done.flatMap((x) => (x.pieces ? x.pieces : [x])).map((x) => x.id);
+    const at = done.indexOf(q.id);
     const next = done[at + 1] || done[at - 1];
-    const now = Date.now();
+    const ids = this.idsOf(q);
+    const now = host.pieceNow(ids);
     this.bench.menu.close(false);
-    if (!host.change(q.auto ? { kind: 'unaccept', was: [{ id: q.id, reviewAt: now }] } : { kind: 'again', id: q.id, now })) return;
-    if (!next || !this.focus(next.id, ['again', 'menu'])) this.focus(q.id, ['menu']);
+    R.inside.delete(q.id);
+    if (!host.change(q.auto ? { kind: 'unaccept', was: ids.map((id) => ({ id, reviewAt: now })) } : { kind: 'again', id: q.id, now })) return;
+    if (!next || !this.focus(next, ['again', 'member', 'menu'])) this.focus(q.id, ['member', 'menu']);
     this.note(host.t('reqs_saidBack', { name: q.name }));
   }
 
@@ -987,17 +1107,17 @@ export class RequirementsPage {
   }
 
   /**
-   * The words it is handed out with, or that it goes on with; `h` a hand-out that did not arrive. A group chat has no text of its own that could go
-   * along, so there something has to be said.
+   * The words it is handed out with, or that it goes on with; `h` a hand-out that did not arrive. A piece of a group chat's has no text of its own that
+   * could go along, so there something has to be said, and it is said to whoever did the work.
    */
   sending(q, again, h = null) {
     const { id } = q;
     this.close();
     const { sends } = this.info(q);
-    const to = (h ? [h] : [...sends].reverse()).map(toOf).find((x) => toWords(x, this.host)) || this.lastAt(q, again);
-    this.ui.send = { id, say: this.drafts.get(id) || h?.say || '', to, again: h ? h.again === true : again, must: q.auto === true, busy: false, error: h?.error ? sendError(h.error, this.host.t) : '' };
+    const to = q.row ? this.toOfPiece(q.row) : (h ? [h] : [...sends].reverse()).map(toOf).find((x) => toWords(x, this.host)) || this.lastAt(q, again);
+    this.ui.send = { id, say: this.drafts.get(id) || h?.say || '', to, again: h ? h.again === true : again, must: Boolean(q.row), busy: false, error: h?.error ? sendError(h.error, this.host.t) : '' };
     this.drafts.delete(id);
-    this.draw();
+    this.draw(q.row ? 'member' : undefined);
     this.into(id, 'say', 'go');
     if (!to) this.ask(this.ui.send, id);
   }
@@ -1011,32 +1131,39 @@ export class RequirementsPage {
     if (!this.host.reduced) setTimeout(() => see('smooth'), MOTION.expand.duration + 20);
   }
 
-  /** Who was at it last, of one that was never handed out from here: in a group chat a buddy, else (to go on) a conversation. */
+  /** Who was at it last, of one that was never handed out from here and is to go on: a conversation. */
   lastAt(q, again) {
-    const { model } = this.host;
-    if (q.auto) {
-      const lanes = [...(model?.entities.values() || [])].filter((e) => e.kind === 'companion').flatMap((e) => (e.sideChats || []).filter((c) => (this.host.view.laneGroups.get(c.id) || []).includes(q)).map((c) => [c.lastActivityAt || 0, e]));
-      const [, e] = lanes.sort((a, b) => b[0] - a[0])[0] || [];
-      const to = e && { kind: 'group', companionId: e.open.companionId, group: { key: q.key, name: q.name } };
-      return toWords(to, this.host) ? to : null;
-    }
     const [last] = again ? this.mine(q, this.flat()).filter((r) => r.here).sort((a, b) => b.at - a.at) : [];
     return last ? { kind: 'chat', entity: last.id } : null;
+  }
+
+  /**
+   * Whom to tell that there is more to do on a piece of a group chat's: its conversation. A buddy's own there cannot be written to, nor one on another
+   * computer: then the buddy who is in it, or who sent it out, is asked in the group. Null when there is nobody.
+   */
+  toOfPiece(r) {
+    const { host } = this;
+    const { who, chat } = this.bench.whose(r.id);
+    const buddy = chat ? who.open.companionId : r.gone ? host.info.pieces.get(r.piece.id).companionId : '';
+    if (!buddy && (r.here || (r.gone && !r.id.includes('::')))) return { kind: 'chat', entity: r.id, title: r.title };
+    const { card } = pieceOf(r.piece.id);
+    const { key, name, bots } = [...host.view.groups, ...host.view.past].find((g) => g.id === card);
+    const sender = /^companion:(.+)$/.exec(who?.sentBy || '')?.[1];
+    return [buddy || sender, ...bots].filter(Boolean).map((companionId) => ({ kind: 'group', companionId, group: { key, name } })).find((to) => toWords(to, host)) || null;
   }
 
   cancelSend() {
     const S = this.ui.send;
     if (!S) return;
     this.ui.send = null;
-    this.draw();
+    this.draw(S.must ? 'member' : undefined);
     this.focus(S.id, ['send', 'again', 'menu']);
   }
 
   /** The window that asks for whom, of the form `F`; `id`: the card it is on, none for a new one's. */
   ask(F, id = '') {
     if (!F || F.busy) return;
-    const q = id && this.find(id);
-    this.who.open(F, () => (id ? this.el(id, 'who') : $('reqNew').querySelector('[data-role="who"]')), q && q.auto ? { key: q.key, name: q.name } : null);
+    this.who.open(F, () => (id ? this.el(id, 'who') : $('reqNew').querySelector('[data-role="who"]')));
     this.draw();
   }
 
@@ -1046,7 +1173,8 @@ export class RequirementsPage {
     const S = this.ui.send;
     if (!S || S.id !== q.id || S.busy) return;
     const to = this.goes(S) ? S.to : null;
-    if (!to) return this.ask(S, q.id);
+    if (S.must && !to) S.error = t('reqs_errGone');
+    if (!to) return S.must ? this.draw() : this.ask(S, q.id);
     if (S.must && !S.say.trim()) return;
     const { kind, companionId, group, entity, project } = to;
     // Whoever had it before is told that it goes on; what is to be done is not repeated, unless it is another text by now.
@@ -1061,9 +1189,9 @@ export class RequirementsPage {
     const here = this.ui.send === S;
     if (r.ok) {
       if (here) this.ui.send = null;
-      this.draw('send');
-      if (here) this.focus(q.id, ['open-to', 'send', 'again', 'menu']);
-      return this.note(t('reqs_saidSent', { name: q.name, who: toWords(to, host)?.text || '' }));
+      this.draw(S.must ? 'member' : 'send');
+      if (here) this.focus(q.id, ['open-to', 'send', 'again', 'member', 'menu']);
+      return this.note(S.must ? t('reqs_saidOn', q) : t('reqs_saidSent', { name: q.name, who: toWords(to, host)?.text || '' }));
     }
     if (/^CANCEL/.test(r.error || '')) return this.draw(); // not after all: Cindy asked, and the owner said no
     S.error = sendError(r.error, t);
@@ -1189,6 +1317,7 @@ export class RequirementsPage {
   /** The page comes on show, at the card of `id` or for `act` ('new', 'find'). True when it took the focus. */
   open({ id = '', act = '' } = {}) {
     if (id) {
+      id = this.find(id)?.id || id;
       this.unfilter();
       this.ui.unfolded.add(this.partOf(id));
     }

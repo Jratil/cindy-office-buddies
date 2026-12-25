@@ -237,6 +237,21 @@ test('a task the group chat itself gave out has the group\'s name in its tag, an
   assert.ok(e('task:own1').handedAt === NOW - MIN && e('task:grp1').handedAt === 0);
 });
 
+test('the conversation a group chat itself works in is called by what it is about, like the buddies’ there; no other that is titled like it, and what it asks for still counts once', () => {
+  const group = { id: '', title: '', chat: '', companionId: '', group: { key: 'g77', name: '活动报名页改版' } };
+  const snap = snapshot(NOW, { more: { sessions: [
+    { id: 'itself', title: '群聊·Cindy · 核对名额', phase: 'waiting-answer', kind: 'dialogue', companionId: 'c', sender: group, interactions: [], lastActivityAt: NOW },
+    { id: 'mine2', title: '群聊·怎么建 · 笔记', phase: 'running', kind: 'dialogue', lastActivityAt: NOW },
+    { id: 'next', title: '发通知', phase: 'running', kind: 'dialogue', sender: { id: 'itself', title: '群聊·Cindy · 核对名额' }, lastActivityAt: NOW },
+  ] } });
+  Object.assign(snap.companions.items[2], { status: 'awaiting', interactions: [{ ref: 'r1', kind: 'question', title: '群聊·Cindy · 核对名额' }] });
+  const { entities } = buildModel(snap, { now: NOW });
+  const named = (id) => [entities.get(id).title, entities.get(id).name];
+  assert.deepEqual([named('session:itself'), named('session:mine2')], [['核对名额', '核对名额'], ['群聊·怎么建 · 笔记', '群聊·怎么建 · 笔记']]);
+  assert.deepEqual([entities.get('session:itself').status, entities.get('companion:c').coveredBy], ['awaiting', ['session:itself']]);
+  assert.deepEqual([entities.get('session:next').sentBy, entities.get('session:next').sentFrom], ['session:itself', '核对名额'], 'and what it sent out is said to come from that');
+});
+
 // ── In words, with a way to go there ──
 
 function office(page, snap, lang = 'zh-CN') {

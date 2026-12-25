@@ -28,7 +28,7 @@ import { sessionUrl } from './host/opening.js';
 import { HANDED_BUDGET, HANDED_ROWS, HANDED_SINCE_MS, HandedWork, groupMessage, handedIn } from './host/handed.js';
 import { projectRootOf, foldersUp, ProjectFolders } from './host/folders.js';
 import { readKv, updateKv, pageLocks } from './host/kvstore.js';
-import { linkedRequirements, reqMemberKey } from './requirements/requirements.js';
+import { linkedRequirements, pieceOf, reqAssignable, reqMemberKey } from './requirements/requirements.js';
 import { REQ_FILE, ReqBook, tellItem } from './requirements/book.js';
 import { Joined } from './requirements/joined.js';
 import { Handouts, routeOf, startWith } from './requirements/handout.js';
@@ -92,6 +92,7 @@ const MAX_PROJECTS = 60;
 const DISCOVERY_PAGES = 20; // list_sessions pages early at about 64 KiB, so follow the cursor
 const PROJECT_RETRY_MS = [6000, 12000, 24000, 48000, 96000, 120000];
 const NOT_PROJECT_RETRY_MS = 10 * 60000;
+const PIECES_MS = 5 * 60000; // between two looks whether a group chat's piece is called something that nobody has noted yet
 const RECENT_TASK_MS = 6 * 3600 * 1000;
 const DAY_TASK_MS = 24 * 3600 * 1000;
 const DEVICES_MS = 60000;
@@ -598,6 +599,7 @@ export class LogicPage {
       live: () => this.running,
     });
     this.historyCounts = null; // { at, desks, reports } once the list was read
+    this.piecesAt = 0; // when it was last looked what the group chats' pieces are called (notePieces)
     this.handed = new HandedWork();
     this.senders = new Senders({
       tracker: this.tracker, projects: () => this.projects.values(), projectOf: (row) => this.folders.nearest(projectRootOf(row.workingDir)), history: this.history, handed: this.handed, now: this.now,
@@ -1009,8 +1011,10 @@ export class LogicPage {
       messages: async (id, { roles, limit, to }) => (await this.hostTool('get_chat_history', { session_ids: [id], roles, limit, order: 'desc', ...(to ? { to: new Date(to).toISOString() } : {}), include_rewound: false, include_full_history: false }, (go) => go(LINK_MS, true))).messages || [],
       office: async () => {
         await look();
-        const snapshot = this.snapshot();
-        return { entities: buildModel(snapshot, { now: this.now(), standaloneKeepMs: this.tracker.standaloneKeepMs }).entities, groups: validateGroups(snapshot.groups) };
+        // Which titles are the board's own affair is known before any is told; without a page of the office nobody has read that yet.
+        if (this.host?.fs) await this.multica.load().catch(() => {});
+        const { entities, groups } = this.officeNow();
+        return { entities, groups };
       },
       issueOf: (q) => (this.multica.enabled && q.originKey && this.multica.data.bindings.find((b) => reqMemberKey('binding:' + b.id) === q.originKey)?.key) || '',
       send: (what) => this.handouts.send(what),
@@ -1345,6 +1349,7 @@ export class LogicPage {
       await this.saveOrigins();
       await this.readHandedWork();
       await this.joinRequirements(left);
+      if (this.now() - this.piecesAt >= PIECES_MS) await this.notePieces();
       await this.readSpecialists();
       await this.readTaskDetails();
       this.sessions = { state: 'ok', items: this.sessionItems() };
@@ -1460,6 +1465,7 @@ export class LogicPage {
 
   /** A page saved its switches. Kept longer: the week's list is read at the next round for the older ones; shorter: those past it go. */
   async prefsChanged() {
+    this.notePieces();
     const was = this.tracker.standaloneKeepMs;
     if (!(await this.loadKeep())) return;
     if (this.tracker.standaloneKeepMs > was) this.discovery = { ...this.discovery, soon: true };
@@ -2844,7 +2850,7 @@ export class LogicPage {
     try {
       if (a.op === 'req-info') {
         const items = Object.fromEntries([...await this.book.info()].map(([id, item]) => [id, tellItem(item)]));
-        return { ok: true, rev: this.book.infoRev, items, start: typeof this.host?.targets?.send === 'function' ? await this.tellStart() : null };
+        return { ok: true, rev: this.book.infoRev, items, pieces: Object.fromEntries(this.book.pieces), start: typeof this.host?.targets?.send === 'function' ? await this.tellStart() : null };
       }
       if (a.op === 'req-start') {
         await this.chooseStart(a);
@@ -2889,6 +2895,37 @@ export class LogicPage {
     try {
       await this.joined.settle(items, await this.book.list(), await this.book.info(), budget, this.now());
     } catch (_) { /* …the same */ }
+  }
+
+  /** The office as it is now: { teams, entities (office/model.js), groups }. */
+  officeNow() {
+    const snapshot = this.snapshot();
+    const { teams, entities } = buildModel(snapshot, { now: this.now(), standaloneKeepMs: this.tracker.standaloneKeepMs });
+    return { teams, entities, groups: validateGroups(snapshot.groups) };
+  }
+
+  /** Keeps what the pieces of the group chats are called that wait or were accepted (requirements/book.js), while the office still has them. */
+  async notePieces() {
+    if (!this.fetch) return;
+    this.piecesAt = this.now();
+    try {
+      await this.book.notePieces((ids) => this.piecesNow(ids));
+    } catch (_) { /* /kv or the file is out of reach: the next time */ }
+  }
+
+  /** Those of these pieces that are in the office now: id → requirements/book.js pieceNote's. One of an issue of the board keeps its title to itself. */
+  piecesNow(ids) {
+    const { teams, entities, groups } = this.officeNow();
+    const here = new Map();
+    const note = (e, more) => { if (e && !this._mcPrivate(e.id.slice(e.id.indexOf(':') + 1))) here.set(reqMemberKey(e.id), { entity: e.id, title: e.title, ...more }); };
+    for (const team of teams) {
+      for (const e of [...team.members.map((id) => entities.get(id)), ...(team.rest || [])]) {
+        if (e?.kind === 'companion') for (const chat of e.sideChats) note(chat, { where: e.name, companionId: e.open.companionId });
+        else if (reqAssignable(e)) note(e, { where: team.kind === 'standalone' ? '' : team.title, by: e.delegatedBy });
+      }
+    }
+    const names = new Map(groups.items.map((g) => [g.key, g.name]));
+    return new Map(ids.map((id) => [id, pieceOf(id)]).filter(([, p]) => here.has(p.key)).map(([id, p]) => [id, { ...here.get(p.key), group: names.get(p.group) }]));
   }
 
   /** A buddy as they were last listed: { rests: not at work, waiting for the owner or stuck; at: when they last answered }, or null. */

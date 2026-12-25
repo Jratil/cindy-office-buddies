@@ -154,7 +154,7 @@ test('its text on the card opens the form in the card\'s place: name and text to
   assert.deepEqual([text().textContent, text().getAttribute('title')], ['放三天', '编辑']);
   click(text());
   assert.deepEqual([doc.activeElement === ctl(c(), 'form-text'), ctl(c(), 'form-name').value, ctl(c(), 'form-text').value], [true, '风筝节', '放三天']);
-  assert.deepEqual([c().classList.contains('is-edit'), c().children.map((x) => x.hidden)], [true, [true, false, true, true]], 'nothing else of the card meanwhile');
+  assert.deepEqual([c().classList.contains('is-edit'), c().children.map((x) => x.hidden)], [true, [true, false, true, true, true]], 'nothing else of the card meanwhile');
   assert.equal(ctl(c(), 'who'), null, 'nobody is asked for here');
   // Esc: as it was.
   write(ctl(c(), 'form-text'), '算了');
@@ -426,32 +426,6 @@ test('to go on with one that was only put together from conversations: the one t
   click(ctl(card('bbbb2222'), 'go'));
   await settle(20);
   assert.deepEqual([last(v)[1].again, parts().map(([name]) => name)], [true, ['待验收 1', '进行中 1']]);
-});
-
-test('to go on with a group chat: only who in it is asked, whoever was at it last to begin with; and something has to be said', async () => {
-  const now = Date.now();
-  const v = await reqOffice({ snap: { lanes: [lane('l1', 'b1', '放飞时间', now, { ago: 20 * MIN }), lane('l2', 'b2', '风筝线', now, { ago: 9 * MIN })] } });
-  const { app, click, ctl, card, press, write } = v;
-  const w = who(v);
-  // 木木 is in one group chat alone, 小葵 too: both belong to it whatever their conversations are called.
-  app.bench.open('reqs');
-  click(ctl(card('grp-ga'), 'again'));
-  assert.equal(ctl(card('grp-ga'), 'who').textContent, '风筝群 @木木');
-  click(ctl(card('grp-ga'), 'who'));
-  assert.deepEqual([w.pop().querySelectorAll('[data-role="who-tab"]').length, w.pop().querySelectorAll('.req-group').length, w.list().map((x) => x[0])], [0, 1, ['@ 小葵', '@ 木木']]);
-  w.pick('group:ga:b1');
-  // It has no text that could go along: an empty message would be all the others in the group get to see.
-  const say = () => ctl(card('grp-ga'), 'say');
-  assert.deepEqual([ctl(card('grp-ga'), 'go').disabled, say().getAttribute('placeholder')], [true, '要改什么、补什么']);
-  write(say(), '  ');
-  press('Enter', { meta: true });
-  await settle();
-  assert.deepEqual([ctl(card('grp-ga'), 'go').disabled, v.logic.did()], [true, []]);
-  write(say(), '改到周日');
-  assert.equal(ctl(card('grp-ga'), 'go').disabled, false);
-  click(ctl(card('grp-ga'), 'go'));
-  await settle(20);
-  assert.deepEqual(last(v)[1], { id: 'grp-ga', name: '风筝群', say: '改到周日', to: { kind: 'group', companionId: 'b1', group: { key: 'ga', name: '风筝群' } }, again: true, known: false, issue: '' });
 });
 
 test('it did not go: the words stay with the reason, and the card has 「再发一次」; what was refused in Cindy\'s own question says nothing', async () => {

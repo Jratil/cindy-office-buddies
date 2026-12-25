@@ -102,6 +102,9 @@ export function doneWhen(ts, now, t, lang) {
   return year ? `${md}, ${d.getFullYear()}` : md;
 }
 
+/** How many there are to accept or to follow in these (reqs.js lists): of a group chat's card every conversation is one. */
+export const countOf = (list) => list.reduce((n, q) => n + (q.pieces ? q.pieces.length : 1), 0);
+
 /** Whether something is on show, it and all around it. */
 export const inSight = (el) => Boolean(el && el.isConnected && el.getClientRects().length);
 
@@ -109,7 +112,7 @@ const PATHS = {
   flag: 'M4 14V2.2M4 3h8l-1.8 3L12 9H4', issue: 'M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2M8 6.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2',
   search: 'M7 2.6a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 0 0 0-8.8M10.3 10.3l3.2 3.2', plus: 'M8 3v10M3 8h10',
   close: 'M4 4l8 8M12 4l-8 8', expand: 'M9.4 2.6h4v4M13.2 2.8 9 7M6.6 13.4h-4v-4M2.8 13.2 7 9', dock: 'M2.6 3.2h10.8v9.6H2.6zM6.4 3.2v9.6', fold: 'M9.6 4 5.6 8l4 4',
-  out: 'M5.5 4h6.5v6.5M11.6 4.4 4 12', down: 'm4 6 4 4 4-4', right: 'm6 4 4 4-4 4', dots: 'M3.4 8h.01M8 8h.01M12.6 8h.01',
+  out: 'M5.5 4h6.5v6.5M11.6 4.4 4 12', check: 'm3.4 8.4 3 3 6.2-6.8', down: 'm4 6 4 4 4-4', right: 'm6 4 4 4-4 4', dots: 'M3.4 8h.01M8 8h.01M12.6 8h.01',
   chat: 'M3 3.2h10v7H8l-3 2.6v-2.6H3z', person: 'M8 2.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8M3.4 13.2c.4-2.5 2.2-3.7 4.6-3.7s4.2 1.2 4.6 3.7',
   send: 'M13.4 2.8 2.8 7l4.3 1.9 1.9 4.3zM7.1 8.9l3-3', again: 'M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.7h2.7',
 };
