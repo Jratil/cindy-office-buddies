@@ -52,7 +52,7 @@ test('under More, after the office style: its item shows the choice and has more
   const zh = makeT('zh-CN');
   const en = makeT('en');
   const item = menuItem('keepStandalone', {}, zh);
-  assert.deepEqual({ label: item.label, role: item.role, state: item.state, more: item.more }, { label: '独立对话保留', role: 'menuitem', state: '12 小时', more: true });
+  assert.deepEqual({ label: item.label, role: item.role, state: item.state, more: item.more }, { label: '零散会话保留', role: 'menuitem', state: '12 小时', more: true });
   assert.equal(menuItem('keepStandalone', { keep: '7d' }, zh).state, '7 天');
   assert.equal(menuItem('keepStandalone', { keep: '1h' }, en).state, '1 hour');
   assert.equal(menuItem('keepStandalone', { keep: 'nope' }, en).state, '12 hours', 'unknown: the default');
@@ -66,13 +66,13 @@ test('under More, after the office style: its item shows the choice and has more
   assert.deepEqual(keepItems(null, en).map((x) => [x.label, x.checked]), [['1 hour', false], ['12 hours (default)', true], ['24 hours', false], ['7 days', false]]);
 });
 
-test('the "?" says, in two short lines, what it does and that only the conversation area follows it, in both languages', () => {
+test('the "?" says, in two short lines, what it does and that only the shared desks follow it, in both languages', () => {
   const zh = chipTip('keepStandalone', { keep: '12h' }, makeT('zh-CN'));
-  assert.equal(zh.title, '做完或空闲的独立对话保留多久');
-  assert.equal(zh.body, '只对独立对话生效，不影响伙伴和项目。');
+  assert.equal(zh.title, '做完或空闲的零散会话保留多久');
+  assert.equal(zh.body, '只管零散会话；定时任务做完 15 分钟就走。');
   const en = chipTip('keepStandalone', { keep: '7d' }, makeT('en'));
   assert.equal(en.title, 'How long done or idle chats stay');
-  assert.equal(en.body, 'Only for the Conversations area, not for buddies or projects.');
+  assert.equal(en.body, 'Only the other conversations. Scheduled tasks leave 15 minutes after they are done.');
   assert.ok(Array.from(zh.title + zh.body).length <= 40, 'short');
   assert.ok((en.title + en.body).length <= 120, 'short');
   for (const lang of ['zh-CN', 'en']) {
@@ -157,21 +157,23 @@ function page(h, kv) {
 
 const ids = (p) => p.snapshot().sessions.items.map((x) => x.id).sort();
 
-test('7 days: the conversation area shows the week, from the week\'s list (the change poll only reaches two days)', async () => {
-  const live = [dlg('new', H)];
-  const week = [dlg('new', H), dlg('d3', 3 * D), dlg('s2', 2.5 * D, { source: 'scheduler' }), dlg('d6', 6.9 * D), { ...dlg('task3', 3 * D), workspaceKind: 'project', workingDir: '/p/app' }];
+test('7 days: the conversation area shows the week, from the week\'s list (the change poll only reaches two days); nothing a schedule opened, which leaves soon after it is done', async () => {
+  const live = [dlg('new', H), dlg('s0', 14 * 60000, { source: 'scheduler' }), dlg('s1', 16 * 60000, { source: 'scheduler' })];
+  const week = [...live, dlg('d3', 3 * D), dlg('s2', 2.5 * D, { source: 'scheduler' }), dlg('d6', 6.9 * D), { ...dlg('task3', 3 * D), workspaceKind: 'project', workingDir: '/p/app' }];
   const h = weekHost(live, week);
   const kv = kvStore({ keepStandalone: '7d' });
   const { p } = page(h, kv);
   await p.loadKeep();
   assert.equal(p.tracker.standaloneKeepMs, 7 * D);
   await p.pollSessions(true);
-  assert.deepEqual(ids(p), ['d3', 'd6', 'new', 's2'], 'a project\'s task is not the conversation area\'s');
+  await p.pollSessions();
+  assert.ok(!h.digests.includes('s2'), 'not even looked at');
+  assert.deepEqual(ids(p), ['d3', 'd6', 'new', 's0', 's1'], 'a project\'s task is not the conversation area\'s');
   const m = buildModel(p.snapshot(), { now: NOW, standaloneKeepMs: standaloneKeepMs('7d') });
-  assert.deepEqual(m.teams.find((t) => t.kind === 'standalone').members.slice().sort(), ['session:d3', 'session:d6', 'session:new', 'session:s2']);
+  assert.deepEqual(m.teams.find((t) => t.kind === 'standalone').members.slice().sort(), ['session:d3', 'session:d6', 'session:new', 'session:s0']);
   // The same office set to 12 hours keeps only the new one; the logic page sends what it read.
   const m12 = buildModel(p.snapshot(), { now: NOW, standaloneKeepMs: standaloneKeepMs('12h') });
-  assert.deepEqual(m12.teams.find((t) => t.kind === 'standalone').members, ['session:new']);
+  assert.deepEqual(m12.teams.find((t) => t.kind === 'standalone').members.slice().sort(), ['session:new', 'session:s0']);
 });
 
 test('12 hours (the default): nothing older is read, no digest spent on it', async () => {
@@ -254,7 +256,7 @@ test('the setting changed: longer, the week\'s list is read at the next round; s
   assert.deepEqual(ids(p), ['new'], 'the snapshot without it at once (the page keeps 1 hour itself)');
 });
 
-test('an older one waits until it is known who started it: a buddy\'s goes to its room (6 hours there), never flashing in the conversation area', async () => {
+test('an older one waits until it is known who started it: a buddy\'s has their tag from the first, and stays as long as the others there', async () => {
   const live = [dlg('new', H)];
   const week = [dlg('new', H), dlg('mine', 3 * D), dlg('sent', 3 * D + H), dlg('unsure', 3 * D + 2 * H)];
   const h = weekHost(live, week);
@@ -274,8 +276,8 @@ test('an older one waits until it is known who started it: a buddy\'s goes to it
   assert.ok(h.digests.includes('unsure'), 'its digest was read');
   assert.deepEqual(ids(p), ['mine', 'new', 'sent'], 'who started "unsure" is not known yet: not sent');
   const m = buildModel(p.snapshot(), { now: NOW, standaloneKeepMs: 7 * D });
-  assert.deepEqual(m.teams.find((t) => t.kind === 'standalone').members.slice().sort(), ['session:mine', 'session:new']);
-  assert.ok(!m.entities.has('session:sent'), 'a buddy\'s, 3 days old: its room keeps 6 hours');
+  assert.deepEqual(m.teams.find((t) => t.kind === 'standalone').members.slice().sort(), ['session:mine', 'session:new', 'session:sent']);
+  assert.deepEqual(['mine', 'sent'].map((id) => m.entities.get(`session:${id}`).delegatedBy), [null, '阿杏']);
 });
 
 test('the change poll\'s rows are read first even when one only the week\'s list has is newer', async () => {

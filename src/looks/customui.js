@@ -75,13 +75,15 @@ export function pickPictureFile(files) {
   return list.find((f) => /^image\//.test(String(f.type || ''))) || list[0] || null;
 }
 
-// The area by the kind of team it is (a buddy's room holds the conversations that buddy started).
-const AREA_SCOPES = new Map([['project', 'project'], ['standalone', 'standalone'], ['remote', 'remote'], ['companion', 'buddyArea']]);
+// The area by the kind of team it is (a buddy's: who helps them, the tasks of their own workspace, and the conversations they started,
+// which sit at the shared desks).
+const AREA_SCOPES = new Map([['project', 'project'], ['standalone', 'standalone'], ['orca', 'orca'], ['remote', 'remote'], ['companion', 'buddyArea']]);
 
 /**
  * Whose look the window changes for this person, who sits in `team`: { key, scope, name }, or null. A buddy's own ('buddy'),
- * or for anyone else that of the whole area: 'project', 'standalone', 'remote' or 'buddyArea' (the conversations a buddy
- * started). None for demo data inside Cindy, whose made-up people would take room from the real ones.
+ * or for anyone else that of the whole area: 'project', 'standalone', 'orca', 'remote' or 'buddyArea' (the conversations a
+ * buddy started and who helps there: `team` is then the buddy's, entity.lookTeam). None for demo data inside Cindy, whose
+ * made-up people would take room from the real ones.
  */
 export function lookTarget(e, team, { mode = null, demo = false } = {}) {
   if ((mode === 'plugin' || mode === 'app') && demo) return null;
@@ -247,6 +249,7 @@ export function inUseText(name, keys, model, t, lang) {
 /** Whom a look is for, in the words the chat tools know them by (looktools.js lookTargets). */
 export function cindyTarget({ scope, name }, t) {
   if (scope === 'standalone') return t('custom_tool_standalone');
+  if (scope === 'orca') return t('team_orca');
   return scope === 'buddyArea' ? t('custom_tool_buddyArea', { name }) : name;
 }
 

@@ -4,8 +4,8 @@
   "name": "Cindy Office Buddies",
   "description": "A pixel office of your Cindy buddies and tasks: who is busy, waiting for you, stuck or done.\n· Open chats and answer buddies; it replies only when you click\n· Search chats and group related ones\n· Use your own characters\n· Optional Multica board\nOpen source: github.com/Jratil/cindy-office-buddies",
   "whenToUse": "See which buddies and tasks are working, waiting, done or in trouble in a pixel office, customize their characters, or read, search, edit and comment on Multica issues using the active Office Buddies connection. Also: a message with \"Requirement no. …\", or a requirement to read, make or hand in.",
-  "version": "0.2.2",
-  "releaseNotes": "修复：① 群聊里的需求只能整个群一起验收，现在群里每一条都能单独验收、单独继续做、单独放回；② 点小人时办公室不再滚动，只从下面弹出详情；③ 没打开办公室时，AI 查需求看不到会话标题；④ 群聊里 Cindy 自己做的会话，标题前不再带「群聊·Cindy」。增加：①「待验收」「进行中」「已完成」三段都按群聊归类，验收过的离开办公室后还列在「已完成」；② 群聊里点「继续做」，话直接发到做它的那条会话，写话的地方就在那一行下面；③ 左边缘的数字按条数算，一个群有几条等验收一眼看得到。伙伴在群里派出过任务的，只列任务，不再重复列他在群里的会话。这次没有新权限。",
+  "version": "0.3.1",
+  "releaseNotes": "大更新！！！办公室重新布置，点开伙伴的弹窗也换了样子。更新后会弹一张小卡片，新版和旧版当场就能换；以后想换，在「更多」里。\n\n新的：\n1. 办公室布局：伙伴靠窗，两人一桌，项目工位在下面排成几列。休息区、健身室和乒乓球室用玻璃隔开，窗口宽的时候都在右边一列。门外有跟着四季变的花园，地板可以自己换。\n2. 伙伴弹窗：先说现在最要紧的一件，要你回答的直接在里面答，再把他的活按轻重排成一列。\n3. 队员正在干活的协作会话坐在「协同作战岛」，不属于哪个项目的坐在「零散会话」，名字后面的「?」有说明。\n4. 群聊里的任务按话题归类，卡片上写着群名和话题，可以按话题验收。\n5. 需求的把手可以上下拖，也能拖到右边，位置会记住。\n6. 活干完的人先在座位上坐 5 分钟再去休息，多久可以改；休息区和运动区放在哪也能选，窄屏和宽屏分开。\n7. 圣诞装饰在圣诞节后第三天收起，不再挂满整个 12 月。\n\n修好的：同一话题由不同伙伴处理时会拆成多个群，别的话题的任务也可能混进来；重复的会话现在只列一次；名字长的时候，需求标记不再盖住旁边的名牌。\n\n最早的「每位伙伴一间房」布局下线了，还在用它的会换成新版。这次没有新权限。",
   "minCindyVersion": "0.1.168",
   "entry": "main.js",
   "launch": "on-demand",
@@ -40,7 +40,7 @@
         "properties": {
           "target": {
             "type": "string",
-            "description": "Who gets the look, as the user said it: a buddy's name, a project's name, 'standalone conversations', another computer's name, or '<buddy>'s conversations'."
+            "description": "Who gets the look, as the user said it: a buddy's name, a project's name, 'other conversations', another computer's name, or '<buddy>'s conversations'."
           },
           "kind": {
             "type": "string",
@@ -72,7 +72,7 @@
         "properties": {
           "target": {
             "type": "string",
-            "description": "Who gets the look, as the user said it: a buddy's name, a project's name, 'standalone conversations', another computer's name, or '<buddy>'s conversations'."
+            "description": "Who gets the look, as the user said it: a buddy's name, a project's name, 'other conversations', another computer's name, or '<buddy>'s conversations'."
           },
           "language": {
             "type": "string",
@@ -96,7 +96,7 @@
         "properties": {
           "target": {
             "type": "string",
-            "description": "Who gets the look, as the user said it: a buddy's name, a project's name, 'standalone conversations', another computer's name, or '<buddy>'s conversations'."
+            "description": "Who gets the look, as the user said it: a buddy's name, a project's name, 'other conversations', another computer's name, or '<buddy>'s conversations'."
           },
           "look": {
             "type": "string",

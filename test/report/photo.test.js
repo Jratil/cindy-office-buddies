@@ -41,7 +41,7 @@ class FakeCanvas extends TestCanvas {
 drawOn(FakeCanvas);
 
 /** The demo office as the page draws it, with the owner's office and the line at its door. */
-function demoOffice(style = 'open', width = 60) {
+function demoOffice(style = 'future', width = 60) {
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
   const layout = buildLayout(model.teams, width, new Map(), { style, me: true });
   const helpers = planHelpers(model.entities, layout.desks);
@@ -166,7 +166,7 @@ test('the date stamp: orange seven-segment digits and dots, a dark edge all roun
 // ── Drawing it ─────────────────────────────────────────────────────────────────────────────────
 
 test('the photo is the whole floor plan at the photo scale, as the office was last drawn, without bubbles, pointer marks or arrange marks, dated in the corner', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = demoOffice(style);
     const canvas = new FakeCanvas();
     const seen = [];
@@ -197,7 +197,11 @@ test('the photo is the whole floor plan at the photo scale, as the office was la
     const text = canvas.ops.map((x) => x.text).join('\n');
     assert.ok(!text.includes('BUBBLE-QUOTING-A-REPLY'), 'no speech bubble');
     assert.ok(text.includes('我的办公室'), "the owner's office is in it");
-    for (const id of ownerQueue(o.model)) {
+    // Those in the line at the owner's door: by their name tags, in the new layout with one for all of them (office/render.js drawLineTag).
+    const line = ownerQueue(o.model);
+    assert.ok(line.length > 1);
+    if (style === 'future') assert.ok(text.includes(`${line.length} 个人在等你`));
+    for (const id of style === 'future' ? [] : line) {
       const e = o.model.entities.get(id);
       if (e.kind === 'task') assert.ok(text.includes(e.title.slice(0, 5)), `${style}: the name tag of ${id} in the line`);
     }
@@ -414,7 +418,7 @@ test("saving as a file: Cindy's save dialog with the file name, from the granted
 test('the photo leaves out the floor added to reach the bottom of the window, but not the lounges on it: the office as tall as what is in it', async () => {
   const { App } = await import('../../src/app.js');
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['classic', 'rooms']) {
     const app = new App({ mode: 'standalone' });
     app.model = model;
     app.prefs.style = style;
@@ -427,9 +431,20 @@ test('the photo leaves out the floor added to reach the bottom of the window, bu
     assert.equal(app.layout.h, plain.h + EXTRA_ROWS + 5);
     const shot = app._photoLayout();
     assert.equal(shot.baseH, plain.h);
-    assert.equal(shot.h, style === 'open' ? plain.h + EXTRA_ROWS : plain.h, style);
+    assert.equal(shot.h, style === 'classic' ? plain.h + EXTRA_ROWS : plain.h, style);
     assert.deepEqual(shot.lounges, app.layout.lounges, 'the same lounges, where people may be');
-    assert.deepEqual([shot.lounges.length > plain.lounges.length, shot.corners], [style === 'open', plain.corners]);
+    assert.deepEqual([shot.lounges.length > plain.lounges.length, shot.corners], [style === 'classic', plain.corners]);
     assert.deepEqual(shot.me && shot.me.seat, plain.me && plain.me.seat);
+  }
+});
+
+test('in the new layout only the lawn goes on down the window, and what is added of it is not in the photo', async () => {
+  const { App } = await import('../../src/app.js');
+  const app = Object.assign(new App({ mode: 'standalone' }), { model: buildModel(demoSnapshot(0, NOW), { now: NOW }), widthTiles: 60, seatMemory: new Map() });
+  const plain = app._floorPlan(60, app.seatMemory, 0);
+  for (let more = 0; more < 12; more++) {
+    const L = (app.layout = app._floorPlan(60, app.seatMemory, plain.h + more));
+    const shot = app._photoLayout();
+    assert.deepEqual([L.h, shot.h, shot.lounges.length, shot.desks.size, shot.corners.length], [plain.h + more, plain.h, L.lounges.length, L.desks.size, 3], `${more} rows more`);
   }
 });

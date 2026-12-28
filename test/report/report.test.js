@@ -389,7 +389,10 @@ async function demoApp(mode, at = DAY) {
   return app;
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 150));
+/** One turn after another, not one long wait: on a busy computer that may be over before the page's own steps are. */
+const settle = async () => {
+  for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 3));
+};
 
 test('the window: nothing is kept by opening it or turning its pages; Save as image keeps one picture the way the group photo is', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: DAY });

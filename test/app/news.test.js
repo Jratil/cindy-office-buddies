@@ -44,6 +44,7 @@ async function office(t, kept, { mode = 'app', lang = 'zh-CN', hidden = false, b
   app.prefs.demo = true;
   app._useDemo();
   app._renderChrome();
+  app._trySoon = () => app._newsSoon(); // an update with new looks has a card instead: test/app/trycard.test.js
   app._startNews();
   v.due = async (ms) => { t.mock.timers.tick(ms); await settle(); };
   v.up = () => !page.$('news').hidden;
@@ -173,7 +174,7 @@ test('「看看」 opens the list at once, with the way back to the menu; the en
   assert.deepEqual([v.up(), menu.hidden, menu.getAttribute('role'), v.dot(), Boolean(v.kept.news)], [false, false, 'dialog', false, false]);
   assert.equal(page().querySelector('.menu-head').textContent, '更新了什么');
   assert.equal(page().querySelector('.menu-help'), null, 'it says all there is to say');
-  assert.deepEqual(page().querySelectorAll('h3').map((x) => x.textContent), CHANGES.map((c) => c.version));
+  assert.deepEqual(page().querySelectorAll('h3').map((x) => x.textContent), CHANGES.map((c) => (c.big ? `${c.version} 大更新！！！` : c.version)));
   assert.deepEqual(page().querySelectorAll('dt').map((x) => x.textContent), CHANGES.flatMap((c) => c.zh.map(([name]) => name)));
   assert.deepEqual(page().querySelectorAll('dd').map((x) => x.textContent), CHANGES.flatMap((c) => c.zh.map(([, text]) => text)));
   assert.ok(doc.activeElement.classList.contains('menu-back'));

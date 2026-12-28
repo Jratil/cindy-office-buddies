@@ -1,4 +1,4 @@
-// The handle at the office's left edge (workbench/handle.js) and its quick list. Driven on the page's real markup (test/helpers/minidom.js).
+// The handle at the office's edge (workbench/handle.js) and its quick list. Driven on the page's real markup (test/helpers/minidom.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { App } from '../../src/app.js';
@@ -134,6 +134,153 @@ test('the office is told where the handle lies over it, for its bubbles to keep 
   assert.ok(told());
   app._setArrange(true);
   assert.equal(told(), null, 'while arranging');
+});
+
+/** As the page would measure it. */
+const sized = (el, sizes) => { for (const [k, value] of Object.entries(sizes)) Object.defineProperty(el, k, { value, configurable: true }); };
+
+/** The office with a stage of 1000 × 800, the handle 30 × 100 in it where its styles put it; `saved`: the fields of the settings written. */
+function movable(page, at = null) {
+  const { $ } = page;
+  const app = office(page);
+  const saved = [];
+  app._savePrefs = async (field) => { saved.push(field); };
+  app.prefs.reqHandleAt = at;
+  const [box, stage] = [$('wbHandle'), $('stage')];
+  stage.getBoundingClientRect = () => ({ left: 0, top: 50, width: 1000, height: 800 });
+  // As in frame.css: from 8 px under the top to 8 px over the foot, in the middle until it is moved.
+  box.getBoundingClientRect = () => {
+    const y = box.classList.contains('is-moved') ? Number(box.style.getPropertyValue('--wb-y')) : 0.5;
+    const left = box.classList.contains('is-held') ? parseFloat(box.style.left) || 0 : box.classList.contains('is-right') ? 970 : 0;
+    return { left, top: 50 + 8 + (800 - 16 - 100) * y, width: 30, height: 100 };
+  };
+  sized($('scroller'), { offsetWidth: 1000, clientWidth: 1000 });
+  app._renderChrome();
+  const pointer = (type, x, y, extra = {}) => page.fire(type === 'pointerdown' ? $('reqHandle') : page.doc.body, type, { pointerType: 'mouse', pointerId: 5, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, ...extra });
+  const where = () => { const r = box.getBoundingClientRect(); return [r.left, Math.round(r.top)]; };
+  return { app, box, saved, pointer, where };
+}
+
+test('dragged, it goes with the pointer and stays at the edge that is closer, as high as it was let go of; that is kept, and the press was no click', () => {
+  const page = openPage();
+  const { $, doc } = page;
+  const { app, box, saved, pointer, where } = movable(page);
+  const listeners = doc.listeners.length;
+  assert.deepEqual([where(), box.className], [[0, 400], 'wb wb-handle']);
+  // A press that hardly moves is a click.
+  pointer('pointerdown', 10, 420);
+  pointer('pointermove', 12, 422);
+  pointer('pointerup', 12, 422);
+  assert.deepEqual([app.prefs.reqHandleAt, saved, box.classList.contains('is-held'), doc.listeners.length], [null, [], false, listeners]);
+  $('reqHandle').click();
+  assert.equal(app.bench.size, 'dock');
+  app.bench.close();
+  // Up along its edge.
+  point($);
+  pointer('pointerdown', 10, 420);
+  pointer('pointermove', 14, 300);
+  assert.deepEqual([where(), box.classList.contains('is-held'), $('wbQuick').hidden], [[4, 280], true, true], 'its list is folded away meanwhile');
+  point($);
+  assert.equal($('wbQuick').hidden, true);
+  pointer('pointermove', 30, 20);
+  assert.deepEqual(where(), [20, 58], 'no higher than it can stand');
+  pointer('pointermove', 30, 250);
+  pointer('pointerup', 30, 250);
+  $('reqHandle').click();
+  assert.deepEqual([app.bench.size, where(), saved], ['', [0, 230], ['reqHandleAt']], 'the click after it opens nothing');
+  assert.deepEqual([app.prefs.reqHandleAt, doc.listeners.length], [{ side: 'left', y: 0.251 }, listeners]);
+  // Over to the other edge.
+  pointer('pointerdown', 10, 250);
+  pointer('pointermove', 600, 600);
+  assert.deepEqual([where(), box.className], [[590, 580], 'wb wb-handle is-moved is-held']);
+  pointer('pointerup', 600, 600);
+  assert.deepEqual([app.prefs.reqHandleAt, where(), box.className], [{ side: 'right', y: 0.763 }, [970, 580], 'wb wb-handle is-moved is-right']);
+  $('reqHandle').click();
+  $('reqHandle').click();
+  assert.equal(app.bench.size, 'dock', 'the next one opens');
+  app.bench.close();
+  // The next office has it there.
+  const again = openPage();
+  const next = movable(again, app.prefs.reqHandleAt);
+  assert.deepEqual([next.where(), next.saved], [[970, 580], []]);
+});
+
+test('let go of outside the window, given up with Escape or put away meanwhile, it is back where it was', () => {
+  const page = openPage();
+  const { $, doc, press } = page;
+  const { app, box, saved, pointer, where } = movable(page, { side: 'left', y: 0.25 });
+  const listeners = doc.listeners.length;
+  const start = () => { pointer('pointerdown', 10, 240); pointer('pointermove', 700, 700); assert.ok(box.classList.contains('is-held')); };
+  const back = (what) => assert.deepEqual([where(), box.className, app.prefs.reqHandleAt, doc.listeners.length], [[0, 229], 'wb wb-handle is-moved', { side: 'left', y: 0.25 }, listeners], what);
+  start();
+  pointer('pointermove', 720, 700, { buttons: 0 });
+  back('released where nobody heard of it');
+  start();
+  pointer('pointercancel', 720, 700);
+  back('cancelled');
+  $('reqHandle').focus();
+  start();
+  press('Escape');
+  back('Escape');
+  start();
+  app._setArrange(true);
+  app._setArrange(false);
+  back('arranging began');
+  pointer('pointerdown', 10, 240, { button: 2 });
+  pointer('pointermove', 700, 700);
+  back('the other button');
+  assert.ok(saved.every((f) => f === 'reqHandleAt'));
+});
+
+test('with the keys: Alt and an arrow moves it a tenth of its way, or to the other edge', () => {
+  const page = openPage();
+  const { $, press } = page;
+  const { app } = movable(page);
+  const at = () => { const { side, y } = app.prefs.reqHandleAt; return [side, y]; };
+  $('reqHandle').focus();
+  press('ArrowUp', { altKey: true });
+  assert.deepEqual([at(), $('wbQuick').hidden], [['left', 0.4], true]);
+  press('ArrowRight', { altKey: true });
+  assert.deepEqual(at(), ['right', 0.4]);
+  for (let i = 0; i < 8; i++) press('ArrowDown', { altKey: true });
+  assert.deepEqual(at(), ['right', 1], 'no further than the foot');
+  // Its list is on its other side there: the arrow towards it opens it, the one back closes it.
+  press('ArrowRight');
+  assert.equal($('wbQuick').hidden, true);
+  press('ArrowLeft');
+  assert.equal($('wbQuick').hidden, false);
+  press('ArrowRight');
+  assert.equal($('wbQuick').hidden, true);
+});
+
+test('at the right edge its list opens to the left of it, clear of the office\'s scrollbar and all of it in the window; the window beside the office is on that side too', () => {
+  const page = openPage();
+  const { $ } = page;
+  const { app, box } = movable(page, { side: 'right', y: 1 });
+  make(app, 2);
+  sized($('scroller'), { clientWidth: 985 });
+  app._renderChrome();
+  assert.equal(box.style.getPropertyValue('--wb-bar'), '15px');
+  const list = $('wbQuick');
+  sized(list, { offsetHeight: 300 });
+  point($);
+  assert.deepEqual([list.className, list.style.top, list.style.transformOrigin], ['wb wb-quick is-moved is-right', '492px', 'right 250px'], 'its foot in the window');
+  app.bench.handle.hide(false);
+  app.prefs.reqHandleAt = { side: 'left', y: 0.5 };
+  app._renderChrome();
+  point($);
+  assert.deepEqual([list.className, list.style.top, list.style.transformOrigin], ['wb wb-quick is-moved', '250px', 'left 150px'], 'beside it');
+  const body = $('reqLayer').parentNode;
+  assert.equal(body.classList.contains('is-wb-right'), false);
+  app.prefs.reqHandleAt = { side: 'right', y: 0.5 };
+  app._renderChrome();
+  app.bench.open();
+  assert.deepEqual([app.bench.size, body.classList.contains('is-wb-right')], ['dock', true]);
+  app.bench.close();
+  // The office hears on which side its bubbles are to keep clear of it.
+  app.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1400 });
+  app._paint();
+  assert.equal(app.renderer.lastState.handle.right, true);
 });
 
 test('pointed at: the list beside it, first what waits to be accepted, then a row per requirement with how it stands; it folds away a moment after the pointer leaves', (t) => {

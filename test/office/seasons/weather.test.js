@@ -154,7 +154,7 @@ class FakeCanvas extends TestCanvas {
 }
 drawOn(FakeCanvas);
 
-function scene(style = 'open') {
+function scene(style = 'future') {
   const NOW = at(2027, 6, 3, 15).getTime();
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
   const layout = buildLayout(model.teams, 60, new Map(), { style, me: true });

@@ -80,7 +80,7 @@ test('files: for work a buddy sends (not their own, not a helper), and the resul
 // ── In the office (office/behavior.js) ──────────────────────────────────────────────────────
 
 /** The demo office as the page sets it up: nobody at a quiet desk. */
-function setup({ style = 'open', width = 60, t = 0 } = {}) {
+function setup({ style = 'future', width = 60, t = 0 } = {}) {
   const model = buildModel(demoSnapshot(t, NOW), { now: NOW });
   const layout = buildLayout(model.teams, width, new Map(), { style });
   const office = new Office(layout, { now: NOW, seed: 7 });
@@ -160,7 +160,7 @@ test('with reduced motion: no moments and no errands', () => {
 });
 
 test('the cat and a half-hour wait: it runs to their keyboard, through the office, and goes home when it is over', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const { model, layout, office } = setup({ style });
     let now = NOW + 10000;
     office.tick(now);
@@ -479,7 +479,7 @@ test('the new poses: arms up for a stretch, a hand at the head for a scratch, a 
 });
 
 /** The demo office drawn once at `t` (with a long wait the cat is on a keyboard). */
-function drawn(t, style = 'open') {
+function drawn(t, style = 'future') {
   const { model, layout, office } = setup({ t, style });
   office.tick(NOW + TICK_MS);
   const r = new Renderer(new FakeCanvas());
@@ -492,7 +492,7 @@ function drawn(t, style = 'open') {
 }
 
 test('someone who stood up to wave is in front of their chair (a buddy behind their own desk); the "?" stays over the monitor', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const { r, office, layout } = drawn(5000, style);
     const a = office.actors.get('session:demo-s4');
     assert.equal(a.cue.kind, 'wave', style);
@@ -508,7 +508,7 @@ test('someone who stood up to wave is in front of their chair (a buddy behind th
 });
 
 test('the cat on a keyboard is drawn on that desk, and a click on it picks the one who has waited longest', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const { r, office } = drawn(5000, style);
     const v = office.cat.visit;
     assert.deepEqual([v.phase, v.id], ['on', 'session:demo-s4']);
@@ -522,7 +522,7 @@ test('the cat on a keyboard is drawn on that desk, and a click on it picks the o
 });
 
 test('a desk has a keyboard for the cat, a place for a file and a monitor top for the smoke, in both styles', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const { r, layout } = drawn(0, style);
     for (const id of layout.desks.keys()) {
       const s = r.deskSpots(id);
@@ -534,7 +534,7 @@ test('a desk has a keyboard for the cat, a place for a file and a monitor top fo
 test("the hover card of whoever the cat lies on the keyboard of says why (and nobody else's)", () => {
   for (const [lang, want] of [['zh-CN', '等得最久，猫来催了'], ['en', 'longest wait: the cat is on it']]) {
     const { office, model } = drawn(5000);
-    const ctx = { t: makeT(lang), model, office, prefs: { style: 'open' }, _l: () => (lang === 'en' ? 'en' : 'zh'), _breakActivity: () => null, _teamTitle: App.prototype._teamTitle };
+    const ctx = { t: makeT(lang), model, office, prefs: { style: 'future' }, _l: () => (lang === 'en' ? 'en' : 'zh'), _breakActivity: () => null, _teamTitle: App.prototype._teamTitle };
     const card = (id) => App.prototype._cardHtml.call(ctx, model.entities.get(id));
     assert.ok(card('session:demo-s4').includes(want), `${lang}: the cat's one`);
     assert.ok(!card('task:demo-t3').includes(want), `${lang}: someone who only waves`);
@@ -575,7 +575,7 @@ test('the floor stretched while a file is on its way: a way still being searched
     now = run(office, now, 1);
     assert.equal(buddy.errand && buddy.errand.phase, 'go');
     assert.equal(buddy.mode, 'waiting', 'its way is being searched for');
-    const tall = buildLayout(model.teams, 60, new Map(), { style: 'open', minHeight: layout.h + 9 });
+    const tall = buildLayout(model.teams, 60, new Map(), { style: 'future', minHeight: layout.h + 9 });
     assert.ok(tall.h > layout.h && sameSeats(layout, tall), 'the same office, only taller');
     office.extendFloor(tall);
     assert.equal(buddy.errand, null, 'that errand is dropped');
@@ -592,7 +592,7 @@ test('the floor stretched while a file is on its way: a way still being searched
     office.sync(present(edit(model.entities, { [id]: { status: 'running', quiet: false, lastActivityAt: now } })), now);
     now = run(office, now, 60, () => !(buddy.mode === 'walking' && buddy.carry === 'file' && buddy.path && buddy.path.length > 2));
     assert.equal(buddy.carry, 'file');
-    const tall = buildLayout(model.teams, 60, new Map(), { style: 'open', minHeight: layout.h + 9 });
+    const tall = buildLayout(model.teams, 60, new Map(), { style: 'future', minHeight: layout.h + 9 });
     assert.ok(tall.h > layout.h && sameSeats(layout, tall), 'the same office, only taller');
     office.extendFloor(tall);
     assert.equal(buddy.mode, 'walking', 'still on the way');
@@ -607,7 +607,7 @@ test('the floor stretched while the cat is on its way to a long wait, or home: i
   office.tick(now);
   const c = office.cat;
   const id = 'task:demo-t3';
-  const tall = buildLayout(model.teams, 60, new Map(), { style: 'open', minHeight: layout.h + 9 });
+  const tall = buildLayout(model.teams, 60, new Map(), { style: 'future', minHeight: layout.h + 9 });
   assert.ok(tall.h > layout.h && sameSeats(layout, tall), 'the same office, only taller');
   office.sync(present(edit(model.entities, { [id]: { status: 'awaiting', lastActivityAt: now - 31 * MIN } })), now);
   now = run(office, now, 1);

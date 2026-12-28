@@ -81,7 +81,7 @@ class Canvas extends TestCanvas {
 }
 drawOn(Canvas);
 
-function drawn(extra = {}, { style = 'open', theme = THEMES.light, snap = snapshot(NOW, { groups: NAMED }), list = [] } = {}) {
+function drawn(extra = {}, { style = 'future', theme = THEMES.light, snap = snapshot(NOW, { groups: NAMED }), list = [] } = {}) {
   const model = buildModel(snap, { now: NOW });
   const layout = buildLayout(model.teams, 60, new Map(), { entities: model.entities, style, me: true });
   const helpers = planHelpers(model.entities, layout.desks);
@@ -105,11 +105,11 @@ const outlines = (r, hex) => r.canvas.ops.filter((x) => x.op === 'stroke' && x.w
 const lit = (r) => r.reqLit.flatMap((q) => ids(q.sent || r.state.reqs.members.get(q.id)));
 
 test('sent work lights up like a requirement, in the office\'s blue, after a requirement and a group and before the area', () => {
-  for (const style of ['open', 'rooms']) for (const theme of [THEMES.light, THEMES.dark]) {
+  for (const style of ['future', 'classic', 'rooms']) for (const theme of [THEMES.light, THEMES.dark]) {
     const r = drawn({ hoverId: 'task:own1' }, { style, theme });
     const where = `${style} ${theme.name}`;
     assert.deepEqual(lit(r), ['a', 'own1', 'own2', 'talk'], where);
-    assert.equal(outlines(r, theme.status.running), style === 'open' ? 3 : 4, `${where}: a line round each place, one round two side by side at a shared desk`);
+    assert.equal(outlines(r, theme.status.running), style === 'rooms' ? 4 : 3, `${where}: a line round each place, one round two side by side at a shared desk`);
     assert.equal(r.lit.zone, null, `${where}: not the area as well`);
   }
   assert.deepEqual(lit(drawn({ hoverId: 'task:lead', hoverDesk: true })), ['lead', 'made1', 'made2']);
@@ -120,7 +120,7 @@ test('sent work lights up like a requirement, in the office\'s blue, after a req
   // From a chat in a group: the group, with its buddies and what was sent from it.
   const group = drawn({ hoverId: 'task:grp1' });
   assert.deepEqual(lit(group), ['a', 'b', 'grp1', 'grp2']);
-  assert.equal(outlines(group, REQ_HEX.violet), 4);
+  assert.equal(outlines(group, REQ_HEX.violet), 3, 'the two buddies side by side at one desk have one line round them');
   assert.equal(outlines(group, THEMES.light.status.running), 0);
   // In a requirement of the owner's: that, whatever it was sent from.
   const list = [{ id: 'aaaa1111', name: '需求', color: 'rose', members: ['task:own1', 'task:mine'].map(reqMemberKey), createdAt: 1 }];
@@ -154,13 +154,13 @@ const wordsIn = (r, q) => r.canvas.ops.filter((x) => x.op === 'fillText' && x.ar
 const corner = (q) => ({ x: q.x - 6, y: q.y - 6, w: 13, h: 12 });
 
 test('a task sent from a group chat has the two little people in its tag instead of the dot; without a tag, the mark by its desk', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const r = drawn({}, { style });
     const tag = (id) => r.sentRects.get(`task:${id}`);
     assert.deepEqual([violetIn(r, tag('grp2')) > 0, dotsIn(r, tag('grp2')), wordsIn(r, tag('grp2'))], [true, 0, '小满派'], style);
     assert.ok(!r.reqChipRects.has('task:grp1') && !r.reqChipRects.has('task:grp2'), 'said once');
     // Side by side at a shared desk there is room for the words only: no dot, and the sign on the corner.
-    const tight = style === 'open';
+    const tight = style !== 'rooms';
     assert.deepEqual(['grp1', 'own1'].map((id) => [violetIn(r, tag(id)) > 0, violetIn(r, corner(tag(id))) > 0, dotsIn(r, tag(id)), wordsIn(r, tag(id))]), [[!tight, tight, 0, '阿杏派'], [false, false, tight ? 0 : 1, '阿杏派']], style);
     const all = [...r.sentRects.values()];
     for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, 'no two on top of each other');
@@ -181,15 +181,19 @@ test('a task sent from a group chat has the two little people in its tag instead
   const r = drawn({}, { list });
   assert.equal(dotsIn(r, r.sentRects.get('task:grp2')), 1);
   assert.ok(r.reqChipRects.has('task:grp2'));
-  // A conversation the buddy started from the group sits in front of the buddy, where nothing has a tag.
+  // So has a conversation the buddy started from the group, at the shared desks; a task in the buddy's own workspace is in front of the buddy, where
+  // nothing has a tag.
   const snap = snapshot(NOW, { groups: NAMED });
   snap.sessions.items.find((s) => s.id === 'talk').sender = GROUP;
+  snap.projects.items.push({ path: '/bots/a/workspace', name: 'workspace', tasks: [{ id: 'room', title: '草稿', status: 'running', lastActivityAt: NOW - MIN, companionId: 'a', sender: GROUP }] });
   const q = drawn({}, { snap });
-  assert.ok(!q.sentRects.has('session:talk') && q.reqChipRects.has('session:talk'));
+  const talk = q.sentRects.get('session:talk');
+  assert.deepEqual([violetIn(q, talk) + violetIn(q, corner(talk)) > 0, wordsIn(q, talk), q.reqChipRects.has('session:talk')], [true, '阿杏派', false]);
+  assert.deepEqual([q.sentRects.has('task:room'), q.reqChipRects.has('task:room')], [false, true]);
   // Also when the group chat itself has gone quiet since, and no buddy has the group's mark.
   snap.sessions.items = snap.sessions.items.filter((s) => s.id !== 'grp-a');
   const since = drawn({}, { snap });
-  assert.deepEqual([...since.reqChipRects.keys()], ['session:talk']);
+  assert.deepEqual([...since.reqChipRects.keys()], ['task:room']);
   // In no group photo.
   const photo = drawn({ camera: true });
   for (const id of ['task:grp1', 'task:grp2']) assert.equal(violetIn(photo, photo.sentRects.get(id)) + violetIn(photo, corner(photo.sentRects.get(id))), 0);
@@ -210,17 +214,17 @@ test('sent from a thread of a group: the thread is the chat it came from, and th
 });
 
 test('a task the group chat itself gave out has the group\'s name in its tag, and lights with the group; work given to someone who was there has the giver\'s', () => {
-  const itself = (over = {}) => ({ id: '', title: '', chat: '', companionId: '', group: { key: 'g77', name: '活动报名页改版' }, ...over });
+  const itself = (over = {}) => ({ id: '', title: '', chat: '', companionId: '', group: { key: 'gone', name: '活动报名页改版' }, ...over });
   const snap = snapshot(NOW, { groups: NAMED });
   const tasks = snap.projects.items[0].tasks;
   Object.assign(tasks[4], { sender: itself({ handed: true, at: NOW - MIN }) });
   // 小满 gave more to what 阿杏 sent, and to a conversation of the owner's.
   Object.assign(tasks[1], { companionId: 'b', sender: { ...GROUP_B, handed: true, at: NOW - MIN, companionId: 'b' } });
   snap.sessions.items.push({ id: 'lone', title: '查资料', phase: 'running', kind: 'dialogue', sender: itself({ group: undefined, companionId: 'b', handed: true, at: NOW - MIN }), lastActivityAt: NOW });
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const r = drawn({}, { snap, style });
     const words = (id) => wordsIn(r, r.sentRects.get(id));
-    assert.deepEqual([words('task:mine'), words('task:own1'), words('session:lone')], [style === 'open' ? '活动…' : '活动报名页…', '小满派', '小满派'], style);
+    assert.deepEqual([words('task:mine'), words('task:own1'), words('session:lone')], [style === 'rooms' ? '活动报名页…' : '活动…', '小满派', '小满派'], style);
     const tag = r.sentRects.get('task:mine');
     assert.ok(violetIn(r, tag) + violetIn(r, corner(tag)) > 0, style);
   }
@@ -230,11 +234,15 @@ test('a task the group chat itself gave out has the group\'s name in its tag, an
   const wide = drawn({}, { snap: alone });
   assert.match(wordsIn(wide, wide.sentRects.get('task:mine')), /^活动报名/);
   const r = drawn({ hoverId: 'task:mine' }, { snap });
-  assert.deepEqual(lit(r), ['a', 'b', 'grp1', 'grp2', 'mine', 'own1'], 'the group, by its name');
+  assert.deepEqual(lit(r), ['a', 'b', 'grp1', 'grp2', 'mine', 'own1'], 'the group, by its ID');
   const e = (id) => r.model.entities.get(id);
-  assert.deepEqual([e('task:mine').sentBy, e('task:mine').sentIn.id, e('task:own1').sentBy, e('session:lone').teamId], [null, 'group:g77', 'companion:b', 'standalone']);
+  assert.deepEqual([e('task:mine').sentBy, e('task:mine').sentIn.id, e('task:own1').sentBy, e('session:lone').teamId], [null, 'group:gone', 'companion:b', 'standalone']);
   assert.deepEqual(ids(sentTogether(r.model.entities, 'task:mine')), [], 'nobody else came from the group itself');
   assert.ok(e('task:own1').handedAt === NOW - MIN && e('task:grp1').handedAt === 0);
+  tasks[4].sender.group.key = 'g77';
+  snap.groups = { state: 'ok', items: [...NAMED.items, { ...tasks[4].sender.group, bots: [], asked: true }] };
+  const other = drawn({ hoverId: 'task:mine' }, { snap });
+  assert.deepEqual(lit(other), ['mine'], 'a second group with the same name does not light the first');
 });
 
 test('the conversation a group chat itself works in is called by what it is about, like the buddies’ there; no other that is titled like it, and what it asks for still counts once', () => {
@@ -265,6 +273,7 @@ function office(page, snap, lang = 'zh-CN') {
   app._savePrefs = async () => {};
   app.sounds = { play() {}, unlock() {} };
   app.prefs.demo = false;
+  app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
   app._bindUi();
   app._ingest(snap);
   return app;

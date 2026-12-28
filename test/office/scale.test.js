@@ -47,12 +47,12 @@ test('widening the window re-wraps the office: more tiles across, never fewer; r
   const demo = buildModel(demoSnapshot(60000, now), { now });
   const small = { teams: demo.teams.filter((t) => t.kind === 'companion').slice(0, 3), entities: demo.entities };
   const offices = [
-    ['demo office (10 teams)', demo],
-    ['three buddy rooms', small],
-    ['demo office, own order', { ...demo, order: ['c:x'] }],
+    ['demo office, rooms', { ...demo, style: 'rooms' }],
+    ['three buddy rooms', { ...small, style: 'rooms' }],
+    ['demo office, own order', { ...demo, style: 'rooms', order: ['c:x'] }],
     // Open plan: the project areas close up before they wrap, and stay two across.
-    ['demo office, open plan', { ...demo, style: 'open' }],
-    ['three buddies, open plan', { ...small, style: 'open' }],
+    ['demo office, open plan', { ...demo, style: 'classic' }],
+    ['three buddies, open plan', { ...small, style: 'classic' }],
   ];
   // The open plan's grid of project areas is one row, the conversations' another.
   const rowsOf = (L) => new Set(L.zones.map((z) => (L.style === 'open' && z.tier === 'teams' ? Boolean(z.fixed) : z.y))).size;

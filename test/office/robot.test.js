@@ -22,7 +22,7 @@ const tileOf = (o) => ({ x: Math.floor(o.x / TILE), y: Math.floor(o.y / TILE) })
 const middle = (n) => n * TILE + TILE / 2;
 
 /** The demo office as the page has it, settled; nobody has waited long, so that the cat has its own life. */
-function setup({ start = at(10, 0), width = 60, style = 'open', extra = 0, routines = true, reduced = false } = {}) {
+function setup({ start = at(10, 0), width = 60, style = 'future', extra = 0, routines = true, reduced = false } = {}) {
   const model = buildModel(demoSnapshot(0, start), { now: start });
   const mem = new Map();
   const opts = { style, me: true, meet: true, corners: true, bowl: true };
@@ -59,7 +59,7 @@ function out(t, chance = 0.9) {
 
 test('the dock: by an outer wall beside the lounges, clear of the corners, nobody ever walks over it, and everything is still reached', () => {
   let beside = 0;
-  for (const style of ['open', 'rooms']) for (const width of [16, 18, 22, 26, 34, 44, 60, 76, 100]) {
+  for (const style of ['future', 'classic', 'rooms']) for (const width of [16, 18, 22, 26, 34, 44, 60, 76, 100]) {
     const t = setup({ style, width });
     const { layout } = t;
     const d = layout.robotDock;
@@ -88,7 +88,7 @@ test('the dock is never on the mat of a corner beside the lounge, nor right besi
     const grid = new TileGrid(20, 12);
     for (const x of [0, 19]) grid.fillRect(x, 0, 1, 12, TILE_BLOCKED);
     for (const [x, y, w, h] of taken) grid.fillRect(x, y, w, h, TILE_BLOCKED);
-    return placeDock({ grid, lounge, corners, block: () => {} });
+    return placeDock({ grid, lounge, corners, walls: [1, 18], block: () => {} });
   };
   assert.deepEqual(dock([]), { x: 1, y: 8 }, 'under the mat, at the foot of the band');
   assert.deepEqual(dock([[1, 8, 1, 1]]), { x: 18, y: 8 }, 'the other wall');
@@ -168,7 +168,7 @@ test('after lunch: out once everybody is back, however short a time it was at ho
 
 test('it keeps off people and their ways, seats, the line at the owner\'s door, the owner\'s office and the garden, on any floor plan', () => {
   let [walks, aside] = [0, 0];
-  for (const [width, style, extra] of [[60, 'open', 0], [44, 'open', 16], [18, 'open', 8], [60, 'rooms', 0]]) {
+  for (const [width, style, extra] of [[60, 'future', 0], [44, 'future', 16], [18, 'future', 8], [60, 'classic', 0], [44, 'classic', 16], [60, 'rooms', 0]]) {
     const t = setup({ width, style, extra });
     const { robot, office, layout } = t;
     const garden = layout.corners.find((c) => c.name === 'garden');
@@ -235,7 +235,7 @@ test('it keeps off people and their ways, seats, the line at the owner\'s door, 
 });
 
 test('in somebody\'s way it gets out of it in time; they never wait for it', () => {
-  const t = setup({ width: 44, extra: 20 });
+  const t = setup({ width: 44, extra: 20, style: 'classic' }); // which has open floor from wall to wall there
   const { robot, office, layout } = t;
   out(t);
   // On the open floor above the entrance, right in the middle of somebody's straight way along it.
@@ -263,7 +263,7 @@ test('in somebody\'s way it gets out of it in time; they never wait for it', () 
 });
 
 test('head on with somebody who has just set off a few tiles away: it hurries out of their way', () => {
-  const t = setup({ width: 44, extra: 20 });
+  const t = setup({ width: 44, extra: 20, style: 'classic' });
   const { robot, office, layout } = t;
   out(t);
   const y = layout.h - 5;
@@ -351,8 +351,10 @@ test('a taller or shorter window: it goes on where it is, or from its dock when 
 
 // ── The cat ─────────────────────────────────────────────────────────────────────────────────
 
-/** The robot has picked up the cat. */
+/** The robot has picked up the cat; nobody is petting it. */
 function riding(t = setup({ width: 44 })) {
+  t.office._catPetter = () => null;
+  t.cat.mode = 'sit';
   out(t, 0.1); // the chance is taken: for the cat first
   assert.equal(t.robot.phase, 'fetch');
   assert.equal(t.robot.words(), 'robot_fetch');
@@ -420,6 +422,7 @@ test('the robot goes for the cat only while that is free: not while it is petted
   const t = setup({ width: 44 });
   const { office, cat } = t;
   office._catPetter = () => null;
+  cat.mode = 'sit';
   assert.equal(office.catCanRide(), true);
   cat.bowl.full = true;
   assert.equal(office.catCanRide(), false, 'food in its bowl');
@@ -614,7 +617,7 @@ test('drawn: four ways it can face, its brush turning while it moves, still in i
 });
 
 test('a floor plan without a lounge has no dock and no robot, and nothing breaks', () => {
-  const layout = buildLayout([], 40, new Map(), { style: 'open' });
+  const layout = buildLayout([], 40, new Map(), { style: 'future' });
   const bare = { ...layout, robotDock: null };
   const office = new Office(bare, { now: at(10, 0) });
   office.routines = true;

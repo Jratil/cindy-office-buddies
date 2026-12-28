@@ -90,7 +90,7 @@ class Element extends Target {
     this.scrollTop = 0;
     this.selected = null; // [from, to] of a field's text once select() was called
     apart(this, 'ownerDocument', 'childNodes', 'parentNode', 'listeners');
-    this.style = { setProperty: (k, v) => { this.style[k] = v; }, removeProperty: (k) => { delete this.style[k]; } };
+    this.style = { setProperty: (k, v) => { this.style[k] = v; }, removeProperty: (k) => { delete this.style[k]; }, getPropertyValue: (k) => this.style[k] ?? '' };
     this.dataset = new Proxy({}, {
       get: (_, k) => (typeof k === 'string' && this.attrs.has('data-' + kebab(k)) ? this.attrs.get('data-' + kebab(k)) : undefined),
       set: (_, k, v) => { this.attrs.set('data-' + kebab(k), String(v)); return true; },
@@ -312,6 +312,6 @@ export function stubRenderer() {
     draw(state) { this.lastState = state; },
     drawPortrait(canvas, e) { if (e) portraits.push(e.id); },
     personRect: () => ({ x: 100, y: 100, w: 16, h: 24 }), screenPos: () => ({ x: 108, y: 112 }),
-    quietBox: () => null, quietAnchor: () => null, boardBox: () => null, boardAnchor: () => null, meetBox: () => null, meetColour: () => '#5f7fa8', foldBox: () => null, foldAnchor: () => null, hitTest: () => null, labelAt: () => null, restAt: () => null, restRects: [],
+    quietBox: () => null, quietAnchor: () => null, boardBox: () => null, boardAnchor: () => null, meetBox: () => null, meetColour: () => '#5f7fa8', foldBox: () => null, foldAnchor: () => null, hitTest: () => null, labelAt: () => null, restAt: () => null, helpAt: () => null, restRects: [],
   };
 }

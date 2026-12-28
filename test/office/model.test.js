@@ -81,12 +81,13 @@ test('those an area has no desk for: with the area, the latest first, with what 
       projects: { state: 'ok', items: [
         { path: '/x/zeta', name: 'zeta', tasks: kept([task('old1', 90), task('old2', 40, 'idle'), ...rows(12, (i) => task(`t${i}`, 10 + i)), task('old3', 60), task('gone', 9 * 24)]) },
         { path: '/x/alpha', name: 'alpha', tasks: [task('a1', 1)] },
+        { path: '/bots/big/workspace', name: 'workspace', tasks: kept(rows(12, (i) => task(`b${i}`, 1 + i / 4))) }, // the buddy's own workspace: beside the buddy
       ] },
       sessions: { state: 'ok', items: kept([
-        ...rows(14, (i) => talk(`c${i}`, 10 + i)),
+        ...rows(14, (i) => talk(`c${i}`, 10 + i, i === 13 ? { companionId: 'big' } : {})),
         talk('c-idle', 5, { phase: 'idle' }), // needed less than what is done, and later than that
         ...rows(13, (i) => talk(`dev::r${i}`, 10 + i, { sessionId: `r${i}`, ...far })),
-        ...rows(12, (i) => talk(`b${i}`, 10 + i, { companionId: 'big' })),
+        ...rows(13, (i) => talk(`o${i}`, 10 + i, { kind: 'orca', orcaRole: i === 12 ? 'lead' : 'worker' })),
       ]) },
     }, { now: NOW });
   };
@@ -96,7 +97,9 @@ test('those an area has no desk for: with the area, the latest first, with what 
   assert.deepEqual(rest('project:/x/zeta').map((e) => e.id), ['task:old2', 'task:old3', 'task:old1'], 'not one that left the floor by its age');
   assert.deepEqual(rest('standalone').map((e) => [e.id, e.kind, e.status, e.quiet, e.open.kind, e.open.sessionId]), [['session:c-idle', 'session', 'idle', false, 'session', 'c-idle'], ['session:c12', 'session', 'done', false, 'session', 'c12'], ['session:c13', 'session', 'done', false, 'session', 'c13']]);
   assert.deepEqual(rest('remote:dev').map((e) => [e.id, e.open.sessionId, e.open.deviceId]), [['session:dev::r12', 'r12', 'dev']]);
-  assert.deepEqual(rest('companion:big').map((e) => [e.id, e.open.fallbackCompanionId]), [['session:b11', 'big']], 'eleven beside the buddy');
+  assert.equal(rest('standalone')[2].open.fallbackCompanionId, 'big', 'one a buddy sent opens the buddy where Cindy does not open it');
+  assert.deepEqual(rest('orca').map((e) => e.id), ['session:o11'], 'the lead keeps its desk');
+  assert.deepEqual(rest('companion:big').map((e) => [e.id, e.open.taskId]), [['task:b11', 'b11']], 'eleven beside the buddy');
   assert.deepEqual(rest('project:/x/alpha'), []);
   for (const t of m.teams) assert.equal(t.overflow, t.rest.length, t.id);
   const all = m.teams.flatMap((t) => t.rest.map((e) => e.id));
@@ -155,7 +158,7 @@ test('hide quiet projects counts the projects it hides', () => {
   assert.ok(![...m.entities.values()].some((e) => e.quiet));
 });
 
-test('sessions: delegated tasks join the companion room, remote and standalone get their own teams, workers sit by parents', () => {
+test('sessions: what a buddy sent out without a project is at the shared desks with the owner\'s own, another computer\'s in an area of theirs, helpers by whom they help', () => {
   const m = buildModel({
     observedAt: NOW,
     companions: { state: 'ok', items: [comp('big', 'running')] },
@@ -168,8 +171,8 @@ test('sessions: delegated tasks join the companion room, remote and standalone g
       { id: 'w2', role: 'worker', parentId: 'gone', phase: 'running', title: 'Orphan', lastActivityAt: NOW },
     ] },
   });
-  assert.equal(m.entities.get('session:s1').teamId, 'companion:big');
-  assert.equal(m.entities.get('session:s1').delegatedBy, 'BIG');
+  assert.equal(m.entities.get('session:s1').teamId, 'standalone');
+  assert.equal(m.entities.get('session:s1').delegatedBy, 'BIG', 'with the buddy\'s tag');
   assert.equal(m.entities.get('session:s2').teamId, 'standalone');
   const remote = m.entities.get('session:dev2::s3');
   assert.equal(remote.teamId, 'remote:dev2');
@@ -178,11 +181,117 @@ test('sessions: delegated tasks join the companion room, remote and standalone g
   assert.equal(m.entities.get('session:w1').kind, 'worker');
   assert.ok(!m.entities.has('session:w2'));
   assert.deepEqual(m.teams.map((t) => t.kind), ['companion', 'project', 'standalone', 'remote']);
-  assert.deepEqual(m.teams[0].members, ['companion:big', 'session:s1']);
+  assert.deepEqual(m.teams.map((t) => t.members), [['companion:big'], ['task:desk1'], ['session:s1', 'session:s2'], ['session:dev2::s3']], 'nobody but the buddy at their desk');
 });
 
-// The conversation area keeps them as long as the setting under More says (12 hours unless set), the
-// others 6 hours.
+test('the shared desks: the owner\'s own conversations, what a schedule or a plugin opened, tasks in a folder that is no project, and what a buddy sent; none of a buddy\'s chats, which are on the buddy', () => {
+  const at = (id, kind, more = {}) => ({ id, kind, title: id, phase: 'running', lastActivityAt: NOW, ...more });
+  const m = buildModel({
+    observedAt: NOW,
+    companions: { state: 'ok', items: [comp('big', 'idle')] },
+    sessions: { state: 'ok', items: [
+      at('own', 'dialogue'), at('cron', 'scheduled', { ephemeral: true }), at('plugin', 'dialogue'), at('folder', 'unregistered'), at('sent', 'dialogue', { companionId: 'big' }), at('gone', 'dialogue', { companionId: 'nobody' }),
+      ...['group', 'thread', 'im'].map((id) => at(id, 'companionSide', { companionId: 'big', groupLane: id === 'group' ? true : undefined })),
+    ] },
+  });
+  assert.deepEqual(m.teams.map((t) => [t.id, t.members.slice().sort()]), [['companion:big', ['companion:big']], ['standalone', ['session:cron', 'session:folder', 'session:gone', 'session:own', 'session:plugin', 'session:sent']]]);
+  assert.deepEqual([...m.entities.values()].filter((e) => e.delegatedBy).map((e) => [e.id, e.delegatedBy]), [['session:sent', 'BIG']], 'the tag says who sent it; a buddy who is not in the office none');
+  assert.deepEqual(m.entities.get('companion:big').sideChats.map((c) => c.id).sort(), ['session:group', 'session:im', 'session:thread']);
+});
+
+// ── One of Cindy's teams at work together (Orca) ──
+
+const MINUTE = 60000;
+/** A lead or a worker as the logic page sends them, active `min` minutes ago; one of `kind` 'orca' is only there for the team. */
+const mate = (id, orcaRole, phase, min = 0, more = {}) => ({ id, sessionId: id, kind: 'orca', orcaRole, title: id, phase, lastActivityAt: NOW - min * MINUTE, ...more });
+const withTeam = (items, { tasks = [], ...opts } = {}) => buildModel({
+  observedAt: NOW,
+  companions: { state: 'ok', items: [comp('big', 'idle')] },
+  projects: { state: 'ok', items: [{ path: '/p', name: 'p', tasks }] },
+  sessions: { state: 'ok', items },
+}, opts);
+const areas = (m) => Object.fromEntries(m.teams.map((t) => [t.id, t.members]));
+
+test('a lead sits with its workers in an area of their own, right after the buddies: a conversation, a buddy\'s for the team, or a project\'s task, which leaves its project\'s desk', () => {
+  const tasks = [{ id: 'lead', title: '改登录页', status: 'running', lastActivityAt: NOW, orcaRole: 'lead', companionId: 'big' }, { id: 'other', title: '写文档', status: 'running', lastActivityAt: NOW }];
+  const m = withTeam([mate('w1', 'worker', 'running', 1), mate('talk', 'lead', 'finished', 5, { kind: 'dialogue' }), { id: 'own', kind: 'dialogue', phase: 'running', lastActivityAt: NOW }, mate('w2', 'worker', 'waiting-answer', 9), mate('team', 'lead', 'running', 2, { companionId: 'big' })], { tasks });
+  assert.deepEqual(areas(m), { 'companion:big': ['companion:big'], orca: ['task:lead', 'session:team', 'session:talk', 'session:w2', 'session:w1'], 'project:/p': ['task:other'], standalone: ['session:own'] }, 'the leads first, then whoever needs the owner');
+  const e = (id) => m.entities.get(id);
+  assert.deepEqual([e('task:lead').kind, e('task:lead').orcaRole, e('task:lead').projectName, e('task:lead').open.taskId], ['task', 'lead', 'p', 'lead'], 'still the project\'s task');
+  assert.deepEqual(['task:lead', 'session:team', 'session:talk', 'session:w1'].map((id) => e(id).delegatedBy || null), ['BIG', 'BIG', null, null]);
+  assert.deepEqual([e('session:team').sentBy, e('session:team').open.fallbackCompanionId], ['companion:big', 'big'], 'a buddy\'s own is the buddy\'s, and opens like their chats');
+  assert.deepEqual([new Set(['task:lead', 'session:w1'].map((id) => e(id).lookKey)).size, m.entities.size, m.counts.busy, m.counts.waiting, m.counts.teams], [1, 8, 5, 1, 3], 'each once');
+  // The only one of its project: that has no desks then.
+  assert.deepEqual(Object.keys(areas(withTeam([mate('w1', 'worker', 'running')], { tasks: tasks.slice(0, 1) }))), ['companion:big', 'orca']);
+});
+
+test('half an hour after a team is done its area is gone, and who was only there for it: a lead goes back to its project\'s desk, or to the shared ones for as long as any conversation; it stays while a worker is at it', () => {
+  const lead = (status, min) => ({ id: 'lead', title: '改登录页', status, lastActivityAt: NOW - min * MINUTE, orcaRole: 'lead' });
+  const talk = (min) => mate('talk', 'lead', 'finished', min, { kind: 'dialogue' });
+  const done = (min) => areas(withTeam([talk(min), mate('team', 'lead', 'finished', min, { companionId: 'big' }), mate('w1', 'worker', 'idle', min)], { tasks: [lead('done', min)] }));
+  assert.deepEqual(done(30), { 'companion:big': ['companion:big'], orca: ['task:lead', 'session:talk', 'session:team', 'session:w1'] });
+  assert.deepEqual(done(31), { 'companion:big': ['companion:big'], 'project:/p': ['task:lead'], standalone: ['session:talk'] });
+  assert.deepEqual([12 * 60, 12 * 60 + 1].map((min) => Boolean(done(min).standalone)), [true, false], 'as set for the conversations');
+  // Its own turn over for hours, while somebody still works for it, asks something or has failed.
+  for (const phase of ['running', 'waiting-permission', 'errored']) assert.deepEqual(areas(withTeam([talk(300), mate('w1', 'worker', phase, 200), mate('w2', 'worker', 'finished', 31)], { tasks: [lead('done', 300)] })).orca, ['task:lead', 'session:talk', 'session:w1'], phase);
+  // One of yesterday's is not called back for that.
+  assert.deepEqual(areas(withTeam([mate('w1', 'worker', 'running')], { tasks: [lead('done', 24 * 60)] })), { 'companion:big': ['companion:big'], orca: ['session:w1'], 'project:/p': ['task:lead'] });
+  // Out of reach on another computer: as long as anybody who rests.
+  const far = { deviceId: 'dev', deviceName: '画室', deviceOnline: false };
+  assert.deepEqual([withTeam([mate('dev::w', 'worker', 'running', 29, far)]).entities.get('session:dev::w').status, withTeam([mate('dev::w', 'worker', 'running', 31, far)]).entities.size], ['offline', 1]);
+});
+
+test('a lead at work sits with its team as long as one of its workers is at it, or was half an hour ago; else it is at its own desk like anybody else', () => {
+  const tasks = [{ id: 'lead', title: '改登录页', status: 'running', lastActivityAt: NOW, orcaRole: 'lead' }];
+  const talk = mate('talk', 'lead', 'running', 0, { kind: 'dialogue' });
+  const at = (...workers) => {
+    const { entities } = withTeam([talk, ...workers], { tasks });
+    return ['task:lead', 'session:talk'].map((id) => entities.get(id).teamId);
+  };
+  const [ALONE, BOTH] = [['project:/p', 'standalone'], ['orca', 'orca']];
+  assert.deepEqual(at(), ALONE, 'none in the office');
+  const worker = (phase, min, parentId) => mate(`w${min}`, 'worker', phase, min, { parentId });
+  for (const phase of ['idle', 'finished']) assert.deepEqual([at(worker(phase, 30, 'lead')), at(worker(phase, 31, 'lead')), at(worker(phase, 100 * 60, 'lead'))], [['orca', 'standalone'], ALONE, ALONE], phase);
+  for (const phase of ['running', 'waiting-answer', 'errored']) assert.deepEqual(at(worker(phase, 600, 'talk')), ['project:/p', 'orca'], `${phase}: the one it works for, not the other`);
+  assert.deepEqual(at(worker('running', 1, 'lead'), worker('running', 2, 'talk')), BOTH);
+  // Whom one works for may not be known yet, or be somebody who is not here.
+  assert.deepEqual([at(worker('running', 1)), at(worker('running', 1, 'gone')), at(mate('w', 'worker', 'running', 1, { parentCompanionId: 'big' }))], [BOTH, ALONE, ALONE]);
+  // One that is a project's task as well: the list of conversations knows whom it works for.
+  const inProject = (more) => withTeam([talk, ...more], { tasks: [...tasks, { id: 'w', title: '测试', status: 'running', lastActivityAt: NOW, orcaRole: 'worker' }] }).entities;
+  assert.deepEqual(['task:lead', 'session:talk', 'task:w'].map((id) => inProject([]).get(id).teamId), ['orca', 'orca', 'orca']);
+  assert.deepEqual(['task:lead', 'session:talk', 'task:w'].map((id) => inProject([mate('w', 'worker', 'running', 0, { parentId: 'talk' })]).get(id).teamId), ['project:/p', 'orca', 'orca']);
+  // A buddy's conversation for a team has no desk but there.
+  const own = withTeam([mate('team', 'lead', 'running', 0, { companionId: 'big' })]);
+  assert.equal(own.entities.get('session:team').teamId, 'orca');
+});
+
+test('with no team at work its area is not there, unless it is switched on; then it is empty, and one that comes has it', () => {
+  const rests = [{ id: 'own', kind: 'dialogue', phase: 'idle', lastActivityAt: NOW }];
+  assert.equal(MODEL.MODEL_DEFAULTS.orcaIdle, false);
+  assert.deepEqual(areas(withTeam(rests)), { 'companion:big': ['companion:big'], standalone: ['session:own'] });
+  const on = withTeam(rests, { orcaIdle: true });
+  assert.deepEqual([areas(on), on.teams[1].emptyOrca], [{ 'companion:big': ['companion:big'], orca: [], standalone: ['session:own'] }, true]);
+  const busy = withTeam([...rests, mate('w1', 'worker', 'running')], { orcaIdle: true });
+  assert.deepEqual([areas(busy).orca, busy.teams[1].emptyOrca], [['session:w1'], undefined], 'the same area');
+});
+
+test('short-lived ones leave a quarter of an hour after they are done, whatever is set for the conversations; at work, waiting or failed they stay', () => {
+  const run = (id, phase, min, more = {}) => ({ id, kind: 'scheduled', ephemeral: true, phase, title: id, lastActivityAt: NOW - min * MINUTE, ...more });
+  const items = [
+    run('now', 'finished', 15), run('over', 'finished', 16), run('rests', 'idle', 16), run('long', 'running', 600), run('asks', 'waiting-answer', 600), run('failed', 'errored', 600),
+    { id: 'talk', kind: 'dialogue', phase: 'finished', title: 'talk', lastActivityAt: NOW - 16 * MINUTE },
+    run('dev::far', 'finished', 16, { sessionId: 'far', deviceId: 'dev', deviceName: '画室' }),
+    run('routine', 'finished', 16, { kind: 'companionSide', companionId: 'big' }), run('routine2', 'finished', 15, { kind: 'companionSide', companionId: 'big' }),
+  ];
+  for (const keep of ['1h', '7d']) {
+    const m = withTeam(items, { standaloneKeepMs: STANDALONE_KEEP[keep] });
+    assert.deepEqual(m.teams.map((t) => [t.id, t.members.slice().sort()]), [['companion:big', ['companion:big']], ['standalone', ['session:asks', 'session:failed', 'session:long', 'session:now', 'session:talk']]], keep);
+    assert.deepEqual(m.entities.get('companion:big').sideChats.map((c) => c.id), ['session:routine2'], 'nor on the buddy whose routine it was');
+  }
+});
+
+// The shared desks keep them as long as the setting under More says (12 hours unless set), another
+// computer's area 6 hours.
 test('sessions not at work stay their area\'s time after their last activity, finished or idle, then go without an empty desk', () => {
   const H = 3600 * 1000;
   const build = (items, o = {}) => buildModel({ observedAt: NOW, companions: { state: 'ok', items: [comp('big', 'idle')] }, sessions: { state: 'ok', items } }, o);
@@ -196,7 +305,7 @@ test('sessions not at work stay their area\'s time after their last activity, fi
     { id: 'run30', title: '一条长命令', phase: 'running', lastActivityAt: NOW - 30 * H },
     { id: 'wait30', title: '等你 30 小时', phase: 'waiting-answer', lastActivityAt: NOW - 30 * H },
     { id: 'err30', title: '出错 30 小时', phase: 'errored', lastActivityAt: NOW - 30 * H },
-    // One a buddy started, and another computer's: 6 hours, whatever the setting.
+    // One a buddy sent is at the shared desks like the others; another computer's: 6 hours, whatever the setting.
     { id: 'sent5', title: '伙伴派的', kind: 'dialogue', phase: 'finished', companionId: 'big', lastActivityAt: NOW - 5 * H },
     { id: 'sent7', title: '伙伴派的，早了', kind: 'dialogue', phase: 'finished', companionId: 'big', lastActivityAt: NOW - 7 * H },
     { id: 'dev2::r5', sessionId: 'r5', title: '远程', phase: 'finished', deviceId: 'dev2', deviceName: 'Studio', lastActivityAt: NOW - 5 * H },
@@ -205,21 +314,20 @@ test('sessions not at work stay their area\'s time after their last activity, fi
   const m = build(items);
   const standalone = m.teams.find((t) => t.kind === 'standalone');
   const always = ['session:err30', 'session:run30', 'session:wait30'];
-  assert.deepEqual(standalone.members.slice().sort(), ['session:done12', 'session:done5', 'session:done7', ...always, 'session:idle7'].sort(), '12 hours unless set');
+  assert.deepEqual(standalone.members.slice().sort(), ['session:done12', 'session:done5', 'session:done7', ...always, 'session:idle7', 'session:sent5', 'session:sent7'].sort(), '12 hours unless set');
   assert.equal(m.entities.get('session:done7').status, 'done');
   assert.ok(!standalone.members.some((id) => m.entities.get(id).quiet), 'nobody is an empty desk');
-  assert.deepEqual(m.teams.find((t) => t.kind === 'companion').members, ['companion:big', 'session:sent5']);
+  assert.deepEqual(m.teams.find((t) => t.kind === 'companion').members, ['companion:big']);
   assert.deepEqual(m.teams.find((t) => t.kind === 'remote').members, ['session:dev2::r5']);
   const area = (keep) => {
     const x = build(items, { standaloneKeepMs: STANDALONE_KEEP[keep] });
     const t = x.teams.find((y) => y.kind === 'standalone');
     assert.deepEqual(x.teams.find((y) => y.kind === 'remote').members, ['session:dev2::r5'], `${keep}: another computer's keep 6 hours`);
-    assert.deepEqual(x.teams.find((y) => y.kind === 'companion').members, ['companion:big', 'session:sent5'], `${keep}: a buddy's keep 6 hours`);
     return t.members.filter((id) => !always.includes(id)).sort();
   };
   assert.deepEqual(area('1h'), []);
-  assert.deepEqual(area('12h'), ['session:done12', 'session:done5', 'session:done7', 'session:idle7']);
-  assert.deepEqual(area('24h'), ['session:done12', 'session:done13', 'session:done5', 'session:done7', 'session:idle13', 'session:idle7']);
+  assert.deepEqual(area('12h'), ['session:done12', 'session:done5', 'session:done7', 'session:idle7', 'session:sent5', 'session:sent7']);
+  assert.deepEqual(area('24h'), ['session:done12', 'session:done13', 'session:done5', 'session:done7', 'session:idle13', 'session:idle7', 'session:sent5', 'session:sent7']);
   assert.deepEqual(area('7d'), area('24h'));
   const empty = build([{ id: 'done13', title: '做完 13 小时', phase: 'finished', lastActivityAt: NOW - 13 * H }]);
   assert.ok(!empty.teams.some((t) => t.kind === 'standalone'));
@@ -232,7 +340,7 @@ test('problems are surfaced but do not break the model', () => {
   assert.equal(m.teams.length, 0);
 });
 
-test('a buddy-sent task with a project stays in the project, tagged; one without a project sits in the buddy room', () => {
+test('a buddy-sent task with a project stays in the project, tagged; one without a project sits at the shared desks, tagged as well; the buddy\'s own workspace is the buddy\'s room', () => {
   const m = buildModel({
     observedAt: NOW,
     companions: { state: 'ok', items: [comp('big', 'running')] },
@@ -264,7 +372,7 @@ test('a buddy-sent task with a project stays in the project, tagged; one without
   assert.ok(m.entities.get('task:ws1').inBuddyWorkspace);
   assert.ok(!m.teams.some((t) => t.title === 'workspace'));
   const dlg = m.entities.get('session:dlg1');
-  assert.equal(dlg.teamId, 'companion:big');
+  assert.equal(dlg.teamId, 'standalone');
   assert.equal(dlg.delegatedById, 'big');
   const sub = m.entities.get('session:sub:x:1');
   assert.equal(sub.parentId, 'companion:big');
@@ -284,7 +392,7 @@ test('a session that observe already shows as a project task is not drawn twice'
   assert.equal(m.counts.busy, 1);
 });
 
-test('open targets: buddy IM chats open the buddy, specialists open their parent, delegated sessions keep a fallback', () => {
+test('open targets: buddy IM chats open the buddy, specialists open their parent, a team\'s worker its lead, delegated sessions keep a fallback', () => {
   const m = buildModel({
     observedAt: NOW,
     companions: { state: 'ok', items: [comp('big', 'running')] },
@@ -293,11 +401,16 @@ test('open targets: buddy IM chats open the buddy, specialists open their parent
       { id: 'im', kind: 'companionSide', companionId: 'big', phase: 'running', lastActivityAt: NOW },
       { id: 'del', kind: 'dialogue', companionId: 'big', phase: 'running', lastActivityAt: NOW },
       { id: 'sub', role: 'worker', parentId: 'd', phase: 'running', lastActivityAt: NOW },
+      mate('w-task', 'worker', 'running', 0, { parentId: 'd' }), mate('w-team', 'worker', 'running', 0, { parentId: 'team' }), mate('team', 'lead', 'running', 0, { companionId: 'big' }),
+      mate('w-buddy', 'worker', 'running', 0, { parentCompanionId: 'big' }), mate('w-lost', 'worker', 'running', 0, { parentId: 'gone' }),
     ] },
   });
   assert.ok(!m.entities.has('session:im'), 'IM chats fold into the buddy (who opens as the buddy)');
   assert.deepEqual(m.entities.get('session:del').open, { kind: 'session', sessionId: 'del', deviceId: undefined, fallbackCompanionId: 'big' });
   assert.deepEqual(m.entities.get('session:sub').open, { kind: 'task', taskId: 'd' });
+  // Cindy opens a team's lead, but none of its workers by their id.
+  const open = (id) => { const { kind, taskId, sessionId, companionId, fallbackCompanionId } = m.entities.get(`session:${id}`).open; return [kind, taskId || sessionId || companionId, fallbackCompanionId]; };
+  assert.deepEqual(['w-task', 'w-team', 'w-buddy', 'w-lost'].map(open), [['task', 'd', undefined], ['session', 'team', 'big'], ['companion', 'big', undefined], ['session', 'w-lost', undefined]]);
 });
 
 test("tasks in a buddy's own workspace sit in that buddy's room", () => {
@@ -401,7 +514,7 @@ test('security: avatars are only inline data: images', () => {
   assert.deepEqual(safeAvatar({ src: 'javascript:alert(1)', fallback: 'A' }), { src: null, fallback: 'A' });
 });
 
-test('the "X派" tag: buddy-sent tasks in project areas only; never the owner\'s own, never in a room', async () => {
+test('the "X派" tag: on what a buddy sent, in a project, at the shared desks and in a team; never the owner\'s own, never in a room', async () => {
   const { showsSentTag } = await import('../../src/office/render.js');
   const { buildLayout } = await import('../../src/office/layout.js');
   const m = buildModel({
@@ -411,14 +524,19 @@ test('the "X派" tag: buddy-sent tasks in project areas only; never the owner\'s
       { id: 'sent', title: '派的', status: 'running', lastActivityAt: NOW, companionId: 'big' },
       { id: 'mine', title: '自己的', status: 'running', lastActivityAt: NOW },
       { id: 'old', title: '安静的', status: 'done', lastActivityAt: NOW - 30 * 3600_000, companionId: 'big' },
-    ] }] },
-    sessions: { state: 'ok', items: [{ id: 'chat', kind: 'dialogue', companionId: 'big', phase: 'running', title: '没有项目的对话', lastActivityAt: NOW }] },
+    ] }, { path: '/bots/big/workspace', name: 'workspace', tasks: [{ id: 'room', title: '给书架排序', status: 'running', lastActivityAt: NOW, companionId: 'big' }] }] },
+    sessions: { state: 'ok', items: [
+      { id: 'chat', kind: 'dialogue', companionId: 'big', phase: 'running', title: '没有项目的对话', lastActivityAt: NOW }, { id: 'own', kind: 'dialogue', phase: 'running', title: '自己聊的', lastActivityAt: NOW },
+      mate('lead', 'lead', 'running', 0, { companionId: 'big' }), mate('worker', 'worker', 'running'),
+    ] },
   });
   const L = buildLayout(m.teams, 40, new Map());
   const zoneOf = (id) => L.zones.find((z) => z.teamId === m.entities.get(id).teamId);
   assert.ok(showsSentTag(m.entities.get('task:sent'), zoneOf('task:sent')));
   assert.ok(showsSentTag(m.entities.get('task:old'), zoneOf('task:old')), 'an empty desk keeps its tag (dimmed)');
   assert.ok(!showsSentTag(m.entities.get('task:mine'), zoneOf('task:mine')), "the owner's own task");
-  assert.ok(!showsSentTag(m.entities.get('session:chat'), zoneOf('session:chat')), 'in the buddy room it is plain whose it is');
+  const tagged = (id) => showsSentTag(m.entities.get(id), zoneOf(id));
+  assert.deepEqual(['session:chat', 'session:own', 'session:lead', 'session:worker'].map(tagged), [true, false, true, false]);
+  assert.ok(!tagged('task:room'), 'in the buddy room it is plain whose it is');
   assert.ok(!showsSentTag(m.entities.get('companion:big'), zoneOf('companion:big')));
 });

@@ -40,7 +40,7 @@ function office(style) {
   return { model, layout, o, r, draw };
 }
 
-for (const style of ['open', 'rooms']) {
+for (const style of ['future', 'classic', 'rooms']) {
   test(`${style}: a desk is picked anywhere from its monitor or laptop to its chair, at whichever side that is`, () => {
     const { layout, o, r } = office(style);
     let buddies = 0;
@@ -62,7 +62,7 @@ for (const style of ['open', 'rooms']) {
 }
 
 test('a buddy\'s name on the front of the desk is left to its own tip; beside it the front is the desk', () => {
-  const { layout, model, o, r } = office('open');
+  const { layout, model, o, r } = office('future');
   for (const [id, d] of layout.desks) {
     if (d.facing !== 'down') continue;
     const key = layout.zones.find((z) => z.teamId === d.teamId).key;
@@ -74,7 +74,7 @@ test('a buddy\'s name on the front of the desk is left to its own tip; beside it
 });
 
 test('its box takes in the whole desk with the chair; nothing for somebody without one', () => {
-  const { layout, r } = office('open');
+  const { layout, r } = office('future');
   for (const [id, d] of layout.desks) {
     const b = r.quietBox(id);
     assert.ok(b.y <= (Math.min(d.desk.y, d.seat.y) + 0.3) * TILE && b.y + b.h >= (Math.max(d.desk.y, d.seat.y) + 1) * TILE, id);
@@ -83,7 +83,7 @@ test('its box takes in the whole desk with the chair; nothing for somebody witho
 });
 
 test('picked by a desk they are not at, that desk is marked, and they are; at it, or picked themselves, only they are', () => {
-  const { layout, o, r, draw } = office('open');
+  const { layout, o, r, draw } = office('future');
   const who = [...o.actors.values()].find((a) => a.mode === 'sitting' && a.entity.kind === 'task');
   const { x, y, w, h } = r.deskRect(layout.desks.get(who.id));
   const desk = [x - 2, y + 4, x + w + 1, y + h - 2, 0.9];

@@ -446,9 +446,9 @@ test('buddies have their own section, standalone chats count once per conversati
   };
   const { S } = await searched(q, answer, { ...said(q, '喝茶'), next: 'c' });
   const view = searchView(S, { t: zh });
-  assert.deepEqual(view.groups.map((g) => [g.kind, g.title, g.count]), [['buddies', '伙伴', '1'], ['standalone', '独立对话', `${GROUP_MAX.sessions + 2} 个会话`]]);
+  assert.deepEqual(view.groups.map((g) => [g.kind, g.title, g.count]), [['buddies', '伙伴', '1'], ['standalone', '零散会话', `${GROUP_MAX.sessions + 2} 个会话`]], 'by the name of the area they sit in');
   assert.equal(view.more, 'more');
-  assert.deepEqual(searchView(S, { t: en, lang: 'en' }).groups.map((g) => g.title), ['Buddies', 'Conversations']);
+  assert.deepEqual(searchView(S, { t: en, lang: 'en' }).groups.map((g) => g.title), ['Buddies', 'Other conversations']);
   assert.equal(searchSaid(S, view, { t: zh }), '找到 1 个伙伴、14 个会话、1 条总结');
   assert.equal(searchSaid(S, view, { t: en, lang: 'en' }), 'Found 1 buddy, 14 conversations, 1 summary');
 });
@@ -1724,10 +1724,10 @@ test('what can be left out: projects, buddies, and the standalone conversations 
   const day = new Date(NOW - 3 * 86400000);
   assert.deepEqual(show([]), [
     ['p:k1', '画画', '2 个会话', 'true', false], ['p:k2', '画画', '1 个会话', 'true', false],
-    ['s', '全部独立对话', '3 个会话', 'true', false], ['c:new', '题 new', '今天', 'true', false], ['c:old', '题 old', `${day.getMonth() + 1} 月 ${day.getDate()} 日`, 'true', false], ['c:bare', '未命名任务', '', 'true', false],
+    ['s', '全部零散会话', '3 个会话', 'true', false], ['c:new', '题 new', '今天', 'true', false], ['c:old', '题 old', `${day.getMonth() + 1} 月 ${day.getDate()} 日`, 'true', false], ['c:bare', '未命名任务', '', 'true', false],
     ['b:bot_1', '小满', '1 个会话', 'true', false],
   ]);
-  assert.deepEqual(el.querySelectorAll('h4').map((x) => x.textContent), ['项目', '独立对话', '伙伴']);
+  assert.deepEqual(el.querySelectorAll('h4').map((x) => x.textContent), ['项目', '零散会话', '伙伴']);
   assert.equal(el.querySelectorAll('.px-icon').length, 4, 'each kind with its picture, the single ones under theirs');
   assert.deepEqual(show(['p:k2', 'c:old']).filter((x) => x[3] === 'false').map((x) => x[0]), ['p:k2', 'c:old']);
   // All standalone ones off: the single ones are too, and cannot be had by themselves.
@@ -1992,7 +1992,7 @@ test('the demo leaves out its own things, shows what comes of it, and stores non
   go('except');
   await settle(t, 8);
   const names = $('searchPage').querySelectorAll('.except-name').map((x) => x.textContent);
-  assert.ok(names.includes('office-buddies') && names.includes('小满') && names.includes('全部独立对话'), names.join(' '));
+  assert.ok(names.includes('office-buddies') && names.includes('小满') && names.includes('全部零散会话'), names.join(' '));
   const done = () => app._summaries().done;
   const was = done();
   click($('searchPage').querySelector('[data-except="p:office-buddies"]'));
@@ -2136,7 +2136,7 @@ test('what conversations stand under has a picture in pixels, of one colour wher
   const look = (svg) => [svg.className.match(/tone-\d/)[0], svg.querySelectorAll('path').map((p) => p.className + p.getAttribute('d').length).join(' ')];
   show();
   const head = (name) => look(el.querySelectorAll('.search-head').find((h) => h.querySelector('.search-name').textContent === name).querySelector('svg'));
-  const project = head('画画'), buddy = head('小满'), standalone = head('独立对话');
+  const project = head('画画'), buddy = head('小满'), standalone = head('零散会话');
   assert.equal(new Set([project, buddy, standalone].map((x) => x[1])).size, 3, 'three pictures');
   assert.equal(head('伙伴')[1], buddy[1]);
   assert.deepEqual(look(el.querySelector('.search-buddy').querySelector('svg')), buddy, 'a buddy without a portrait here');
@@ -2161,6 +2161,7 @@ test('the side panel shows what a task or conversation is about, whatever it is 
   const page = openPage();
   const { $ } = page;
   const app = office(page);
+  app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
   const fields = (id, change) => {
     const e = app.model.entities.get(id);
     Object.assign(e, change);

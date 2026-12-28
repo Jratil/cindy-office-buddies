@@ -31,6 +31,9 @@ export function makeRng(seed) {
   };
 }
 
+/** The one that was picked of a list, or its first as long as none is. */
+export const pickOf = (list, picked) => (list.includes(picked) ? picked : list[0]);
+
 export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -113,12 +116,16 @@ export function baseName(path) {
   return parts[parts.length - 1] || path;
 }
 
-/** December decorations: only in December (local time) and only while the owner's switch is on. */
-export function isDecember(d) {
-  return d.getMonth() === 11;
+export const XMAS_DOWN = 3; // days after Christmas Day the decorations are down: the 28th is the first day without them
+
+/** The days of the Christmas decorations (local time): from 1 December until they are down. */
+export function isXmasDays(d) {
+  return d.getMonth() === 11 && d.getDate() < 25 + XMAS_DOWN;
 }
+
+/** Christmas decorations: in their days and only while the owner's switch is on. */
 export function xmasOn(pref, date) {
-  return Boolean(pref) && isDecember(date);
+  return Boolean(pref) && isXmasDays(date);
 }
 
 /** December to February by the local date: snow falls. Weather, not a decoration: no switch. */

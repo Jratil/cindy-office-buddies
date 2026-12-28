@@ -76,6 +76,7 @@ function page(lang = 'zh-CN') {
   app.lang = lang;
   app.t = makeT(lang);
   app.prefs.demo = false;
+  app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
   app._renderPanel = () => {};
   app._say = () => {};
   const sent = [];

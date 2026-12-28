@@ -1,23 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TIP_FOR, MORE_GROUPS, MORE_ITEMS, moreGroups, chipTip, menuItem, demoTimeItems, statTip, placeTip } from '../../src/ui/tips.js';
+import { TIP_FOR, MORE_SECTIONS, MORE_ITEMS, moreSections, chipTip, menuItem, demoTimeItems, statTip, placeTip } from '../../src/ui/tips.js';
 import { DEMO_TIMES } from '../../src/demo/democlock.js';
 import { makeT, hasString } from '../../src/shared/i18n.js';
 
-const base = { hideQuiet: false, hidden: 0, xmas: true, demo: false, arranging: false, arranged: false };
+const base = { hideQuiet: false, hidden: 0, xmas: true, demo: false, arranging: false, arranged: false, loungeAt: 'middle', sportsAt: 'bottom', wide: false, own: {} };
+
+const [zh, en] = ['zh-CN', 'en'].map(makeT);
 
 test('every top-bar switch, in the bar or in the More menu, has a tip with its name, what it does, how it is set now and what a click does', () => {
   assert.deepEqual(Object.keys(TIP_FOR), ['searchToggle'], 'beside More, the bar has only the search');
-  assert.deepEqual(MORE_GROUPS, [
-    ['libraryToggle', 'quietToggle', 'soundToggle'],
-    ['arrangeToggle', 'requirements', 'photoShot', 'yearReport'],
-    ['styleToggle', 'officeSize', 'officeParts', 'loungeAt', 'keepStandalone', 'standaloneAt'],
-    ['xmasToggle', 'newYearToggle', 'springToggle'],
-    ['demoToggle', 'demoTime', 'langToggle'],
-    ['changes'],
-  ], 'everything else is under More, in groups');
-  assert.deepEqual([moreGroups(false), moreGroups(true)], [MORE_GROUPS, [['changes'], ...MORE_GROUPS.slice(0, 5)]], 'what an update changed is first until it was read');
-  assert.deepEqual(MORE_ITEMS, MORE_GROUPS.flat());
+  const listed = (news) => moreSections(news).map((s) => [s.key && zh(s.key), ...s.items]);
+  const groups = [
+    ['工作台', 'requirements', 'libraryToggle', 'arrangeToggle', 'photoShot', 'yearReport'],
+    ['界面与布局', 'styleToggle', 'detailsToggle', 'officeSize', 'officeParts', 'loungeAt', 'sportsAt', 'floors'],
+    ['工位与会话', 'quietToggle', 'deskStay', 'keepStandalone', 'standaloneAt'],
+    ['节日装扮', 'xmasToggle', 'newYearToggle', 'springToggle'],
+    ['偏好与更多', 'soundToggle', 'demoToggle', 'demoTime', 'langToggle', 'changes'],
+  ];
+  assert.deepEqual(listed(false), groups, 'everything else is under More, in groups with a name each');
+  assert.deepEqual(listed(true), [[null, 'changes'], ...groups.slice(0, 4), groups[4].slice(0, -1)], 'what an update changed is first until it was read');
+  for (const { key } of MORE_SECTIONS) assert.ok(hasString('en', key) && en(key) !== zh(key), key);
+  assert.deepEqual(MORE_ITEMS, groups.flatMap((g) => g.slice(1)));
   assert.equal(new Set(MORE_ITEMS).size, MORE_ITEMS.length, 'each once');
   for (const lang of ['zh-CN', 'en']) {
     const t = makeT(lang);
@@ -44,7 +48,6 @@ test('tip strings exist in both Chinese and English', () => {
 });
 
 test('the tip follows the current state', () => {
-  const zh = makeT('zh-CN');
   assert.match(chipTip('quietToggle', base, zh).now, /全部显示/);
   assert.match(chipTip('quietToggle', { ...base, hideQuiet: true, hidden: 3 }, zh).now, /已隐藏 3 个/);
   assert.match(chipTip('quietToggle', { ...base, hideQuiet: true, hidden: 0 }, zh).now, /没有要隐藏/);
@@ -60,7 +63,6 @@ test('the tip follows the current state', () => {
   assert.match(chipTip('arrangeToggle', base, zh).now, /第一次出现的先后[\s\S]*新出现的排在最后/);
   assert.match(chipTip('arrangeToggle', { ...base, arranged: true }, zh).now, /你排的顺序/);
   assert.match(chipTip('arrangeToggle', { ...base, arranging: true }, zh).click, /完成/);
-  const en = makeT('en');
   assert.match(chipTip('quietToggle', { ...base, hideQuiet: true, hidden: 2 }, en).now, /2 projects hidden/);
   assert.match(chipTip('demoToggle', base, en).body, /not affected/);
 });
@@ -110,7 +112,6 @@ test('every counter in the top bar has a tip: what the number is, and what a cli
     }
     assert.equal(statTip('nope', 1, t), null);
   }
-  const zh = makeT('zh-CN');
   assert.match(statTip('waiting', 1, zh).click, /依次跳到在等你的人/);
   assert.match(statTip('waiting', 0, zh).click, /不会跳转/);
   assert.match(statTip('teams', 3, zh).now, /3 个/);
@@ -145,13 +146,14 @@ test('the More menu: each switch says how it is set (on or off, the language); a
     assert.equal(menuItem('nope', base, t), null);
     assert.equal(menuItem('searchToggle', base, t), null, 'the search stays in the bar');
   }
-  const zh = makeT('zh-CN');
-  const en = makeT('en');
   const on = (id, s, t) => { const it = menuItem(id, { ...base, ...s }, t); return [it.role, it.checked, it.state]; };
   assert.deepEqual(on('xmasToggle', { xmas: true }, zh), ['menuitemcheckbox', true, '开']);
   assert.deepEqual(on('xmasToggle', { xmas: false }, zh), ['menuitemcheckbox', false, '关']);
   assert.deepEqual(on('demoToggle', { demo: true }, en), ['menuitemcheckbox', true, 'On']);
-  assert.deepEqual(on('styleToggle', { open: false }, en), ['menuitemcheckbox', false, 'Off']);
+  // The new layout or the one before it, by its name; whoever picked none has the new one.
+  assert.deepEqual([{}, { future: true }, { future: false }].map((s) => on('styleToggle', s, zh)), [['menuitemcheckbox', true, '新版'], ['menuitemcheckbox', true, '新版'], ['menuitemcheckbox', false, '旧版']]);
+  assert.deepEqual([on('styleToggle', {}, en)[2], on('styleToggle', { future: false }, en)[2]], ['New', 'Old']);
+  assert.deepEqual([true, false].map((future) => [chipTip('styleToggle', { future }, zh).now, chipTip('styleToggle', { future }, zh).click]), [['现在：新版', '点一下：换回旧版'], ['现在：旧版', '点一下：换成新版']]);
   assert.deepEqual(on('langToggle', {}, zh), ['menuitem', null, '中文']);
   assert.deepEqual(on('langToggle', {}, en), ['menuitem', null, 'English']);
   assert.equal(menuItem('arrangeToggle', base, zh).label, '整理布局');

@@ -1,15 +1,16 @@
 // Floor plan builder: turns the team list into a tile map, plain data for office/behavior.js and office/render.js (zones, furniture, desks,
-// rest spots, walkable grid). Two styles: 'open' is one floor, the buddies at shared desks under a glass north wall, the lounges on rugs,
-// the project desks in aligned columns; 'rooms' has a walled room for each buddy.
+// rest spots, walkable grid). 'future' is the open plan with the work on one side and the breaks on the other (office/openplan.js); 'classic'
+// the one before it, one floor with the lounges on rugs (office/classicplan.js); 'rooms' has a walled room for each buddy.
 
 import { TileGrid, TILE_BLOCKED, TILE_GOAL_ONLY, TILE_FREE, within } from './path.js';
 import { hashStr, makeRng } from '../shared/util.js';
 import { blockKey, mergeOrder } from './arrange.js';
-import { placeCorner, placeDock, cornersMark } from './corners.js';
+import { placeCorner, placeSportsRoom, placeFrontGarden, placeDock, cornersMark, GARDEN_YARD_H } from './corners.js';
 import { SHARED_PLACE_W, SHARED_TOP, DESK_CELL_H } from './grid.js';
-import { LOUNGE_WALL, LOUNGE_OPEN_SHIFT, SUMMARY_BOARD, loungeStations, extraLounges, extrasMark, extrasHeight } from './lounge.js';
+import { LOUNGE_WALL, LOUNGE_OPEN_SHIFT, SUMMARY_BOARD, loungeStations, livingRoom, extraLounges, extrasMark, extrasHeight } from './lounge.js';
 import { assignSeats, openBuddy, frontDesks, placesOf, BUDDY_H } from './benches.js';
 import { openWidth, openPlan, openArea, BOARD_GAP, ME_W } from './openplan.js';
+import { classicWidth, classicPlan } from './classicplan.js';
 import { roomsWidth, roomsPlan, buddyRoom, deskArea, DESK_CELL_W, WALL_FACE } from './roomsplan.js';
 
 // The building's outer north wall in the rooms style: a thin strip, without windows.
@@ -24,9 +25,9 @@ export const ME_QUEUE_MAX = 8; // places in the line at the owner's door; anyone
 export const OFFICE_SIZES = Object.freeze(['small', 'normal', 'large']);
 export const officeSizeId = (v) => (OFFICE_SIZES.includes(v) ? v : null);
 
-/** The office style from a stored value: 'rooms' when that is what the owner picked, else the open plan. */
+/** The office's layout from a stored value: 'classic' when that is what the owner picked, else the new one. */
 export function officeStyle(x) {
-  return x === 'rooms' ? 'rooms' : 'open';
+  return x === 'classic' ? 'classic' : 'future';
 }
 
 /**
@@ -34,12 +35,16 @@ export function officeStyle(x) {
  * @param teams model teams (ordered)
  * @param widthTiles available width in tiles
  * @param seatMemory Map teamId → seat slot array, mutated to keep seats stable
- * @param opts style ('open', else the rooms), order (saved block keys), standaloneAt ('above', else below), loungeAt (LOUNGE_PLACES), me (with
- * the owner's office), meet (with the meeting room), corners (all of them, or the names of those there are), bowl (with the cat's bowl), minHeight (the window's height in tiles: a shorter
- * building is stretched down to it)
+ * @param opts style ('future' | 'classic' | 'rooms'), order (saved block keys), standaloneAt ('above', else below), loungeAt, sportsAt,
+ * me (with the owner's office), meet (with the meeting room), corners (all of them, or the names of those there are), bowl (with the cat's
+ * bowl), minHeight (the window's height in tiles: a shorter office is stretched down to it), season (of the garden,
+ * office/seasons/weather.js), floor and deskFloor (office/openplan.js OFFICE_FLOORS)
  */
 export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}) {
-  const open = opts.style === 'open';
+  const rooms = opts.style === 'rooms';
+  const classic = opts.style === 'classic';
+  const open = !rooms;
+  const future = open && !classic;
   // Three tiers: the buddies, the lounge, the project areas (and other computers). The saved order applies within each tier. The standalone
   // conversations have a row of their own, below the project areas or above them: the setting's place, not the order's (fixed).
   const order = mergeOrder(teams.map(blockKey), opts.order);
@@ -47,48 +52,53 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   const sorted = teams.map((team) => ({ team, key: blockKey(team), kind: team.kind === 'companion' ? 'room' : 'desks' })).sort((a, b) => (rank.get(a.key) ?? 1e9) - (rank.get(b.key) ?? 1e9));
   const parts = {
     buddies: sorted.filter((b) => b.kind === 'room'),
-    areas: sorted.filter((b) => b.kind !== 'room' && b.team.kind !== 'standalone'),
+    orca: sorted.find((b) => b.team.kind === 'orca') || null,
+    areas: sorted.filter((b) => b.kind !== 'room' && b.team.kind !== 'standalone' && b.team.kind !== 'orca'),
     loose: sorted.find((b) => b.team.kind === 'standalone') || null,
   };
   if (parts.loose) parts.loose.fixed = true;
-  const W = open ? openWidth(widthTiles, parts, opts) : roomsWidth(widthTiles);
+  if (parts.orca) parts.orca.fixed = true;
+  const W = future ? openWidth(widthTiles, parts, opts) : classic ? classicWidth(widthTiles, parts, opts) : roomsWidth(widthTiles);
   for (const b of sorted) {
     const slots = assignSeats(seatMemory, b.team.id, b.team.members);
     if (open) Object.assign(b, b.kind === 'room' ? openBuddy(slots) : openArea(slots));
     else Object.assign(b, b.kind === 'room' ? buddyRoom(slots, W - 2) : deskArea(slots, W - 2));
   }
   const northWall = open ? NORTH_WALL_OPEN : OUTER_WALL;
-  const plan = (open ? openPlan : roomsPlan)(W, northWall, parts, opts, seatMemory);
+  const plan = (future ? openPlan : classic ? classicPlan : roomsPlan)(W, northWall, parts, opts, seatMemory);
   const { me, meet: meetBlock = null, low, inner } = plan;
-  const blocks = sorted.concat(plan.lounges.map((z) => ({ ...z, kind: 'lounge', key: null })));
-  // Down to the last band, + margin + entrance plants + entrance row + bottom wall. Under a lounge by the door two rows more: whoever
-  // brings the tea stops in the first and leaves along the second. The building is at least as tall as the window: the rows over become open
-  // floor above the entrance.
-  const baseH = plan.end + plan.margin + 3 + (plan.last ? 2 : 0);
-  const H = Math.max(baseH, Math.floor(Number(opts.minHeight) || 0));
+  const blocks = future ? sorted : sorted.concat(plan.lounges.map((z) => ({ ...z, kind: 'lounge', key: null })));
+  // Down to the last band, + margin + entrance plants + entrance row + south wall; under a lounge by the door two rows more: whoever brings
+  // the tea stops in the first and leaves along the second. The building is at least as tall as the window: the rows over become open floor
+  // above the entrance. In the open plan the garden is under the building, and it alone grows with the window.
+  const least = Math.floor(Number(opts.minHeight) || 0);
+  const baseIndoorH = future ? plan.south + 1 : plan.end + plan.margin + 3 + (plan.last ? 2 : 0);
+  const indoorH = future ? baseIndoorH : Math.max(baseIndoorH, least);
+  const baseH = baseIndoorH + (future && plan.yard ? GARDEN_YARD_H : 0);
+  const H = Math.max(baseH, least);
+  const southWallY = indoorH - 1;
   const grid = new TileGrid(W, H);
   const furniture = [];
   const zones = [];
   const desks = new Map();
   const stoolTaken = new Set(); // "x,y" of stools already given to a desk
-  const recentAmenities = []; // open plan: the last kinds put in project areas (placeAmenities)
+  const recentAmenities = []; // classic layout: the last kinds put in project areas (placeAmenities)
   let catHome = null; // the cat's bed in the lounge (placeLounge)
+  let bowlAt = null; // and where its bowl stands from there, in the open plan (placeLivingRoom)
   const restSpots = [];
   const walls = []; // wall rects for rendering {x,y,w,h,face:boolean}
 
   grid.fillRect(0, 0, W, northWall, TILE_BLOCKED);
   walls.push({ x: 0, y: 0, w: W, h: northWall, face: true });
-  grid.fillRect(0, 0, 1, H, TILE_BLOCKED);
-  grid.fillRect(W - 1, 0, 1, H, TILE_BLOCKED);
-  grid.fillRect(0, H - 1, W, 1, TILE_BLOCKED);
-  walls.push({ x: 0, y: northWall, w: 1, h: H - northWall, face: false });
-  walls.push({ x: W - 1, y: northWall, w: 1, h: H - northWall, face: false });
-  walls.push({ x: 0, y: H - 1, w: W, h: 1, face: false, bottom: true });
-  // The front door: two tiles in the middle of the (even) south wall.
-  const door = { x: W / 2 - 1, y: H - 1, w: 2 };
-  const entrance = { x: W / 2, y: H - 2 };
-  grid.set(door.x, door.y, TILE_BLOCKED);
-  grid.set(door.x + 1, door.y, TILE_BLOCKED);
+  grid.fillRect(0, 0, 1, indoorH, TILE_BLOCKED);
+  grid.fillRect(W - 1, 0, 1, indoorH, TILE_BLOCKED);
+  grid.fillRect(0, southWallY, W, 1, TILE_BLOCKED);
+  walls.push({ x: 0, y: northWall, w: 1, h: indoorH - northWall, face: false });
+  walls.push({ x: W - 1, y: northWall, w: 1, h: indoorH - northWall, face: false });
+  walls.push({ x: 0, y: southWallY, w: W, h: 1, face: false, bottom: true });
+  // The front door: two tiles in the south wall.
+  const door = { x: future ? plan.doorX : W / 2 - 1, y: southWallY, w: 2 };
+  const entrance = { x: door.x + 1, y: H - 2 };
 
   // Open plan: windows from one side wall to the other. A bay may start part way into a tile (they are only painted).
   const windows = [];
@@ -109,14 +119,21 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     else if (b.kind === 'lounge') placeLounge(b);
   }
   const meet = meetBlock ? placeMeetingRoom(meetBlock) : null;
-  if (open) placeLoungeDividers(plan.lounges);
+  if (future) {
+    for (const line of plan.glass) placeGlass(line);
+    plan.lounges.forEach(placeLivingRoom);
+  } else if (open) placeLoungeDividers(plan.lounges);
   if (open) placeBuddyBenches();
   const meOffice = me ? placeMe(me) : null;
+  if (future) {
+    if (plan.boardAt) block({ ...SUMMARY_BOARD, ...plan.boardAt, h: 1, me: true, variant: 0 });
+    plan.plants.forEach((p, i) => block({ type: i % 2 ? 'pottedTree' : 'plantTall', ...p, w: 1, h: 1, variant: p.x * 7 }));
+  }
   // The cat's bowl on the floor beside its bed, a goal only the cat ever has, so that nobody walks across it. A taller window never moves
   // it (sameSeats).
   let catBowl = null;
   if (opts.bowl && catHome) {
-    for (const [dx, dy] of [[0, -1], [-1, 0], [0, 1]]) {
+    for (const [dx, dy] of bowlAt ? [bowlAt] : [[0, -1], [-1, 0], [0, 1]]) {
       const x = catHome.x + dx;
       const y = catHome.y + dy;
       if (grid.inBounds(x, y) && grid.get(x, y) === TILE_FREE && !restSpots.some((s) => s.x === x && s.y === y)) {
@@ -130,6 +147,34 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
   function block(f) {
     furniture.push(f);
     if (!f.walkable) grid.fillRect(f.x, f.y, f.w, f.h, f.seat ? TILE_GOAL_ONLY : TILE_BLOCKED);
+  }
+
+  /** A line of glass (office/openplan.js): nobody walks through it but where it is open. */
+  function placeGlass({ x, y, x0, x1, y0, y1, gaps }) {
+    const across = y !== undefined;
+    for (let at = across ? x0 : y0; at < (across ? x1 : y1); at++) {
+      if (!gaps.some(([from, to]) => at >= from && at < to)) grid.set(across ? at : x, across ? y : at, TILE_BLOCKED);
+    }
+  }
+
+  /** A lounge of the open plan, on the floor as it is (office/lounge.js livingRoom); the first one has the cat. */
+  function placeLivingRoom(z, n) {
+    zones.push({ kind: 'lounge', key: null, tier: 'lounge', theme: 'main', x: z.x, y: z.y, w: z.w, h: z.h, open: true });
+    const { parts, spots, rugs, cat, bowl } = livingRoom(z);
+    const at = (p) => ({ ...p, x: z.x + p.x, y: z.y + p.y });
+    for (const r of rugs) furniture.push({ type: 'rug', ...at(r), walkable: true, lounge: 'main' });
+    for (const f of parts) block({ ...at(f), lounge: 'main' });
+    if (cat && !catHome) {
+      catHome = at(cat);
+      bowlAt = [bowl.x - cat.x, bowl.y - cat.y];
+      block({ type: 'catBed', ...catHome, w: 1, h: 1, walkable: true, lounge: 'main' });
+      grid.set(catHome.x, catHome.y, TILE_GOAL_ONLY);
+    }
+    for (const p of spots) {
+      const spot = { ...at(p), id: `rest:main${n || ''}:${p.id}` };
+      if (grid.get(spot.x, spot.y) === TILE_FREE) grid.set(spot.x, spot.y, TILE_GOAL_ONLY);
+      restSpots.push(spot);
+    }
   }
 
   function addDesk(entityId, teamId, x, y, { facing, shared, dev, bench, mixed, rightStoolOnly }) {
@@ -229,13 +274,14 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
 
   function placeDeskTeam(b) {
     const { team, x, y, w, h } = b;
-    // The conversations' area is fixed: not moved with the others in arrange mode.
-    zones.push({ kind: team.kind === 'project' ? 'team' : team.kind, key: b.key, tier: 'teams', teamId: team.id, team, x, y, w, h, overflow: team.overflow || 0, ...(b.fixed ? { fixed: true } : {}) });
+    // The conversations' area and that of the team at work together are fixed: not moved with the others in arrange mode.
+    const kind = team.kind === 'project' ? 'team' : team.kind;
+    zones.push({ kind, key: b.key, tier: 'teams', teamId: team.id, team, x, y, w, h, overflow: team.overflow || 0, ...(b.fixed ? { fixed: true } : {}) });
     // Two potted trees in the top corners, short enough to stay under the area's name chip.
     if (!open) for (const tx of [x, x + w - 1]) block({ type: 'pottedTree', x: tx, y, w: 1, h: 1, teamId: team.id, variant: team.seed + tx, corner: true });
     if (open) {
       placeSharedDesks(b);
-      if (!b.band) placeAmenities(b);
+      if (classic && !b.band) placeAmenities(b);
       return;
     }
     b.slots.forEach((id, i) => {
@@ -246,6 +292,9 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
       if (id) addDesk(id, team.id, dx, dy, { facing: 'up' });
       else block({ type: 'desk', x: dx, y: dy, w: 2, h: 1, teamId: team.id, owner: null, facing: 'up' });
     });
+    if (!b.slots.length && team.kind === 'orca') {
+      block({ type: 'desk', x: x + 2, y: y + 3, w: 2, h: 1, teamId: team.id, owner: null, facing: 'up' });
+    }
   }
 
   /**
@@ -466,24 +515,31 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     return { x, y, w, h, open, seat, desk: { x: seat.x, y: seat.y + 1, w: 2, h: 1 }, door: { x: doorX, y: front, w: 2 }, queue: [] };
   }
 
-  // The entrance: a plant either side of the door, one row in from the open row in front of it.
+  // The entrance: a plant either side of the door, elsewhere than in the open plan one row in from the open row in front of it.
   for (const side of [-1, 1]) {
     const px = side < 0 ? door.x - 2 : door.x + door.w + 1;
-    const py = H - 3;
+    const py = southWallY - (future ? 1 : 2);
     if (px < 2 || px > W - 3 || grid.get(px, py) !== TILE_FREE) continue;
     if (furniture.some((f) => f.type === 'roomDoor' && f.x === px && f.y === py - 1)) continue; // keep a room's way out
     block({ type: 'plant', x: px, y: py, w: 1, h: 1, entrancePlant: true, variant: px * 7 + py });
   }
 
   const corners = (plan.corners || []).map((c) => placeCorner({ grid, block, restSpots, ...c }));
-  const robotDock = placeDock({ grid, lounge: zones.find((z) => z.kind === 'lounge'), corners, block });
+  const sportsRooms = future ? plan.rooms.map((r) => placeSportsRoom({ grid, block, restSpots }, r)) : [];
+  corners.push(...sportsRooms.map((r) => r.corner));
+  const frontGarden = H > indoorH && future ? placeFrontGarden({ grid, block, restSpots, W, y: indoorH, h: H - indoorH, door, season: opts.season || 'summer', planted: plan.yard }) : null;
+  if (frontGarden && frontGarden.corner) corners.push(frontGarden.corner);
+  const lounge = zones.find((z) => z.kind === 'lounge');
+  // In the open plan at a wall the lounge has.
+  const outer = [1, W - 2].filter((x) => !future || within(lounge, x, lounge.y));
+  const robotDock = placeDock({ grid, lounge, corners, rooms: sportsRooms, walls: outer, block });
 
-  // The floor added to reach the bottom of the window: more lounges in the open plan (office/lounge.js), and a tall plant against each side
-  // wall every few rows where nothing else stands, none near the entrance.
-  const extras = !open ? [] : extraLounges(W - 2 - 2 * plan.margin, H - baseH, plan.lounges.map((z) => z.theme)).map((z) => ({ ...z, x: 1 + plan.margin + z.x, y: baseH - 2 + z.y, extra: true }));
+  // The floor added to reach the bottom of the window: more lounges in the classic layout (office/lounge.js), and a tall plant against each
+  // side wall every few rows where nothing else stands, none near the entrance.
+  const extras = !open || future ? [] : extraLounges(W - 2 - 2 * plan.margin, indoorH - baseIndoorH, plan.lounges.map((z) => z.theme)).map((z) => ({ ...z, x: 1 + plan.margin + z.x, y: baseIndoorH - 2 + z.y, extra: true }));
   extras.forEach(placeLounge);
   if (extras.length > 1 && extras[0].y === extras[1].y) placeLoungeDividers(extras);
-  for (let py = baseH - 1; py <= H - 5; py += 5) {
+  for (let py = baseIndoorH - 1; !future && py <= southWallY - 4; py += 5) {
     for (const px of [1, W - 2]) {
       if (grid.get(px, py) !== TILE_FREE || extras.some((z) => within(z, px, py))) continue;
       block({ type: 'plantTall', x: px, y: py, w: 1, h: 1, variant: px * 7 + py });
@@ -515,11 +571,11 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
 
   const wanderPoints = [];
   const areas = zones.flatMap((z) => [z, ...(z.also || [])]);
-  for (let ty = plan.top; ty < H - 1; ty++) {
+  for (let ty = plan.top; ty < southWallY; ty++) {
     for (let tx = 1; tx < W - 1; tx++) {
       if (grid.get(tx, ty) !== TILE_FREE) continue;
       const inZone = areas.some((r) => within(r, tx, ty));
-      if (!inZone && rng() < 0.08 && !corners.some((c) => within(c, tx, ty))) wanderPoints.push({ x: tx, y: ty });
+      if (!inZone && rng() < 0.08 && !corners.some((c) => within(c, tx, ty)) && !sportsRooms.some((r) => within(r, tx, ty))) wanderPoints.push({ x: tx, y: ty });
     }
   }
 
@@ -531,6 +587,7 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     walls,
     windows,
     northWall,
+    indoorBottom: southWallY,
     furniture,
     desks,
     restSpots,
@@ -539,14 +596,20 @@ export function buildLayout(teams, widthTiles, seatMemory = new Map(), opts = {}
     door,
     narrow: W < 26,
     // The mark of a stretched building is last: app.js strips it to tell a new height from a new office.
-    signature: layoutSignature(teams, W, order) + (open ? '|open' : '') + (parts.loose && opts.standaloneAt === 'above' ? '|above' : '') + (low ? '|low' : '') + (meet ? '|meet' : '') + (meOffice ? '|me' : '') + (catBowl ? '|bowl' : '') + cornersMark(corners) + extrasMark(extras) + (H > baseH ? `|h${H}` : ''),
+    signature: layoutSignature(teams, W, order) + (future ? '|future' : classic ? '|classic' : '') + (parts.orca ? '|orca' : '') + (parts.loose && opts.standaloneAt === 'above' ? '|above' : '') + (low ? '|low' : '') + (future && opts.loungeAt ? '|lg:' + opts.loungeAt : '') + (future && opts.sportsAt ? '|sp:' + opts.sportsAt : '') + (future && opts.floor ? '|fl:' + opts.floor : '') + (future && opts.deskFloor ? '|df:' + opts.deskFloor : '') + (meet ? '|meet' : '') + (meOffice ? '|me' : '') + (catBowl ? '|bowl' : '') + (frontGarden && frontGarden.corner ? `|${frontGarden.season}` : '') + cornersMark(corners) + extrasMark(extras) + (H > baseH ? `|h${H}` : ''),
     style: open ? 'open' : 'rooms',
+    classic,
+    future,
     me: meOffice, // the owner's office and the line at its door (placeMe), or null without opts.me
     meet, // the meeting room { x, y, w, h, table, seats, door, display } (placeMeetingRoom), or null without opts.meet
-    order: parts.buddies.concat(parts.areas).map((b) => b.key), // block keys as drawn (office/arrange.js): rooms, then project areas (not the conversations' fixed row)
+    sportsRooms, // the open plan's rooms for the gym and table tennis (office/corners.js placeSportsRoom)
+    frontGarden, // what is in front of the south door (office/corners.js placeFrontGarden), or null
+    order: parts.buddies.concat(parts.areas).map((b) => b.key), // block keys as drawn (office/arrange.js): rooms, then project areas
     catHome, // the cat's bed in the lounge
     catBowl, // its bowl, a tile by the bed (null without opts.bowl)
     lounges: zones.filter((z) => z.kind === 'lounge'),
+    glass: plan.glass || [], // the open plan's lines of glass, and what its floors are made of (office/openplan.js)
+    floors: plan.floors || [],
     baseH, // the height of what is in it (h is more when stretched to the window)
     robotDock, // where the cleaning robot lives (office/robot.js)
     corners, // the gym, the garden, table tennis, the post (office/corners.js)

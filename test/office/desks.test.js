@@ -254,7 +254,7 @@ test('no trophy on a desk that has not earned one: the random things on a buddy�
 const NOW = Date.parse('2026-12-18T16:40:00+08:00');
 
 /** The demo office as the page draws it (its desks have earned every tier: demo/demo.js DEMO_DESKS); `stats: false` without the counts. */
-function demoOffice(style = 'open', { stats = true, width = 60 } = {}) {
+function demoOffice(style = 'future', { stats = true, width = 60 } = {}) {
   const snap = demoSnapshot(0, NOW);
   if (!stats) delete snap.stats;
   const model = buildModel(snap, { now: NOW });
@@ -284,7 +284,7 @@ const tierOf = (model, id) => {
 };
 
 test('the demo’s desks: what each buddy’s and project’s desk shows, its first bench or desk with the pothos and trophy, the rest plain', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = demoOffice(style);
     const r = drawn(o);
     const L = o.layout;
@@ -295,7 +295,7 @@ test('the demo’s desks: what each buddy’s and project’s desk shows, its fi
       const e = r.deskEarned(f);
       const team = o.model.teams.find((t) => t.id === f.teamId);
       if (f.type === 'buddyBench') {
-        assert.equal(style, 'open');
+        assert.notEqual(style, 'rooms');
         assert.deepEqual(e.tiers, f.places.map((p) => tierOf(o.model, p.teamId)), 'each place its own buddy’s tier');
         for (const p of f.places) seen.buddies.add(p.teamId);
       } else if (f.type === 'bigDesk') {
@@ -372,13 +372,13 @@ test('a new snapshot with a higher count shows the next thing at once, the floor
     snap.stats.projects[path] = { n, since: NOW - 12 * 864e5 };
     return buildModel(snap, { now: NOW });
   };
-  const o = { ...demoOffice('open'), model: at(DESK_TIERS[0] - 1) };
+  const o = { ...demoOffice('future'), model: at(DESK_TIERS[0] - 1) };
   const r = drawn(o);
   const benchOf = (L) => L.furniture.find((f) => f.type === 'sharedDesk' && f.teamId === id);
   assert.equal(r.deskEarned(benchOf(o.layout)), null, 'one task short of the pothos: nothing yet');
   // One more task done: the next snapshot's model, the same layout.
   const model = at(DESK_TIERS[0]);
-  const again = buildLayout(model.teams, 60, new Map(), { style: 'open', me: true });
+  const again = buildLayout(model.teams, 60, new Map(), { style: 'future', me: true });
   assert.equal(again.signature, o.layout.signature);
   r.draw(stateOf({ ...o, model }));
   assert.deepEqual(r.deskEarned(benchOf(o.layout)), { tier: 1, lead: true });
@@ -386,7 +386,7 @@ test('a new snapshot with a higher count shows the next thing at once, the floor
 });
 
 test('the floor plan is the same whatever the desks have earned: grid, seats, desks, furniture, signature', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     for (const width of [60, 18]) {
       const a = demoOffice(style, { width }).layout;
       const b = demoOffice(style, { width, stats: false }).layout;
@@ -456,7 +456,7 @@ test('a project’s second screen shows a still page of notes while its person i
 });
 
 test('the group photo shows what the desks have earned, as the office does', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = demoOffice(style);
     const from = drawn(o);
     const asked = [];
@@ -480,7 +480,7 @@ test('the group photo shows what the desks have earned, as the office does', () 
     const best = o.model.teams.filter((t) => t.kind === 'project').sort((a, b) => tierOf(o.model, b.id) - tierOf(o.model, a.id))[0];
     const tier = tierOf(o.model, best.id);
     assert.ok(tier >= AT.trophy && asked.some((f) => f.teamId === best.id && f.lead && f.tier === tier), `${style}: ${best.id}’s pothos and trophy in the photo`);
-    const type = style === 'open' ? 'sharedDesk' : 'desk';
+    const type = style !== 'rooms' ? 'sharedDesk' : 'desk';
     const first = from.leadDesks();
     const f = o.layout.furniture.find((q) => q.type === type && q.teamId === best.id && first.has(q));
     const want = paintFurniture({ ...f, variant: f.variant || (f.owner ? hashStr(f.owner) : f.x * 31 + f.y), tier, lead: true }, THEMES.light).buf;

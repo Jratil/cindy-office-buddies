@@ -3,7 +3,7 @@
 (function (root) {
 "use strict";
 // ---- shared/util.js ----
-const {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply} = (function(){
+const {isObj,coded,jsonBytes,hashStr,makeRng,pickOf,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,XMAS_DOWN,isXmasDays,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply} = (function(){
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const coded = (code) => Object.assign(new Error(code),{code});
 const jsonBytes = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
@@ -25,6 +25,7 @@ t = (t + Math.imul(t ^ (t >>> 7),61 | t)) ^ t;
 return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 }
+const pickOf = (list,picked) => (list.includes(picked) ? picked : list[0]);
 function clamp(v,lo,hi){
 return v < lo ? lo : v > hi ? hi : v;
 }
@@ -93,11 +94,12 @@ if(typeof path !== 'string' || !path) return '';
 const parts = path.replace(/[\\/]+$/,'').split(/[\\/]/);
 return parts[parts.length - 1] || path;
 }
-function isDecember(d){
-return d.getMonth() === 11;
+const XMAS_DOWN = 3;
+function isXmasDays(d){
+return d.getMonth() === 11 && d.getDate() < 25 + XMAS_DOWN;
 }
 function xmasOn(pref,date){
-return Boolean(pref) && isDecember(date);
+return Boolean(pref) && isXmasDays(date);
 }
 function isWinter(d){
 const m = d.getMonth();
@@ -141,13 +143,13 @@ l
 .replace(/\n{3,}/g,'\n\n')
 .trim();
 }
-return {isObj,coded,jsonBytes,hashStr,makeRng,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,isDecember,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply};
+return {isObj,coded,jsonBytes,hashStr,makeRng,pickOf,clamp,truncateText,firstLine,formatDuration,formatAgo,baseName,XMAS_DOWN,isXmasDays,xmasOn,isWinter,SPRING_FESTIVAL,SPRING_BEFORE,SPRING_AFTER,isSpringFestival,springOn,plainReply};
 })();
 
 // ---- office/arrange.js ----
 const {MAX_ORDER,blockKey,validateOrder,mergeOrder,keepOrder,rememberOrder,tierOfKey,tierPosition,moveInTier,moveBy,moveNextTo,dropTarget,rowOutcome} = (function(){
 const MAX_ORDER = 100;
-const KEY_RE = /^(?:[cpr]:[0-9a-z]{1,8}|standalone)$/;
+const KEY_RE = /^(?:[cpr]:[0-9a-z]{1,8}|standalone|orca)$/;
 const h = (s) => (hashStr(String(s)) >>> 0).toString(36);
 function blockKey(team){
 if(!team) return '';
@@ -155,6 +157,7 @@ if(team.kind === 'companion') return 'c:' + h(team.companionId || team.id);
 if(team.kind === 'project') return 'p:' + h(team.path || team.id);
 if(team.kind === 'remote') return 'r:' + h(team.deviceId || team.id);
 if(team.kind === 'standalone') return 'standalone';
+if(team.kind === 'orca') return 'orca';
 return '';
 }
 function validateOrder(x){
@@ -274,7 +277,7 @@ function dropTarget(zones,tx,ty,dragKey){
 const tier = tierOfKey(dragKey);
 const all = (zones || []).filter((z) => z.key || (z.kind === 'lounge' && !z.extra));
 if(!all.length) return null;
-const tierOfZone = (z) => (z.fixed ? 'fixed' : z.key ? tierOfKey(z.key) : 'lounge');
+const tierOfZone = (z) => (z.fixed ? (z.kind === 'orca' ? 'orca' : 'fixed') : z.key ? tierOfKey(z.key) : 'lounge');
 const on = (r) => tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h;
 const inside = all.find((z) => on(z) || (z.also || []).some(on));
 if(inside && tierOfZone(inside) !== tier) return {blocked:true,tier:tierOfZone(inside)};
@@ -285,7 +288,9 @@ const band = all.filter((z) => tierOfZone(z) === t).flatMap((z) => [z,...(z.also
 if(!band.length) continue;
 const top = Math.min(...band.map((z) => z.y));
 const bottom = Math.max(...band.map((z) => z.y + z.h));
-if(ty >= top && ty < bottom) return {blocked:true,tier:t};
+if(ty < top || ty >= bottom) continue;
+if(t === 'lounge' && (tx < Math.min(...band.map((z) => z.x)) - 1 || tx >= Math.max(...band.map((z) => z.x + z.w)) + 1)) continue;
+return {blocked:true,tier:t};
 }
 }
 let z = inside;
@@ -331,7 +336,14 @@ off_waiting_one:'{n} 等你处理',
 done:'做完',
 demo:'演示数据',
 xmas:'圣诞装饰',
-openPlan:'开放式办公室',
+openPlan:'界面版本',
+version_future:'新版',
+version_classic:'旧版',
+menuCat_work:'工作台',
+menuCat_layout:'界面与布局',
+menuCat_sessions:'工位与会话',
+menuCat_season:'节日装扮',
+menuCat_prefs:'偏好与更多',
 openInCindy:'在 Cindy 里打开',
 openGroupChat:'打开群聊会话',
 openThisChat:'打开这个会话',
@@ -350,7 +362,11 @@ kind_session:'对话',
 kind_worker:'专家',
 team_companion:'{name} 的房间',
 team_companion_open:'{name} 的工位',
-team_standalone:'独立对话',
+team_standalone:'零散会话',
+team_orca:'协同作战岛',
+team_orca_idle:'协同作战岛 · 暂无协同',
+area_help_orca:'在 Cindy 里开了协同模式、队员正在干活的会话坐这里，组长和队员坐在一起。队员都停下半小时后，组长回到自己原来的工位，队员离开。',
+area_help_standalone:'不属于哪个项目的会话坐这里：独立对话、定时任务，还有伙伴自己开的会话。定时任务做完 15 分钟就离开，其他的留多久，在「更多」→「零散会话保留」里选。',
 team_remote:'{name}（其他电脑）',
 lounge:'休息区',
 phase_thinking:'思考',
@@ -411,14 +427,16 @@ more:'更多',
 menu_on:'开',
 menu_off:'关',
 menu_current:'当前',
+menu_picked:'已选',
+menu_default:'（默认）',
 menu_back:'从「{name}」返回',
 menu_looks:'{n} 个',
 menu_looks_one:'{n} 个',
 menu_hidden:'已隐藏 {n} 个',
 menu_hidden_one:'已隐藏 {n} 个',
-keep:'独立对话保留',
-keep_title:'做完或空闲的独立对话保留多久',
-tip_keep:'只对独立对话生效，不影响伙伴和项目。',
+keep:'零散会话保留',
+keep_title:'做完或空闲的零散会话保留多久',
+tip_keep:'只管零散会话；定时任务做完 15 分钟就走。',
 tip_now_keep:'现在：{name}',
 tip_click_keep:'点开选一个时长',
 keep_1h:'1 小时',
@@ -429,15 +447,28 @@ keepShort_1h:'1 小时',
 keepShort_12h:'12 小时',
 keepShort_24h:'24 小时',
 keepShort_7d:'7 天',
-at:'独立对话位置',
-at_title:'独立对话放在哪',
-tip_at:'独立对话单独一整排，放在所有项目的下面或上面。',
+at:'零散会话位置',
+stay:'做完多久离座',
+stay_title:'做完活多久离开座位',
+tip_stay:'做完后先在座位上坐一会儿，到点再去休息区。来了新活接着干。',
+stay_now:'马上离开',
+stay_5m:'5 分钟（默认）',
+stay_10m:'10 分钟',
+stay_30m:'30 分钟',
+stay_1h:'1 小时',
+stayShort_now:'马上',
+stayShort_5m:'5 分钟',
+stayShort_10m:'10 分钟',
+stayShort_30m:'30 分钟',
+stayShort_1h:'1 小时',
+at_title:'零散会话放在哪',
+tip_at:'接在所有项目后面，或者排在所有项目前面。',
 tip_now_at:'现在：{name}',
 tip_click_at:'点开选一个位置',
-at_below:'项目区下面（默认）',
-at_above:'项目区上面',
-atShort_below:'下面',
-atShort_above:'上面',
+at_below:'项目后面（默认）',
+at_above:'项目前面',
+atShort_below:'后面',
+atShort_above:'前面',
 summaries:'会话总结',
 summaries_note:'所选日子里的会话会发给模型总结，消耗模型额度。写好的只存在这台电脑上，保留 30 天；关掉也不删，再打开只补缺的。',
 summaries_off:'不总结（默认）',
@@ -509,7 +540,7 @@ rules_cancel:'取消',
 rules_save:'保存',
 except_about:'关掉的不会发给模型，总结也不显示。已有的会留着，再打开就能看到。',
 except_projects:'项目',
-except_all:'全部独立对话',
+except_all:'全部零散会话',
 except_more:'再看一些',
 except_others:'其他 {n} 个',
 except_othersAbout:'最近 30 天没有会话',
@@ -568,14 +599,14 @@ arrangeBar:'拖动伙伴或区域调整位置，各在自己那一段里',
 arrangeKeys:'也可以按 Tab 选中一块，用方向键移动',
 arrangeDone:'完成',
 arrangeReset:'恢复自动排列',
-arrangeOn:'整理布局：拖动伙伴或项目区调整位置，各在自己那一段里，休息区固定在中间。也可以按 Tab 选中一块，用方向键移动，按 Enter 完成。',
+arrangeOn:'整理布局：拖动伙伴或项目区调整位置，各在自己那一段里，休息区不能拖。也可以按 Tab 选中一块，用方向键移动，按 Enter 完成。',
 arrangeOff:'已退出整理布局',
 arrangeSelected:'已选中{name}，{tier}里第 {pos} 个，共 {n} 个',
 arrangeMoved:'{name}现在是{tier}里第 {pos} 个，共 {n} 个',
 arrangeBlocked_rooms:'伙伴只能在上面这一段里调整',
 arrangeBlocked_teams:'项目区只能在下面这一段里调整',
-arrangeBlocked_fixed:'独立对话放在哪，在「更多」里设',
-arrangeBlocked_lounge:'休息区放在哪，在「更多」里设',
+arrangeBlocked_fixed:'零散会话放在哪，在「更多」里设',
+arrangeBlocked_orca:'协同作战岛的位置是固定的',
 tier_rooms:'伙伴',
 tier_teams:'项目区',
 arrangeResetDone:'已恢复自动排列',
@@ -589,7 +620,7 @@ tip_now_hidden:'现在：已隐藏 {n} 个项目',
 tip_now_hiddenNone:'现在：已打开，暂时没有要隐藏的项目',
 tip_click_hideQuiet:'点一下：把它们隐藏起来',
 tip_click_showQuiet:'点一下：全部显示',
-tip_xmas:'红色圣诞帽、彩灯花环、大圣诞树和礼物、壁炉袜子、外墙上的积雪，只在 12 月出现。',
+tip_xmas:'红色圣诞帽、彩灯花环、大圣诞树和礼物、壁炉袜子、外墙上的积雪。12 月 1 日挂上，圣诞节后第三天（28 日）收起。',
 spring:'春节装饰',
 tip_spring:'红灯笼、门口的春联和倒贴的福字、休息区的年货桌（零食、橘子、红包），每人一条红围巾。春节前半个月挂上，元宵节过后收起。',
 board_title:'今日小结',
@@ -636,16 +667,17 @@ anniv_days:'今天是 {name} 来的第 {n} 天。',
 anniv_year:'今天是 {name} 来的一周年。',
 anniv_years:'今天是 {name} 来的 {n} 周年。',
 joined_today:'{name} 今天刚加入。',
-tip_openPlan:'默认的样式：不分房间，整层是一个大开间。北墙整面是玻璃窗，窗外的天色跟着时间变；伙伴们三人一张木桌坐在窗下，中间是休息区，下面每个项目坐三人连排的桌子，旁边有健身角、小花园、乒乓球台和收发角。关掉就是每位伙伴一间房，选过会记住。',
-tip_now_openPlan:'现在：开放式',
-tip_now_rooms:'现在：每位伙伴一间房',
-tip_click_rooms:'点一下：换成每位伙伴一间房',
-tip_click_openPlan:'点一下：换成开放式',
+tip_openPlan:'「新版」：伙伴靠窗，工位在下面，休息区窄屏时在中间、宽屏时在右侧，用玻璃隔开，门外有花园。「旧版」：原来的开放式布局。选过会记住。',
+tip_now_future:'现在：新版',
+tip_now_classic:'现在：旧版',
+tip_click_classic:'点一下：换回旧版',
+tip_click_future:'点一下：换成新版',
 news_ok:'知道了',
 changes:'更新了什么',
 changes_to:'更新到 {version} 了',
 changes_show:'看看',
 changes_new:'新',
+changes_big:'大更新！！！',
 tip_changes:'每次更新后，这里列出改了什么',
 tip_now_changes:'现在是 {version}',
 tip_click_changes:'点一下：看这一版改了什么',
@@ -658,7 +690,7 @@ tip_now_live:'现在：真实数据',
 tip_now_demo:'现在：演示数据',
 tip_click_demo:'点一下：换成演示数据，再点一下切回来',
 tip_click_live:'点一下：切回真实数据',
-tip_arrange:'拖动伙伴或项目区调整位置，各在自己那一段里，位置会记住。休息区固定在中间。',
+tip_arrange:'拖动伙伴或项目区调整位置，各在自己那一段里，位置会记住。休息区和零散会话放在哪，在这个菜单里另外选。',
 tip_now_autoOrder:'现在：按第一次出现的先后排好、固定下来，新出现的排在最后',
 tip_now_ownOrder:'现在：按你排的顺序，新出现的排在最后',
 tip_now_arranging:'现在：正在整理',
@@ -674,7 +706,7 @@ tipb_waiting:'在等你回答、批准或确认的人：伙伴，以及项目和
 tipb_errors:'出错卡住、需要你看一眼的人。',
 tipb_busy:'正在工作的人，包括伙伴、任务和专家（子 agent）。',
 tipb_done:'最近做完、头顶还挂着 ✓ 的人（做完后 30 分钟内）。',
-tipb_teams:'画在办公室里的项目团队（包括最近 7 天只剩空工位的）、独立对话区和其他电脑。',
+tipb_teams:'画在办公室里的项目团队（包括最近 7 天只剩空工位的）、协同作战岛、零散会话和其他电脑。',
 tipb_companions:'你的伙伴，在办公室最上面一层。',
 tip_now_people:'现在：{n} 位',
 tip_now_teams:'现在：{n} 个',
@@ -750,11 +782,13 @@ a11y_close:'关闭',
 custom_open:'换形象',
 custom_title:'给 {name} 换形象',
 custom_title_project:'给「{name}」项目换形象',
-custom_title_standalone:'给独立对话换形象',
+custom_title_standalone:'给零散会话换形象',
+custom_title_orca:'给协同作战岛换形象',
 custom_title_remote:'给「{name}」上的会话换形象',
 custom_title_buddyArea:'给 {name} 开的对话换形象',
 custom_who_project:'这个项目里的所有人都会换成这个形象，以后新来的任务和来帮忙的专家也一样。',
-custom_who_standalone:'所有独立对话都会换成这个形象，以后新开的对话和来帮忙的专家也一样。',
+custom_who_standalone:'零散会话都会换成这个形象（伙伴开的除外），以后新来的会话和来帮忙的专家也一样。',
+custom_who_orca:'协同作战岛上的所有人都会换成这个形象，以后新来的队长、队员和来帮忙的专家也一样。',
 custom_who_remote:'这台电脑上的所有会话都会换成这个形象，以后新开的会话和来帮忙的专家也一样。',
 custom_who_buddyArea:'{name} 开的所有对话都会换成这个形象，以后新开的对话和来帮忙的专家也一样；{name} 自己的形象不变。',
 custom_intro:'用你自己的卡通角色当 {name} 的小人：让图像 AI 照着模板画好，再把图传回来。图片只在这台电脑上转换，不会传出去，也不保存，只把转换出的小人放进形象库。',
@@ -791,12 +825,14 @@ custom_restore:'恢复默认形象',
 custom_restoring:'正在恢复…',
 custom_saved:'{name} 换上了新形象',
 custom_saved_project:'「{name}」项目换上了新形象',
-custom_saved_standalone:'独立对话换上了新形象',
+custom_saved_standalone:'零散会话换上了新形象',
+custom_saved_orca:'协同作战岛换上了新形象',
 custom_saved_remote:'「{name}」上的会话换上了新形象',
 custom_saved_buddyArea:'{name} 开的对话换上了新形象',
 custom_restored:'{name} 恢复了默认形象',
 custom_restored_project:'「{name}」项目恢复了默认形象',
-custom_restored_standalone:'独立对话恢复了默认形象',
+custom_restored_standalone:'零散会话恢复了默认形象',
+custom_restored_orca:'协同作战岛恢复了默认形象',
 custom_restored_remote:'「{name}」上的会话恢复了默认形象',
 custom_restored_buddyArea:'{name} 开的对话恢复了默认形象',
 custom_saveFailed:'没能保存，请再试一次',
@@ -965,7 +1001,8 @@ custom_lib_inUse:'「{name}」正在被 {who} 使用，删不了。先给他们�
 custom_lib_ok:'知道了',
 custom_lib_gone:'这个形象已经不在形象库里了',
 custom_owner_project:'「{name}」项目',
-custom_owner_standalone:'独立对话',
+custom_owner_standalone:'零散会话',
+custom_owner_orca:'协同作战岛',
 custom_owner_remote:'「{name}」上的会话',
 custom_owner_buddyArea:'{name} 开的对话',
 custom_owner_other:'{n} 个现在不在办公室里的伙伴或区域',
@@ -980,13 +1017,14 @@ custom_puttingOn:'正在换上…',
 custom_name_label:'给这个形象起个名字（可选）',
 custom_name_default:'我的形象 {n}',
 custom_tool_buddyArea:'{name} 开的对话',
-custom_tool_standalone:'独立对话',
+custom_tool_standalone:'零散会话',
 custom_tool_scope_buddy:'伙伴',
 custom_tool_scope_buddyArea:'伙伴开的对话',
 custom_tool_scope_project:'项目',
-custom_tool_scope_standalone:'独立对话',
+custom_tool_scope_standalone:'零散会话',
+custom_tool_scope_orca:'协同',
 custom_tool_scope_remote:'其他电脑',
-custom_tool_needTarget:'请在 target 里写要给谁换形象：伙伴的名字、项目名、「独立对话」、其他电脑的名字，或「某某开的对话」。',
+custom_tool_needTarget:'请在 target 里写要给谁换形象：伙伴的名字、项目名、「零散会话」、其他电脑的名字，或「某某开的对话」。',
 custom_tool_noData:'现在读不到伙伴和项目列表（可能还没授权伙伴办公室读取），请先在 Cindy 里打开一次伙伴办公室再试。',
 custom_tool_notFound:'办公室里没有「{target}」。可以换形象的有：{list}。请用其中一个名字再调用。',
 custom_tool_ambiguous:'「{target}」对得上好几个：{list}。请问清用户是哪一个，用完整名字（可加「项目」或「开的对话」）再调用。',
@@ -1366,7 +1404,7 @@ reqs_doneTookLess:'不到一天',
 reqs_doneN:'{n} 个会话',
 reqs_doneN_one:'{n} 个会话',
 reqs_doneNone:'没有会话',
-reqs_grpHint:'从群里派出去的任务和伙伴在群里的对话，没归到哪个需求的，按群列在这里，每一条单独验收。验收后它又有新动静，会自己回到「进行中」。只在群里回了话的，离开办公室后不再列出。要改里面有谁，就把会话归到需求里。',
+reqs_grpHint:'未归入需求的群聊任务按群和话题列出，可以逐条验收，也可以一起验收这张卡里的任务。验收后有新动静，会回到「进行中」。只在群里回了话的伙伴离开办公室后不再列出。',
 reqs_grpUnavailable:'现在读不到群聊：Cindy 还没登录，或者群聊还没准备好。',
 reqs_grpNone:'最近 6 小时没有伙伴在群里干活。',
 reqs_grpAllIn:'伙伴在群里的对话都归到需求里了。',
@@ -1430,6 +1468,62 @@ sent_ofGroup:'群里派出去 {n} 个任务',
 sent_ofGroup_one:'群里派出去 {n} 个任务',
 sent_helpGroup:'在「{chat}」群里',
 sent_helpChat:'在「{chat}」里',
+details:'伙伴弹窗',
+tip_details:'点开一个人看到的内容。「新版」先说现在最要紧的一件，再列他的活；「旧版」把各项信息都列出来。选过会记住。',
+pc_wait_question:'等你回答',
+pc_wait_permission:'等你允许',
+pc_wait_plan:'等你看计划',
+pc_wait_other:'等你确认',
+pc_waited:'{d}了',
+pc_stopped:'停了 {d}',
+pc_stuck:'可能卡住了',
+pc_silent:'{d}没有动静',
+pc_busy:'已经 {d}',
+pc_last:'{ago}有动静',
+pc_quiet:'没有动静',
+pc_colon:'：',
+pc_quoted:'「{text}」',
+pc_step:'这一步在{what}',
+pc_doing:'在{what}',
+pc_guess:'看样子在{what}',
+pc_via:'在忙「{title}」',
+pc_there:'要在 Cindy 里处理',
+pc_whole:'展开全部',
+pc_less:'收起',
+pc_recap:'会话总结',
+pc_recapAt:'会话总结，{when}',
+pc_work:'最近的活',
+pc_total:'一共做过 {n} 个',
+pc_total_one:'一共做过 1 个',
+pc_inGroup:'在群聊「{chat}」里',
+pc_otherChat:'另一条对话',
+pc_ownTalk:'你们两个的对话',
+pc_sent:'派出去的任务',
+pc_sentFrom:'派出去的任务，来自「{chat}」',
+pc_helper:'请来帮忙的专家',
+pc_helperAt:'请来帮忙的专家，在{what}',
+pc_stuckFor:'{d}没有动静，可能卡住了',
+pc_moreRows:'还有 {n} 件',
+pc_moreRows_one:'还有 1 件',
+pc_moreQuiet:'还有 {n} 件没有动静',
+pc_moreQuiet_one:'还有 1 件没有动静',
+pc_quietOnes:'没有动静的 {n} 件',
+pc_quietOnes_one:'没有动静的 1 件',
+pc_openRow:'打开',
+pc_openLabel:'在 Cindy 里打开「{title}」',
+pc_noReq:'还没有',
+pc_open:'打开对话',
+pc_result:'看结果',
+pc_look:'去看看',
+pc_answer:'去回答',
+try_title:'大更新！！！办公室换新版了',
+try_text:'用不惯？点「旧版」马上换回去。',
+try_layout:'办公室怎么摆',
+try_details:'点开一个人看到什么',
+try_more:'还改了什么',
+try_ok:'好，就这样',
+try_tip:'以后想换，都在这里',
+try_again:'试试新版和旧版',
 size:'办公室大小',
 me_short:'我',
 size_title:'办公室画多大',
@@ -1444,26 +1538,56 @@ sizeShort_large:'大',
 size_now:'办公室大小：{name}',
 parts:'显示哪些',
 parts_title:'办公室里显示哪些',
-tip_parts:'左边缘的需求、项目名字和四个小角落，可以各自打开或关掉。名字关掉后，鼠标停在哪个区，才写出那个区的名字。',
+tip_parts:'需求的把手、项目名字、协同作战岛（空闲时）和三个休闲角，可以各自打开或关掉。',
 tip_click_parts:'点开逐个选',
 parts_all:'全部',
 parts_off:'关了 {n} 项',
 parts_off_one:'关了 {n} 项',
-part_reqs:'需求（左边缘）',
+part_reqs:'需求的把手',
 part_names:'项目名字',
-part_gym:'健身角',
-part_garden:'小花园',
-part_tennis:'乒乓球台',
-part_post:'收发角',
+part_orca:'协同作战岛（空闲时显示）',
+part_gym:'健身室',
+part_garden:'门口花园',
+part_tennis:'乒乓球室',
+part_post:'快递打印角',
+part_classic_gym:'健身角',
+part_classic_garden:'小花园',
+part_classic_tennis:'乒乓球角',
 corner_hide:'不显示{name}',
 corner_hidden:'{name}收起来了，在「更多」→「显示哪些」里可以再打开',
 lounge_at:'休息区位置',
 lounge_title:'休息区放在哪',
-tip_lounge:'放在项目工位上面，打开就能看到大家在歇着；放在最下面，先看到工位。',
-loungeAt_middle:'项目工位上面（默认）',
-loungeAt_bottom:'最下面',
-loungeShort_middle:'中间',
-loungeShort_bottom:'最下面',
+tip_lounge:'咖啡吧、壁炉、沙发和小猫放在哪。窄屏和宽屏各选各的，窗口变宽变窄时自动换；右边放得下一列就算宽屏。右侧只剩运动区时，上面会补一个小咖啡座。',
+tip_loungeClassic:'放在项目工位上面，打开就能看到大家在歇着；放在最下面，先看到工位。',
+window_narrow:'窄屏',
+window_wide:'宽屏',
+place_side:'右侧',
+place_middle:'中间，项目工位上面',
+place_bottom:'最下面',
+placeShort_side:'右侧',
+placeShort_middle:'中间',
+placeShort_bottom:'最下面',
+sports_at:'运动区位置',
+sports_title:'健身室和乒乓球室放在哪',
+tip_sports:'健身室和乒乓球室放在哪，和休息区分开选。窄屏和宽屏各选各的，窗口变宽变窄时自动换；右边放得下一列就算宽屏。',
+floor:'地板',
+floor_title:'办公室铺什么地板',
+tip_floor:'窗边那一排（伙伴、你的办公室和会议室）和会话区各选各的。休息区、健身室和乒乓球室的不变。',
+tip_click_floor:'点开分别选',
+floorOf_floor:'伙伴区和办公室',
+floorOf_deskFloor:'会话区',
+floor_carpet:'灰蓝地毯',
+floor_charcoal:'浅炭灰地毯',
+floor_stone:'浅色石材',
+floor_planks:'浅色木地板',
+floor_boards:'长条木地板',
+floor_lounge:'和休息区一样',
+floorShort_carpet:'灰蓝地毯',
+floorShort_charcoal:'炭灰地毯',
+floorShort_stone:'石材',
+floorShort_planks:'浅色木板',
+floorShort_boards:'长条木板',
+floorShort_lounge:'同休息区',
 meet_room:'会议室',
 meet_on:'开会中',
 meet_free:'空着',
@@ -1561,7 +1685,14 @@ off_waiting_one:'{n} needs you',
 done:'Done',
 demo:'Demo data',
 xmas:'Holiday decor',
-openPlan:'Open plan',
+openPlan:'Layout version',
+version_future:'New',
+version_classic:'Old',
+menuCat_work:'Workspace',
+menuCat_layout:'Layout',
+menuCat_sessions:'Desks & sessions',
+menuCat_season:'Seasonal',
+menuCat_prefs:'Preferences',
 openInCindy:'Open in Cindy',
 openGroupChat:'Open the group chat',
 openThisChat:'Open this chat',
@@ -1580,7 +1711,11 @@ kind_session:'Conversation',
 kind_worker:'Specialist',
 team_companion:"{name}'s room",
 team_companion_open:"{name}'s desk",
-team_standalone:'Conversations',
+team_standalone:'Other conversations',
+team_orca:'Collab island',
+team_orca_idle:'Collab island · idle',
+area_help_orca:'Conversations that work as a team in Cindy sit here, the lead with the workers. Half an hour after the last worker stopped the lead goes back to its own desk and the workers leave.',
+area_help_standalone:'Conversations that belong to no project sit here: standalone chats, scheduled tasks and what a buddy started. Scheduled tasks leave 15 minutes after they are done. How long the others stay is picked under More, in Conversations stay.',
 team_remote:'{name} (other computer)',
 lounge:'Lounge',
 phase_thinking:'Thinking',
@@ -1641,6 +1776,8 @@ more:'More',
 menu_on:'On',
 menu_off:'Off',
 menu_current:'Current',
+menu_picked:'Picked',
+menu_default:' (default)',
 menu_back:'Back from {name}',
 menu_looks:'{n} looks',
 menu_looks_one:'{n} look',
@@ -1648,7 +1785,7 @@ menu_hidden:'{n} hidden',
 menu_hidden_one:'{n} hidden',
 keep:'Conversations stay',
 keep_title:'How long done or idle chats stay',
-tip_keep:'Only for the Conversations area, not for buddies or projects.',
+tip_keep:'Only the other conversations. Scheduled tasks leave 15 minutes after they are done.',
 tip_now_keep:'Now: {name}',
 tip_click_keep:'Click to pick how long',
 keep_1h:'1 hour',
@@ -1659,15 +1796,28 @@ keepShort_1h:'1 hour',
 keepShort_12h:'12 hours',
 keepShort_24h:'24 hours',
 keepShort_7d:'7 days',
-at:'Conversations row',
-at_title:'Where the Conversations row goes',
-tip_at:'The Conversations get a row of their own, below or above all the projects.',
+at:'Other conversations',
+stay:'Leave the desk',
+stay_title:'How long after they are done they leave the desk',
+tip_stay:'Done with their work they sit at their desk for a while, then go to the lounge. New work starts right away.',
+stay_now:'At once',
+stay_5m:'5 minutes (default)',
+stay_10m:'10 minutes',
+stay_30m:'30 minutes',
+stay_1h:'1 hour',
+stayShort_now:'At once',
+stayShort_5m:'5 minutes',
+stayShort_10m:'10 minutes',
+stayShort_30m:'30 minutes',
+stayShort_1h:'1 hour',
+at_title:'Where the other conversations go',
+tip_at:'After all the projects, or before them.',
 tip_now_at:'Now: {name}',
 tip_click_at:'Click to pick where',
-at_below:'Below the projects (default)',
-at_above:'Above the projects',
-atShort_below:'Below',
-atShort_above:'Above',
+at_below:'After the projects (default)',
+at_above:'Before the projects',
+atShort_below:'After',
+atShort_above:'Before',
 summaries:'Summaries',
 summaries_note:'What was said in these days is sent to a model to be summarised and takes some of your quota. Summaries stay on this computer for 30 days, also after “Off”; turned on again, only what is missing is written.',
 summaries_off:'No summaries (default)',
@@ -1798,14 +1948,14 @@ arrangeBar:'Drag buddies or areas to move them, each within its band',
 arrangeKeys:'Or press Tab to pick one and use the arrow keys',
 arrangeDone:'Done',
 arrangeReset:'Back to automatic order',
-arrangeOn:'Arrange: drag buddies or project areas to move them, each within its own band; the lounge stays in the middle. Or press Tab to pick one, move it with the arrow keys and press Enter when done.',
+arrangeOn:'Arrange: drag buddies or project areas to move them, each within its own band; the lounge cannot be dragged. Or press Tab to pick one, move it with the arrow keys and press Enter when done.',
 arrangeOff:'Arranging finished',
 arrangeSelected:'{name} picked, {pos} of {n} {tier}',
 arrangeMoved:'{name} is now {pos} of {n} {tier}',
 arrangeBlocked_rooms:'Buddies stay in the top band',
 arrangeBlocked_teams:'Project areas stay in the bottom band',
-arrangeBlocked_fixed:'Where the Conversations go is set under More',
-arrangeBlocked_lounge:'Where the lounge goes is set under More',
+arrangeBlocked_fixed:'Where the other conversations go is set under More',
+arrangeBlocked_orca:'The collab island stays where it is',
 tier_rooms:'buddies',
 tier_teams:'project areas',
 arrangeResetDone:'Back to the automatic order',
@@ -1819,7 +1969,7 @@ tip_now_hidden:'Now: {n} projects hidden',
 tip_now_hiddenNone:'Now: on, nothing to hide at the moment',
 tip_click_hideQuiet:'Click: hide them',
 tip_click_showQuiet:'Click: show everything',
-tip_xmas:'Red Santa hats, garlands with lights, a big tree with presents, stockings by the fire and snow on the outer walls. December only.',
+tip_xmas:'Red Santa hats, garlands with lights, a big tree with presents, stockings by the fire and snow on the outer walls. Up on 1 December, down on the 28th, three days after Christmas.',
 spring:'Spring Festival decor',
 tip_spring:'Red lanterns, couplets and an upside-down fu sign at the door, a table of New Year treats (sweets, mandarins, red envelopes) in the lounge, and a red scarf for everyone. Up half a month before the Lunar New Year, down after the Lantern Festival.',
 board_title:'Today',
@@ -1866,16 +2016,17 @@ anniv_days:"Today is {name}'s {n}th day here.",
 anniv_year:'{name} came a year ago today.',
 anniv_years:'{name} came {n} years ago today.',
 joined_today:'{name} joined today.',
-tip_openPlan:"The default: one big open floor instead of rooms. The north wall is glass from end to end, the sky outside following the time of day; buddies at wooden desks for three under the windows, the lounges in the middle, projects below at shared desks for three, a gym, a garden, a table tennis table and a post corner beside them. Off: a room for each buddy; your choice is remembered.",
-tip_now_openPlan:'Now: open plan',
-tip_now_rooms:'Now: a room for each buddy',
-tip_click_rooms:'Click: a room for each buddy',
-tip_click_openPlan:'Click: switch to the open plan',
+tip_openPlan:'New: buddies at the windows, desks below, the lounge between them in a narrow window and on the right in a wide one, glass around them and a garden outside the door. Old: the open plan as it was. Your choice is remembered.',
+tip_now_future:'Now: new',
+tip_now_classic:'Now: old',
+tip_click_classic:'Click: go back to the old one',
+tip_click_future:'Click: use the new one',
 news_ok:'Got it',
 changes:"What's new",
 changes_to:'Updated to {version}',
 changes_show:'Show me',
 changes_new:'New',
+changes_big:'Big update!!!',
 tip_changes:'After an update, what it changed is listed here',
 tip_now_changes:'This is {version}',
 tip_click_changes:'Click: see what this version changed',
@@ -1888,7 +2039,7 @@ tip_now_live:'Now: real data',
 tip_now_demo:'Now: demo data',
 tip_click_demo:'Click: switch to demo data (click again to come back)',
 tip_click_live:'Click: back to real data',
-tip_arrange:'Drag buddies or project areas to move them, each within its own band. The order is remembered; the lounge stays in the middle.',
+tip_arrange:'Drag buddies or project areas to move them, each within its own band. The order is remembered. Where the lounge and the other conversations go is picked in this menu.',
 tip_now_autoOrder:'Now: kept in the order they first appeared; new ones go last',
 tip_now_ownOrder:'Now: your order; new ones go last',
 tip_now_arranging:'Now: arranging',
@@ -1904,7 +2055,7 @@ tipb_waiting:'People waiting for your answer, approval or confirmation: buddies,
 tipb_errors:'People stuck on an error who need a look from you.',
 tipb_busy:'People working right now: buddies, tasks and specialists (sub-agents).',
 tipb_done:'People who finished recently and still show a ✓ (for 30 minutes after finishing).',
-tipb_teams:'Project teams on the floor (including ones with only empty desks from the last 7 days), the conversations area and other computers.',
+tipb_teams:'Project teams on the floor (including ones with only empty desks from the last 7 days), the collab island, the other conversations and other computers.',
 tipb_companions:'Your buddies, along the top of the office.',
 tip_now_people:'Now: {n}',
 tip_now_teams:'Now: {n}',
@@ -1980,11 +2131,13 @@ a11y_close:'Close',
 custom_open:'Custom look',
 custom_title:'Custom look for {name}',
 custom_title_project:'Custom look for the {name} project',
-custom_title_standalone:'Custom look for standalone conversations',
+custom_title_standalone:'Custom look for the other conversations',
+custom_title_orca:'Custom look for the collab island',
 custom_title_remote:'Custom look for conversations on {name}',
 custom_title_buddyArea:"Custom look for {name}'s conversations",
 custom_who_project:'Everyone in this project wears it, including tasks that start later and the specialists who help.',
-custom_who_standalone:'All standalone conversations wear it, including ones that start later and the specialists who help.',
+custom_who_standalone:'The other conversations wear it, but not those a buddy started; so do the ones that start later and the specialists who help.',
+custom_who_orca:'Everyone on the collab island wears it, including leads and workers who come later and the specialists who help.',
 custom_who_remote:'All conversations on this computer wear it, including ones that start later and the specialists who help.',
 custom_who_buddyArea:"All of {name}'s conversations wear it, including ones that start later and the specialists who help; {name} keeps their own look.",
 custom_intro:'Use your own cartoon character as {name}: have an image AI redraw it from the template, then upload the result. The picture is converted on this computer; it is neither sent anywhere nor kept, only the little person made from it, which goes into the look library.',
@@ -2021,12 +2174,14 @@ custom_restore:'Restore default look',
 custom_restoring:'Restoring…',
 custom_saved:'{name} has a new look',
 custom_saved_project:'The {name} project has a new look',
-custom_saved_standalone:'Standalone conversations have a new look',
+custom_saved_standalone:'The other conversations have a new look',
+custom_saved_orca:'The collab island has a new look',
 custom_saved_remote:'Conversations on {name} have a new look',
 custom_saved_buddyArea:"{name}'s conversations have a new look",
 custom_restored:"{name}'s default look is back",
 custom_restored_project:'The default look is back for the {name} project',
-custom_restored_standalone:'The default look is back for standalone conversations',
+custom_restored_standalone:'The default look is back for the other conversations',
+custom_restored_orca:'The default look is back for the collab island',
 custom_restored_remote:'The default look is back for conversations on {name}',
 custom_restored_buddyArea:"The default look is back for {name}'s conversations",
 custom_saveFailed:"Couldn't save; please try again",
@@ -2195,7 +2350,8 @@ custom_lib_inUse:'"{name}" is in use by {who}. Give them another look or restore
 custom_lib_ok:'OK',
 custom_lib_gone:'This look is no longer in the library.',
 custom_owner_project:'the {name} project',
-custom_owner_standalone:'standalone conversations',
+custom_owner_standalone:'the other conversations',
+custom_owner_orca:'the collab island',
 custom_owner_remote:'conversations on {name}',
 custom_owner_buddyArea:"{name}'s conversations",
 custom_owner_other:'{n} buddies or areas not in the office now',
@@ -2210,13 +2366,14 @@ custom_puttingOn:'Putting on…',
 custom_name_label:'Name this look (optional)',
 custom_name_default:'My look {n}',
 custom_tool_buddyArea:"{name}'s conversations",
-custom_tool_standalone:'standalone conversations',
+custom_tool_standalone:'other conversations',
 custom_tool_scope_buddy:'buddy',
 custom_tool_scope_buddyArea:"a buddy's conversations",
 custom_tool_scope_project:'project',
-custom_tool_scope_standalone:'standalone conversations',
+custom_tool_scope_standalone:'other conversations',
+custom_tool_scope_orca:'team at work together',
 custom_tool_scope_remote:'another computer',
-custom_tool_needTarget:"Put who the look is for in target: a buddy's name, a project's name, 'standalone conversations', another computer's name, or '<buddy>'s conversations'.",
+custom_tool_needTarget:"Put who the look is for in target: a buddy's name, a project's name, 'other conversations', another computer's name, or '<buddy>'s conversations'.",
 custom_tool_noData:"Can't read the buddies and projects right now (Office Buddies may not have been allowed to read them yet); open Office Buddies in Cindy once and try again.",
 custom_tool_notFound:'There is no "{target}" in the office. These can get a custom look: {list}. Call again with one of these names.',
 custom_tool_ambiguous:'"{target}" matches several: {list}. Ask the user which one, then call again with the full name (add "project" or "\'s conversations" if needed).',
@@ -2596,7 +2753,7 @@ reqs_doneTookLess:'under a day',
 reqs_doneN:'{n} conversations',
 reqs_doneN_one:'{n} conversation',
 reqs_doneNone:'no conversations',
-reqs_grpHint:"The tasks sent out from group chats, and buddies' conversations there, stand here by chat when they are in no requirement. Each is accepted by itself, and is in progress again when something new happens in it. What a buddy only said in the chat is off the list once it leaves the office. To change what is in here, put it in a requirement.",
+reqs_grpHint:'Group work outside a requirement appears by group and thread. Accept tasks individually or together on this card. New activity moves an accepted task back to In progress. Chat replies leave the list when the buddy leaves the office.',
 reqs_grpUnavailable:"Group chats can't be read now: Cindy is not signed in, or its group chats are not ready.",
 reqs_grpNone:'No buddy has worked in a group chat in the last 6 hours.',
 reqs_grpAllIn:"Every buddy's conversation in a group chat is in a requirement.",
@@ -2660,6 +2817,62 @@ sent_ofGroup:'{n} tasks sent from it',
 sent_ofGroup_one:'{n} task sent from it',
 sent_helpGroup:'in the group chat “{chat}”',
 sent_helpChat:'in “{chat}”',
+details:'Buddy card',
+tip_details:'What opens when you click someone. New: the one thing that matters now, then their work. Old: every piece of information in a list. Your choice is remembered.',
+pc_wait_question:'Waiting for your answer',
+pc_wait_permission:'Waiting for your OK',
+pc_wait_plan:'A plan for you to read',
+pc_wait_other:'Waiting for you to confirm',
+pc_waited:'for {d}',
+pc_stopped:'for {d}',
+pc_stuck:'Perhaps stuck',
+pc_silent:'nothing new for {d}',
+pc_busy:'for {d}',
+pc_last:'last active {ago}',
+pc_quiet:'Quiet',
+pc_colon:': ',
+pc_quoted:'“{text}”',
+pc_step:'This step: {what}',
+pc_doing:'{what}',
+pc_guess:'Probably: {what}',
+pc_via:'Busy with “{title}”',
+pc_there:'To be dealt with in Cindy',
+pc_whole:'Show all',
+pc_less:'Show less',
+pc_recap:'Summary of the conversation',
+pc_recapAt:'Summary of the conversation, {when}',
+pc_work:'Recent work',
+pc_total:'{n} done in all',
+pc_total_one:'1 done in all',
+pc_inGroup:'In the group chat “{chat}”',
+pc_otherChat:'Another conversation',
+pc_ownTalk:'The conversation between the two of you',
+pc_sent:'A task sent out',
+pc_sentFrom:'A task sent out from “{chat}”',
+pc_helper:'A specialist called in to help',
+pc_helperAt:'A specialist called in to help: {what}',
+pc_stuckFor:'Nothing new for {d}, perhaps stuck',
+pc_moreRows:'{n} more',
+pc_moreRows_one:'1 more',
+pc_moreQuiet:'{n} more with nothing new',
+pc_moreQuiet_one:'1 more with nothing new',
+pc_quietOnes:'{n} with nothing new',
+pc_quietOnes_one:'1 with nothing new',
+pc_openRow:'Open',
+pc_openLabel:'Open “{title}” in Cindy',
+pc_noReq:'None yet',
+pc_open:'Open conversation',
+pc_result:'See the result',
+pc_look:'Take a look',
+pc_answer:'Answer in Cindy',
+try_title:'Big update!!! A new office',
+try_text:'Not for you? Press Old and it is back as it was.',
+try_layout:'How the office is laid out',
+try_details:'What opens when you click someone',
+try_more:'What else changed',
+try_ok:'Keep it like this',
+try_tip:'Change it in here any time',
+try_again:'Try the new and the old version',
 size:'Office size',
 me_short:'Me',
 size_title:'How big the office is drawn',
@@ -2674,26 +2887,56 @@ sizeShort_large:'Large',
 size_now:'Office size: {name}',
 parts:'What is shown',
 parts_title:'What the office shows',
-tip_parts:'The requirements at the left edge, the names of the projects and each of the four corners, on or off. With the names off, only the area you point at has its name.',
+tip_parts:'Toggle the handle of the requirements, area names, the idle collab island, and each room or corner.',
 tip_click_parts:'Click to choose',
 parts_all:'All',
 parts_off:'{n} off',
 parts_off_one:'{n} off',
-part_reqs:'Requirements (left edge)',
+part_reqs:'Handle of the requirements',
 part_names:'Project names',
-part_gym:'Gym',
-part_garden:'Garden',
-part_tennis:'Table tennis',
+part_orca:'Collab island when idle',
+part_gym:'Gym room',
+part_garden:'Front garden',
+part_tennis:'Ping-pong',
 part_post:'Post corner',
+part_classic_gym:'Gym corner',
+part_classic_garden:'Garden corner',
+part_classic_tennis:'Table tennis corner',
 corner_hide:'Hide: {name}',
 corner_hidden:'{name} is hidden. Show it again under More → What is shown.',
-lounge_at:'Lounge',
-lounge_title:'Where the lounge goes',
-tip_lounge:'Above the project desks you see people taking a break as soon as you open the office; at the bottom the desks come first.',
-loungeAt_middle:'Above the projects (default)',
-loungeAt_bottom:'At the bottom',
-loungeShort_middle:'Middle',
-loungeShort_bottom:'Bottom',
+lounge_at:'Lounge area',
+lounge_title:'Where the lounge area goes',
+tip_lounge:'Where the coffee bar, the fireplace, the sofas and the cat go. Narrow and wide windows each have their own choice; wide is a window with room for a column on the right. With only the sports rooms in that column, a small café goes above them.',
+tip_loungeClassic:'Above the project desks you see people taking a break as soon as you open the office; at the bottom the desks come first.',
+window_narrow:'Narrow window',
+window_wide:'Wide window',
+place_side:'On the right',
+place_middle:'Above the projects',
+place_bottom:'At the bottom',
+placeShort_side:'Right',
+placeShort_middle:'Middle',
+placeShort_bottom:'Bottom',
+sports_at:'Gym & ping-pong',
+sports_title:'Where the sports rooms go',
+tip_sports:'Where the gym and the table tennis room go, apart from the lounge. Narrow and wide windows each have their own choice; wide is a window with room for a column on the right.',
+floor:'Floors',
+floor_title:'What the floors are',
+tip_floor:'The row along the windows (the buddies, your office and the meeting room) and the desks each have their own. The lounge and the sports rooms keep theirs.',
+tip_click_floor:'Click to pick each',
+floorOf_floor:'Buddies and offices',
+floorOf_deskFloor:'Desks',
+floor_carpet:'Blue-grey carpet',
+floor_charcoal:'Pale charcoal carpet',
+floor_stone:'Pale stone',
+floor_planks:'Pale planks',
+floor_boards:'Long boards',
+floor_lounge:'Like the lounge',
+floorShort_carpet:'Blue-grey',
+floorShort_charcoal:'Charcoal',
+floorShort_stone:'Stone',
+floorShort_planks:'Planks',
+floorShort_boards:'Boards',
+floorShort_lounge:'Like the lounge',
 meet_room:'Meeting room',
 meet_on:'In a meeting',
 meet_free:'Free',
@@ -3216,11 +3459,12 @@ return {ARRIVAL_MS,WELCOME_MS,BOX_MS,CLAP_MS,HUNDRED_DAYS,timeOf,anniversaryOf,j
 })();
 
 // ---- requirements/groups.js ----
-const {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,withPieces,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName} = (function(){
+const {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,threadKey,nameLine,cleanGroupName,groupFromDetail,withAsked,withPieces,validateGroups,titleGroupKey,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName} = (function(){
 const GROUPS_MAX = 40;
 const GROUP_NAME_MAX = 40;
 const GROUP_BOTS_MAX = 50;
 const groupKey = (groupId) => 'g' + (hashStr(String(groupId)) >>> 0).toString(36);
+const threadKey = (group,root) => 't' + (hashStr(JSON.stringify([group,root])) >>> 0).toString(36);
 const KEY = /^g[0-9a-z]{1,7}$/;
 const ID_MAX = 80;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
@@ -3252,13 +3496,13 @@ return bots.length ? {key:groupKey(id),name,bots,colleagues} : null;
 function withAsked(part,asked){
 const items = part.items.slice();
 for(const [key,name] of asked){
-if(items.length < GROUPS_MAX && !groupNamed({key,title:name},items)) items.push({key,name,bots:[],colleagues:0,asked:true});
+if(items.length < GROUPS_MAX && !items.some(g => g.key === key)) items.push({key,name,bots:[],colleagues:0,asked:true});
 }
 return items.length > part.items.length ? {state:'ok',items} : part;
 }
 function withPieces(part,pieces){
 const items = part?.items || [];
-const more = new Map([...(pieces || [])].map(([id,x]) => [id.slice(4,id.indexOf('/')),x.group]));
+const more = new Map([...(pieces || [])].map(([id,x]) => [x.roomKey || id.slice(4,id.indexOf('/')),x.group]));
 for(const g of items) more.delete(g.key);
 return more.size ? {...part,items:items.concat([...more].map(([key,name]) => ({key,name,bots:[],colleagues:0})))} : part;
 }
@@ -3278,6 +3522,7 @@ items.push({key:g.key,name,bots,colleagues});
 }
 return {state,items};
 }
+const titleGroupKey = name => groupKey('name:' + fold(name));
 const fold = (s) => String(s || '').toLowerCase().replace(/\s+/g,' ').trim();
 const LANE_TITLE = /^(?:群聊|Group(?:[^·]*[^·\s])?)·\S.*? ·\s+(?=\S)/;
 const laneTitle = (title) => (typeof title === 'string' ? title.replace(LANE_TITLE,'') : '');
@@ -3289,31 +3534,34 @@ const name = cleanGroupName(c.group ? c.group.name : laneTitle(c.title));
 const bot = botId(c.companionId);
 if(!name || !bot) continue;
 let g = c.group ? byKey.get(c.group.key) : byName.get(fold(name));
+if(!c.group && g === null) continue;
 if(!g && byKey.size >= GROUPS_MAX) continue;
 if(!g){
-g = {key:c.group ? c.group.key : groupKey('name:' + fold(name)),name,bots:[],colleagues:0};
+g = {key:c.group ? c.group.key : titleGroupKey(name),name,bots:[],colleagues:0};
 byKey.set(g.key,g);
-if(!byName.has(fold(name))) byName.set(fold(name),g);
+byName.set(fold(name),byName.has(fold(name)) ? null : g);
 }
 if(!g.bots.includes(bot) && g.bots.length < GROUP_BOTS_MAX) g.bots.push(bot);
 }
 for(const g of byKey.values()) g.bots.sort();
 return [...byKey.values()].sort((a,b) => (a.key < b.key ? -1 : 1));
 }
-const groupNamed = ({key,title,name = title},items) => items.find((g) => g.key === key) || items.find((g) => fold(g.name) === fold(name));
+const groupNamed = ({key},items) => items.find(g => g.key === key);
 function laneGroupKeys(title,buddyId,items,own = null){
+if(own?.pending) return [];
 if(own) return [groupNamed(own,items || [])].filter(Boolean).map((g) => g.key);
 const mine = (items || []).filter((g) => g.bots.includes(buddyId));
 if(mine.length < 2) return mine.map((g) => g.key);
 const named = fold(cleanGroupName(laneTitle(title)));
 const exact = mine.filter((g) => fold(g.name) === named);
-if(exact.length) return exact.map((g) => g.key);
+if(exact.length) return exact.length === 1 ? [exact[0].key] : [];
 const t = fold(title);
 const hit = mine.filter((g) => [...g.name].length >= 2 && t.includes(fold(g.name)));
 const best = hit.filter((g) => !hit.some((o) => o !== g && fold(o.name).length > fold(g.name).length && fold(o.name).includes(fold(g.name))));
-return (best.length ? best : mine).map((g) => g.key);
+return best.length === 1 ? [best[0].key] : [];
 }
 function sentGroupKeys(sentIn,buddyId,items){
+if(sentIn.pending) return [];
 if(!sentIn.key) return laneGroupKeys(sentIn.title,buddyId,items);
 const g = groupNamed(sentIn,items || []);
 return g ? [g.key] : [];
@@ -3327,15 +3575,15 @@ const keys = laneGroupKeys(title,buddyId,items);
 const g = keys.length === 1 && items.find((x) => x.key === keys[0]);
 return g ? g.name : laneTitle(title);
 }
-return {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,nameLine,cleanGroupName,groupFromDetail,withAsked,withPieces,validateGroups,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName};
+return {GROUPS_MAX,GROUP_NAME_MAX,GROUP_BOTS_MAX,groupKey,threadKey,nameLine,cleanGroupName,groupFromDetail,withAsked,withPieces,validateGroups,titleGroupKey,laneTitle,groupsFromChats,laneGroupKeys,sentGroupKeys,sentGroupName,laneName};
 })();
 
 // ---- office/sentwork.js ----
 const {chatRef,markSent,sentTogether,sentOut,sentWords} = (function(){
 function chatRef(s){
 if(!s) return null;
-if(s.id && s.chat === 'group') return {id:`session:${s.id}`,title:laneTitle(s.title),group:true,...(s.group ? {key:s.group.key,name:s.group.name} : {})};
-if(s.group) return {id:`group:${s.group.key}`,title:s.group.name,group:true,key:s.group.key};
+if(s.id && s.chat === 'group') return {id:`session:${s.id}`,title:laneTitle(s.title),group:true,...(s.group ? {key:s.group.key,name:s.group.name} : s.pending ? {pending:true} : {}),...(s.group?.thread ? {thread:s.group.thread} : {})};
+if(s.group) return {id:`group:${s.group.key}`,title:s.group.name,group:true,key:s.group.key,...(s.group.thread ? {thread:s.group.thread} : {})};
 return s.id && s.chat === 'side' ? {id:`session:${s.id}`,title:s.title || '',group:false} : null;
 }
 function markSent(entities,sources){
@@ -3373,7 +3621,7 @@ return {chatRef,markSent,sentTogether,sentOut,sentWords};
 })();
 
 // ---- office/model.js ----
-const {NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList} = (function(){
+const {NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,DESK_STAY,DESK_STAY_IDS,DESK_STAY_DEFAULT,deskStayId,deskStayMs,AREAS_EXPLAINED,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList} = (function(){
 const NAME_MAX = 60;
 const STATUSES = ['awaiting','error','running','done','idle','offline'];
 const STATUS_PRIORITY = {awaiting:0,error:1,running:2,done:3,idle:4,offline:5};
@@ -3387,6 +3635,12 @@ return typeof v === 'string' && STANDALONE_KEEP_IDS.includes(v) ? v : null;
 function standaloneKeepMs(v){
 return STANDALONE_KEEP[standaloneKeepId(v) || STANDALONE_KEEP_DEFAULT];
 }
+const DESK_STAY = Object.freeze({now:0,'5m':5 * 60000,'10m':10 * 60000,'30m':30 * 60000,'1h':HOUR_MS});
+const DESK_STAY_IDS = Object.freeze(Object.keys(DESK_STAY));
+const DESK_STAY_DEFAULT = '5m';
+const deskStayId = (v) => (DESK_STAY_IDS.includes(v) ? v : null);
+const deskStayMs = (v) => DESK_STAY[deskStayId(v) || DESK_STAY_DEFAULT];
+const AREAS_EXPLAINED = Object.freeze(['orca','standalone']);
 const STANDALONE_AT_IDS = Object.freeze(['below','above']);
 const STANDALONE_AT_DEFAULT = 'below';
 function standaloneAtId(v){
@@ -3395,10 +3649,13 @@ return typeof v === 'string' && STANDALONE_AT_IDS.includes(v) ? v : null;
 const MODEL_DEFAULTS = {
 recentIdleMs:6 * 3600 * 1000,
 standaloneKeepMs:STANDALONE_KEEP[STANDALONE_KEEP_DEFAULT],
+ephemeralKeepMs:15 * 60 * 1000,
+orcaKeepMs:30 * 60 * 1000,
 recentDoneMs:24 * 3600 * 1000,
 recentProjectMs:7 * 24 * 3600 * 1000,
 maxDesksPerTeam:12,
 hideQuiet:false,
+orcaIdle:false,
 };
 const SESSION_PHASE_TO_STATUS = {
 provisioning:'running',
@@ -3542,7 +3799,26 @@ since:null,
 entities.set(e.id,e);
 teamById.get(teamId).members.push(e.id);
 }
+const sess = snap.sessions || {};
+const items = (sess.items || []).filter((s) => s && s.id);
 const proj = snap.projects || {};
+const statusOf = (s) => (s.deviceOnline === false ? 'offline' : sessionStatus(s));
+const roleOf = (s) => s.orcaRole || (s.kind === 'orca' ? 'worker' : '');
+const crew = [];
+const hand = (s,status,lead) => {
+if(isVisibleSession({...s,status},now,opts.orcaKeepMs)) crew.push({lead,busy:goingOn(status)});
+};
+for(const s of items) if(roleOf(s) === 'worker') hand(s,statusOf(s),s.parentId || s.parentCompanionId || '');
+const listed = new Set(items.map((s) => s.sessionId || s.id));
+for(const p of proj.items || []) for(const t of (p && p.tasks) || []) if(t && t.orcaRole === 'worker' && !listed.has(t.id)) hand(t,normalizeTaskStatus(t.status),'');
+const joinsOrca = (e,role,id,only = false) => {
+if(!role) return false;
+const own = role === 'lead' ? crew.filter((w) => !w.lead || w.lead === id) : [];
+if(role === 'lead' && !own.length && !only) return false;
+if(!isVisibleSession(e,now,own.some((w) => w.busy) ? opts.recentIdleMs : opts.orcaKeepMs)) return false;
+Object.assign(e,{orcaRole:role,teamId:addTeam({id:'orca',kind:'orca',title:'',seed:hashStr('orca')}).id});
+return true;
+};
 if(proj.state && proj.state !== 'ok') problems.push({source:'projects',state:proj.state,message:proj.message});
 const hidden = new Set();
 const deskless = new Set();
@@ -3593,6 +3869,11 @@ if(sender){
 e.delegatedBy = sender.title;
 e.delegatedById = t.companionId;
 }
+if(joinsOrca(e,t.orcaRole,t.id)){
+entities.set(e.id,e);
+teamById.get(e.teamId).members.push(e.id);
+continue;
+}
 if(ownerRoom){
 if(!isVisibleTask(e,now,opts)) continue;
 e.teamId = ownerRoom.id;
@@ -3634,17 +3915,15 @@ entities.set(e.id,e);
 team.members.push(e.id);
 }
 }
-const sess = snap.sessions || {};
 if(sess.state && sess.state !== 'ok' && sess.state !== 'off') problems.push({source:'sessions',state:sess.state,message:sess.message});
 const workers = [];
 const leadOf = (w) => (w.parentCompanion ? entities.get(`companion:${w.parentCompanion}`) : entities.get(`task:${w.parentRef}`) || entities.get(`session:${w.parentRef}`));
-const items = (sess.items || []).filter((s) => s && s.id);
 const later = (s) => Boolean(s.alone || s.project);
 const grown = new Set();
 for(const s of [...items.filter((x) => !later(x)),...items.filter(later)]){
 const taskId = `task:${s.sessionId || s.id}`;
 if((entities.has(taskId) || deskless.has(taskId)) && (s.role !== 'worker' || s.kind === 'worker')) continue;
-const status = s.deviceOnline === false ? 'offline' : sessionStatus(s);
+const status = statusOf(s);
 const e = {
 id:`session:${s.id}`,
 kind:s.role === 'worker' ? 'worker' : 'session',
@@ -3698,28 +3977,31 @@ team.members.push(e.id);
 continue;
 }
 sources.set(e.id,s);
+const inTeam = joinsOrca(e,roleOf(s),s.id,s.kind === 'orca');
+if(s.kind === 'orca' && !inTeam) continue;
 const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`companion:${s.companionId}`) : null;
-const standalone = !buddy && !(s.companionId && teamById.has(`companion:${s.companionId}`)) && !(s.deviceId && s.deviceId !== 'local');
-if(!isVisibleSession(e,now,standalone ? opts.standaloneKeepMs : opts.recentIdleMs) && status !== 'offline') continue;
+const standalone = !buddy && !(s.deviceId && s.deviceId !== 'local');
+const keepMs = s.ephemeral ? opts.ephemeralKeepMs : standalone ? opts.standaloneKeepMs : opts.recentIdleMs;
+if(!inTeam && !isVisibleSession(e,now,keepMs) && status !== 'offline') continue;
 if(buddy){
-buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,reply:e.reply,group:s.groupLane === true,...(s.groupLane === true && s.group ? {inGroup:s.group} : {})});
+buddy.sideChats.push({id:e.id,open:{...e.open,fallbackCompanionId:s.companionId},title:s.groupLane === true ? laneTitle(e.title) : e.title,status,lastActivityAt:e.lastActivityAt,quietSince:e.quietSince,interactions:e.interactions,errorText:e.errorText,usageLimit:e.usageLimit,reply:e.reply,group:s.groupLane === true,...(s.groupLane === true && s.group ? {inGroup:s.group} : s.groupPending ? {inGroup:{pending:true}} : {})});
 continue;
 }
-if(s.companionId && teamById.has(`companion:${s.companionId}`)){
-e.teamId = `companion:${s.companionId}`;
-if(s.kind !== 'companionSide'){
-e.delegatedBy = teamById.get(e.teamId).title;
-e.delegatedById = s.companionId;
-}
-if(s.kind === 'companionSide') e.open = {kind:'companion',companionId:s.companionId};
-else e.open = {...e.open,fallbackCompanionId:s.companionId};
-} else if(s.deviceId && s.deviceId !== 'local'){
+if(inTeam) Object.assign(e,{parentRef:s.parentId || null,parentCompanion:s.parentCompanionId || null});
+else if(s.deviceId && s.deviceId !== 'local'){
 const tid = `remote:${s.deviceId}`;
 addTeam({id:tid,kind:'remote',title:s.deviceName || s.deviceId,deviceId:s.deviceId,seed:hashStr(tid)});
 e.teamId = tid;
 } else {
 addTeam({id:'standalone',kind:'standalone',title:'',seed:hashStr('standalone')});
 e.teamId = 'standalone';
+}
+const starter = (inTeam || standalone) && s.companionId ? teamById.get(`companion:${s.companionId}`) : null;
+if(starter){
+e.delegatedBy = starter.title;
+e.delegatedById = s.companionId;
+e.open = {...e.open,fallbackCompanionId:s.companionId};
+if(!inTeam) e.lookTeam = starter.id;
 }
 const giver = s.sender && s.sender.handed && s.sender.companionId ? teamById.get(`companion:${s.sender.companionId}`) : null;
 if(giver){
@@ -3729,6 +4011,7 @@ e.delegatedById = s.sender.companionId;
 entities.set(e.id,e);
 teamById.get(e.teamId).members.push(e.id);
 }
+for(const e of entities.values()) if(e.orcaRole === 'worker' && leadOf(e)) e.open = leadOf(e).open;
 for(const c of entities.values()){
 if(c.kind !== 'companion' || !c.sideChats.length) continue;
 c.sideChats.sort(byUrgency);
@@ -3752,15 +4035,20 @@ c.quietSince = top.quietSince || 0;
 }
 const need = (e) => (e.quiet ? 99 : STATUS_PRIORITY[e.status] ?? 9);
 const byNeed = (a,b) => need(a) - need(b) || (b.lastActivityAt || 0) - (a.lastActivityAt || 0);
+const byOrca = (a,b) => (a.orcaRole === 'lead' ? 0 : 1) - (b.orcaRole === 'lead' ? 0 : 1) || byNeed(a,b);
 for(const team of teams){
 if(team.kind === 'project' && !grown.has(team)) continue;
 const lead = team.kind === 'companion' ? team.members.slice(0,1) : [];
-const rest = (team.kind === 'companion' ? team.members.slice(1) : team.members).map((id) => entities.get(id)).sort(byNeed);
+const sorter = team.kind === 'orca' ? byOrca : byNeed;
+const rest = (team.kind === 'companion' ? team.members.slice(1) : team.members).map((id) => entities.get(id)).sort(sorter);
 const cap = team.kind === 'companion' ? Math.max(0,opts.maxDesksPerTeam - 1) : opts.maxDesksPerTeam;
 const kept = rest.slice(0,cap);
 for(const e of rest.slice(cap)) entities.delete(e.id);
 team.rest.push(...rest.slice(cap).map(restItem));
 team.members = lead.concat(kept.map((e) => e.id));
+}
+if(opts.orcaIdle && !teamById.has('orca')){
+addTeam({id:'orca',kind:'orca',title:'',seed:hashStr('orca'),emptyOrca:true});
 }
 for(const team of teams){
 team.rest.sort((a,b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0));
@@ -3773,13 +4061,14 @@ if(!parent || !parent.teamId) continue;
 if(!(w.status === 'running' || w.status === 'awaiting' || w.status === 'error')) continue;
 w.parentId = parent.id;
 w.teamId = parent.teamId;
+if(parent.lookTeam) w.lookTeam = parent.lookTeam;
 w.open = parent.open;
 entities.set(w.id,w);
 }
-const order = {companion:0,project:1,standalone:2,remote:3};
+const order = {companion:0,orca:0.5,project:1,standalone:2,remote:3};
 const rank = (t) => (t.kind === 'project' && t.quietOnly ? 1.5 : order[t.kind]);
 teams.sort((a,b) => rank(a) - rank(b));
-const shown = teams.filter((t) => t.kind === 'companion' || t.members.length);
+const shown = teams.filter((t) => t.kind === 'companion' || t.members.length || (t.kind === 'orca' && t.emptyOrca));
 const stats = statsPart(snap.stats);
 for(const t of teams){
 if(t.kind === 'companion') t.desk = deskFacts(stats,'buddy',t.companionId);
@@ -3788,7 +4077,7 @@ if(t.kind === 'companion' && entities.has(t.id)) entities.get(t.id).since = t.de
 else if(t.kind === 'project' && t.desk && t.desk.since) t.since = t.desk.since;
 }
 markSent(entities,sources);
-for(const e of entities.values()) e.lookKey = lookKeyOf(e,teamById.get(e.teamId));
+for(const e of entities.values()) e.lookKey = lookKeyOf(e,teamById.get(e.lookTeam || e.teamId));
 markCoveredRequests(entities);
 for(const e of entities.values()) if(e.sentIn && e.sentIn.group) e.title = e.name = laneTitle(e.title);
 const counts = countPeople(shown,entities,now);
@@ -3847,7 +4136,7 @@ return true;
 function attentionList(model){
 return [...model.entities.values()].filter((e) => needsOwner(e,model.entities)).sort(byUrgency);
 }
-return {NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList};
+return {NAME_MAX,STATUSES,STATUS_PRIORITY,STANDALONE_KEEP,STANDALONE_KEEP_IDS,STANDALONE_KEEP_DEFAULT,standaloneKeepId,standaloneKeepMs,DESK_STAY,DESK_STAY_IDS,DESK_STAY_DEFAULT,deskStayId,deskStayMs,AREAS_EXPLAINED,STANDALONE_AT_IDS,STANDALONE_AT_DEFAULT,standaloneAtId,MODEL_DEFAULTS,companionOfWorkspace,normalizeCompanionStatus,sessionStatus,safeAvatar,buildModel,countPeople,AREA_LOOK,ME_LOOK,lookKeyOf,needsOwner,attentionList};
 })();
 
 // ---- office/palette.js ----
@@ -6495,7 +6784,11 @@ function groupOf(meta,origin){
 for(const g of [origin.groupRequest,origin.groupThread,meta.sourceGroup]){
 const id = isObj(g) ? idOf(g.groupId) : '';
 const name = id && cleanGroupName(g.groupName || g.name);
-if(name) return {key:groupKey(id),name};
+if(name){
+const key = groupKey(id);
+const root = idOf(g.threadRootId);
+return {key,name,...(root ? {thread:threadKey(key,root)} : {})};
+}
 }
 return null;
 }
@@ -6518,7 +6811,7 @@ const said = isObj(d) && isObj(d.currentRequest) ? d.currentRequest : null;
 if(!said) continue;
 const [,room] = IN_GROUP.exec(m.clientId) || [];
 const name = cleanGroupName(d.group);
-const root = isObj(d.thread) && isObj(d.thread.root) ? idOf(d.thread.root.id) : '';
+const root = idOf(d.thread?.root?.id) || idOf(said.threadRootId) || (said.location === 'thread' ? idOf(said.id) : '');
 return {group:room && name ? {key:groupKey(room),name} : null,id:idOf(d.sourceMessageId) || idOf(said.id),root,by:speaker(said.from),text:typeof said.text === 'string' ? said.text : ''};
 }
 return null;
@@ -6631,7 +6924,11 @@ if(!from) return null;
 const [m] = await read(id,from.handed ? {roles:['user'],order:'desc',limit:1,to:from.at + 1} : {roles:['user'],order:'asc',limit:1});
 if(!m) return null;
 const mark = groupMark(m);
-if(mark) return {by:mark.by,text:cut(wordsGiven(m)),at:timeOf(m),group:messageSender(m).group,id,message:keyOf(m),itself:true};
+if(mark){
+const room = messageSender(m).group;
+const group = room && {key:room.key,name:room.name};
+return {by:mark.by,text:cut(wordsGiven(m)),at:timeOf(m),group,id,message:keyOf(m),itself:true};
+}
 return from.chat === 'group' ? inLane(from.id,timeOf(m) + LATER_MS,read) : null;
 }
 return {ASKED_MAX,askedOf};
@@ -6650,7 +6947,7 @@ return {ownWords};
 })();
 
 // ---- host/sessions.js ----
-const {SESSION_KEEP_MS,STANDALONE_KINDS,ORIGINS_KEPT,sessionsQuery,isLocal,chatOf,workerName,sessionGone,deriveProjectRoots,sessionRows,classifySession,digestToSession,SessionTracker,originFromHistory,SpecialistTracker,phaseForTool} = (function(){
+const {SESSION_KEEP_MS,STANDALONE_KINDS,ORIGINS_KEPT,sessionsQuery,isLocal,chatOf,teamRole,workerName,sessionGone,deriveProjectRoots,sessionRows,classifySession,digestToSession,SessionTracker,originFromHistory,SpecialistTracker,phaseForTool} = (function(){
 const SESSION_WINDOW_MS = 48 * 3600 * 1000;
 const SESSION_KEEP_MS = MODEL_DEFAULTS.recentIdleMs;
 const STANDALONE_KINDS = Object.freeze(['dialogue','scheduled','unregistered']);
@@ -6663,7 +6960,7 @@ const SPECIALIST_BATCH_MS = 3000;
 const RUNNING_PHASES = new Set(['running','provisioning']);
 const WAITING_PHASES = new Set(['waiting-permission','waiting-answer','errored','usage-limit']);
 const goingOn = (phase) => RUNNING_PHASES.has(phase) || WAITING_PHASES.has(phase);
-const DIGEST_KINDS = new Set(['dialogue','scheduled','companionSide','unregistered','worker']);
+const DIGEST_KINDS = new Set(['dialogue','scheduled','companionSide','unregistered','worker','orca']);
 const ORIGIN_RETRY_MS = 5 * 60 * 1000;
 const ORIGIN_MAX_TRIES = 3;
 const ORIGINS_KEPT = 5000;
@@ -6673,7 +6970,12 @@ return {device,time_field:'activity',order:'desc',from:new Date(now - SESSION_WI
 const isLocal = (s) => !s.deviceId || s.deviceId === 'local';
 function chatOf(s){
 if(!s || !s.companion || typeof s.companion.id !== 'string' || !s.companion.id) return '';
+if(s.companion.role === 'collab') return '';
 return s.companion.role === 'canonical' ? 'main' : s.companion.role === 'group' ? 'group' : 'side';
+}
+function teamRole(s){
+if(s?.orcaRole === 'lead' || s?.orcaRole === 'worker') return s.orcaRole;
+return s?.companion?.role === 'collab' ? 'lead' : '';
 }
 const teamWorker = (s) => Boolean(s.orcaRole && s.orcaRole !== 'lead' && s.orcaRole !== 'main');
 function workerName(title){
@@ -6713,6 +7015,7 @@ return [];
 }
 function classifySession(s,ctx){
 if(!s || sessionGone(s)) return 'skip';
+if(chatOf(s) !== 'main' && (teamRole(s) === 'worker' || (teamRole(s) && s.companion?.id))) return 'orca';
 if(teamWorker(s) && (s.parentSessionId || !chatOf(s))) return 'worker';
 if(chatOf(s)) return chatOf(s) === 'main' ? 'companionMain' : 'companionSide';
 const remote = !isLocal(s);
@@ -6725,6 +7028,7 @@ return 'unregistered';
 if(s.source === 'scheduler') return 'scheduled';
 return 'dialogue';
 }
+const shortLived = ({kind,row}) => kind === 'scheduled' || row.source === 'learn' || row.companion?.role === 'routine';
 function digestToSession(d,now){
 if(!d || typeof d !== 'object') return {};
 const out = {phase:typeof d.phase === 'string' ? d.phase : 'idle'};
@@ -6797,7 +7101,7 @@ if(!r || !r.id || !isLocal(r)) continue;
 const at = Date.parse(r.lastActivityAt || r.updatedAt || '') || 0;
 if(!(now - at <= this.standaloneKeepMs)) continue;
 const kind = classifySession(r,ctx);
-if(STANDALONE_KINDS.includes(kind)) picked.push({r,kind,at});
+if(STANDALONE_KINDS.includes(kind) && !shortLived({kind,row:r})) picked.push({r,kind,at});
 }
 picked.sort((a,b) => b.at - a.at);
 let n = 0;
@@ -6921,10 +7225,11 @@ originSessionIds(remote = false){
 const out = [];
 for(const [id,e] of this.rows){
 const first = e.kind === 'worker' && !e.row.parentSessionId;
-if(!(first || STANDALONE_KINDS.includes(e.kind)) || isLocal(e.row) === remote) continue;
+const worker = e.kind === 'orca' && !e.row.companion?.id && !e.row.parentSessionId;
+if(!(first || worker || STANDALONE_KINDS.includes(e.kind)) || isLocal(e.row) === remote) continue;
 const d = e.digest;
 const active = d && !d.error && goingOn(d.phase);
-out.push({id,first,active,at:Date.parse(e.la) || 0});
+out.push({id,first,worker,active,at:Date.parse(e.la) || 0});
 }
 return out;
 }
@@ -6950,7 +7255,7 @@ originKnown(id){
 if(this.origins.has(id)) return true;
 const e = this.rows.get(id);
 const {known,companionId} = this.store.get(id);
-return known && !(e && e.kind === 'worker' && !companionId && !this.store.sender(id).key);
+return known && !(e && (e.kind === 'worker' || teamRole(e.row) === 'worker') && !companionId && !this.store.sender(id).key);
 }
 originOpen(id){
 return !this.originKnown(id) && (this.wasEmpty(id) || this.originFails.has(id));
@@ -6990,9 +7295,13 @@ const last = Date.parse(r.lastActivityAt || '') || 0;
 if(!goingOn(phase) && !(now - last <= this.keepFor(e))) continue;
 if(this.wideOnly(e) && !this.originKnown(id) && !this.wasEmpty(id)) continue;
 const remote = !isLocal(r);
+const role = teamRole(r);
 let place = null;
 if(e.kind === 'worker') place = senders ? senders.workerPlace(id,e) : {role:'worker',parentId:r.parentSessionId};
-else if(e.kind !== 'companionSide' && senders){
+else if(role === 'worker'){
+const {parentId,parentCompanionId} = senders?.workerPlace(id,e) || {};
+place = {parentId,parentCompanionId};
+} else if(e.kind !== 'companionSide' && senders){
 const sent = senders.of(id) || (remote && this.originOf(id) ? {companionId:this.originOf(id)} : null);
 if(sent) place = {sender:sent};
 }
@@ -7003,13 +7312,16 @@ sessionId:remote ? String(r.id).split('::').pop() : String(r.id),
 deviceId:remote ? r.deviceId : undefined,
 deviceName:remote ? r.deviceName : undefined,
 deviceOnline:remote && deviceOnline ? deviceOnline(r.deviceId) : undefined,
-title:typeof r.title === 'string' ? (e.kind === 'worker' ? workerName(r.title) : r.title).slice(0,120) : '',
+title:typeof r.title === 'string' ? (e.kind === 'worker' || role === 'worker' ? workerName(r.title) : r.title).slice(0,120) : '',
 agentKind:r.agentKind,
 kind:e.kind,
+...(shortLived(e) ? {ephemeral:true} : {}),
 ...place,
-companionId:e.kind === 'companionSide' ? r.companion.id : (!remote && e.kind !== 'worker' && this.originOf(id)) || undefined,
+...(role ? {orcaRole:role} : {}),
+companionId:e.kind === 'companionSide' ? r.companion.id : (e.kind === 'orca' && r.companion?.id) ? r.companion.id : (!remote && e.kind !== 'worker' && this.originOf(id)) || undefined,
 groupLane:e.kind === 'companionSide' && chatOf(r) === 'group' ? true : undefined,
 group:(e.kind === 'companionSide' && senders && senders.roomOf(id)) || undefined,
+...(senders && e.kind === 'companionSide' && chatOf(r) === 'group' && senders.roomPending?.(id) ? {groupPending:true} : {}),
 lastActivityAt:last,
 phase,
 startedAt:d.startedAt,
@@ -7115,7 +7427,7 @@ if(/(webfetch|websearch|fetch|browser)/.test(n)) return 'reading-web';
 if(n === 'agent' || n === 'task') return 'checking';
 return 'processing';
 }
-return {SESSION_KEEP_MS,STANDALONE_KINDS,ORIGINS_KEPT,sessionsQuery,isLocal,chatOf,workerName,sessionGone,deriveProjectRoots,sessionRows,classifySession,digestToSession,SessionTracker,originFromHistory,SpecialistTracker,phaseForTool};
+return {SESSION_KEEP_MS,STANDALONE_KINDS,ORIGINS_KEPT,sessionsQuery,isLocal,chatOf,teamRole,workerName,sessionGone,deriveProjectRoots,sessionRows,classifySession,digestToSession,SessionTracker,originFromHistory,SpecialistTracker,phaseForTool};
 })();
 
 // ---- requirements/requirements.js ----
@@ -7386,10 +7698,45 @@ if(!changed && recorded.size === source.length && source.every(k => recorded.has
 return {...(changed ? {requirements:list} : {}),linkedRequirements:[...recorded]};
 }
 const reqAssignable = (e) => Boolean(e && REQ_KINDS.includes(e.kind));
-function requirementView(list,entities,groups = null,now = Date.now(),handouts = null){
+function groupRecords(list,work,items,notes){
+const live = new Map();
+for(const [id,rows] of work) for(const row of rows){
+if(row.verified) live.set(row.key,id);
+}
+const records = new Map(),saved = new Map(),routes = new Map();
+const names = new Map(items.map(g => [GROUP_ID + g.key,g.name]));
+for(const q of list || []){
+if(!isGroupId(q.id)) continue;
+if(q.doneAt) records.set(q.id,{doneAt:q.doneAt,pieces:{}});
+for(const [key,times] of Object.entries(q.pieces || {})){
+const id = q.id + '/' + key;
+const note = notes?.get(id);
+if(!saved.has(key)) saved.set(key,[]);
+saved.get(key).push({card:q.id,id,times,note});
+}
+}
+for(const [key,copies] of saved){
+const verified = copies.find(x => x.note?.thread) || copies.find(x => x.note?.roomKey);
+const original = copies.find(x => names.has(x.card) && x.card !== GROUP_ID + titleGroupKey(names.get(x.card)));
+const card = live.get(key) || (verified && GROUP_ID + verified.note.roomKey) || (original || copies[0]).card;
+const local = copies.find(x => x.card === card);
+const chosen = copies.filter(x => x === local || x.times.doneAt || x.times.since)
+.sort((a,b) => saidLast(b.times) - saidLast(a.times))[0] || copies[0];
+if(!records.has(card)) records.set(card,{pieces:{}});
+records.get(card).pieces[key] = chosen.times;
+const source = local?.note?.thread ? local : verified || (local?.note && local) || copies.find(x => x.note);
+if(source) routes.set(card + '/' + key,source);
+}
+return {records,routes};
+}
+function requirementView(list,entities,groups = null,now = Date.now(),handouts = null,notes = null){
 const reqs = openReqs(list);
 const items = groups && Array.isArray(groups.items) ? groups.items : [];
-const records = new Map((list || []).filter((q) => isGroupId(q.id)).map((q) => [q.id,q]));
+const savedRooms = new Map();
+for(const note of notes?.values() || []){
+if(note.roomKey && (note.thread || !savedRooms.has(note.entity))) savedRooms.set(note.entity,{key:note.roomKey});
+}
+const roomFor = (entity,from) => from?.key ? from : savedRooms.get(entity) || from;
 const byKey = new Map();
 for(const q of reqs) for(const k of q.members) byKey.set(k,q);
 const doneWith = new Map();
@@ -7431,11 +7778,13 @@ if(reqAssignable(e)){
 const key = reqMemberKey(e.id);
 const q = byKey.get(key);
 const status = e.quiet ? 'idle' : e.status;
-const it = {entity:e.id,key,status,at:e.lastActivityAt || 0,lane:false};
+const room = e.sentIn?.group && roomFor(e.id,e.sentIn);
+const it = {entity:e.id,key,status,at:e.lastActivityAt || 0,lane:false,
+verified:Boolean(room?.key),thread:room?.thread,topic:e.sentIn?.id?.startsWith('session:') ? e.sentIn.title : e.title};
 if(e.sentIn && e.sentIn.group) sentOut.set(e.sentIn.id,(sentOut.get(e.sentIn.id) || []).concat(it));
 if(!q && e.sentIn && e.sentIn.group){
 const by = entities.get(e.sentBy);
-const qs = sentGroupKeys(e.sentIn,(by && by.open && by.open.companionId) || e.delegatedById,items).map(groupOf).filter(Boolean);
+const qs = sentGroupKeys(room,(by && by.open && by.open.companionId) || e.delegatedById,items).map(groupOf).filter(Boolean);
 if(qs.length) sent.push([e,qs]);
 for(const x of qs){
 count(x,status,e.lastActivityAt);
@@ -7453,7 +7802,8 @@ for(const c of Array.isArray(e.sideChats) ? e.sideChats : []){
 if(!c) continue;
 const key = reqMemberKey(c.id);
 const q = byKey.get(key);
-const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title,cid,items,c.inGroup).map(groupOf).filter(Boolean) : [];
+const room = roomFor(c.id,c.inGroup);
+const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title,cid,items,room).map(groupOf).filter(Boolean) : [];
 if(!qs.length) continue;
 if(q) byEntity.set(c.id,q);
 else laneGroups.set(c.id,qs);
@@ -7461,7 +7811,7 @@ const mine = buddyReqs.get(e.id) || [];
 buddyReqs.set(e.id,mine.concat(qs.filter((x) => !mine.includes(x))));
 for(const x of qs){
 if(q && !members.get(x.id).includes(e.id)) members.get(x.id).push(e.id);
-if(!q) work.get(x.id).push({entity:c.id,key,status:c.status,at:c.lastActivityAt || 0,lane:true});
+if(!q) work.get(x.id).push({entity:c.id,key,status:c.status,at:c.lastActivityAt || 0,lane:true,verified:Boolean(room?.key),thread:room?.thread,topic:c.title});
 count(x,c.status,c.lastActivityAt);
 }
 }
@@ -7481,6 +7831,7 @@ const mine = buddyReqs.get(e.id) || [];
 if(!mine.includes(q)) buddyReqs.set(e.id,mine.concat(q));
 }
 }
+const {records,routes} = groupRecords(list,work,items,notes);
 for(const id of records.keys()) groupOf(id.slice(GROUP_ID.length));
 const state = new Map();
 const turned = {review:[],resume:[]};
@@ -7517,12 +7868,18 @@ const list = its.filter((p) => (!p.lane || alone(p)) && !(accepted(p) && doneWit
 const {reviewAt = 0,since = 0} = kept[p.key] || {};
 const id = `${q.id}/${p.key}`;
 const doneAt = accepted(p);
-return {id,entity:p.entity,at:p.at,doneAt,state:doneAt ? 'done' : stands(id,{busy:BUSY.includes(p.status),when:p.at,at:reviewAt >= p.at ? reviewAt : 0,since,piece:true,keep:!p.lane})};
+const prior = routes.get(id)?.note;
+const thread = p.thread || (prior?.roomKey === q.key && prior.thread);
+const topic = nameLine(p.thread ? p.topic : prior?.topic,48);
+return {id,entity:p.entity,at:p.at,...(thread ? {thread,topic,status:p.status} : {}),doneAt,state:doneAt ? 'done' : stands(id,{busy:BUSY.includes(p.status),when:p.at,at:reviewAt >= p.at ? reviewAt : 0,since,piece:true,keep:!p.lane})};
 });
 for(const [key,x] of Object.entries(kept)){
 if(its.some((p) => p.key === key) || byKey.has(key) || doneWith.get(key) >= saidLast(x)) continue;
 const id = `${q.id}/${key}`;
-list.push({id,entity:'',at:0,doneAt:x.doneAt || 0,state:x.doneAt ? 'done' : stands(id,{busy:false,when:0,at:x.reviewAt,since:x.since,piece:true})});
+const source = routes.get(id);
+const {thread,topic} = source?.note || {};
+list.push({id,entity:'',at:0,...(source && source.id !== id ? {noteId:source.id} : {}),
+...(thread ? {thread,topic} : {}),doneAt:x.doneAt || 0,state:x.doneAt ? 'done' : stands(id,{busy:false,when:0,at:x.reviewAt,since:x.since,piece:true})});
 }
 pieces.set(q.id,list);
 if(list.some((p) => p.state !== 'done')) state.set(q.id,list.some((p) => p.state === 'open') ? 'open' : 'review');
@@ -7592,7 +7949,8 @@ this.inGroups = null;
 find(key){
 const s = key ? this.listed(key) : null;
 const group = s && this.roomOf(s.id);
-return group ? {...s,group} : s;
+if(group) return {...s,group};
+return s?.chat === 'group' && this.roomPending(s.id) ? {...s,pending:true} : s;
 }
 listed(key){
 if(!this.latest){
@@ -7628,7 +7986,7 @@ const group = given ? given.group : this.tracker.groups.get(id);
 if(!given && !group) return chat;
 return {
 ...(chat || {id:'',title:'',chat:'',companionId:''}),
-...(group ? {group} : {}),
+...(group ? {group:chat?.group?.key === group.key && !group.thread ? chat.group : group} : {}),
 ...(given ? {handed:true,at:given.at,companionId:given.companionId || (chat && chat.companionId) || ''} : {}),
 };
 }
@@ -7667,6 +8025,9 @@ return this.lanes().filter((c) => c.companionId === companionId && here(c)).map(
 roomOf(id){
 return this.rooms.get(id);
 }
+roomPending(id){
+return !this.rooms.has(id) || this.roomFails.has(id);
+}
 unread(budget,remote = false){
 if(budget < 1) return [];
 const due = ({id}) => id.includes('::') === remote && !this.rooms.has(id) && !this.tracker.stillEmpty(id,this.now());
@@ -7678,14 +8039,19 @@ this.tracker.originUnsaid(id,this.now());
 return;
 }
 const said = (messages || []).map(groupMessage).find((g) => g && g.group);
-if(said) this.rooms.set(id,said.group);
+if(said){
+this.roomFails.delete(id);
+const thread = said.root && threadKey(said.group.key,said.root);
+this.rooms.set(id,thread ? {...said.group,thread} : said.group);
+}
 if(this.rooms.has(id)) return;
 const fails = (this.roomFails.get(id) || 0) + 1;
 if(messages || fails >= ROOM_TRIES) this.rooms.set(id,null);
-else this.roomFails.set(id,fails);
+if(!messages || messages.some(m => m?.agentMeta?.origin || m?.clientId?.startsWith?.('bot-group:'))) this.roomFails.set(id,fails);
+else this.roomFails.delete(id);
 }
 groups(){
-return groupsFromChats(this.lanes().filter((c) => this.rooms.has(c.id)).map((c) => ({...c,group:this.rooms.get(c.id)})));
+return groupsFromChats(this.lanes().filter(c => !this.roomPending(c.id)).map((c) => ({...c,group:this.rooms.get(c.id)})));
 }
 }
 return {ROOMS_MAX,ROOMS_SINCE_MS,ROOM_ROWS,Senders};
@@ -8081,7 +8447,10 @@ return {at:time(v.at) || 0,text:cleanReqText(v.text),sends,...only({textAt:time(
 function pieceNote(v){
 if(!isObj(v)) return null;
 const [title,group,entity] = [nameLine(v.title,120),cleanGroupName(v.group),short(v.entity,220)];
-return title && group && entity ? only({entity,title,group,where:nameLine(v.where,80) || undefined,by:nameLine(v.by,80) || undefined,companionId:short(v.companionId,80)}) : null;
+const roomKey = typeof v.roomKey === 'string' && /^g[0-9a-z]{1,7}$/.test(v.roomKey) ? v.roomKey : undefined;
+const thread = roomKey && typeof v.thread === 'string' && /^t[0-9a-z]{1,7}$/.test(v.thread) ? v.thread : undefined;
+return title && group && entity ? only({entity,title,group,roomKey,thread,
+topic:thread && nameLine(v.topic,48) || undefined,where:nameLine(v.where,80) || undefined,by:nameLine(v.by,80) || undefined,companionId:short(v.companionId,80)}) : null;
 }
 const tellItem = ({text,textAt,sends,report}) => ({
 text,...(textAt ? {textAt} : {}),sends:sends.map(({key,sessionId,messageId,...said}) => said),...(report ? {report:(({callId,sessionId,...said}) => said)(report)} : {}),
@@ -8141,14 +8510,26 @@ await this.load();
 return new Map(this.items);
 });
 }
-notePieces(find){
+notePieces(find,refreshRoutes = false){
 return this.inLine(async () => {
 await this.load();
 const ids = (await this.list()).flatMap((q) => Object.keys(q.pieces || {}).map((key) => `${q.id}/${key}`));
-const news = ids.filter((id) => !this.pieces.has(id));
+const news = ids.filter(id => !this.pieces.has(id) || (refreshRoutes && !this.pieces.get(id).thread));
 const found = news.length ? find(news) : new Map();
-const pieces = new Map(ids.map((id) => [id,this.pieces.get(id) || pieceNote(found.get(id))]).filter(([,v]) => v));
-if(pieces.size !== this.pieces.size || ids.some((id) => pieces.has(id) && !this.pieces.has(id))) await this.write({pieces});
+const pieces = new Map();
+let changed = false;
+for(const id of ids){
+const previous = this.pieces.get(id);
+const next = pieceNote(found.get(id));
+let note = previous || next;
+if(previous && next?.roomKey && previous.entity === next.entity &&
+(previous.roomKey !== next.roomKey || previous.thread !== next.thread || previous.group !== next.group)){
+note = pieceNote({...previous,group:next.group,roomKey:next.roomKey,thread:next.thread,topic:next.topic});
+}
+if(note) pieces.set(id,note);
+if(note && note !== previous) changed = true;
+}
+if(changed || pieces.size !== this.pieces.size) await this.write({pieces});
 });
 }
 edit(id,edit){
@@ -9603,7 +9984,7 @@ function pickPictureFile(files){
 const list = Array.from(files || []).filter(Boolean);
 return list.find((f) => /^image\//.test(String(f.type || ''))) || list[0] || null;
 }
-const AREA_SCOPES = new Map([['project','project'],['standalone','standalone'],['remote','remote'],['companion','buddyArea']]);
+const AREA_SCOPES = new Map([['project','project'],['standalone','standalone'],['orca','orca'],['remote','remote'],['companion','buddyArea']]);
 function lookTarget(e,team,{mode = null,demo = false} = {}){
 if((mode === 'plugin' || mode === 'app') && demo) return null;
 const key = e && typeof e.lookKey === 'string' ? e.lookKey : '';
@@ -9721,6 +10102,7 @@ return t('custom_lib_inUse',{name,who:ownerNames(keys,model,t,lang)});
 }
 function cindyTarget({scope,name},t){
 if(scope === 'standalone') return t('custom_tool_standalone');
+if(scope === 'orca') return t('team_orca');
 return scope === 'buddyArea' ? t('custom_tool_buddyArea',{name}) : name;
 }
 function cindyMessage(target,t){
@@ -9846,6 +10228,7 @@ out.push({key:team.companionId,scope:'buddy',name,label:name});
 out.push({key:AREA_LOOK + blockKey(team),scope:'buddyArea',name,label:t('custom_tool_buddyArea',{name})});
 } else if(team.kind === 'project') out.push({key:AREA_LOOK + blockKey(team),scope:'project',name,label:name});
 else if(team.kind === 'standalone') out.push({key:AREA_LOOK + blockKey(team),scope:'standalone',name:'',label:t('custom_tool_standalone')});
+else if(team.kind === 'orca') out.push({key:AREA_LOOK + blockKey(team),scope:'orca',name:'',label:t('team_orca')});
 else if(team.kind === 'remote') out.push({key:AREA_LOOK + blockKey(team),scope:'remote',name,label:name});
 }
 if(!out.some((x) => x.scope === 'standalone')) out.push({key:AREA_LOOK + blockKey({kind:'standalone'}),scope:'standalone',name:'',label:t('custom_tool_standalone')});
@@ -9853,7 +10236,7 @@ return out.filter((x) => x.label && x.key.length <= 80);
 }
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s「」『』“”"'‘’《》()（）[\]【】.,，。:：!！?？]/g,'');
 const SCOPE_WORDS = [
-['standalone',/^(独立对话|独立会话|standaloneconversations?|standalone)$/],
+['standalone',/^(零散会话|零散对话|独立对话|独立会话|(the)?otherconversations?|standaloneconversations?|standalone)$/],
 ['buddyArea',/(开的对话|开的会话|的对话|的会话|sconversations?|conversations?)$/],
 ['project',/(项目|project)$|^(项目|project)/],
 ['remote',/(这台电脑|电脑上的会话|电脑上|电脑|computer|machine)$/],
@@ -17957,7 +18340,7 @@ const due = this.senders.unread(budget,remote);
 for(const id of due){
 let messages = null;
 try {
-const data = await (remote ? this.remoteCall : this.call).call(this,'get_chat_history',{session_ids:[id],roles:['user'],order:'desc',limit:ROOM_ROWS,include_rewound:false,include_full_history:false});
+const data = await (remote ? this.remoteCall : this.call).call(this,'get_chat_history',{session_ids:[id],roles:['user'],order:'asc',limit:ROOM_ROWS,include_rewound:false,include_full_history:false});
 messages = data.messages || [];
 } catch(_){}
 this.laneRead(id,messages);
@@ -17966,7 +18349,9 @@ if(due.length) this.noteGroups();
 return due.length;
 }
 laneRead(id,messages){
+const before = this.senders.roomOf(id);
 this.senders.noteRoom(id,messages);
+if(!before && this.senders.roomOf(id)) this.piecesAt = 0;
 if(messages) this.joined.lane(id,messages);
 }
 handedQueue(){
@@ -17976,7 +18361,7 @@ const e = this.tracker.rows.get(id);
 out.push({id,running,at:Math.max(at,(e && Date.parse(e.la)) || 0),mark:e ? `${e.mc} ${e.la} ${at}` : String(at)});
 };
 for(const p of this.projects.values()) for(const t of p.tasks || []) add(String(t.id),t.status === 'running',t.lastActivityAt || 0);
-for(const s of this.tracker.originSessionIds()) if(!s.first) add(s.id,Boolean(s.active),s.at);
+for(const s of this.tracker.originSessionIds()) if(!s.first && !s.worker) add(s.id,Boolean(s.active),s.at);
 return out;
 }
 async readHandedWork(){
@@ -18916,8 +19301,8 @@ places(){
 const items = new Map();
 for(const p of this.projects.values()) for(const t of p.tasks || []) items.set(String(t.id),`task:${t.id}`);
 for(const [id,e] of this.tracker.rows){
-if(e.kind === 'worker') items.delete(id);
-else if((STANDALONE_KINDS.includes(e.kind) || (e.kind === 'companionSide' && chatOf(e.row) === 'group')) && !items.has(id)) items.set(id,`session:${id}`);
+if(e.kind === 'worker' || teamRole(e.row) === 'worker') items.delete(id);
+else if((STANDALONE_KINDS.includes(e.kind) || e.kind === 'orca' || (e.kind === 'companionSide' && chatOf(e.row) === 'group')) && !items.has(id)) items.set(id,`session:${id}`);
 }
 return items;
 }
@@ -18938,7 +19323,7 @@ async notePieces(){
 if(!this.fetch) return;
 this.piecesAt = this.now();
 try {
-await this.book.notePieces((ids) => this.piecesNow(ids));
+await this.book.notePieces((ids) => this.piecesNow(ids),true);
 } catch(_){}
 }
 piecesNow(ids){
@@ -18952,7 +19337,21 @@ else if(reqAssignable(e)) note(e,{where:team.kind === 'standalone' ? '' : team.t
 }
 }
 const names = new Map(groups.items.map((g) => [g.key,g.name]));
-return new Map(ids.map((id) => [id,pieceOf(id)]).filter(([,p]) => here.has(p.key)).map(([id,p]) => [id,{...here.get(p.key),group:names.get(p.group)}]));
+const notes = new Map();
+for(const id of ids){
+const p = pieceOf(id);
+const prior = this.book.pieces.get(id);
+const note = here.get(p.key) || prior;
+if(!note || reqMemberKey(note.entity) !== p.key) continue;
+const raw = note.entity.slice(note.entity.indexOf(':') + 1);
+if(this._mcPrivate(raw)) continue;
+const from = note.companionId ? null : this.senders.of(raw);
+const room = note.companionId ? this.senders.roomOf(raw) : from?.group;
+const group = room?.name || names.get(p.group);
+const topic = room?.thread ? laneTitle(from?.chat === 'group' ? from.title : note.title) : '';
+notes.set(id,{...note,group,roomKey:room?.key,thread:room?.thread,topic});
+}
+return notes;
 }
 buddyNow(id){
 const c = (this.companions.items || []).find((x) => x.id === id);
@@ -19043,6 +19442,7 @@ const sentBy = (id) => {
 const sender = noted(this.senders.of(id));
 return {companionId:(sender && sender.handed ? sender.companionId : this.tracker.originOf(id)) || undefined,sender};
 };
+const inTeam = (id) => teamRole(this.tracker.rows.get(String(id))?.row) || undefined;
 const drawn = (t) => !gone.has(t.id) && (t.status === 'running' || t.status === 'awaiting' || t.status === 'error' || now - (t.lastActivityAt || 0) <= PROJECT_WINDOW_MS);
 return {
 v:1,
@@ -19054,7 +19454,7 @@ projects:{
 state:ps.state,
 message:ps.message,
 items:this.shownProjects()
-.map((p) => ({path:p.path,name:p.name,state:p.state,message:p.message,...(p.since ? {since:p.since} : {}),tasks:p.tasks.filter(drawn).map(({inside,...t}) => ({...t,...(this._mcPrivate(t.id,p.path) ? {hideInPhoto:true} : {}),...sentBy(t.id),quietSince:t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined,recap:this.recapOf(t.id)}))})),
+.map((p) => ({path:p.path,name:p.name,state:p.state,message:p.message,...(p.since ? {since:p.since} : {}),tasks:p.tasks.filter(drawn).map(({inside,...t}) => ({...t,...(this._mcPrivate(t.id,p.path) ? {hideInPhoto:true} : {}),...sentBy(t.id),orcaRole:inTeam(t.id),quietSince:t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined,recap:this.recapOf(t.id)}))})),
 },
 sessions:{state:this.sessions.state,message:this.sessions.message,items:(this.sessions.items || []).map((s) => (isLocal(s) ? {...s,...(this._mcPrivate(s.sessionId || s.id) ? {hideInPhoto:true} : {}),recap:this.recapOf(s.sessionId || s.id)} : s))},
 stats:this.statsPart(),

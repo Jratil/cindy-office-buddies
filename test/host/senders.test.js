@@ -13,7 +13,6 @@ import { buildModel } from '../../src/office/model.js';
 import { helpsIn } from '../../src/ui/sentlist.js';
 import { makeT } from '../../src/shared/i18n.js';
 import { buildLayout } from '../../src/office/layout.js';
-import { planHelpers } from '../../src/office/helpers.js';
 import { requirementView } from '../../src/requirements/requirements.js';
 import { groupKey, validateGroups } from '../../src/requirements/groups.js';
 import { inGroup, row as chatRow } from '../helpers/chatrows.js';
@@ -39,7 +38,7 @@ function cindy({ sessions = [], tasks = [], origins = {}, phases = {}, tools = {
   const buddy = (id, name) => ({ id, name, home: { isSelf: true, online: true, deviceName: 'Mac' }, status: 'idle', activity: { phase: 'idle' }, interactions: [], lastReplyAt: 0 });
   return {
     calls,
-    asked: () => calls.filter(([n, a]) => n === 'get_chat_history' && a.roles[0] === 'user' && a.order === 'asc').map(([, a]) => a.session_ids[0]),
+    asked: () => calls.filter(([n, a]) => n === 'get_chat_history' && a.roles[0] === 'user' && a.order === 'asc' && a.limit === 1).map(([, a]) => a.session_ids[0]),
     companions: { list: async () => ({ companions: [buddy('bot-a', '阿杏'), buddy('bot-b', '小满')], observedAt: NOW }) },
     observe: { projectTasks: async ({ project }) => { if (project !== '/p/app') throw Object.assign(new Error('x'), { code: 'TARGET_UNAVAILABLE' }); return { tasks }; } },
     host: {
@@ -220,7 +219,7 @@ test('a sender is named from the latest lists, the projects or the whole session
     records: [chat('grp', 'bot-a', 'group', '群聊·阿杏 · 旧名字'), chat('old-im', 'bot-b', 'channel', '上个月的频道', { status: 'archived' }), row('gone', { title: '归档了的任务', status: 'archived' })],
     origins: { a: ['bot-a', 'grp'], b: ['bot-b', 'old-im'], c: [null, 'gone'], d: [null, 'told'], e: ['bot-a', 'main'], f: ['bot-a', 'nobody-knows'], g: [null, ''], h: [null, 'h'] },
   });
-  assert.deepEqual(s.of('a'), { id: 'grp', title: '群聊·阿杏 · 新名字', chat: 'group', companionId: 'bot-a' });
+  assert.deepEqual(s.of('a'), { id: 'grp', title: '群聊·阿杏 · 新名字', chat: 'group', companionId: 'bot-a', pending: true });
   assert.deepEqual(s.of('b'), { id: 'old-im', title: '上个月的频道', chat: 'side', companionId: 'bot-b' });
   assert.deepEqual(s.of('c'), { id: 'gone', title: '归档了的任务', chat: '', companionId: '' });
   assert.deepEqual(s.of('d'), { id: 'told', title: '项目里的任务', chat: '', companionId: '' });
@@ -270,7 +269,7 @@ test('of a great many conversations in group chats the latest are looked at, and
   assert.deepEqual([due.length, due[0], due.at(-1)], [ROOMS_MAX, 'g0', `g${ROOMS_MAX - 1}`]);
 });
 
-test('…one where nothing was said yet is read once something is; one out of reach three times goes by its title; another computer\'s are its own', () => {
+test('…one where nothing was said yet is read once something is; one out of reach three times stays unresolved; another computer\'s are its own', () => {
   const rows = [chat('g1', 'bot-a', 'group', '群聊·阿杏 · 春游', { messageCount: 1 }), chat('far', 'bot-a', 'group', '群聊·阿杏 · 远处', { deviceId: 'mac-2' })];
   const s = senders({ rows });
   assert.deepEqual([s.unread(9), s.unread(9, true)], [['g1'], ['mac-2::far']]);
@@ -281,71 +280,91 @@ test('…one where nothing was said yet is read once something is; one out of re
   for (let i = 0; i < 2; i++) s.noteRoom('g1', null);
   assert.deepEqual([s.unread(9), s.groups()], [['g1'], []]);
   s.noteRoom('g1', null);
-  assert.deepEqual([s.unread(9), s.groups().map((g) => g.name)], [[], ['春游']]);
+  assert.deepEqual([s.unread(9), s.groups().map((g) => g.name)], [[], []]);
 });
 
-test('a team\'s worker that does not name its lead sits by it: a task, a conversation, or the buddy in whose chat the lead is; not drawn before that is known', async () => {
+test('a team\'s workers sit with their leads from the first; opened, one leads to the conversation of its lead, as the list or its first message names it: a task, a conversation, a buddy\'s for the team or their main one', async () => {
   const lead = (role, over) => ({ orcaRole: role, ...over });
+  const at = (id, over) => row(id, { workspaceKind: 'project', workingDir: '/p/app', ...over });
   const sessions = [
     chat('team-a', 'bot-a', 'collab', '比价小组', lead('lead')),
+    chat('main-b', 'bot-b', 'canonical', '主对话', lead('lead')),
     row('conv', { title: '调研', ...lead('lead') }),
-    ...project(['t-lead']),
-    row('w-task', lead('worker')), row('w-conv', lead('worker')), row('w-buddy', lead('worker')), row('w-lost', lead('worker')), row('w-done', lead('worker')),
+    at('t-lead', lead('lead')),
+    row('w-task', lead('worker')), row('w-conv', lead('worker')), row('w-buddy', lead('worker')), row('w-main', lead('worker')), row('w-lost', lead('worker')),
+    row('w-done', lead('worker', { lastActivityAt: iso(NOW - 31 * MIN) })),
     row('w-named', lead('worker', { parentSessionId: 'team-a' })),
   ];
   const origins = {
     'w-task': { kind: 'orca', senderSessionId: 't-lead' },
     'w-conv': { kind: 'orca', senderSessionId: 'conv' },
     'w-buddy': { kind: 'orca', senderSessionId: 'team-a' },
+    'w-main': { kind: 'orca', senderSessionId: 'main-b' },
     'w-lost': { kind: 'orca', senderSessionId: 'long-gone' },
-    'w-done': { kind: 'orca', senderSessionId: 'long-gone' },
+    'w-done': { kind: 'orca', senderSessionId: 't-lead' },
   };
-  const at = Object.fromEntries(sessions.map((s) => [s.id, 'running']));
-  const fake = cindy({ sessions, tasks: [task('t-lead')], origins, phases: { ...at, 'w-done': 'finished' } });
+  const fake = cindy({ sessions, tasks: [task('t-lead')], origins, phases: { ...Object.fromEntries(sessions.map((s) => [s.id, 'running'])), 'w-done': 'finished' } });
   const p = await office(fake, { rounds: 1 });
-  // As the first digests come in, nobody knows yet where they belong.
+  // As the first digests come in, nobody knows yet whom they work for.
   p.tracker.origins.clear();
   p.tracker.senders.clear();
   p.tracker.store.items.clear();
+  fake.calls.length = 0;
   for (const s of sessions) p.tracker.setDigest(s.id, { phase: s.id === 'w-done' ? 'finished' : 'running' }, NOW);
   p.sessions = { state: 'ok', items: p.sessionItems() };
-  const waiting = ['w-task', 'w-conv', 'w-buddy', 'w-lost', 'w-done'];
+  const workers = ['w-task', 'w-conv', 'w-buddy', 'w-main', 'w-lost', 'w-named'];
+  /** The area it is in, and whose conversation opens. */
+  const of = (m, id) => { const e = m.entities.get(`session:${id}`); return e && [e.teamId, e.open.taskId || e.open.companionId || e.open.sessionId]; };
   let m = model(p);
-  for (const id of waiting) assert.ok(!m.entities.has(`session:${id}`), `${id} not among the conversations first`);
-  assert.equal(m.entities.get('session:w-named').parentId, 'companion:bot-a', 'one that names a buddy\'s chat: by the buddy');
-  assert.deepEqual(p.originQueue().slice(0, waiting.length).sort(), waiting.slice().sort(), 'asked about before anyone else');
-  for (let i = 0; i < 3; i++) await p.pollSessions();
+  for (const id of workers) assert.deepEqual(of(m, id), ['orca', id === 'w-named' ? 'team-a' : id], `${id}: with the team at once`);
+  assert.deepEqual(m.teams.find((t) => t.kind === 'orca').members.slice(0, 3).sort(), ['session:conv', 'session:team-a', 'task:t-lead'], 'the leads first');
+  for (let i = 0; i < 4; i++) await p.pollSessions();
   m = model(p);
-  const of = (id) => { const e = m.entities.get(`session:${id}`); return e && [e.kind, e.parentId, e.helpsIn ? e.helpsIn.title : null]; };
-  assert.deepEqual(of('w-task'), ['worker', 'task:t-lead', null]);
-  assert.deepEqual(of('w-conv'), ['worker', 'session:conv', null]);
-  assert.deepEqual(of('w-buddy'), ['worker', 'companion:bot-a', '比价小组']);
-  assert.deepEqual(of('w-lost'), ['session', null, null], 'its lead is not in the office: at work, it is still to be seen');
-  assert.equal(m.entities.get('session:w-lost').teamId, 'standalone');
-  assert.equal(of('w-done'), undefined, 'done, and nobody\'s');
+  assert.deepEqual(workers.map((id) => of(m, id)), ['t-lead', 'conv', 'team-a', 'bot-b', 'w-lost', 'team-a'].map((to) => ['orca', to]), 'one whose lead is not in the office by itself');
+  assert.equal(m.entities.get('session:w-named').open.fallbackCompanionId, 'bot-a', 'a buddy\'s conversation, with the way to the buddy');
+  assert.equal(of(m, 'w-done'), undefined, 'done for half an hour');
+  assert.ok(![...m.entities.values()].some((e) => e.kind === 'worker'), 'on nobody\'s stool');
+  assert.equal(m.entities.get('companion:bot-b').teamId, 'companion:bot-b', 'who leads from their main conversation stays at their desk');
+  assert.deepEqual([m.entities.get('session:w-main').delegatedBy, m.entities.get('session:w-task').delegatedBy], ['小满', null], 'whose tag says whose worker that is');
+  const asked = fake.asked().filter((id) => id.startsWith('w-'));
+  assert.deepEqual([new Set(asked).size, asked.includes('w-named')], [asked.length, false], 'each once, and not where the list says it');
+});
+
+test('a conversation that leads a team is still who it was: sent by a buddy from a group chat it has their tag, and is among the group\'s work', async () => {
+  const sessions = [chat('grp-a', 'bot-a', 'group', '群聊·阿杏 · 活动报名页改版'), row('talk', { orcaRole: 'lead', title: '核对名额' }), row('own', { orcaRole: 'lead', title: '自己开的' }), ...['talk', 'own'].map((lead) => row(`w-${lead}`, { orcaRole: 'worker', parentSessionId: lead }))];
+  const p = await office(cindy({ sessions, origins: { talk: { kind: 'session', senderBotId: 'bot-a', senderSessionId: 'grp-a' } }, phases: Object.fromEntries(sessions.slice(1).map((s) => [s.id, 'running'])) }), { rounds: 3 });
+  const m = model(p);
+  const e = (id) => m.entities.get(`session:${id}`);
+  assert.deepEqual([e('talk').teamId, e('talk').orcaRole, e('talk').delegatedBy, e('talk').sentBy, e('talk').sentIn.id], ['orca', 'lead', '阿杏', 'companion:bot-a', 'session:grp-a']);
+  assert.deepEqual([e('own').teamId, e('own').delegatedBy, e('own').sentBy], ['orca', null, null]);
+  const v = requirementView([], m.entities, validateGroups(p.snapshot().groups));
+  assert.deepEqual(v.members.get(v.groups[0].id), ['companion:bot-a', 'session:talk']);
 });
 
 /** A worker the owner added to a project's task: the list names no lead, only its first message does, once the lead has written. */
 const worker = (id, role, over = {}) => row(id, { orcaRole: 'worker', workspaceKind: 'project', workingDir: '/p/app', companion: null, messageCount: 0, title: `Worker · ${role} · ${id}`, ...over });
 const LED = { kind: 'orca', senderSessionId: 't-lead', senderLabel: 'Lead' };
-/** Who is where: [kind, the area, whose stool]; undefined for whoever is not in the office. */
-const at = (m, id) => { const e = m.entities.get(`session:${id}`); return e && [e.kind, e.teamId, e.parentId]; };
-const OWN_DESK = ['task', 'project:/p/app', null];
-const BY_LEAD = ['worker', 'project:/p/app', 'task:t-lead'];
+/** Who is where: [kind, the area, whose conversation opens]; undefined for whoever is not in the office. */
+const at = (m, id) => { const e = m.entities.get(`session:${id}`); return e && [e.kind, e.teamId, e.open.taskId || e.open.sessionId]; };
+const BY_ITSELF = (id) => ['session', 'orca', id];
+const BY_LEAD = ['session', 'orca', 't-lead'];
+const LEAD = { ...project(['t-lead'])[0], orcaRole: 'lead' };
 
-test('two workers added to a project\'s task, before anything is said there: that is no answer; at work they have desks of the project, and stools by their lead once its first message is there', async () => {
+test('two workers added to a project\'s task sit with it in the team\'s area, by what they do; before anything is said there that is no answer: once their first message is there they lead to that task', async () => {
   const [w1, w2] = [worker('w1', '前端'), worker('w2', '测试', { workingDir: '/p/app/.cindy-worktrees/w2' })];
   const silent = new Set(['w1', 'w2']);
-  const fake = cindy({ sessions: [...project(['t-lead']), w1, w2], tasks: [task('t-lead')], origins: { w1: LED, w2: LED }, phases: { 't-lead': 'running', w1: 'running', w2: 'waiting-permission' }, silent });
+  const fake = cindy({ sessions: [LEAD, w1, w2], tasks: [task('t-lead'), task('t-own')], origins: { w1: LED, w2: LED }, phases: { 't-lead': 'running', w1: 'running', w2: 'waiting-permission' }, silent });
   const clock = { now: NOW };
   const p = await office(fake, { rounds: 3, kv: {}, clock });
   const asked = () => fake.asked().filter((id) => id.startsWith('w'));
   assert.deepEqual(asked(), [], 'no message counted: nothing to ask for');
-  assert.deepEqual([at(model(p), 'w1'), at(model(p), 'w2')], [OWN_DESK, OWN_DESK]);
-  // A worktree is its repository's, as for a task, even when Cindy has it as a project too.
+  let m = model(p);
+  assert.deepEqual([at(m, 'w1'), at(m, 'w2')], [BY_ITSELF('w1'), BY_ITSELF('w2')]);
+  assert.deepEqual(m.teams.filter((t) => t.kind !== 'companion').map((t) => [t.id, t.members]), [['orca', ['task:t-lead', 'session:w2', 'session:w1']], ['project:/p/app', ['task:t-own']]], 'the lead first, no longer at its project\'s desk');
+  // Whatever folder it works in, a worktree that Cindy has as a project too, say.
   p.folders.learn('/p/app/.cindy-worktrees/w2', true);
   p.sessions = { state: 'ok', items: p.sessionItems() };
-  assert.deepEqual(at(model(p), 'w2'), OWN_DESK);
+  assert.deepEqual(at(model(p), 'w2'), BY_ITSELF('w2'));
   // Counted, but not to be read yet: asked once, and not again before something more is said.
   w1.messageCount = w2.messageCount = 1;
   for (let i = 0; i < 3; i++) { clock.now += 10000; await p.pollSessions(); }
@@ -355,12 +374,12 @@ test('two workers added to a project\'s task, before anything is said there: tha
     assert.equal(p.tracker.originFails.has(id), false, 'no failure either');
     assert.equal(p.tracker.store.get(id).known, false, 'nor kept');
   }
-  assert.deepEqual([at(model(p), 'w1'), at(model(p), 'w2')], [OWN_DESK, OWN_DESK], 'at work and waiting: to be seen meanwhile');
+  assert.deepEqual([at(model(p), 'w1'), at(model(p), 'w2')], [BY_ITSELF('w1'), BY_ITSELF('w2')]);
   silent.clear();
   w1.messageCount = w2.messageCount = 2;
   clock.now += 10000;
   await p.pollSessions();
-  const m = model(p);
+  m = model(p);
   assert.deepEqual([at(m, 'w1'), at(m, 'w2')], [BY_LEAD, BY_LEAD]);
   assert.deepEqual(['w1', 'w2'].map((id) => m.entities.get(`session:${id}`).title), ['前端', '测试'], 'by what they do');
   const n = asked().length;
@@ -398,7 +417,7 @@ test('a worker kept as sent by nobody is asked about once more in a run, within 
   const names = ['w1', 'w2', 'w3', 'w4', 'w5'];
   const kept = new OriginStore();
   for (const id of [...names, 't-old']) kept.set(id, null, NOW);
-  const sessions = [...project(['t-lead', 't-old']), ...names.map((id) => worker(id, '前端', { messageCount: 4 }))];
+  const sessions = [LEAD, ...project(['t-old']), ...names.map((id) => worker(id, '前端', { messageCount: 4 }))];
   const origins = { w1: LED, w2: LED, w3: LED, w4: LED, w5: { kind: 'user' } };
   const fake = cindy({ sessions, tasks: [task('t-lead'), task('t-old')], origins, phases: Object.fromEntries(sessions.map((s) => [s.id, 'running'])) });
   const p = await office(fake, { rounds: 1, kv: { origins: kept.toJSON() } });
@@ -407,7 +426,7 @@ test('a worker kept as sent by nobody is asked about once more in a run, within 
   assert.deepEqual(fake.asked().slice().sort(), ['t-lead', ...names].sort(), 'each once; a task kept as nobody\'s stays so');
   const m = model(p);
   for (const id of names.slice(0, 4)) assert.deepEqual(at(m, id), BY_LEAD, id);
-  assert.deepEqual(at(m, 'w5'), OWN_DESK, 'nobody\'s after all, and at work');
+  assert.deepEqual(at(m, 'w5'), BY_ITSELF('w5'), 'nobody\'s after all');
   await p.saveOrigins(true);
   fake.calls.length = 0;
   const next = await office(fake, { rounds: 3, kv: p.stored() });
@@ -415,32 +434,34 @@ test('a worker kept as sent by nobody is asked about once more in a run, within 
   assert.deepEqual(at(model(next), 'w1'), BY_LEAD);
 });
 
-test('a worker whose lead is not in the office, or cannot be found out, is seen while it is at work, waits or failed: at a desk of its project, or with the conversations', async () => {
+test('a worker whose lead is not in the office, or cannot be found out, is with the team all the same: while it is at work, waits or failed, and half an hour after', async () => {
   const gone = { kind: 'orca', senderSessionId: 'long-gone' };
   const phases = { busy: 'running', asks: 'waiting-answer', failed: 'errored', rest: 'finished', named: 'running', broken: 'running', still: 'finished', loose: 'running', 'by-chat': 'running', 't-lead': 'running' };
+  const long = { lastActivityAt: iso(NOW - 3 * HOUR) };
   const sessions = [
-    ...project(['t-lead']),
-    ...['busy', 'asks', 'failed', 'rest', 'broken', 'still', 'by-chat'].map((id) => worker(id, '前端', { messageCount: 3 })),
-    chat('gone-chat', 'bot-gone', 'collab', '没人的'),
+    LEAD,
+    ...['busy', 'asks', 'failed', 'broken', 'by-chat'].map((id) => worker(id, '前端', { messageCount: 3, ...long })),
+    worker('rest', '前端', { messageCount: 3, lastActivityAt: iso(NOW - 30 * MIN) }), worker('still', '前端', { messageCount: 3, lastActivityAt: iso(NOW - 30 * MIN - 1) }),
+    chat('gone-chat', 'bot-gone', 'collab', '没人的', { orcaRole: 'lead' }),
     worker('named', '前端', { messageCount: 3, parentSessionId: 'long-gone' }),
     row('loose', { orcaRole: 'worker', title: 'Worker · 调研' }),
   ];
   const fake = cindy({ sessions, tasks: [task('t-lead')], origins: { busy: gone, asks: gone, failed: gone, rest: gone, loose: gone, 'by-chat': { kind: 'orca', senderSessionId: 'gone-chat' } }, phases, failing: new Set(['broken', 'still']) });
   const p = await office(fake, { rounds: 4 });
   const m = model(p);
-  for (const id of ['busy', 'asks', 'failed', 'named', 'by-chat']) assert.deepEqual(at(m, id), OWN_DESK, id);
-  assert.deepEqual(at(m, 'broken'), OWN_DESK, 'not gone for the minutes until it is asked about again');
-  for (const id of ['rest', 'still']) assert.equal(at(m, id), undefined, `${id}: done, and nobody's`);
-  assert.deepEqual(at(m, 'loose'), ['session', 'standalone', null], 'in no project');
-  assert.equal(m.teams.find((t) => t.id === 'project:/p/app').members.length, 7);
-  assert.equal(m.entities.get('session:busy').projectName, 'app');
+  for (const id of ['busy', 'asks', 'failed', 'broken', 'rest', 'named', 'loose']) assert.deepEqual(at(m, id), BY_ITSELF(id), id);
+  assert.deepEqual(at(m, 'by-chat'), BY_ITSELF('gone-chat'), 'the conversation of a buddy who is gone is there while it lasts');
+  assert.equal(at(m, 'still'), undefined, 'a moment longer: gone');
+  assert.deepEqual(m.teams.filter((t) => t.kind !== 'companion').map((t) => [t.id, t.members.length]), [['orca', 10]], 'nobody at a desk of the project, nor with the conversations');
+  assert.equal(m.entities.get('session:loose').title, '调研');
 });
 
 test('a worker by a lead that comes later in the list: by the lead all the same', () => {
   const w = { id: 'w', sessionId: 'w', kind: 'worker', role: 'worker', parentId: 'conv', project: '/p/app', phase: 'running', lastActivityAt: NOW };
   const conv = { id: 'conv', sessionId: 'conv', kind: 'dialogue', phase: 'running', lastActivityAt: NOW };
   const m = buildModel({ observedAt: NOW, sessions: { state: 'ok', items: [w, conv] } }, { now: NOW });
-  assert.deepEqual(at(m, 'w'), ['worker', 'standalone', 'session:conv']);
+  const { kind, teamId, parentId } = m.entities.get('session:w');
+  assert.deepEqual([kind, teamId, parentId], ['worker', 'standalone', 'session:conv']);
 });
 
 test('a conversation without a message that only the week\'s list has is there as before: nobody sent it', () => {
@@ -485,17 +506,20 @@ test('one desk for a worker that Cindy lists as a project\'s task as well, also 
   assert.deepEqual(['session:w', 'task:rests', 'task:q1', 'task:q2', 'task:q3'].map((id) => m.entities.has(id)), [true, true, true, false, false]);
 });
 
-test('more workers than there are stools fold into the badge, all of them on its card', async () => {
-  const names = ['w1', 'w2', 'w3', 'w4', 'w5'];
-  const sessions = [...project(['t-lead']), ...names.map((id) => worker(id, `角色 ${id}`, { messageCount: 3 }))];
-  const p = await office(cindy({ sessions, tasks: [task('t-lead')], origins: Object.fromEntries(names.map((id) => [id, LED])), phases: Object.fromEntries(sessions.map((s) => [s.id, 'running'])) }), { rounds: 4 });
+test('a team with more people than its area has desks: the leads keep theirs, then whoever needs the owner or is at work; the others are behind the "+N" of the area', async () => {
+  const names = Array.from({ length: 14 }, (_, i) => `w${i}`);
+  const phases = Object.fromEntries([...names.map((id, i) => [id, i < 2 ? 'finished' : 'running']), ['w9', 'waiting-answer'], ['t-lead', 'running'], ['conv', 'finished']]);
+  const sessions = [LEAD, row('conv', { orcaRole: 'lead', title: '调研' }), ...names.map((id, i) => worker(id, `角色 ${id}`, { messageCount: 3, lastActivityAt: iso(NOW - (i + 1) * MIN) }))];
+  const p = await office(cindy({ sessions, tasks: [task('t-lead')], origins: { ...Object.fromEntries(names.map((id) => [id, LED])), w5: { ...LED, senderSessionId: 'conv' } }, phases }), { rounds: 8 });
   const m = model(p);
-  const layout = buildLayout(m.teams, 60, new Map(), { style: 'open', me: true });
-  const { seated, folded, byParent } = planHelpers(m.entities, layout.desks);
-  const stools = layout.desks.get('task:t-lead').stools.length;
-  assert.ok(stools >= 1 && stools < names.length);
-  assert.deepEqual([seated.size, folded.get('task:t-lead').length], [stools, names.length - stools]);
-  assert.deepEqual(byParent.get('task:t-lead').map((w) => w.title).sort(), names.map((id) => `角色 ${id}`));
+  const team = m.teams.find((t) => t.kind === 'orca');
+  assert.deepEqual([team.members.length, team.members.slice(0, 3)], [12, ['task:t-lead', 'session:conv', 'session:w9']]);
+  assert.deepEqual(team.rest.map((e) => [e.id, e.title, e.open.taskId]), [['session:w0', '角色 w0', 't-lead'], ['session:w1', '角色 w1', 't-lead'], ['session:w12', '角色 w12', 't-lead'], ['session:w13', '角色 w13', 't-lead']]);
+  // Everybody else has a desk, whatever the office looks like; a helper of the lead's still has a stool by it.
+  for (const style of ['future', 'classic', 'rooms']) {
+    const layout = buildLayout(m.teams, 60, new Map(), { style, me: true });
+    assert.deepEqual([team.members.filter((id) => !layout.desks.has(id)).length, layout.desks.get('task:t-lead').stools.length > 0], [0, true], style);
+  }
 });
 
 test('a worker is called by its role, else its label; a title somebody gave it stays', () => {
@@ -564,7 +588,6 @@ test('on another computer: ids in an origin are that computer\'s own, one is ask
   fake.calls.length = 0;
   await p.pollRemote();
   assert.equal(fake.asked().length, 1, 'one a round');
-  assert.equal(fake.asked()[0], 'dev2::w9', 'the one not drawn yet first');
   for (let i = 0; i < 8; i++) {
     clock.now += 16000;
     await p.pollRemote();
@@ -575,5 +598,5 @@ test('on another computer: ids in an origin are that computer\'s own, one is ask
   const e = (id) => m.entities.get(`session:dev2::${id}`);
   assert.deepEqual([e('sent9').sentBy, e('sent9').sentIn, e('sent9').teamId], ['companion:bot-a', { id: 'session:dev2::chat9', title: '远处的群', group: true }, 'remote:dev2']);
   assert.equal(e('made9').sentBy, 'session:dev2::conv9', 'not this computer\'s conversation of the same id');
-  assert.equal(e('w9').parentId, 'session:dev2::conv9');
+  assert.deepEqual([e('w9').teamId, e('w9').open.sessionId, e('w9').open.deviceId], ['orca', 'conv9', 'dev2'], 'a team\'s worker leads to that one as well');
 });

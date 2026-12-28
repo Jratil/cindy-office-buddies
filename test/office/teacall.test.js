@@ -33,7 +33,7 @@ const key = (p) => `${p.x},${p.y}`;
 const ZH = '下午茶到啦，快来拿！';
 
 /** The demo office a minute in (everyone there already), ten seconds before three. */
-function setup({ style = 'open', width = 60 } = {}) {
+function setup({ style = 'future', width = 60 } = {}) {
   const model = buildModel(demoSnapshot(60000, OPEN), { now: OPEN });
   const plan = (w, st = style, extra = {}) => buildLayout(model.teams, w, new Map(), { style: st, me: true, bowl: true, ...extra });
   const layout = plan(width);

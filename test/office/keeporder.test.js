@@ -53,14 +53,14 @@ test('the floor plan follows the kept order; the conversation area is a row of i
   const kept = keepOrder([], [p1, p2].map(blockKey));
   // The automatic order now puts the conversation area between them (p2 went quiet, say).
   const order = keepOrder(kept, [p1, chat, p2].map(blockKey));
-  const L = buildLayout([p1, chat, p2], 60, new Map(), { order, style: 'open' });
+  const L = buildLayout([p1, chat, p2], 60, new Map(), { order, style: 'classic' });
   assert.deepEqual(L.order, [blockKey(p1), blockKey(p2)]);
   const zone = (key) => L.zones.find((z) => z.key === key);
   assert.ok(zone('standalone').y > Math.max(zone(blockKey(p1)).y + zone(blockKey(p1)).h, zone(blockKey(p2)).y + zone(blockKey(p2)).h), 'under both');
 });
 
 test("arranged: an order saved before the order was kept by itself was the owner's own; saved with the switches", () => {
-  const defaults = { xmas: true, demo: false, hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [], arranged: false };
+  const defaults = { xmas: true, demo: false, hideQuiet: false, order: [], lang: null, style: 'classic', styleChosen: false, seen: [], arranged: false };
   assert.equal(prefsFromStore({ order: ['p:abc'] }, defaults).arranged, true);
   assert.equal(prefsFromStore({}, defaults).arranged, false);
   assert.equal(prefsFromStore({ order: ['p:abc'], arranged: false }, defaults).arranged, false);

@@ -183,6 +183,11 @@ const EN = {
   '场地还剩 40 个名额，已更新到报名页。': 'The venue has 40 places left; the sign-up page says so now.',
   '已在群里提醒大家周六中午聚餐。': 'Reminded everyone in the chat about Saturday lunch.',
   '工作室 Mac': 'Studio Mac',
+  'UI 布局协同': 'UI layout collab',
+  '网格对齐': 'grid-align',
+  '会话归类': 'session-rules',
+  '公园分区': 'park-zone',
+  '每日构建巡检': 'Daily build check',
   渲染宣传视频: 'Render the promo video',
   批量转码: 'Batch transcode',
   // The demo's requirements (DEMO_REQS), and what each is about (demo/demohandouts.js).
@@ -574,8 +579,14 @@ function rawSnapshot(t, now) {
   }));
 
   const sessions = [
+    // Active Orca collab team: lead + 3 workers on the dedicated collab island.
+    { id: 'demo-orca-lead', title: 'UI 布局协同', kind: 'orca', orcaRole: 'lead', companionId: 'demo-buddy-xiaoman', phase: 'running', workingPhase: 'checking', lastActivityAt: now - 15000 },
+    { id: 'demo-orca-w1', title: '网格对齐', kind: 'orca', orcaRole: 'worker', phase: 'running', workingPhase: 'saving-file', lastActivityAt: now - 8000 },
+    { id: 'demo-orca-w2', title: '会话归类', kind: 'orca', orcaRole: 'worker', phase: 'running', workingPhase: 'testing', lastActivityAt: now - 12000 },
+    { id: 'demo-orca-w3', title: '公园分区', kind: 'orca', orcaRole: 'worker', phase: 'finished', lastActivityAt: now - 2 * MIN },
     { id: 'demo-s1', title: '帮我写博客草稿', phase: flip(t, period, 5000) ? 'finished' : 'running', agentKind: 'cc', lastActivityAt: now - MIN, replyText: '博客草稿写好了：像素小人怎么走路，配了三张动图。' },
     { id: 'demo-s2', title: '翻译产品说明', phase: 'idle', agentKind: 'codex', lastActivityAt: now - 50 * MIN },
+    { id: 'demo-sched-1', title: '每日构建巡检', kind: 'scheduled', ephemeral: true, phase: 'running', workingPhase: 'checking', agentKind: 'cc', lastActivityAt: now - 20000 },
     { id: 'demo-s3', title: '整理读书笔记', phase: 'running', kind: 'dialogue', companionId: 'demo-buddy-apricot', lastActivityAt: now - 5000 },
     { id: 'demo-s4', title: '照片按日期归档', phase: photosWait ? 'waiting-permission' : 'running', kind: 'dialogue', companionId: 'demo-buddy-xiaoman', lastActivityAt: now - (photosWait ? waited('demo-s4', t) || 3 * MIN : 3 * MIN), interactions: [{ ref: null, kind: 'question', title: '这次整理哪些文件夹？' }, { ref: null, kind: 'permission', title: 'Bash' }] },
     // A buddy's IM group chat: listed on 豆豆; finished, so that 豆豆 can still rest in the lounge.

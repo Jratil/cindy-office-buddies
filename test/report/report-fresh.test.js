@@ -119,7 +119,10 @@ function titleBarHost(app) {
   return h;
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 60));
+/** One turn after another, not one long wait: on a busy computer that may be over before the page's own steps are. */
+const settle = async () => {
+  for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 2));
+};
 /** The sheet a picture (base64) was made from; the group photo last drawn on a canvas (a sheet, or the page on show). */
 const sheetOf = (b64) => canvases.find((c) => c.b64 === b64);
 const photoOn = (canvas) => canvas.drawn.filter((x) => x && Array.isArray(x.shows)).at(-1);

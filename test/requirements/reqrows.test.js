@@ -128,6 +128,7 @@ test('while the words are on their way the row says so, and they come into it; t
   await settle();
   assert.equal(v.ctl(v.row(GA, SENT), 'asked').querySelector('span').textContent, '排时间表\n<b>别排太早</b>');
   v.app._bindUi();
+  v.app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
   await v.press(v.ctl(v.row(GA, SENT), 'desk'));
   const dd = () => v.$('spFields').querySelectorAll('dd').find((x) => x.querySelector('[data-asked]'));
   assert.ok(dd().textContent.startsWith('小葵在「风筝群」群里派的'));

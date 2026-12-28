@@ -14,7 +14,7 @@ import { demoSnapshot } from '../../src/demo/demo.js';
 
 const zh = makeT('zh-CN');
 const en = makeT('en');
-const AREAS = ['project', 'standalone', 'remote', 'buddyArea'];
+const AREAS = ['project', 'standalone', 'orca', 'remote', 'buddyArea'];
 
 /** Solid blocks ("figures") on magenta, rows of the given sizes. */
 function blocks(rowSizes, w = 16, h = 32, gap = 12) {
@@ -158,7 +158,7 @@ const NOW = 1_800_000_000_000;
 /** The demo office, and for an entity id the window's target. */
 function demoOffice(lang = 'en') {
   const model = buildModel(demoSnapshot(0, NOW, lang), { now: NOW });
-  const teamOf = (e) => (e ? model.teams.find((x) => x.id === e.teamId) : null);
+  const teamOf = (e) => (e ? model.teams.find((x) => x.id === (e.lookTeam || e.teamId)) : null);
   const target = (id, opts) => {
     const e = model.entities.get(id);
     assert.ok(e, id);
@@ -181,13 +181,17 @@ test("the window is for anyone with a look key: a buddy their own, anyone else t
   // A conversation on another computer: that computer's, by its name.
   assert.deepEqual(target('session:demo-dev2::s5'), { key: key('session:demo-dev2::s5'), scope: 'remote', name: 'Studio Mac' });
   assert.match(key('session:demo-dev2::s5'), /^area:r:[0-9a-z]+$/);
-  // A conversation a buddy started: that buddy's conversations, not the buddy's own look.
-  assert.deepEqual(target('session:demo-s3'), { key: key('session:demo-s3'), scope: 'buddyArea', name: 'Apricot' });
-  assert.match(key('session:demo-s3'), /^area:c:[0-9a-z]+$/);
-  assert.notEqual(target('session:demo-s3').key, target('companion:demo-buddy-apricot').key);
-  // Specialists go with the one they help.
+  // One a buddy started sits at the shared desks too, and goes with that buddy's.
+  assert.deepEqual([model.entities.get('session:demo-s3').teamId, target('session:demo-s3')], ['standalone', { key: key('session:demo-s3'), scope: 'buddyArea', name: 'Apricot' }]);
+  // A team at work together: all of it (no name).
+  assert.deepEqual(target('session:demo-orca-lead'), { key: 'area:orca', scope: 'orca', name: '' });
+  assert.deepEqual(target('session:demo-orca-w1'), target('session:demo-orca-lead'));
+  // Specialists go with the one they help; by a buddy that is the buddy's area, not the buddy's own look.
   assert.deepEqual(target('session:demo-w1'), target('task:demo-t1'));
+  assert.deepEqual(target('session:demo-w4'), { key: key('session:demo-w4'), scope: 'buddyArea', name: 'Apricot' });
+  assert.match(key('session:demo-w4'), /^area:c:[0-9a-z]+$/);
   assert.deepEqual(target('session:demo-w4'), target('session:demo-s3'));
+  assert.notEqual(target('session:demo-w4').key, target('companion:demo-buddy-apricot').key);
   // It is always the key the office draws them by.
   for (const e of model.entities.values()) {
     const t = target(e.id);
@@ -198,12 +202,12 @@ test("the window is for anyone with a look key: a buddy their own, anyone else t
   }
   // Names in the office's language.
   assert.equal(demoOffice('zh').target('session:demo-dev2::s5').name, '工作室 Mac');
-  assert.equal(demoOffice('zh').target('session:demo-s3').name, '阿杏');
+  assert.equal(demoOffice('zh').target('session:demo-w4').name, '阿杏');
 });
 
 test('the window is not offered inside Cindy on demo data (for anyone), nor without a look key or an area', () => {
   const { target } = demoOffice('en');
-  for (const id of ['companion:demo-buddy-doudou', 'task:demo-t1', 'session:demo-s1', 'session:demo-dev2::s5', 'session:demo-s3', 'session:demo-w1']) {
+  for (const id of ['companion:demo-buddy-doudou', 'task:demo-t1', 'session:demo-s1', 'session:demo-dev2::s5', 'session:demo-orca-w1', 'session:demo-w1', 'session:demo-w4']) {
     assert.equal(target(id, { mode: 'plugin', demo: true }), null, `${id}: made-up people take no room in Cindy`);
     assert.equal(target(id, { mode: 'app', demo: true }), null, `${id}: nor in the title-bar view`);
     assert.deepEqual(target(id, { mode: 'app', demo: false }), target(id), `${id}: offered there on real data`);
@@ -236,8 +240,10 @@ test('the window says whose look it changes: a buddy by name; an area by name, w
   assert.equal(words('buddy', 'Apricot', en).title, 'Custom look for Apricot');
   assert.deepEqual([words('project', 'office-buddies', zh).title, words('project', 'office-buddies', zh).who], ['给「office-buddies」项目换形象', '这个项目里的所有人都会换成这个形象，以后新来的任务和来帮忙的专家也一样。']);
   assert.deepEqual([words('project', 'office-buddies', en).title, words('project', 'office-buddies', en).who], ['Custom look for the office-buddies project', 'Everyone in this project wears it, including tasks that start later and the specialists who help.']);
-  assert.deepEqual([words('standalone', '', zh).title, words('standalone', '', zh).who], ['给独立对话换形象', '所有独立对话都会换成这个形象，以后新开的对话和来帮忙的专家也一样。']);
-  assert.deepEqual([words('standalone', '', en).title, words('standalone', '', en).who], ['Custom look for standalone conversations', 'All standalone conversations wear it, including ones that start later and the specialists who help.']);
+  assert.deepEqual([words('standalone', '', zh).title, words('standalone', '', zh).who], ['给零散会话换形象', '零散会话都会换成这个形象（伙伴开的除外），以后新来的会话和来帮忙的专家也一样。']);
+  assert.deepEqual([words('standalone', '', en).title, words('standalone', '', en).who], ['Custom look for the other conversations', 'The other conversations wear it, but not those a buddy started; so do the ones that start later and the specialists who help.']);
+  assert.deepEqual([words('orca', '', zh).title, words('orca', '', zh).who], ['给协同作战岛换形象', '协同作战岛上的所有人都会换成这个形象，以后新来的队长、队员和来帮忙的专家也一样。']);
+  assert.deepEqual([words('orca', '', en).title, words('orca', '', en).who], ['Custom look for the collab island', 'Everyone on the collab island wears it, including leads and workers who come later and the specialists who help.']);
   assert.deepEqual([words('remote', '工作室 Mac', zh).title, words('remote', '工作室 Mac', zh).who], ['给「工作室 Mac」上的会话换形象', '这台电脑上的所有会话都会换成这个形象，以后新开的会话和来帮忙的专家也一样。']);
   assert.deepEqual([words('remote', 'Studio Mac', en).title, words('remote', 'Studio Mac', en).who], ['Custom look for conversations on Studio Mac', 'All conversations on this computer wear it, including ones that start later and the specialists who help.']);
   assert.deepEqual([words('buddyArea', '阿杏', zh).title, words('buddyArea', '阿杏', zh).who], ['给 阿杏 开的对话换形象', '阿杏 开的所有对话都会换成这个形象，以后新开的对话和来帮忙的专家也一样；阿杏 自己的形象不变。']);
@@ -245,7 +251,7 @@ test('the window says whose look it changes: a buddy by name; an area by name, w
   // What is said once saved or restored names the area too.
   assert.equal(words('project', 'office-buddies', zh).saved, '「office-buddies」项目换上了新形象');
   assert.equal(words('project', 'office-buddies', en).restored, 'The default look is back for the office-buddies project');
-  assert.equal(words('standalone', '', en).saved, 'Standalone conversations have a new look');
+  assert.equal(words('standalone', '', en).saved, 'The other conversations have a new look');
   assert.equal(words('remote', '工作室 Mac', zh).restored, '「工作室 Mac」上的会话恢复了默认形象');
   assert.equal(words('buddyArea', 'Apricot', en).saved, "Apricot's conversations have a new look");
   for (const t of [zh, en]) {
@@ -398,10 +404,10 @@ test("an area's look is kept under its look key like a buddy's, side by side, an
   const saved = await saveLook(project, { look }, kv);
   assert.equal(saved.ok, true);
   assert.deepEqual(Object.keys(saved.assign).sort(), [project, 'demo-buddy-apricot'].sort());
-  for (const k of ['area:standalone', model.entities.get('session:demo-dev2::s5').lookKey, model.entities.get('session:demo-s3').lookKey]) assert.equal((await saveLook(k, { look }, kv)).ok, true, k);
+  for (const k of ['area:standalone', 'area:orca', model.entities.get('session:demo-dev2::s5').lookKey, model.entities.get('session:demo-w4').lookKey]) assert.equal((await saveLook(k, { look }, kv)).ok, true, k);
   const back = looksFromStore(await readKv(kv.fetchFn));
-  assert.equal(Object.keys(back.assign).length, 5);
-  assert.equal(Object.keys(back.library).length, 1, 'the same picture on five is kept once');
+  assert.equal(Object.keys(back.assign).length, 6);
+  assert.equal(Object.keys(back.library).length, 1, 'the same picture on six is kept once');
   assert.equal(back.assign[project], saved.ref);
   assert.equal((await decodeLook(resolveLook(back.assign['area:standalone'], back.library))).kind, 'three');
   // Restoring a project's default look leaves the buddy and the other areas as they were.
@@ -501,25 +507,26 @@ test('a look someone wears cannot be deleted: the window says who, by the names 
   const apricot = 'demo-buddy-apricot';
   const project = target('task:demo-t1').key;
   const remote = target('session:demo-dev2::s5').key;
-  const theirs = target('session:demo-s3').key;
-  assert.deepEqual(lookOwners([apricot, project, 'area:standalone', remote, theirs, 'area:p:gone'], model), [
+  const theirs = target('session:demo-w4').key;
+  assert.deepEqual(lookOwners([apricot, project, 'area:standalone', 'area:orca', remote, theirs, 'area:p:gone'], model), [
     { key: apricot, scope: 'buddy', name: 'Apricot' },
     { key: project, scope: 'project', name: 'office-buddies' },
     { key: 'area:standalone', scope: 'standalone', name: '' },
+    { key: 'area:orca', scope: 'orca', name: '' },
     { key: remote, scope: 'remote', name: 'Studio Mac' },
     { key: theirs, scope: 'buddyArea', name: 'Apricot' },
   ]);
   const todo = ' Give them another look or restore their default look first, then delete it.';
   assert.equal(inUseText('Cat', [apricot], model, en, 'en'), '"Cat" is in use by Apricot.' + todo);
   assert.equal(inUseText('Cat', [apricot, project], model, en, 'en'), '"Cat" is in use by Apricot and the office-buddies project.' + todo);
-  assert.equal(inUseText('Cat', [project, 'area:standalone', remote, theirs, 'area:p:gone'], model, en, 'en'),
-    '"Cat" is in use by the office-buddies project, standalone conversations, conversations on Studio Mac, Apricot\'s conversations and 1 buddy or area not in the office now.' + todo);
+  assert.equal(inUseText('Cat', [project, 'area:standalone', 'area:orca', remote, theirs, 'area:p:gone'], model, en, 'en'),
+    '"Cat" is in use by the office-buddies project, the other conversations, the collab island, conversations on Studio Mac, Apricot\'s conversations and 1 buddy or area not in the office now.' + todo);
   assert.equal(inUseText('Cat', ['area:p:a', 'area:p:b'], model, en, 'en'), '"Cat" is in use by 2 buddies or areas not in the office now.' + todo);
   assert.equal(inUseText('橘猫', [apricot, project, 'area:standalone', remote, theirs, 'area:p:a', 'area:p:b'], demoOffice('zh').model, zh, 'zh'),
-    '「橘猫」正在被 阿杏、「office-buddies」项目、独立对话、「工作室 Mac」上的会话、阿杏 开的对话、2 个现在不在办公室里的伙伴或区域 使用，删不了。先给他们换一个形象或恢复默认形象，再删除。');
-  // The standalone conversations' area is known even when none is open.
+    '「橘猫」正在被 阿杏、「office-buddies」项目、零散会话、「工作室 Mac」上的会话、阿杏 开的对话、2 个现在不在办公室里的伙伴或区域 使用，删不了。先给他们换一个形象或恢复默认形象，再删除。');
+  // The area of the other conversations is known even when none is open.
   assert.deepEqual(lookOwners(['area:standalone'], { teams: [] }), [{ key: 'area:standalone', scope: 'standalone', name: '' }]);
-  assert.deepEqual(lookOwners(['bot_1'], null), []);
+  assert.deepEqual(lookOwners(['bot_1', 'area:orca'], null), [], 'a team\'s only while there is one');
   for (const lang of ['zh-CN', 'en']) {
     for (const scope of AREAS) assert.ok(hasString(lang, 'custom_owner_' + scope), `${lang} ${scope}`);
   }
@@ -530,15 +537,15 @@ test('the look library says who wears each look, by the names the office uses, o
   const project = target('task:demo-t1').key;
   assert.equal(ownerNames([], model, en, 'en'), '');
   assert.equal(ownerNames(['demo-buddy-apricot'], model, en, 'en'), 'Apricot');
-  assert.equal(ownerNames(['demo-buddy-apricot', project, 'area:standalone'], model, en, 'en'), 'Apricot, the office-buddies project and standalone conversations');
+  assert.equal(ownerNames(['demo-buddy-apricot', project, 'area:standalone'], model, en, 'en'), 'Apricot, the office-buddies project and the other conversations');
   assert.equal(ownerNames(['demo-buddy-apricot', project, 'area:p:gone'], demoOffice('zh').model, zh, 'zh'), '阿杏、「office-buddies」项目、1 个现在不在办公室里的伙伴或区域');
-  assert.equal(en('custom_lib_usedBy', { who: ownerNames(['area:standalone'], model, en, 'en') }), 'Worn by standalone conversations');
+  assert.equal(en('custom_lib_usedBy', { who: ownerNames(['area:standalone'], model, en, 'en') }), 'Worn by the other conversations');
   assert.equal(zh('custom_lib_unused'), '没人在用');
   // Every look in the library, each with who wears it.
   const library = { a: { k: 'three', n: 'Cat', t: 1 }, b: { k: 'full', n: 'Fox', t: 2 } };
   const assign = { 'demo-buddy-apricot': LIBRARY_REF + 'a', [project]: LIBRARY_REF + 'a', 'area:standalone': PRESET_REF + 'raincoat' };
   const rows = libraryTiles({ assign, library }, null, en, 'en').map((x) => [x.name, x.current, ownerNames(x.users, model, en, 'en') || en('custom_lib_unused')]);
-  assert.deepEqual(rows, [['Raincoat girl', false, 'standalone conversations'], ...PRESETS.slice(1).map((p) => [p.names.en, false, 'Not in use']), ['Fox', false, 'Not in use'], ['Cat', false, 'Apricot and the office-buddies project']]);
+  assert.deepEqual(rows, [['Raincoat girl', false, 'the other conversations'], ...PRESETS.slice(1).map((p) => [p.names.en, false, 'Not in use']), ['Fox', false, 'Not in use'], ['Cat', false, 'Apricot and the office-buddies project']]);
 });
 
 test('the message for Cindy names whom the look is for as the chat tools find them, and asks to see it before it is put on', () => {
@@ -546,15 +553,16 @@ test('the message for Cindy names whom the look is for as the chat tools find th
   const zhTarget = demoOffice('zh').target;
   assert.equal(cindyTarget(target('companion:demo-buddy-apricot'), en), 'Apricot');
   assert.equal(cindyTarget(target('task:demo-t1'), en), 'office-buddies');
-  assert.equal(cindyTarget(target('session:demo-s1'), en), 'standalone conversations');
-  assert.equal(cindyTarget(zhTarget('session:demo-s1'), zh), '独立对话');
+  assert.equal(cindyTarget(target('session:demo-s1'), en), 'other conversations');
+  assert.equal(cindyTarget(zhTarget('session:demo-s1'), zh), '零散会话');
   assert.equal(cindyTarget(target('session:demo-dev2::s5'), en), 'Studio Mac');
-  assert.equal(cindyTarget(target('session:demo-s3'), en), "Apricot's conversations");
-  assert.equal(cindyTarget(zhTarget('session:demo-s3'), zh), '阿杏 开的对话');
+  assert.equal(cindyTarget(target('session:demo-w4'), en), "Apricot's conversations");
+  assert.equal(cindyTarget(zhTarget('session:demo-w4'), zh), '阿杏 开的对话');
+  assert.deepEqual([cindyTarget(target('session:demo-orca-lead'), en), cindyTarget(zhTarget('session:demo-orca-lead'), zh)], ['Collab island', '协同作战岛']);
   assert.equal(cindyMessage(zhTarget('companion:demo-buddy-apricot'), zh), '用「伙伴办公室」给「阿杏」换形象：我附上了我的角色图。请先用 look_template 取模板图，照模板把我的角色画成像素小人，再用 check_look 检查并把效果图给我看；我说可以之后，再用 set_look 换上。');
-  assert.equal(cindyMessage(target('session:demo-s3'), en), 'Use Office Buddies to give "Apricot\'s conversations" a custom look: I\'ve attached my character. First get the template with look_template, draw my character as a little pixel person from it, then check it with check_look and show me the preview; once I say yes, put it on with set_look.');
+  assert.equal(cindyMessage(target('session:demo-w4'), en), 'Use Office Buddies to give "Apricot\'s conversations" a custom look: I\'ve attached my character. First get the template with look_template, draw my character as a little pixel person from it, then check it with check_look and show me the preview; once I say yes, put it on with set_look.');
   for (const t of [zh, en]) {
-    for (const id of ['companion:demo-buddy-apricot', 'task:demo-t1', 'session:demo-s1', 'session:demo-dev2::s5', 'session:demo-s3']) {
+    for (const id of ['companion:demo-buddy-apricot', 'task:demo-t1', 'session:demo-s1', 'session:demo-dev2::s5', 'session:demo-w4', 'session:demo-orca-lead']) {
       const m = cindyMessage(target(id), t);
       assert.doesNotMatch(m, /[{}]/, `${id}: nothing left to fill in`);
       // The tools in the order Cindy should use them; set_look only after the owner agrees.

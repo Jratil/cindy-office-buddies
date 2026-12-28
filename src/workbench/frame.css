@@ -13,12 +13,21 @@
 .wb-handle {
   position: absolute; left: 0; top: 50%; translate: 0 -50%; z-index: 6; display: grid; width: 30px; overflow: hidden;
   border-radius: 0 11px 11px 0; background: var(--co-paper); box-shadow: 0 1px 8px rgba(0, 0, 0, .12), 0 0 0 1px var(--co-line);
+  touch-action: none; -webkit-user-select: none; user-select: none;
 }
+/* Dragged along the edge or over to the other one (handle.js): --wb-y of the way down it. */
+.wb-handle.is-moved { top: calc(8px + (100% - 16px) * var(--wb-y)); translate: 0 calc(-100% * var(--wb-y)); }
+.wb-handle.is-right { left: auto; right: var(--wb-bar, 0px); border-radius: 11px 0 0 11px; }
+.wb-handle.is-held { right: auto; border-radius: 11px; box-shadow: 0 6px 20px rgba(0, 0, 0, .22), 0 0 0 1px var(--co-line); }
+.wb-handle.is-held, .wb-handle.is-held button { cursor: grabbing; }
+.wb-handle.is-held button { background: none; opacity: 1; }
+.wb-handle::before { content: ''; position: absolute; z-index: 1; left: 9px; top: 4px; width: 12px; height: 2px; border-radius: 1px; background: var(--co-text-3); opacity: .5; pointer-events: none; }
 .wb-handle button { display: grid; justify-items: center; gap: 4px; padding: 10px 0; color: var(--co-text-2); }
 .wb-handle button[hidden] { display: none; }
 .wb-handle button:not([hidden]) + button { border-top: 1px solid var(--co-line); }
 .wb-handle button:is(:hover, [aria-expanded="true"]:focus) { background: var(--co-hover); }
 .wb-handle button:focus-visible { outline-offset: -2px; border-radius: 0 9px 9px 0; }
+.wb-handle.is-right button:focus-visible { border-radius: 9px 0 0 9px; }
 .wb-handle em { font: 600 12px/1 var(--co-font); font-variant-numeric: tabular-nums; }
 /* How many are in progress, with the mark of what they are: requirements, group chats. */
 .wb-n { display: flex; align-items: center; justify-content: center; gap: 3px; }
@@ -33,6 +42,8 @@
   padding: 8px; overflow-y: auto; overscroll-behavior: contain; border-radius: 14px; background: var(--co-paper); transform-origin: left center;
   box-shadow: 0 8px 30px rgba(0, 0, 0, .18), 0 0 0 1px var(--co-line);
 }
+.wb-quick.is-moved { translate: none; }
+.wb-quick.is-right { left: auto; right: calc(38px + var(--wb-bar, 0px)); }
 .wb-quick h4 { display: flex; align-items: center; gap: 6px; margin: 2px 3px 2px 8px; font-size: 12px; font-weight: 600; color: var(--co-text-2); }
 .wb-quick h4 span { flex: 1; font-weight: 500; color: var(--co-text-3); }
 :is(.wb-quick, .wb-pop) hr { height: 1px; margin: 7px 8px; border: 0; background: var(--co-line); }
@@ -53,6 +64,7 @@
 /* Beside the office: in the row with it, so that it lays itself out in the rest of the page. */
 .look-layer.wb.is-dock { position: relative; inset: auto; z-index: 7; flex: none; display: block; width: 404px; padding: 10px 0 10px 10px; }
 .look-layer.wb.is-dock::before { content: none; }
+.is-wb-right > .look-layer.wb.is-dock { order: 1; padding: 10px 10px 10px 0; }
 .wb-window.is-dock { width: 100%; height: 100%; box-shadow: 0 2px 14px rgba(0, 0, 0, .12); }
 .wb-page { container: wbpage / inline-size; flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .wb-board:focus { outline: none; }
@@ -160,6 +172,7 @@
 .req-card:focus { outline: none; }
 .req-card-head { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 30px; margin-bottom: 2px; }
 :is(.req-card, .req-done-row) > [hidden] { display: none; }
+.req-name .req-room { display: block; font-size: 11.5px; line-height: 1.5; font-weight: 500; color: var(--co-text-2); }
 .req-name { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 /* It gives way before the name does, all of it at once (on a second line, which is out of sight): the two little people say the same. */
 .req-from { flex: 0 999 auto; min-width: 0; height: 18px; display: flex; flex-wrap: wrap; overflow: hidden; white-space: nowrap; font-size: 11.5px; line-height: 18px; color: var(--co-text-3); }

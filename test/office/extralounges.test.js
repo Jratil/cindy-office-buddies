@@ -16,7 +16,7 @@ import { openPage, stubRenderer } from '../helpers/minidom.js';
 
 const NOW = Date.parse('2026-07-08T10:00:00+08:00');
 const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
-const OPTS = { style: 'open', me: true, meet: true, corners: true, bowl: true };
+const OPTS = { style: 'classic', me: true, meet: true, corners: true, bowl: true };
 /** The demo office, `more` rows taller than what is in it. */
 const plan = (width, more = 0, opts = {}) => {
   const mem = new Map();
@@ -229,6 +229,7 @@ test('the page: a taller or shorter window stretches the office, with or without
   const page = openPage();
   const app = new App({ mode: 'plugin' });
   Object.assign(app, { lang: 'zh-CN', t: makeT('zh-CN'), canvas: page.$('office'), renderer: stubRenderer(), theme: THEMES.light });
+  app.prefs.style = 'classic';
   const ingest = (rows) => {
     app.viewport = { cw: 60 * TILE, ch: rows * TILE, dpr: 1 };
     app.fillCh = rows * TILE;

@@ -78,6 +78,15 @@ test('each conversation of a group chat is accepted by itself: the others stay w
   assert.deepEqual(w.has(), { review: ['起飞时间表'], open: ['尾翼配色', '风筝线长度计算'] });
 });
 
+test('a member of a personal requirement opens its own conversation beside group cards', async () => {
+  const v = await office({ list: [stored('aaaa1111', '读书会', ['task:k1'])] });
+  const opened = [];
+  v.app._openInCindy = target => opened.push(target);
+  v.click(v.does('task:k1', 'member'));
+  v.click(v.does('task:k1', 'open'));
+  assert.deepEqual(opened, [{ kind: 'task', taskId: 'k1' }]);
+});
+
 test('in one go: 「验收这 N 个」 on a card with several, 「全部验收」 with more than one card; one alone has its own button and no other', async () => {
   const now = Date.now();
   const list = [stored('aaaa1111', '读书会', ['session:s1'], { reviewAt: now - 5 * MIN })];
@@ -275,18 +284,14 @@ test('one that left the office stays listed by what was noted of it, to be accep
   assert.deepEqual([w.has('grp-gz'), w.card('grp-gz:done').querySelector('.req-name').textContent], [{ done: ['集合时间'] }, '春游']);
 });
 
-test('work that could be of either of two group chats is on both cards, and accepted, undone and put back on both at once', async () => {
+test('an ambiguous conversation counts in neither room before its origin is known', async () => {
   const now = Date.now();
   const snap = snapshot(now, { chat: null, alone: true, tasks: { k1: null, k2: null }, lanes: [lane('l5', 'b1', '谁也认不出', now)] });
   snap.groups.items.push({ key: 'gb2', name: '摄影群', bots: ['b1'], colleagues: 0 });
   const v = await reqOffice({ snap });
   v.app.bench.open('reqs');
-  const at = () => v.parts().map(([name, ids]) => [name, ids.filter((x) => x.startsWith('grp-')).sort()]);
-  assert.deepEqual(at()[0], ['待验收 2', [`${GA}:review`, 'grp-gb2:review']]);
-  v.click(v.ctl(v.card(`${GA}:review`), 'accept'));
-  assert.deepEqual(at().at(-1), ['已完成 2', [`${GA}:done`, 'grp-gb2:done']]);
-  v.click(v.ctl(v.$('reqUndo'), 'undo'));
-  assert.deepEqual(at()[0], ['待验收 2', [`${GA}:review`, 'grp-gb2:review']]);
+  assert.equal(v.$('reqBody').querySelectorAll('.req-member').length, 0);
+  assert.equal(v.$('reqBody').querySelector('[data-role=accept]'), null);
 });
 
 test('of a group chat’s done ones there are five to see, the rest once they are asked for', async () => {
@@ -343,4 +348,69 @@ test('searched for by a conversation, by where that is or by the group’s name:
   const all = { review: ['起飞时间表'], open: ['风筝线长度计算'], done: ['尾翼配色'] };
   for (const word of ['kite-tr', '小葵', '风筝群']) assert.deepEqual(found(word), all, word);
   assert.deepEqual([found('没有这个'), v.$('reqEmpty').textContent], [{}, '没有对得上的会话']);
+});
+
+test('two senders in one thread share a card, with a separate acceptance for a different thread of the same name', async () => {
+  const now = Date.now();
+  const sender = (laneId, buddy, thread, title) => ({
+    id: laneId, title, chat: 'group', companionId: buddy, group: { key: 'ga', name: '风筝群', thread },
+  });
+  const tasks = allOver(now);
+  tasks.k1.sender = sender('a','b1','t1','周末活动');
+  tasks.k2.sender = sender('b','b2','t1','风筝节准备');
+  tasks.k3.sender = sender('c','b1','t2','周末活动');
+  const v = await office({ now, snap: { chat: null, tasks } });
+  const first = () => v.card(GA + ':t1:review');
+  const second = () => v.card(GA + ':t2:review');
+  assert.equal(first().querySelectorAll('.req-member').length, 2);
+  assert.equal(second().querySelectorAll('.req-member').length, 1);
+  assert.match(first().querySelector('.req-name').textContent, /风筝群/);
+  assert.equal(v.app.reqView.groups.length, 1);
+  await v.go(v.ctl(first(), 'accept'));
+  assert.deepEqual(v.app.ops.at(-1).ids.sort(), [id('task:k1'),id('task:k2')].sort());
+  assert.ok(!first() && second());
+  assert.equal(v.card(GA + ':t1:done').querySelectorAll('.req-member').length, 2);
+  await v.go(v.ctl(v.$('reqUndo'), 'undo'));
+  assert.ok(first() && second());
+  v.click(v.ctl(first(), 'menu'));
+  v.click(v.item('only'));
+  assert.ok(v.app.only.ids.has('task:k1') && v.app.only.ids.has('task:k2'));
+  assert.ok(!v.app.only.ids.has('task:k3'));
+});
+
+test('a verified route and a later acceptance survive a pending sender lookup on restart', async () => {
+  const now = Date.now(), entity = 'task:k1';
+  const list = [kept({ [entity]: { reviewAt: now - 8 * MIN } }),
+    kept({ [entity]: { doneAt: now - MIN } }, 'grp-gold')];
+  const pieces = { [id(entity, 'grp-gold')]: { entity, title: '风筝线长度计算', group: '风筝群', roomKey: 'ga', thread: 't4', topic: '准备材料' } };
+  const sender = { id: 'l1', title: '旧标题', chat: 'group', pending: true, companionId: 'b1' };
+  const tasks = { k1: done(now, HOUR, { sender }), k2: null, k3: null };
+  const v = await office({ list, pieces, snap: { chat: null, tasks } });
+  assert.equal(v.card(GA + ':t4:done').querySelectorAll('.req-member').length, 1);
+  assert.equal(v.$('reqBody').querySelectorAll('.req-member').length, 1);
+  await v.next(now, { chat: null, tasks: { ...tasks, k1: { sender, status: 'running', lastActivityAt: now } } });
+  assert.equal(v.card(GA + ':t4:open').querySelectorAll('.req-member').length, 1);
+  assert.equal(v.$('reqBody').querySelectorAll('.req-member').length, 1);
+});
+
+test('a saved conversation displayed under a topic alias and its actual room only counts once after restart', async () => {
+  const now = Date.now();
+  const entity = 'task:retained', other = 'task:another';
+  const list = [kept({ [entity]: { doneAt:now-HOUR } }),
+    kept({ [entity]: { reviewAt:now-MIN }, [other]:{ reviewAt:now-MIN } }, 'grp-gold')];
+  const data = { group:'风筝群', roomKey:'ga', thread:'t4', topic:'场地确认' };
+  const pieces = {
+    ...note(entity,'预约场地',data),
+    [id(entity,'grp-gold')]: {entity,title:'预约场地',...data},
+    [id(other,'grp-gold')]: {entity:other,title:'安排座位',...data},
+  };
+  const v = await office({ list, pieces, snap:{chat:null, tasks:{k1:null,k2:null,k3:null}} });
+  const contents = part => v.card(GA + ':t4:' + part).querySelectorAll('.req-member-title').map(x=>x.textContent);
+  assert.deepEqual(contents('done'), ['预约场地']);
+  assert.deepEqual(contents('review'), ['安排座位']);
+  assert.equal(v.$('reqBody').querySelectorAll('.req-member').length, 2);
+  await v.go(v.does(other,'accept'));
+  assert.deepEqual(contents('done').sort(), ['预约场地','安排座位'].sort());
+  await v.go(v.ctl(v.$('reqUndo'),'undo'));
+  assert.deepEqual(contents('review'), ['安排座位']);
 });

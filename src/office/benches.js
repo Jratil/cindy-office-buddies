@@ -1,20 +1,20 @@
-// Open plan: the buddies' desks (benches of up to three) and what stands in front of each: the desks of the conversations its buddies
+// Open plan: the buddies' desks (benches of up to three, of two in the new layout) and what stands in front of each: the desks of the conversations its buddies
 // started. While none of them has more than one, each sits at a small desk right in front of its buddy. Else all of the bench's sit together
 // at shared desks for three, like a project's, so that the floor in front of a bench fills up before the office grows downwards.
 
 import { SHARED_PLACE_W, DESK_CELL_H } from './grid.js';
 
-// The buddies sit at desks of up to three, a tile between two of them for a helper's stool. A desk reaches a tile past its first and its last
-// buddy, a plant on each end; between two desks there are two tiles to walk.
+// A tile between two buddies for a helper's stool. A desk reaches a tile past its first and its last buddy, a plant on each end; between two
+// desks of the classic layout there are two tiles to walk.
 export const BENCH_END = 1;
 export const BENCH_AISLE = 2;
 /** Rows of a buddy's own place: a free one for their head and marker, the seat, the desk. */
 export const BUDDY_H = 3;
 
-/** The indices after which a desk ends when n buddies in a row sit at ceil(n / 3) desks, as even as can be (4 → 2 + 2, 5 → 3 + 2). */
+/** The indices after which a desk ends for n buddies in a row of the classic layout: as even as possible (4 → 2 + 2, 5 → 3 + 2). */
 export function buddyBenchBreaks(n) {
-  const k = Math.ceil(n / 3);
   const out = new Set();
+  const k = Math.ceil(n / 3);
   let at = 0;
   for (let g = 0; g < k - 1; g++) {
     at += Math.floor(n / k) + (g < n % k ? 1 : 0);
@@ -45,11 +45,8 @@ export function assignSeats(memory, teamId, memberIds) {
 export const openBuddy = (slots) => ({ slots, rows: 0, w: 2, h: BUDDY_H });
 
 /**
- * Who sits where in front of the buddies' desks. `rows`: the finished rows of buddies, [{ items: [block, …], close }]; `seats`: the seat
- * memory. Every row gets its `benches`, left to right: [{ items, left, right (the tiles it reaches past its first and last buddy), front }],
- * `front`: { rows (of desks), per (places at a shared desk; 0: small desks, one for each buddy), mixed (several buddies share these desks:
- * a tag at each place says whose it is, down into the row below), slots (who sits there, a buddy's or a place's number → id or null) }.
- * Every block gets the `rows` of its bench, and `h`, the rows of floor that takes with the buddy's place.
+ * The desks of the classic layout's rows of buddies, [{ items: [block, …], close }], and who sits in front of them. Every row gets its
+ * `benches`, left to right (sitInFront).
  */
 export function deskFronts(rows, seats) {
   for (const r of rows) {
@@ -63,10 +60,20 @@ export function deskFronts(rows, seats) {
       // Two desks closed up have no end on the side of the walk between them.
       bench.left = r.close && i > 0 ? 0 : BENCH_END;
       bench.right = r.close && i < r.benches.length - 1 ? 0 : BENCH_END;
-      bench.front = frontOf(bench, seats);
-      for (const b of bench.items) Object.assign(b, { rows: bench.front.rows, h: BUDDY_H + DESK_CELL_H * bench.front.rows });
+      sitInFront(bench, seats);
     });
   }
+}
+
+/**
+ * Who sits where in front of a buddies' desk, { items: [block, …], left, right (the tiles it reaches past its first and last buddy) };
+ * `seats`: the seat memory. It gets its `front`: { rows (of desks), per (places at a shared desk; 0: small desks, one for each buddy), mixed
+ * (several buddies share these desks: a tag at each place says whose it is, down into the row below), slots (who sits there, a buddy's or a
+ * place's number → id or null) }. Every block gets the `rows` of its desk, and `h`, the rows of floor that takes with the buddy's place.
+ */
+export function sitInFront(bench, seats) {
+  bench.front = frontOf(bench, seats);
+  for (const b of bench.items) Object.assign(b, { rows: bench.front.rows, h: BUDDY_H + DESK_CELL_H * bench.front.rows });
 }
 
 function frontOf({ items, left, right }, seats) {

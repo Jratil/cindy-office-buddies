@@ -123,13 +123,13 @@ test('two one-desk projects dropped side by side share a row in the sidebar; the
 // The lounge has its fixed place and is not in the order; the owner's order applies within each tier.
 test('layout follows the saved order within each tier, and the signature changes with it', () => {
   const teams = sampleTeams();
-  const auto = buildLayout(teams, 64, new Map());
+  const auto = buildLayout(teams, 64, new Map(), { style: 'rooms' });
   const keys = auto.order;
   // The conversations' place is a setting of its own (opts.standaloneAt).
   assert.equal(keys.length, teams.length - 1);
   assert.ok(!keys.includes('standalone'));
   const reversed = keys.slice().reverse();
-  const L = buildLayout(teams, 64, new Map(), { order: reversed });
+  const L = buildLayout(teams, 64, new Map(), { style: 'rooms', order: reversed });
   // The drawn order, which the page walks and saves: rooms first, then the rest (a saved list that mixes the tiers is grouped).
   assert.deepEqual(L.order, reversed.filter((k) => tierOfKey(k) === 'rooms').concat(reversed.filter((k) => tierOfKey(k) === 'teams')));
   assert.notEqual(L.signature, auto.signature);
@@ -201,7 +201,7 @@ test('a hidden block keeps its place in the saved order and returns there', () =
 
 test('a drop in an empty corner of its own band lands next to the nearest block of that band', () => {
   const teams = sampleTeams();
-  const L = buildLayout(teams, 100, new Map());
+  const L = buildLayout(teams, 100, new Map(), { style: 'rooms' });
   const rooms = L.zones.filter((z) => z.tier === 'rooms').sort((a, b) => a.x - b.x);
   const projects = L.zones.filter((z) => z.tier === 'teams');
   const lounge = L.zones.find((z) => z.kind === 'lounge');
@@ -213,4 +213,29 @@ test('a drop in an empty corner of its own band lands next to the nearest block 
   assert.deepEqual(dropTarget(L.zones, 2, r0.y + r0.h / 2, projects[0].key), { blocked: true, tier: 'rooms' });
   // In the gap between two lounges: refused (the lounge band).
   assert.deepEqual(dropTarget(L.zones, lounge.x + lounge.w + 1, lounge.y + 3, r0.key), { blocked: true, tier: 'lounge' });
+});
+
+test('a lounge that stands beside the desks is in the way of a drop only on its own side', () => {
+  const L = buildLayout(sampleTeams(), 64, new Map(), { me: true, meet: true, loungeAt: 'side' });
+  const lounge = L.zones.find((z) => z.kind === 'lounge');
+  const projects = L.zones.filter((z) => z.tier === 'teams' && !z.fixed).sort((a, b) => a.y - b.y || a.x - b.x);
+  const [first, second] = projects;
+  assert.ok(first.y === second.y && first.y > lounge.y && first.y < lounge.y + lounge.h, 'the desks in the rows of the lounge');
+  const between = dropTarget(L.zones, first.x + first.w + 0.6, first.y + 2.5, projects.at(-1).key);
+  assert.equal(between.key, first.key, 'between two projects: next to the nearer one');
+  for (const x of [lounge.x - 0.5, lounge.x + 3]) assert.deepEqual(dropTarget(L.zones, x, first.y + 2.5, first.key), { blocked: true, tier: 'lounge' }, `${x}`);
+});
+
+test('nothing lands on the areas that are not dragged, and the words then are about that area; over another band they are about the block that is dragged', async () => {
+  const teams = [...sampleTeams(), team('orca', 'orca', ['session:w1', 'session:w2'])];
+  for (const style of ['future', 'classic']) {
+    const L = buildLayout(teams, 64, new Map(), { me: true, meet: true, style });
+    const at = (kind) => { const z = L.zones.find((x) => x.kind === kind); return [z.x + z.w / 2, z.y + z.h / 2]; };
+    const project = L.zones.find((z) => z.key?.startsWith('p:')).key;
+    assert.deepEqual([dropTarget(L.zones, ...at('standalone'), project), dropTarget(L.zones, ...at('orca'), project)], [{ blocked: true, tier: 'fixed' }, { blocked: true, tier: 'orca' }], style);
+  }
+  const { App } = await import('../../src/app.js');
+  const said = (tier, key) => App.prototype._dropFor.call({ renderer: { dropAt: () => ({ blocked: true, tier }) } }, key, { x: 0, y: 0 });
+  assert.deepEqual(['fixed', 'orca', 'lounge', 'rooms'].map((tier) => said(tier, 'p:1').tier), ['fixed', 'orca', 'teams', 'teams']);
+  assert.equal(said('teams', 'c:1').tier, 'rooms');
 });

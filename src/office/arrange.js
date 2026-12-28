@@ -5,7 +5,7 @@
 import { hashStr } from '../shared/util.js';
 
 export const MAX_ORDER = 100; // including blocks that are away for now
-const KEY_RE = /^(?:[cpr]:[0-9a-z]{1,8}|standalone)$/;
+const KEY_RE = /^(?:[cpr]:[0-9a-z]{1,8}|standalone|orca)$/;
 
 const h = (s) => (hashStr(String(s)) >>> 0).toString(36);
 
@@ -16,6 +16,7 @@ export function blockKey(team) {
   if (team.kind === 'project') return 'p:' + h(team.path || team.id);
   if (team.kind === 'remote') return 'r:' + h(team.deviceId || team.id);
   if (team.kind === 'standalone') return 'standalone';
+  if (team.kind === 'orca') return 'orca';
   return '';
 }
 
@@ -162,14 +163,14 @@ export function moveNextTo(order, key, target, after) {
 /**
  * Where a dragged block would land for a point in tiles: { key, after }, next to the block under the point (a buddy also has the desks in
  * front, `also`: office/benches.js), or to the nearest one in a corridor; the half of that block the point is in decides before or after.
- * Null over the dragged block itself. Over another tier, or the conversations' row (`fixed`), nothing can land: { blocked, tier }, so that
- * the page can say why.
+ * Null over the dragged block itself. Over another tier, the shared desks (`fixed`) or the collab island (`orca`) nothing can land:
+ * { blocked, tier }, so that the page can say why.
  */
 export function dropTarget(zones, tx, ty, dragKey) {
   const tier = tierOfKey(dragKey);
   const all = (zones || []).filter((z) => z.key || (z.kind === 'lounge' && !z.extra));
   if (!all.length) return null;
-  const tierOfZone = (z) => (z.fixed ? 'fixed' : z.key ? tierOfKey(z.key) : 'lounge');
+  const tierOfZone = (z) => (z.fixed ? (z.kind === 'orca' ? 'orca' : 'fixed') : z.key ? tierOfKey(z.key) : 'lounge');
   const on = (r) => tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h;
   const inside = all.find((z) => on(z) || (z.also || []).some(on));
   if (inside && tierOfZone(inside) !== tier) return { blocked: true, tier: tierOfZone(inside) };
@@ -181,7 +182,10 @@ export function dropTarget(zones, tx, ty, dragKey) {
       if (!band.length) continue;
       const top = Math.min(...band.map((z) => z.y));
       const bottom = Math.max(...band.map((z) => z.y + z.h));
-      if (ty >= top && ty < bottom) return { blocked: true, tier: t };
+      if (ty < top || ty >= bottom) continue;
+      // The lounge can stand beside the desks: then only on its own side.
+      if (t === 'lounge' && (tx < Math.min(...band.map((z) => z.x)) - 1 || tx >= Math.max(...band.map((z) => z.x + z.w)) + 1)) continue;
+      return { blocked: true, tier: t };
     }
   }
   let z = inside;

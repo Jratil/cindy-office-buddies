@@ -20,7 +20,7 @@ import { TestCanvas, drawOn } from './stage.js';
 const NOW = Date.parse('2026-07-08T10:00:00+08:00');
 const ACTIVITIES = ['run', 'yoga', 'lift', 'water', 'pingpong', 'print', 'parcel'];
 const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
-const plan = (width, opts = {}) => buildLayout(model.teams, width, new Map(), { style: 'open', me: true, meet: true, corners: true, bowl: true, ...opts });
+const plan = (width, opts = {}) => buildLayout(model.teams, width, new Map(), { style: 'classic', me: true, meet: true, corners: true, bowl: true, ...opts });
 const present = () => new Map([...model.entities].filter(([, e]) => !e.quiet));
 const tileOf = (a) => ({ x: Math.floor(a.x / TILE), y: Math.floor(a.y / TILE) });
 const isCornerSpot = (id) => CORNER_NAMES.some((name) => String(id).startsWith(cornerSpot(name, '')));
@@ -84,7 +84,7 @@ function drawnOf(name, half, tick, th = THEMES.light) {
   };
   const r = new Renderer(new TestCanvas());
   r.setTheme(th);
-  r.setLayout({ style: 'open', zones: [], furniture: pieces, restSpots: spots });
+  r.setLayout({ style: 'classic', zones: [], furniture: pieces, restSpots: spots });
   r.office = { yieldFor: () => null };
   return [
     ...pieces.map((f) => {

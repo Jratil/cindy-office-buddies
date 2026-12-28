@@ -2,24 +2,27 @@
 // title-bar view; or the demo), the bars, cards, panels and windows around the canvas, and the loop of frames.
 // office/render.js draws.
 
-import { truncateText, formatDuration, formatAgo, isDecember, xmasOn, isSpringFestival, springOn, isWinter, SPRING_FESTIVAL, isObj, jsonBytes, plainReply } from './shared/util.js';
+import { truncateText, formatDuration, formatAgo, isXmasDays, xmasOn, isSpringFestival, springOn, isWinter, SPRING_FESTIVAL, isObj, jsonBytes, plainReply, pickOf } from './shared/util.js';
 import { DEMO_TIMES, demoAge, demoTimeAt, setDemoClock, realNow } from './demo/democlock.js';
 import { makeT, resolveLang, hasString } from './shared/i18n.js';
-import { buildModel, attentionList, ME_LOOK, standaloneKeepId, standaloneKeepMs, STANDALONE_KEEP_DEFAULT, standaloneAtId, STANDALONE_AT_DEFAULT } from './office/model.js';
-import { validateGroups, cleanGroupName, withPieces } from './requirements/groups.js';
+import { buildModel, attentionList, ME_LOOK, standaloneKeepId, standaloneKeepMs, STANDALONE_KEEP_DEFAULT, standaloneAtId, STANDALONE_AT_DEFAULT, deskStayId, deskStayMs } from './office/model.js';
+import { validateGroups, cleanGroupName, sentGroupName, withPieces } from './requirements/groups.js';
 import { goTo, sentLine, helpsIn, peopleList, workList, OWN_CHAT, SENT_SHOWN } from './ui/sentlist.js';
+import { DETAILS, ROWS_SHOWN, CARD_BACK, cardState, cardSay, cardRows, cardWork, cardBoard, cardMore, cardFacts, factFrom, factRecap, factReq, cardOpens } from './ui/personcard.js';
 import { openTarget } from './host/opening.js';
 import { AskedWords, askedHtml, followAsked, fromGroup } from './ui/askedwords.js';
 import { windowIn, windowOut, popIn, popOut, expandIn, canMove, MOTION, playMotion, stopMotion, withoutMotion,
   appear, disappear, toggleSurface, statusText, swapContent, turnPage, rowMotion, foldPart } from './ui/motion.js';
-import { escHtml, setHtml, pillClass, reqStyle, reqSwatch, reqSource, counted, joinNames, menuBack, MENU_MORE, reqFormHtml } from './workbench/parts.js';
+import { escHtml, setHtml, setAttrs, pillClass, reqStyle, reqSwatch, reqSource, counted, joinNames, menuBack, MENU_MORE, reqFormHtml } from './workbench/parts.js';
 import { Workbench } from './workbench/frame.js';
+import { handlePlace } from './workbench/handle.js';
 import { NoticeStack, WAIT, copyText, findKeyName, waitButton, waitLayer } from './multica/page.js';
 import { REQ_MAX, reqMemberKey, cleanReqName, validateRequirements, newReqId, applyReqOp, reqAssignable, requirementView, reqsAt, openReqs, pieceOf } from './requirements/requirements.js';
 import { cleanReqText } from './requirements/message.js';
 import { describeEntity, friendlyRequestTitle } from './office/oneliner.js';
 import { buildLayout, layoutSignature, officeStyle, officeSizeId, OFFICE_SIZES } from './office/layout.js';
-import { loungeAtId } from './office/lounge.js';
+import { hasSide, OFFICE_FLOORS } from './office/openplan.js';
+import { loungeAtId, LOUNGE_CLASSIC_PLACES, BREAK_PLACES, breakKey } from './office/lounge.js';
 import { CORNER_NAMES, cornersOff } from './office/corners.js';
 import { THEMES, themeWithTokens } from './office/palette.js';
 import { Office, TICK_MS, TILE, sameSeats } from './office/behavior.js';
@@ -30,8 +33,8 @@ import { placeCard } from './ui/placement.js';
 import { validateOrder, rememberOrder, keepOrder, blockKey, moveInTier, moveNextTo, rowOutcome, tierOfKey, tierPosition } from './office/arrange.js';
 import { SearchBox, MORE_ROW, TITLES_AGAIN_MS, TITLES_TRIES, EXCEPT_SHOWN, cleanAnswer, opensSearch, searchKey, openRow, openModelSettings, searchView, searchSaid, searchListHtml, searchLinesHtml, searchFootHtml, searchBlankHtml, SUMMARIES_CHOICES, summariesPick, summariesNow, summariesHtml, settingRowsHtml, rulesState, rulesPageHtml, exceptGroups, exceptPageHtml, modelPageHtml, keptPageHtml } from './search/searchui.js';
 import { RULES_MAX, DEFAULT_RULES, summaryRules, summaryExcept } from './summaries/sumsettings.js';
-import { TIP_FOR, moreGroups, chipTip, menuItem, demoTimeItems, keepItems, standaloneAtItems, loungeItems, partsItems, sizeItems, statTip, placeTip } from './ui/tips.js';
-import { CHANGES, THIS_VERSION, isVersion, newsNames, updatedFrom } from './ui/changes.js';
+import { TIP_FOR, moreSections, chipTip, menuItem, demoTimeItems, keepItems, stayItems, standaloneAtItems, breakItems, floorItems, areaHelp, partsItems, cornerName, sizeItems, statTip, placeTip } from './ui/tips.js';
+import { CHANGES, LOOKS_SINCE, THIS_VERSION, isLater, isVersion, newsNames, updatedFrom } from './ui/changes.js';
 import { planHelpers } from './office/helpers.js';
 import { daySummary, BOARD_ID } from './office/summary.js';
 import { MEET_ID } from './office/meeting.js';
@@ -39,7 +42,7 @@ import { MeetingRoom, crewName } from './office/meetingpanel.js';
 import { looksStuck, quietMs, petsToday, addPets } from './office/cues.js';
 import { newYearOn, isNewYearDays, isNewYearsEve, isNewYearsDay, newYearOf, msToNewYear, partyTime, countdownSecond, yearFlash, fireworksLevel, paintDigits, fireworksNoteKey } from './office/seasons/newyear.js';
 import { welcomeNames, hasBox, anniversaryOf, dayLine } from './office/newcomers.js';
-import { weatherAt, rainyDay, nextLightning } from './office/seasons/weather.js';
+import { weatherAt, seasonOf, rainyDay, nextLightning } from './office/seasons/weather.js';
 import { convertPicture, frameFor, templateFromFrames, STAND, MAX_SIDE } from './looks/custom.js';
 import { PRESETS, PRESET_REF, TEMPLATE_PRESET } from './looks/lookpresets.js';
 import { updateKv, readKv, pageLocks } from './host/kvstore.js';
@@ -47,7 +50,7 @@ import { Pictures } from './host/pictures.js';
 import { encodeLook, decodeLook, looksFromStore, resolveLook, saveLook, keepLook, deleteLibraryLook, renameLibraryLook, LOOKS_BUDGET, LIBRARY_REF } from './looks/customstore.js';
 import { MAX_PICTURE_BYTES, LOOKS_LOCAL_KEY, LOOK_NAME_MAX, pictureProblem, pickPictureFile, lookTarget, lookWords, lookMessages, recognisedText, budgetText, lookPrompt, copyKeys, looksBackend, localKvFetch, lookRev, libraryTiles, ownerNames, inUseText, cindyMessage, nextLookName, libraryUseText, previewRows, walkLoop, previewTile } from './looks/customui.js';
 import { AppBridge, toolKvFetch, toolLocks, hostTheme, hostLocale, hostStyleVariables, photoViaTool, savePhotoFile, PHOTO_MAX_BYTES, KV_BODY_MAX, ANSWER_TIMEOUT_MS, SEARCH_TIMEOUT_MS, HELLO_HIDDEN_MS } from './host/apphost.js';
-import { requestsFor, oneClick, answerErrorKey } from './office/answers.js';
+import { requestsFor, requestOfTask, oneClick, answerErrorKey } from './office/answers.js';
 import { soundOf, SoundGate, SoundPlayer, HIDDEN_CLAIM_DELAY_MS } from './office/sounds.js';
 import { ROBOT_ID } from './office/robot.js';
 import { AWAY_MS, AWAY_DEMO_MS, AWAY_CARD_MS, present, Presence, awaySummary, awayCard } from './office/away.js';
@@ -61,6 +64,7 @@ import { onlyThis, onlyName } from './office/only.js';
 import { OfficeMenu } from './ui/officemenu.js';
 import { Notes } from './office/notes.js';
 import { NotesPanel } from './ui/notespanel.js';
+import { TryCard, TRIES } from './ui/trycard.js';
 
 const CHANNEL_NAME = 'office-buddies-v1';
 
@@ -74,8 +78,8 @@ const CATCH_UP_MS = 60000;
 const FILL_SETTLE_MS = 800;
 /** A floor plan's signature without the window height it was stretched to and the lounges on that floor (office/layout.js). */
 const unstretched = (sig) => String(sig || '').replace(/(?:\|extra:[^|]*)?\|h\d+$/, '');
-// The switches kept in /kv. `arranged`: the blocks are in the owner's own order; `photoNames`: names on the group photo.
-const PREF_KEYS = ['xmas', 'spring', 'newYear', 'demo', 'hideQuiet', 'muted', 'arranged', 'photoNames'];
+// The switches kept in /kv. `arranged`: the blocks are in the owner's own order; `photoNames`: names on the group photo; `orcaIdle`: keep an empty Orca collab island when idle.
+const PREF_KEYS = ['xmas', 'spring', 'newYear', 'demo', 'hideQuiet', 'muted', 'arranged', 'photoNames', 'orcaIdle'];
 // A press held on the cat this long keeps petting it. The day's count is written a moment after the last pet.
 const PET_HOLD_AFTER_MS = 400;
 const PETS_SAVE_MS = 1500;
@@ -88,10 +92,11 @@ const NEWS_SHOWN_MS = 20000;
 const DONE_TALK_MS = 60 * 60000;
 // The items under More with a "?", and the id of each one's tip.
 /** The items of 「更多」 with choices behind them, and what the list of those is called here. */
-const MENU_LISTS = { demoTime: 'time', keepStandalone: 'keep', standaloneAt: 'at', loungeAt: 'lounge', officeSize: 'size', officeParts: 'parts', changes: 'changes' };
-// The side panel's room at the right of the office, and how far in it stands at the left (office.css .sidepanel).
+const MENU_LISTS = { demoTime: 'time', keepStandalone: 'keep', deskStay: 'stay', standaloneAt: 'at', loungeAt: 'lounge', sportsAt: 'sports', floors: 'floor', officeSize: 'size', officeParts: 'parts', changes: 'changes' };
+// The side panel's room at the edge of the office, and how far in it stands, there and beside the handle of the requirements (office.css .sidepanel).
 const PANEL_W = 336;
-const PANEL_LEFT = 42;
+const PANEL_IN = 10;
+const PANEL_BESIDE = 42;
 // How long a search may take: names are in memory, messages are looked for on every computer, some of them slow.
 const SEARCH_WAIT_MS = { names: 10000, messages: SEARCH_TIMEOUT_MS };
 // A choice of summaries made here counts this long before the snapshot has it.
@@ -109,6 +114,16 @@ const REQ_PARTS = ['review', 'open', 'done'];
 // The summaries' list turning from one of its pages to another.
 const SUM_MOVE = Object.freeze({ ...MOTION.move, fill: 'both' });
 
+/**
+ * What was picked for the new layout: where its breaks are (office/lounge.js BREAK_PLACES), its floors (office/openplan.js OFFICE_FLOORS), and what
+ * of it is switched off. It is kept apart from the classic layout's `loungeAt` and `cornersOff`, which are about another office.
+ */
+export function futurePlaces(stored) {
+  const s = isObj(stored) ? stored : {};
+  const picked = Object.entries({ ...BREAK_PLACES, ...OFFICE_FLOORS }).map(([key, ids]) => [key, ids.includes(s[key]) ? s[key] : null]);
+  return { ...Object.fromEntries(picked), cornersOff: cornersOff(s.cornersOff) };
+}
+
 /** The saved preferences over `defaults`, each value checked: anything odd keeps the default. */
 export function prefsFromStore(stored, defaults) {
   const s = stored && typeof stored === 'object' ? stored : {};
@@ -119,15 +134,20 @@ export function prefsFromStore(stored, defaults) {
   if (typeof s.arranged !== 'boolean') prefs.arranged = prefs.order.length > 0;
   prefs.lang = s.lang === 'zh-CN' || s.lang === 'en' ? s.lang : null;
   prefs.style = officeStyle(s.style);
-  prefs.styleChosen = s.style === 'open' || s.style === 'rooms';
+  prefs.styleChosen = s.style === 'classic' || s.style === 'future';
   prefs.version = isVersion(s.version) ? s.version : null;
   prefs.news = s.news === true;
   prefs.keepStandalone = standaloneKeepId(s.keepStandalone);
+  prefs.deskStay = deskStayId(s.deskStay);
   prefs.standaloneAt = standaloneAtId(s.standaloneAt);
   prefs.loungeAt = loungeAtId(s.loungeAt);
   prefs.areaNames = s.areaNames !== false;
   prefs.cornersOff = cornersOff(s.cornersOff);
+  prefs.details = DETAILS.includes(s.details) ? s.details : null;
+  prefs.tries = Number.isInteger(s.tries) && s.tries > 0 && s.tries <= TRIES ? s.tries : 0;
+  prefs.future = futurePlaces(s.future);
   prefs.reqHandle = s.reqHandle !== false;
+  prefs.reqHandleAt = handlePlace(s.reqHandleAt);
   prefs.reqFold = REQ_PARTS.filter((k) => Array.isArray(s.reqFold) && s.reqFold.includes(k));
   prefs.size = officeSizeId(s.size);
   prefs.summaries = summariesPick(s.summaries);
@@ -150,13 +170,19 @@ export function prefsToStore(prefs) {
   if (prefs.news) data.news = true;
   const keep = standaloneKeepId(prefs.keepStandalone);
   if (keep) data.keepStandalone = keep;
+  if (deskStayId(prefs.deskStay)) data.deskStay = prefs.deskStay;
   const at = standaloneAtId(prefs.standaloneAt);
   if (at) data.standaloneAt = at;
   if (loungeAtId(prefs.loungeAt)) data.loungeAt = prefs.loungeAt;
   if (prefs.areaNames === false) data.areaNames = false;
   const off = cornersOff(prefs.cornersOff);
   if (off.length) data.cornersOff = off;
+  if (DETAILS.includes(prefs.details)) data.details = prefs.details;
+  if (prefs.tries) data.tries = prefs.tries;
+  const own = Object.entries(futurePlaces(prefs.future)).filter(([, v]) => v && v.length);
+  if (own.length) data.future = Object.fromEntries(own);
   if (prefs.reqHandle === false) data.reqHandle = false;
+  if (handlePlace(prefs.reqHandleAt)) data.reqHandleAt = handlePlace(prefs.reqHandleAt);
   if (prefs.reqFold?.length) data.reqFold = prefs.reqFold;
   if (officeSizeId(prefs.size)) data.size = prefs.size;
   const sum = summariesPick(prefs.summaries);
@@ -175,7 +201,9 @@ function $(id) {
 /** An element's text, written only when it is another one. */
 function setText(id, s) {
   const el = $(id);
-  if (el.textContent !== s) el.textContent = s;
+  if (el.textContent === s && !el.children?.length) return;
+  el.textContent = s;
+  el.__html = null; // setHtml writes again
 }
 
 /** The focus on the first of these that can have it: for a window that closes. */
@@ -230,6 +258,7 @@ const CHIP_ICONS = {
   changes: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.75h12v2.5H2zM2.9 7.25h10.2v5.9c0 .47-.38.85-.85.85h-8.5a.85.85 0 0 1-.85-.85zM8 4.75V14M8 4.75C7 2.2 4.65 1.65 4.45 3.2 4.3 4.3 5.8 4.75 8 4.75zM8 4.75c1-2.55 3.35-3.1 3.55-1.55.15 1.1-1.35 1.55-3.55 1.55z"/></svg>',
   requirements: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.75 14.25V1.75M3.75 2.5h8.5l-1.9 3.1 1.9 3.1h-8.5"/></svg>',
   arrangeToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75v12.5M1.75 8h12.5M6.1 3.65 8 1.75l1.9 1.9M6.1 12.35 8 14.25l1.9-1.9M3.65 6.1 1.75 8l1.9 1.9M12.35 6.1 14.25 8l-1.9 1.9"/></svg>',
+  detailsToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="2.75" width="11.5" height="10.5" rx="2"/><circle cx="5.6" cy="6.3" r="1.35"/><path d="M8.75 6.3h2.5M4.5 10.2h7"/></svg>',
   styleToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M4.25 6.25h2.5M9.25 6.25h2.5M4.25 10.25h2.5M9.25 10.25h2.5"/></svg>',
   xmasToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.6 8 4.2l1.8-1.6M6.2 13.4 8 11.8l1.8 1.6"/></svg>',
   newYearToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v2.5M8 11.5V14M2 8h2.5M11.5 8H14M3.75 3.75l1.75 1.75M10.5 10.5l1.75 1.75M3.75 12.25 5.5 10.5M10.5 5.5l1.75-1.75"/><circle cx="8" cy="8" r="1.25"/></svg>',
@@ -237,10 +266,13 @@ const CHIP_ICONS = {
   demoToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="3.25" width="11.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.75V14M6.75 5.75 9.75 7.5 6.75 9.25z"/></svg>',
   demoTime: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.5"/></svg>',
   keepStandalone: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.25 1.75h7.5M4.25 14.25h7.5M5 1.75v2.1c0 1.2.6 2.3 1.6 3L8 8l1.4-1.15c1-.7 1.6-1.8 1.6-3v-2.1M5 14.25v-2.1c0-1.2.6-2.3 1.6-3L8 8l1.4 1.15c1 .7 1.6 1.8 1.6 3v2.1"/></svg>',
+  deskStay: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.25h6v5.5H5zM3.5 8.75h9M8 8.75v3.25M4.5 14 8 12l3.5 2"/></svg>',
   standaloneAt: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 4h6M2.25 8h6M2.25 12h6M12.5 2.75v10.5M10.5 4.75l2-2 2 2M10.5 11.25l2 2 2-2"/></svg>',
   officeSize: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="M10.5 10.5l3.75 3.75M5 7h4M7 5v4"/></svg>',
   officeParts: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 4.5 3.5 5.75 5.75 3.25M2.25 11.25l1.25 1.25L5.75 10M8.25 4.5h5.5M8.25 11.25h5.5"/></svg>',
   loungeAt: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.25 7V5.25a1.5 1.5 0 0 1 1.5-1.5h6.5a1.5 1.5 0 0 1 1.5 1.5V7M1.75 8.25a1.25 1.25 0 0 1 2.5 0V10h7.5V8.25a1.25 1.25 0 0 1 2.5 0v4h-12.5zM3.75 12.25v1.5M12.25 12.25v1.5"/></svg>',
+  floors: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1"/><path d="M1.75 6.25h12.5M1.75 9.75h12.5M6 2.75v3.5M10.5 6.25v3.5M5 9.75v3.5"/></svg>',
+  sportsAt: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.25 6.25v3.5M4.25 4.75v6.5M4.25 8h7.5M11.75 4.75v6.5M13.75 6.25v3.5"/></svg>',
   langToggle: '<svg class="chip-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.8 3.9 2.8 6.25S9.9 12.45 8 14.25M8 1.75C6.1 3.55 5.2 5.65 5.2 8s.9 4.45 2.8 6.25"/></svg>',
 };
 
@@ -495,7 +527,7 @@ export class App {
     this.lang = 'zh-CN';
     this.t = makeT(this.lang);
     // What of these is saved: prefsToStore. `lang` null: Cindy's.
-    this.prefs = { xmas: true, spring: true, newYear: true, demo: this.mode === 'standalone', hideQuiet: false, muted: false, photoNames: false, order: [], arranged: false, lang: null, style: 'open', styleChosen: false, version: null, news: false, keepStandalone: null, standaloneAt: null, loungeAt: null, size: null, areaNames: true, cornersOff: [], reqHandle: true, reqFold: [], summaries: null, summaryRules: summaryRules(null), summaryExcept: [] };
+    this.prefs = { xmas: true, spring: true, newYear: true, demo: this.mode === 'standalone', hideQuiet: false, muted: false, photoNames: false, orcaIdle: false, reqHandleAt: null, order: [], arranged: false, lang: null, style: 'future', styleChosen: false, version: null, news: false, keepStandalone: null, deskStay: null, standaloneAt: null, loungeAt: null, size: null, areaNames: true, cornersOff: [], details: null, tries: 0, future: futurePlaces(null), reqHandle: true, reqFold: [], summaries: null, summaryRules: summaryRules(null), summaryExcept: [] };
     // The demo's own order and exceptions stay in this page: made-up projects never go into storage.
     this.demoOrder = { order: [], arranged: false };
     this.demoExcept = [];
@@ -518,10 +550,12 @@ export class App {
     this.selectedChat = ''; // the chat of theirs that the details were opened for
     this.selectedDesk = false; // picked by their desk, which they need not be at
     this.hoverId = null;
-    this.hoverDesk = false; // the pointer is on their desk, not on them: their area lights up
+    this.hoverDesk = false; // the pointer is on their desk, not on them: it is in their area
     this.hoverRest = ''; // the area whose "+2" the pointer is on, and the one whose the keys are at
     this.restStop = '';
     this.sentAll = null; // of whom the details list everything they sent out (ui/sentlist.js)
+    // On the card (ui/personcard.js): whose long text is there in full, whose empty desks are unfolded, and which request is.
+    Object.assign(this, { sayWhole: null, recapWhole: null, quietOf: null, askOpen: null });
     this.bubbles = new Map(); // entity id → { text, until, kind }
     this.meetRoom = new MeetingRoom(this);
     this.pinch = { at: 0, sum: 0, done: false }; // the pinch under way (_onPinch)
@@ -600,6 +634,7 @@ export class App {
     this.officeMenu = new OfficeMenu(this, CHIP_ICONS); // the menu on a right-click in the office, and the double click
     this.notes = new Notes(this._notesHost()); // the owner's notes on the whiteboard, and their part of its details
     this.notesPanel = new NotesPanel(this._notesHost());
+    this.tryCard = new TryCard(this);
   }
 
   /** The requirements of the data in use: the demo's (page memory only) or the owner's. */
@@ -626,7 +661,7 @@ export class App {
 
   /** The requirements over the office as it is now; null without one. */
   _viewReqs(now = Date.now()) {
-    return this.model ? requirementView(this.reqs, this.model.entities, withPieces(this.groups, this.reqInfo.pieces), now, this.reqInfo.sends) : null;
+    return this.model ? requirementView(this.reqs, this.model.entities, withPieces(this.groups, this.reqInfo.pieces), now, this.reqInfo.sends, this.reqInfo.pieces) : null;
   }
 
   async start() {
@@ -918,8 +953,8 @@ export class App {
     window.addEventListener('resize', () => {
       this._settleMotion();
       this.bench.fit();
-      this._resize();
       this._fitTopbar();
+      this._resize();
       if (this.tipId) this._placeTip();
       if (this.newsOpen) this._placeNews();
       if (this.menuOpen) this._placeMenu();
@@ -975,41 +1010,7 @@ export class App {
     });
     $('spOpen').addEventListener('click', () => this._openSelected());
     $('spAsks').addEventListener('click', (ev) => this._onAskClick(ev));
-    $('spFields').addEventListener('click', (ev) => {
-      if (ev.target.closest('[data-stages]')) {
-        const e = this.model?.entities.get(this.selectedId);
-        const id = e?.open?.taskId || e?.open?.sessionId;
-        if (id) this._openSearch({ id, title: e.title || this.t('untitled') });
-        return;
-      }
-      if (ev.target.closest('[data-sent-more]')) {
-        this.sentAll = this.selectedId;
-        this._renderPanel();
-        $('spFields').querySelectorAll('.sp-work [data-pick]')[SENT_SHOWN]?.focus({ preventScroll: true });
-        return;
-      }
-      const asked = ev.target.closest('[data-asked]');
-      if (asked) {
-        if (asked.dataset.asked === 'go') return void this._toGroup(this.selectedId);
-        this.askedWhole = this.askedWhole === this.selectedId ? null : this.selectedId;
-        return this._renderPanel();
-      }
-      const chat = ev.target.closest('[data-chat]');
-      if (chat) {
-        this._openChat(this.model?.entities.get(this.selectedId), chat.dataset.chat);
-        return;
-      }
-      const meet = ev.target.closest('[data-meet], [data-meet-copy]');
-      if (meet) {
-        this._meetAct(meet);
-        return;
-      }
-      const b = ev.target.closest('[data-pick]');
-      if (b && this.model && this.model.entities.get(b.dataset.pick)) {
-        this._select(b.dataset.pick, true);
-        if (!b.isConnected) $('spClose').focus({ preventScroll: true }); // the name went with the panel it was in
-      }
-    });
+    for (const id of ['spFrom', 'spSay', 'spWork', 'spFields']) $(id).addEventListener('click', (ev) => this._onDetails(ev));
     this._bindNews();
     $('quietShow').addEventListener('click', () => this._setHideQuiet(false));
     // Browsers may keep sounds quiet until the page is clicked: every click or key wakes the player.
@@ -1033,10 +1034,55 @@ export class App {
     });
     this.officeMenu.bind();
     this.notesPanel.bind();
+    this.tryCard.bind();
     // Esc ends 「只看」, wherever the focus is when nothing else took the key; on the office the details go first (_onKey).
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && this.only && !ev.defaultPrevented && !ev.isComposing && ev.target !== this.canvas) this._setOnly(null);
     });
+  }
+
+  /** A press on something in the details: somebody or a chat to go to, more of a list or a text, a way out to Cindy. */
+  _onDetails(ev) {
+    const at = (attr) => ev.target.closest(`[data-${attr}]`);
+    const who = this.model?.entities.get(this.selectedId);
+    const id = this._cardOf(who)?.id || this.selectedId;
+    const toggle = (what) => {
+      this[what] = this[what] === id ? null : id;
+      this._renderPanel();
+    };
+    if (at('stages')) {
+      const open = who?.open?.taskId || who?.open?.sessionId;
+      if (open) this._openSearch({ id: open, title: who.title || this.t('untitled') });
+      return;
+    }
+    if (at('sent-more')) {
+      this.sentAll = this.selectedId;
+      this._renderPanel();
+      const [list, n] = this._details() === 'card' ? [$('spWork').querySelectorAll('.pc-go'), ROWS_SHOWN] : [$('spFields').querySelectorAll('.sp-work [data-pick]'), SENT_SHOWN];
+      return list[n]?.focus({ preventScroll: true });
+    }
+    if (at('whole')) return toggle('sayWhole');
+    if (at('recap')) return toggle('recapWhole');
+    if (at('quiet')) {
+      toggle('quietOf');
+      const rows = $('spWork').querySelectorAll('.pc-row');
+      if (this.quietOf) rows[rows.length - 1]?.scrollIntoView({ block: 'nearest', behavior: this.reducedMotion ? 'auto' : 'smooth' });
+      return;
+    }
+    const asked = at('asked');
+    if (asked) return asked.dataset.asked === 'go' ? void this._toGroup(id) : toggle('askedWhole');
+    const chat = at('chat');
+    // A chat that a task was sent from is the buddy's who sent it.
+    if (chat) return void this._openChat(who?.kind === 'companion' ? who : this.model?.entities.get(who?.sentBy) || who, chat.dataset.chat);
+    const out = at('out')?.dataset.out;
+    if (out) return void (this.model?.entities.has(out) ? this._openInCindy(this.model.entities.get(out).open) : this._openChat(who, out));
+    const meet = ev.target.closest('[data-meet], [data-meet-copy]');
+    if (meet) return void this._meetAct(meet);
+    const lane = at('lane'), pick = at('pick');
+    if (lane && who) this._select(who.id, false, lane.dataset.lane);
+    else if (pick && this.model?.entities.has(pick.dataset.pick)) this._select(pick.dataset.pick, true);
+    else return;
+    if (!(lane || pick).isConnected) $('spClose').focus({ preventScroll: true }); // the name went with the panel it was in
   }
 
   /** Hides the projects with nothing new for a while, or shows them again. */
@@ -1123,13 +1169,25 @@ export class App {
   }
 
   _toggleStyle() {
-    this.prefs.style = this.prefs.style === 'open' ? 'rooms' : 'open';
+    this.prefs.style = this.prefs.style === 'classic' ? 'future' : 'classic';
     this.prefs.styleChosen = true;
     this._savePrefs('style');
-    // Another floor plan starts with everyone in place, instead of the whole cast walking across.
+    // Another layout version starts with everyone in place, instead of the whole cast walking across.
     this._freshOffice();
     if (this.snapshot) this._ingest(this.snapshot);
     this._renderChrome();
+  }
+
+  /** What the details of somebody are (ui/personcard.js DETAILS): 'card' or 'list'. */
+  _details() {
+    return pickOf(DETAILS, this.prefs.details);
+  }
+
+  _toggleDetails() {
+    this.prefs.details = this._details() === 'card' ? 'list' : 'card';
+    this._savePrefs('details');
+    this._renderChrome();
+    if (this.selectedId) this._renderPanel();
   }
 
   _toggleXmas() {
@@ -1164,6 +1222,16 @@ export class App {
     this._tellSaved();
   }
 
+  /** How long someone stays at their desk once they are done; for whoever is on a break, or still sits there, it counts at once. */
+  async _setDeskStay(id) {
+    const v = deskStayId(id);
+    if (!v) return;
+    this.prefs.deskStay = v;
+    if (this.office) this.office.stayMs = deskStayMs(v);
+    this._renderChrome();
+    await this._savePrefs('deskStay');
+  }
+
   /** Where the conversation area's row goes. All areas move with it, so the office starts afresh when it is another place. */
   async _setStandaloneAt(id) {
     const v = standaloneAtId(id);
@@ -1178,38 +1246,70 @@ export class App {
     await this._savePrefs('standaloneAt');
   }
 
-  /** Where the lounge stands: like the conversations' row. */
-  async _setLoungeAt(id) {
-    const v = loungeAtId(id);
-    if (!v) return;
-    const moved = v !== (loungeAtId(this.prefs.loungeAt) || 'middle');
-    this.prefs.loungeAt = v;
-    if (moved) {
+  /** The settings of the layout in use, of which each has its own: where the breaks are and cornersOff. */
+  _own() {
+    return this.prefs.style === 'classic' ? this.prefs : this.prefs.future;
+  }
+
+  _saveOwn(key) {
+    return this._savePrefs(this.prefs.style === 'classic' ? key : 'future');
+  }
+
+  /**
+   * Where the lounge stands in the classic layout ('loungeAt'), or it and the sports rooms in the new one (BREAK_PLACES): like the conversations'
+   * row, but nothing moves for what is about windows of the other width.
+   */
+  async _setBreaksAt(key, v) {
+    if (!(BREAK_PLACES[key] || LOUNGE_CLASSIC_PLACES).includes(v)) return;
+    const now = () => Object.values(this._breaksAt()).join();
+    const was = now();
+    this._own()[key] = v;
+    if (now() !== was) {
       this._freshOffice();
       if (this.snapshot) this._ingest(this.snapshot);
     }
     this._renderChrome();
-    await this._savePrefs('loungeAt');
+    await this._saveOwn(key);
   }
 
-  /** Whether the office shows a part of it: the requirements at its edge ('reqs'), the areas' names ('names', office/render.js drawAreaNames), or one of the corners. */
+  /** Where they are in a window `width` tiles wide, the one there is now. */
+  _breaksAt(width = this.widthTiles) {
+    const { style, loungeAt, future } = this.prefs;
+    if (style === 'classic') return { loungeAt: pickOf(LOUNGE_CLASSIC_PLACES, loungeAt) };
+    const [lounge, sports] = ['lounge', 'sports'].map((what) => breakKey(what, hasSide(width))).map((key) => pickOf(BREAK_PLACES[key], future[key]));
+    return { loungeAt: lounge, sportsAt: sports };
+  }
+
+  /** What one of the new layout's floors is (OFFICE_FLOORS); everybody stays where they are. */
+  async _setFloor(key, v) {
+    if (!OFFICE_FLOORS[key].includes(v)) return;
+    this.prefs.future[key] = v;
+    if (this.office) this._replan();
+    this._renderChrome();
+    await this._savePrefs('future');
+  }
+
+  /** Whether the office shows a part of it: the requirements at its edge ('reqs'), the areas' names ('names'), the idle Orca island ('orca'), or one of the corners. */
   async _setPart(id, on) {
     const { prefs } = this;
-    const kept = { reqs: 'reqHandle', names: 'areaNames' }[id];
-    if (kept) prefs[kept] = on;
-    else {
-      prefs.cornersOff = cornersOff(on ? prefs.cornersOff.filter((x) => x !== id) : [...prefs.cornersOff, id]);
+    const kept = { reqs: 'reqHandle', names: 'areaNames', orca: 'orcaIdle' }[id];
+    if (kept) {
+      prefs[kept] = on;
+      if (id === 'orca' && this.office) this._replan();
+    } else {
+      const own = this._own();
+      own.cornersOff = cornersOff(on ? own.cornersOff.filter((x) => x !== id) : [...own.cornersOff, id]);
       if (this.office) this._replan();
     }
     this._renderChrome();
     this._paint();
-    await this._savePrefs(kept || 'cornersOff');
+    await (kept ? this._savePrefs(kept) : this._saveOwn('cornersOff'));
   }
 
   /** A corner put away where it stands; a word on where it can be had back. */
   _hideCorner(name) {
     this._setPart(name, false);
-    this._flashNotice(this.t('corner_hidden', { name: this.t('part_' + name) }));
+    this._flashNotice(this.t('corner_hidden', { name: cornerName(name, this.prefs.style !== 'classic', this.t) }));
   }
 
   /** The same people on another floor plan: everyone is in their place at once, and the desk in the middle of the view stays there. */
@@ -1402,7 +1502,7 @@ export class App {
     this.stale = true;
     const now = Date.now();
     if (this.covered) this._catchUp(now);
-    const model = buildModel(snapshot, { now, hideQuiet: this.prefs.hideQuiet, standaloneKeepMs: standaloneKeepMs(this.prefs.keepStandalone) });
+    const model = buildModel(snapshot, { now, hideQuiet: this.prefs.hideQuiet, standaloneKeepMs: standaloneKeepMs(this.prefs.keepStandalone), orcaIdle: this.prefs.orcaIdle && this.prefs.style !== 'classic' }); // its switch is the new layout's
     this.model = model;
     // Once per model, not per frame.
     this.groups = validateGroups(snapshot.groups);
@@ -1415,13 +1515,13 @@ export class App {
     // A new floor plan only when something it is made of changed.
     const v = this.viewport;
     this._keepOrder(model.teams);
-    const teamsSig = layoutSignature(model.teams, 0, this._order()) + '|' + this.prefs.style + '|' + (standaloneAtId(this.prefs.standaloneAt) || STANDALONE_AT_DEFAULT) + '|' + (loungeAtId(this.prefs.loungeAt) || 'middle');
+    let pick = this._chooseScale();
+    const teamsSig = layoutSignature(model.teams, 0, this._order()) + '|' + this.prefs.style + '|' + (standaloneAtId(this.prefs.standaloneAt) || STANDALONE_AT_DEFAULT) + '|' + Object.values(this._breaksAt(pick.widthTiles)).join('|') + '|' + seasonOf(new Date());
     const viewKey = `${v.cw}x${this.fillCh}@${v.dpr}/${this.prefs.size || ''}`;
     let relaid = false;
     if (!this.layout || teamsSig !== this.teamsSig || viewKey !== this.viewKey) {
       this.teamsSig = teamsSig;
       this.viewKey = viewKey;
-      let pick = this._chooseScale();
       const plan = () => this._floorPlan(pick.widthTiles, this.seatMemory, this._heightTiles(pick.scale));
       let next = plan();
       // No size picked and a pane narrower than the office without its side walls: drawn small, all of it fits.
@@ -1438,6 +1538,7 @@ export class App {
         if (!this.office) {
           this.office = new Office(this.layout, { now, seed: 7 });
           this.office.reduced = this.reducedMotion;
+          this.office.stayMs = deskStayMs(this.prefs.deskStay);
           this.office.routines = true; // lunch at noon, afternoon tea at three (office/routines.js)
           this.office.santa = () => santaTea(this._xmasOn()); // who brings the tea that day
           this.office.meetings.crews = () => this.meetRoom.crews();
@@ -1586,6 +1687,7 @@ export class App {
     } else if (v.ch !== this.fillCh) this._settleHeight();
     else this._stopFillTimer(); // back to the height in use before the timer ran out
     if (this.layout) this._trimSides();
+    this.tryCard.place();
     // Resizing the canvas blanks it: draw it again at once (inside _ingest, once that is done).
     if (this.layout && this.renderer.resize(this.layout, this.scale, this.dpr)) {
       if (silent) this.blanked = true;
@@ -1620,9 +1722,9 @@ export class App {
 
   /** The floor plan of this office, `width` tiles wide and at least `minHeight` high. `seats`: who sits where, kept up to date. */
   _floorPlan(width, seats, minHeight, order = this._order()) {
-    const { style, standaloneAt, loungeAt } = this.prefs;
-    const corners = CORNER_NAMES.filter((name) => !this.prefs.cornersOff.includes(name));
-    return buildLayout(this.model.teams, width, seats, { order, style, standaloneAt, loungeAt, me: true, meet: true, corners, bowl: true, minHeight });
+    const { style, standaloneAt, future: { floor, deskFloor } } = this.prefs;
+    const corners = CORNER_NAMES.filter((name) => !this._own().cornersOff.includes(name));
+    return buildLayout(this.model.teams, width, seats, { order, style, standaloneAt, ...this._breaksAt(width), floor, deskFloor, me: true, meet: true, corners, bowl: true, minHeight, season: seasonOf(new Date()) });
   }
 
   /** The tile size is fixed for the screen: a wider window gets more tiles across, not a bigger picture. */
@@ -1729,6 +1831,7 @@ export class App {
     this.dots ||= ['sico-live', 'pill running'].map((names) => document.getElementsByClassName(names));
     const now = this.reducedMotion || this.covered ? BREATH[0] : BREATH[this.tick % BREATH.length];
     for (const list of this.dots) for (const el of list) el.style.setProperty('--co-breath', now);
+    this.tryCard.wag();
   }
 
   _paint(now = Date.now()) {
@@ -1919,6 +2022,7 @@ export class App {
     setHtml(more, `${CHIP_ICONS.more}<span class="chip-label">${this._esc(t('more'))}</span>${muted ? `<span class="chip-muted">${CHIP_ICONS.soundMuted}</span>` : ''}`);
     more.setAttribute('aria-label', [t('more'), ...said].join(' · '));
     if (this.menuOpen) this._renderMenu();
+    this.tryCard.draw();
     this._renderTips(hidden);
     this._fitTopbar();
     this.bench.draw();
@@ -1953,12 +2057,18 @@ export class App {
       demo: this.prefs.demo,
       demoTime: this.demoTime || 'now',
       keep: standaloneKeepId(this.prefs.keepStandalone) || STANDALONE_KEEP_DEFAULT,
+      deskStay: this.prefs.deskStay,
       standaloneAt: standaloneAtId(this.prefs.standaloneAt) || STANDALONE_AT_DEFAULT,
-      loungeAt: loungeAtId(this.prefs.loungeAt) || 'middle',
+      ...this._breaksAt(),
+      wide: hasSide(this.widthTiles),
+      own: this._own(),
       size: this._sizeNow(),
-      open: this.prefs.style === 'open',
+      open: true,
+      future: this.prefs.style !== 'classic',
+      details: this._details(),
       areaNames: this.prefs.areaNames,
-      cornersOff: this.prefs.cornersOff,
+      orcaIdle: Boolean(this.prefs.orcaIdle),
+      cornersOff: this._own().cornersOff,
       reqHandle: this.prefs.reqHandle,
       arranging: this.arrange.on,
       muted: this.prefs.muted,
@@ -2075,12 +2185,36 @@ export class App {
   /** As the office opens in Cindy. Never when what is kept could not be read: the defaults would be written over it. */
   _startNews() {
     if (this.mode === 'standalone' || !this.prefsRead) return;
-    if (this.newsFrom) this._newsSoon();
+    // An update that brought new looks lets everybody try them and the old ones, instead of only telling.
+    const tries = this.newsFrom && isLater(LOOKS_SINCE, this.newsFrom) ? TRIES : this.prefs.tries;
+    if (tries) this._trySoon(tries);
+    else if (this.newsFrom) this._newsSoon();
     else if (!this.prefs.version) {
       // The first time here, or the first version that notes this: nothing to tell.
       this.prefs.version = THIS_VERSION;
       this._savePrefs('version');
     }
+  }
+
+  /** The card with both versions, as soon as somebody sees the office with nothing over it; `tries`: this time is one of so many. */
+  _trySoon(tries) {
+    this.newsTimer = setTimeout(() => {
+      if (document.visibilityState === 'hidden') document.addEventListener('visibilitychange', () => this._trySoon(tries), { once: true });
+      else if (!this.layout || this.menuOpen || this._inWindow()) this._trySoon(tries);
+      else {
+        Object.assign(this.prefs, { tries: tries - 1 }, this.newsFrom && { version: THIS_VERSION, news: true });
+        this._savePrefs('tries', 'version', 'news');
+        this._renderChrome();
+        if (!this.tryCard.on) this.tryCard.open();
+      }
+    }, NEWS_AFTER_MS);
+  }
+
+  /** It was answered. */
+  _triedLooks() {
+    if (!this.prefs.tries) return;
+    this.prefs.tries = 0;
+    this._savePrefs('tries');
   }
 
   _newsSoon() {
@@ -2127,9 +2261,12 @@ export class App {
   }
 
   _placeNews() {
-    const btn = $('moreToggle');
-    if (btn.hidden) return this._closeNews();
-    putTip($('news'), btn.getBoundingClientRect(), { gap: 10 });
+    if ($('moreToggle').hidden) return this._closeNews();
+    this._underMore($('news'));
+  }
+
+  _underMore(tip) {
+    putTip(tip, $('moreToggle').getBoundingClientRect(), { gap: 10 });
   }
 
   _closeNews() {
@@ -2160,12 +2297,12 @@ export class App {
   /** The list of what changed, a part for each version. */
   _changesHtml() {
     const esc = (x) => this._esc(x);
-    const part = (c) => `<h3>${esc(c.version)}</h3><dl>${c[this._changesLang()].map(([name, text]) => `<div><dt>${esc(name)}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl>`;
-    return `<div class="changes">${CHANGES.map(part).join('')}</div>`;
+    const part = (c) => `<h3>${esc(c.version)}${c.big ? ` <b>${esc(this.t('changes_big'))}</b>` : ''}</h3><dl>${c[this._changesLang()].map(([name, text]) => `<div><dt>${esc(name)}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl>`;
+    return `<div class="changes"><button type="button" class="secondary is-small" data-try="true">${esc(this.t('try_again'))}</button>${CHANGES.map(part).join('')}</div>`;
   }
 
   // ── More ──
-  // A menu button with the usual keys. The items come in groups (ui/tips.js moreGroups) and say how they are set.
+  // A menu button with the usual keys. The items come in groups (ui/tips.js moreSections) and say how they are set.
 
   _bindMenu() {
     const btn = $('moreToggle');
@@ -2177,6 +2314,10 @@ export class App {
       this._openMenu(ev.key === 'ArrowUp' ? 'last' : 'first');
     });
     menu.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-try]')) {
+        this._closeMenu(false);
+        return this.tryCard.open(true);
+      }
       // The "?" at the head of a list says what the list is about.
       if (ev.target.closest('.menu-help')) {
         const on = !this.help.tap;
@@ -2230,6 +2371,7 @@ export class App {
     if (this.menuOpen) return;
     this._hideTip();
     this._closeNews();
+    this.tryCard.hush();
     this.menuOpen = true;
     this.menuNews = this.prefs.news; // its place in the menu stays while that is open
     this.menuTop = 0;
@@ -2264,7 +2406,7 @@ export class App {
     menu.scrollTop = back ? this.menuTop : 0;
     this._placeMenu();
     const items = this._menuItems();
-    const at = back ? items.find((b) => MENU_LISTS[b.dataset.item] === was) : items.find((b) => b.getAttribute('role') === 'menuitemradio' && b.getAttribute('aria-checked') === 'true') || items[1];
+    const at = back ? items.find((b) => MENU_LISTS[b.dataset.item] === was) : items.find((b) => b.getAttribute('role') === 'menuitemradio' && b.getAttribute('aria-checked') === 'true' && !b.classList.contains('is-aside')) || items[1];
     (at || items[0]).focus();
     finish?.();
     if (list === 'changes') this._newsRead();
@@ -2284,24 +2426,33 @@ export class App {
 
   /** Whether the menu has an item today: decorations only in their days, demo data only in Cindy. */
   _menuHas(id) {
-    if (id === 'xmasToggle') return isDecember(new Date());
+    if (id === 'xmasToggle') return isXmasDays(new Date());
     if (id === 'springToggle') return isSpringFestival(new Date());
     if (id === 'newYearToggle') return isNewYearDays(new Date());
     if (id === 'demoToggle') return this.mode !== 'standalone';
     if (id === 'demoTime') return Boolean(this.prefs.demo);
+    if (id === 'sportsAt' || id === 'floors') return this.prefs.style !== 'classic';
     return true;
   }
 
-  /** What the menu lists now: the choices of one item, or the groups with a line between two. */
+  /** What the menu lists now: the choices of one item, or the categorized sections with headers and separators. */
   _menuContent(st) {
     if (this.menuList === 'time') return demoTimeItems(DEMO_TIMES, this.demoTime, this.t);
     if (this.menuList === 'keep') return keepItems(this.prefs.keepStandalone, this.t);
+    if (this.menuList === 'stay') return stayItems(this.prefs.deskStay, this.t);
     if (this.menuList === 'at') return standaloneAtItems(this.prefs.standaloneAt, this.t);
-    if (this.menuList === 'lounge') return loungeItems(this.prefs.loungeAt, this.t);
+    if (this.menuList === 'lounge' || this.menuList === 'sports') return breakItems(this.menuList, st, this.t);
+    if (this.menuList === 'floor') return floorItems(st, this.t);
     if (this.menuList === 'parts') return partsItems(st, this.t);
     if (this.menuList === 'size') return sizeItems(this._sizes(), this._sizeNow(), this.t);
-    const groups = moreGroups(this.menuNews).map((ids) => ids.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean)).filter((g) => g.length);
-    return groups.flatMap((g, i) => (i ? [{ role: 'separator' }, ...g] : g));
+    const sections = moreSections(this.menuNews)
+      .map((sec) => ({ key: sec.key, items: sec.items.filter((id) => this._menuHas(id)).map((id) => menuItem(id, st, this.t)).filter(Boolean) }))
+      .filter((sec) => sec.items.length);
+    return sections.flatMap((sec, i) => [
+      ...(i ? [{ role: 'separator' }] : []),
+      ...(sec.key ? [{ role: 'heading', label: this.t(sec.key) }] : []),
+      ...sec.items,
+    ]);
   }
 
   /** Made again only when something in it changed; the focus stays. */
@@ -2327,18 +2478,27 @@ export class App {
         page.append(line);
         continue;
       }
+      if (it.role === 'heading') {
+        const cat = document.createElement('div');
+        cat.className = 'menu-cat';
+        cat.setAttribute('role', 'presentation');
+        cat.textContent = it.label;
+        page.append(cat);
+        continue;
+      }
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'menu-item' + (it.id === 'langToggle' ? ' is-lang' : it.more ? ' is-more' : '') + (it.fresh ? ' is-fresh' : '');
+      b.className = 'menu-item' + (it.id === 'langToggle' ? ' is-lang' : it.more ? ' is-more' : '') + (it.fresh ? ' is-fresh' : '') + (it.aside ? ' is-aside' : '');
       b.setAttribute('role', it.role);
       if (it.role === 'menuitemcheckbox' || it.role === 'menuitemradio') b.setAttribute('aria-checked', String(it.checked));
       b.tabIndex = -1;
       b.dataset.item = it.id;
       if (it.title) b.title = it.title;
+      if (it.name) b.setAttribute('aria-label', it.name);
       if (it.more) b.setAttribute('aria-haspopup', 'menu');
-      if (it.role === 'menuitemradio') b.dataset.set = this.t('menu_current');
-      // On, off and current are said by aria-checked; any other state is part of the item's name.
-      const said = (it.role === 'menuitemcheckbox' || it.role === 'menuitemradio') && ['menu_on', 'menu_off', 'menu_current'].some((k) => this.t(k) === it.state);
+      if (it.role === 'menuitemradio') b.dataset.set = this.t(it.aside ? 'menu_picked' : 'menu_current');
+      // On, off, current and picked are said by aria-checked; any other state is part of the item's name.
+      const said = (it.role === 'menuitemcheckbox' || it.role === 'menuitemradio') && ['menu_on', 'menu_off', 'menu_current', 'menu_picked'].some((k) => this.t(k) === it.state);
       const state = it.state ? `<span class="menu-state"${said ? ' aria-hidden="true"' : ''}>${this._esc(it.state)}</span>` : '';
       b.innerHTML = `${of ? '<span class="menu-mark"></span>' : chipIcon(it)}<span class="menu-label">${this._esc(it.label)}</span>${state}${it.more ? MENU_MORE : ''}`;
       page.append(b);
@@ -2410,7 +2570,11 @@ export class App {
     const items = this._menuItems();
     if (!items.length) return;
     const on = document.activeElement;
-    if (ev.key === 'Tab') this._closeMenu(true); // Tab goes on from More
+    const tries = ev.key === 'Tab' && !ev.shiftKey && !on?.dataset.try && $('moreMenu').querySelector('[data-try]');
+    if (tries) {
+      ev.preventDefault();
+      tries.focus();
+    } else if (ev.key === 'Tab') this._closeMenu(true); // Tab goes on from More
     else if (ev.key === 'ArrowLeft' && this.menuList !== 'main') this._turnMenu('main');
     else if (this.menuList === 'changes') return; // the other keys scroll it
     else if (ev.key === 'ArrowRight' && MENU_LISTS[on?.dataset.item]) this._turnMenu(MENU_LISTS[on.dataset.item]);
@@ -2421,16 +2585,17 @@ export class App {
   _menuPick(id) {
     if (MENU_LISTS[id]) return void this._turnMenu(MENU_LISTS[id]);
     const [what, v] = id.split(':');
-    const set = {
+    const set = what === 'loungeAt' || BREAK_PLACES[what] ? () => this._setBreaksAt(what, v) : OFFICE_FLOORS[what] ? () => this._setFloor(what, v) : {
       part: () => this._setPart(v, !partsItems(this._tipState(), this.t).find((x) => x.id === id)?.checked),
       time: () => this._setDemoTime(v),
       keep: () => this._setKeep(v),
+      stay: () => this._setDeskStay(v),
       at: () => this._setStandaloneAt(v),
-      lounge: () => this._setLoungeAt(v),
       size: () => this._setSize(v),
       quietToggle: () => this._setHideQuiet(!this.prefs.hideQuiet),
       soundToggle: () => this._toggleSound(),
       styleToggle: () => this._toggleStyle(),
+      detailsToggle: () => this._toggleDetails(),
       xmasToggle: () => this._toggleXmas(),
       springToggle: () => this._toggleSpring(),
       newYearToggle: () => this._toggleNewYear(),
@@ -3308,7 +3473,8 @@ export class App {
     const el = $('labelTip');
     if (!el || !r) return this._hideLabelTip();
     if (this.labelTipKey !== r.full) {
-      el.textContent = r.full;
+      if (r.about) setHtml(el, `<div class="tip-title">${this._esc(r.full)}</div><div class="tip-body">${this._esc(r.about)}</div>`);
+      else el.textContent = r.full;
       this.labelTipKey = r.full;
     }
     el.hidden = false;
@@ -3397,7 +3563,7 @@ export class App {
     // The whiteboard first.
     const notes = this.notes.open.map((n) => n.text).join(this._l() === 'zh' ? '；' : '; ');
     const board = this.summary ? `<li>${this._esc(t('board_sr') + ' — ' + [this._countdownSay(), this._boardSay(), notes && t('note_sr', { notes })].filter(Boolean).join(' '))}</li>` : '';
-    const rest = model.teams.filter((x) => x.overflow).map((x) => `<li>${this._esc(`${this._teamTitle(x)} — ${this._restLine(x.id)}`)}</li>`).join('');
+    const rest = model.teams.map((x) => [x, [x.members.length && areaHelp(x.kind, t), this._restLine(x.id)].filter(Boolean).join(' ')]).filter(([, line]) => line).map(([x, line]) => `<li>${this._esc(`${this._teamTitle(x)} — ${line}`)}</li>`).join('');
     setHtml(el, board + rows + rest);
   }
 
@@ -3441,7 +3607,7 @@ export class App {
     const wx = p.x / this.scale;
     const wy = p.y / this.scale;
     const pointer = hit || rest || this._buddyNamed(p) || (cat && (this.renderer.catAt(wx, wy) || (cat.bowl && !cat.bowl.full && this.renderer.bowlAt(wx, wy))));
-    this.canvas.style.cursor = pointer ? 'pointer' : 'default';
+    this.canvas.style.cursor = pointer ? 'pointer' : this.renderer.helpAt(p.x, p.y) ? 'help' : 'default';
   }
 
   /** The buddy whose name plate is at a point of the canvas, or null. */
@@ -3450,12 +3616,17 @@ export class App {
     return z && this.model.entities.has(z.teamId) ? z.teamId : null;
   }
 
-  /** Over an area's name: all of it when it is cut short, how many have no desk there, and how long a buddy or project has been here and what it did. */
-  _labelHover(p) {
-    const r = this.arrange.drag ? null : this.renderer.labelAt(p.x, p.y) || this.renderer.restAt(p.x, p.y);
+  /**
+   * Over an area's name: all of it when it is cut short, how many have no desk there, and how long a buddy or project has been here and what it
+   * did; of an area with a "?" behind its name what it is for. `finger`: how far beside the "?" still counts.
+   */
+  _labelHover(p, finger = 0) {
+    const { renderer } = this;
+    const r = this.arrange.drag ? null : renderer.labelAt(p.x, p.y) || renderer.restAt(p.x, p.y) || renderer.helpAt(p.x, p.y, finger);
     const zone = r && this.layout ? this.layout.zones.find((z) => z.key === r.key) : null;
     const more = zone ? [this._restLine(zone.teamId), this._deskLine(zone.team)].filter(Boolean) : [];
-    if (r && (r.cut || more.length)) this._showLabelTip({ ...r, full: [r.full || this._teamTitle(zone.team), ...more].join(' · ') });
+    const about = zone && areaHelp(zone.kind, this.t);
+    if (r && (r.cut || more.length || about)) this._showLabelTip({ ...r, full: [r.full || this._teamTitle(zone.team), ...more].join(' · '), about });
     else if (this.labelTipKey) this._hideLabelTip();
   }
 
@@ -3711,14 +3882,16 @@ export class App {
 
   _teamTitle(team) {
     const t = this.t;
-    if (team.kind === 'companion') return t(this.prefs.style === 'open' ? 'team_companion_open' : 'team_companion', { name: team.title }); // open plan: a desk, not a room
+    if (team.kind === 'companion') return t('team_companion_open', { name: team.title }); // both layout versions seat buddies at open benches
     if (team.kind === 'standalone') return t('team_standalone');
+    if (team.kind === 'orca') return t('team_orca');
     if (team.kind === 'remote') return t('team_remote', { name: team.title });
     return team.title;
   }
 
   _onClick(ev) {
     if (this.arrange.on) return; // the pointer events pick and drag blocks
+    if (ev.pointerType === 'touch') this._hideLabelTip(); // a finger leaves nothing it hovered over
     const p = this._eventPos(ev);
     const hit = this.renderer.hitTest(p.x, p.y, this.office);
     const skip = this.petClickSkip;
@@ -3739,8 +3912,10 @@ export class App {
       }
     }
     if (!hit) {
+      const finger = ev.pointerType === 'touch' ? FINGER : 0;
+      if (this.renderer.helpAt(p.x, p.y, finger)) return this._labelHover(p, finger); // for a finger, which hovers over nothing
       const named = this._buddyNamed(p);
-      const rest = this.renderer.restAt(p.x, p.y) || (!named && ev.pointerType === 'touch' && this.renderer.restAt(p.x, p.y, FINGER));
+      const rest = this.renderer.restAt(p.x, p.y) || (!named && finger && this.renderer.restAt(p.x, p.y, finger));
       if (rest) this._openRest(rest.team);
       else this._select(named, false, '', true);
       return;
@@ -4109,7 +4284,8 @@ export class App {
   _dropFor(key, p) {
     const drop = this.renderer.dropAt(p.x, p.y, key);
     if (!drop) return null;
-    if (drop.blocked) return { blocked: true, tier: tierOfKey(key), over: drop.tier }; // another tier: nothing moves
+    // Another tier, or an area that is not dragged: nothing moves, and the words are about this one's tier or about that area.
+    if (drop.blocked) return { blocked: true, tier: drop.tier === 'fixed' || drop.tier === 'orca' ? drop.tier : tierOfKey(key) };
     const order = this.layout.order;
     const next = moveNextTo(order, key, drop.key, drop.after);
     if (next.join(',') === order.join(',')) return null;
@@ -4323,37 +4499,46 @@ export class App {
     const panel = $('sidepanel');
     const wasHidden = panel.hidden;
     const showing = this.selectedId === BOARD_ID ? this.summary : this.selectedId === MEET_ID ? this.layout?.meet : this.model?.entities.get(this.selectedId);
-    if (showing && this.panelId !== this.selectedId) this._sidePanel(panel);
+    const shows = this._details() === 'card' && this.selectedChat ? `${this.selectedId} ${this.selectedChat}` : this.selectedId;
+    const other = this.panelId !== shows;
+    if (showing && other) this._sidePanel(panel);
     const direction = document.documentElement.clientWidth <= 640 ? 'translateY(16px)' : panel.classList.contains('is-left') ? 'translateX(-16px)' : 'translateX(16px)';
-    const swap = !wasHidden && showing && this.panelId !== this.selectedId
-      && swapContent(panel, () => [...panel.children], this.reducedMotion, 'panel');
+    const swap = !wasHidden && showing && other && swapContent(panel, () => [...panel.children], this.reducedMotion, 'panel');
     if (!wasHidden && !showing && !this.selectedId) disappear(panel, direction, MOTION.windowOut, this.reducedMotion);
     this._drawPanel();
-    this.panelId = this.selectedId;
+    if (other && this._details() === 'card') {
+      panel.scrollTop = 0;
+      $('spError').hidden = true; // it was about the one before
+    }
+    this.panelId = shows;
     if (wasHidden && !panel.hidden) appear(panel, direction, MOTION.expand, this.reducedMotion);
     if (swap) swap();
+    this.tryCard.place();
   }
 
   /**
    * The side panel stands on the right, or on the left where it would cover whoever it is about there; it changes sides only for that.
-   * On the left it leaves the handle of the requirements free.
+   * The handle of the requirements it leaves free.
    */
   _sidePanel(panel) {
     const stage = $('stage');
     const focus = this._focusOf(this.selectedId, this.selectedDesk);
     if (panel.hidden) panel.classList.remove('is-left');
     const w = stage.clientWidth;
+    const [inLeft, inRight] = this.bench.handle.right ? [PANEL_IN, PANEL_BESIDE] : [PANEL_BESIDE, PANEL_IN];
+    panel.style.setProperty('--sp-left', `${stage.offsetLeft + inLeft}px`);
+    panel.style.setProperty('--sp-right', `${document.documentElement.clientWidth - stage.offsetLeft - stage.offsetWidth + inRight}px`);
     if (!focus || w < 2 * PANEL_W) return;
     const x = this.canvas.getBoundingClientRect().left - stage.getBoundingClientRect().left + focus.box.x;
-    const covers = (left) => (left ? x < PANEL_W + PANEL_LEFT : x + focus.box.w > w - PANEL_W);
+    const covers = (left) => (left ? x < PANEL_W + inLeft : x + focus.box.w > w - PANEL_W - inRight + PANEL_IN);
     const left = panel.classList.contains('is-left');
     if (covers(left) && !covers(!left)) panel.classList.toggle('is-left', !left);
-    panel.style.setProperty('--sp-left', `${stage.offsetLeft + PANEL_LEFT}px`);
   }
 
   _drawPanel() {
     $('spFields').classList.toggle('is-stacked', this.selectedId === MEET_ID);
     const panel = $('sidepanel');
+    this._dressPanel(panel, this._details() === 'card');
     if (this.selectedId === BOARD_ID && this.summary) {
       this._renderBoardPanel();
       this._syncReqMenu(); // its button was on the person's panel
@@ -4375,12 +4560,148 @@ export class App {
       this._syncReqMenu(); // its button went with the panel
       return;
     }
-    const t = this.t;
-    const now = Date.now();
     const wasHidden = panel.hidden;
     panel.hidden = false;
     this.notesPanel.hide(); // the board's
     const team = this.model.teams.find((x) => x.id === e.teamId);
+    if (wasHidden) $('spError').hidden = true;
+    if (this._details() === 'card') this._drawCard(e, team, Date.now());
+    else this._drawList(e, team, Date.now());
+    this.renderer.drawPortrait($('spPortrait'), e, this.office && this.office.actors.get(e.id));
+    this._announce(e);
+    this._fitSheet();
+    this._syncReqMenu(); // under its button, as the panel is now
+  }
+
+  /** The details look like a card or like a list; what one of them wrote the other does not take for its own. The board's and the meeting room's too. */
+  _dressPanel(panel, card) {
+    if (panel.classList.contains('is-card') === card) return;
+    panel.classList.toggle('is-card', card);
+    setAttrs($('spPortrait'), { 'data-px': card ? '60' : null });
+    for (const id of ['spSub', 'spStatus', 'spSay', 'spAskList', 'spWork', 'spFields']) setHtml($(id), '');
+    for (const id of ['spFrom', 'spDays', 'spWork']) $(id).hidden = true;
+    for (const id of ['spStatus', 'spSay', 'spFields']) $(id).hidden = false;
+    $('spOpen').className = 'primary';
+  }
+
+  /** What only somebody's card has: the board's and the meeting room's do without it. */
+  _bareCard() {
+    for (const id of ['spFrom', 'spDays', 'spWork']) $(id).hidden = true;
+    for (const id of ['spStatus', 'spSay', 'spFields']) $(id).hidden = false;
+    $('sidepanel').removeAttribute('data-tone');
+  }
+
+  /** Whom a card is about: the chat of a buddy's that was picked, else `e`. The list is about `e` with that chat marked. */
+  _cardOf(e) {
+    return (this._details() === 'card' && e?.sideChats?.find((c) => c.id === this.selectedChat)) || e;
+  }
+
+  /** The group chat somebody, a buddy's chat or what one of them sent goes with: { name, color, auto }, or null. */
+  _groupOf(x) {
+    const [g] = this.reqView?.laneGroups.get(x.id) || [];
+    if (g?.auto) return g;
+    const from = x.kind === 'worker' ? x.helpsIn : x.sentIn;
+    const name = x.inGroup?.name || (from?.group && sentGroupName(from, x.kind === 'worker' ? x.parentCompanion : x.delegatedById, this.groups?.items));
+    return name ? { name, auto: true } : null;
+  }
+
+  /** The button that opens them in Cindy, and the one for their look: on anyone's but a buddy's that of everyone in the area they sit in, or of that buddy's conversations; its name says whose. */
+  _drawButtons(e, team, word) {
+    const open = $('spOpen');
+    setText('spOpen', this.t(word));
+    open.hidden = false; // hidden on the whiteboard's panel
+    open.disabled = !e.open;
+    const look = lookTarget(e, e.lookTeam ? this.model.teams.find((x) => x.id === e.lookTeam) : team, { mode: this.mode, demo: this.prefs.demo });
+    const lookBtn = $('spLook');
+    lookBtn.hidden = !look;
+    if (!look) return;
+    setText('spLook', this.t('custom_open'));
+    const label = lookWords(look, this.t).title;
+    if (lookBtn.getAttribute('aria-label') !== label) lookBtn.setAttribute('aria-label', label);
+  }
+
+  /** Those who help somebody, on stools or not. */
+  _helpersOf(e) {
+    return this.helpers?.byParent.get(e.id) || [...this.model.entities.values()].filter((x) => x.parentId === e.id);
+  }
+
+  /** The details as a card (ui/personcard.js): of somebody, or of the chat of theirs that was picked. */
+  _drawCard(e, team, now) {
+    const { t, model: { entities, canAnswer } } = this;
+    const lang = this._l();
+    const esc = escHtml;
+    const x = this._cardOf(e);
+    const chat = x === e ? null : x;
+    const buddy = e.kind === 'companion' && !chat;
+    const title = chat ? chat.title || t('untitled') : this._nameOf(e);
+    const asks = canAnswer ? requestsFor(e, entities) : { items: [] };
+    if (chat) asks.items = asks.items.filter((r) => requestOfTask(r, chat));
+    const ask = this._askShown(asks.items);
+    // Who, and how they are doing.
+    const by = chat ? e : entities.get(e.kind === 'worker' ? e.parentId : e.sentBy);
+    const from = $('spFrom');
+    from.hidden = !by;
+    setHtml(from, by ? CARD_BACK + esc(truncateText(this._nameOf(by), 24)) : '');
+    if (by) from.dataset.pick = by.id;
+    setText('spTitle', title);
+    const days = buddy && team?.desk?.since ? daysIn(team.desk.since, now) : 0;
+    setText('spDays', days ? t(days === 1 ? 'desk_days_one' : 'desk_days', { days }) : '');
+    $('spDays').hidden = !days;
+    const act = this._breakActivity(e);
+    const away = chat ? '' : atLunch(this.office, e.id) ? t('lunch_out') : act ? t('on_break', { what: t('activity_' + act) }) : '';
+    const asker = ask?.from ? entities.get(ask.from.id) : x.status === 'awaiting' ? x : null;
+    const { tone, word, more } = cardState(x, { t, lang, now, ask, askedAt: asker?.lastActivityAt || 0, away });
+    $('sidepanel').dataset.tone = tone;
+    setHtml($('spSub'), `<b>${esc(word)}</b>${more ? ` ${esc(more)}` : ''}`);
+    setHtml($('spStatus'), '');
+    $('spStatus').hidden = true;
+    $('spNote').hidden = true; // the board's line only
+    // The one thing to read: what they ask, or what there is to say.
+    const rows = chat ? [] : cardRows(e, entities, this._helpersOf(e), buddy && Boolean(this._chatOf(e) || (ask && e.status === 'done' && e.reply)));
+    const recap = chat ? null : this._recapOf(e);
+    const at = recap && (recap.at || recap.made);
+    const when = at ? new Date(at).toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const say = ask ? '' : cardSay(x, {
+      t, lang, recap, when, alone: !rows.length, day: chat ? '' : dayLine(e, now, t), whole: this.sayWhole === x.id,
+    });
+    setButtons($('spSay'), say, 'whole', 'stages');
+    $('spSay').hidden = !say;
+    this._renderAsks(asks);
+    // What they have going, and where it belongs.
+    setButtons($('spWork'), cardWork(rows, {
+      t, lang, now, all: this.sentAll === e.id, quietOpen: this.quietOf === x.id,
+      title: t(buddy ? 'pc_work' : rows.every((r) => r.what === 'helper') ? 'field_specialists' : 'field_delegated'),
+      total: buddy ? team?.desk?.n || 0 : 0,
+      groupOf: (y) => this._groupOf(y),
+      chatName: (y) => y.sentIn.title,
+      name: (y, g) => (g && y.group === true && cleanGroupName(y.title) === g.name ? t('reqs_grpHc', { name: g.name }) : y.title || y.subagentType || t(y.kind === 'worker' ? 'kind_worker' : 'untitled')),
+    }), 'pick', 'lane', 'chat', 'out', 'quiet', 'sentMore');
+    $('spWork').hidden = !rows.length;
+    const facts = [];
+    const group = this._groupOf(x), short = truncateText(title, 40);
+    const sentIn = chat ? null : e.kind === 'worker' ? e.helpsIn : e.sentIn;
+    if (group) facts.push(factFrom({ group, title: short, words: fromGroup(x) ? askedHtml(this._askedOf(x.id), { t, lang, whole: this.askedWhole === x.id, attrs: 'data-asked="words"' }) : '' }, t));
+    else if (sentIn && !sentIn.group) facts.push(factFrom({ chat: sentIn }, t));
+    else if (!by && e.delegatedBy) facts.push([t('sent_from'), esc(e.delegatedBy)]);
+    if (!buddy && !chat && (team?.kind === 'project' || e.projectName)) facts.push([t('field_project'), esc(e.projectName || this._teamTitle(team))]);
+    if (!chat && e.device && (!e.device.isSelf || e.status === 'offline')) facts.push([t('field_device'), esc(e.device.name + (e.device.online ? '' : ` · ${t('status_offline')}`))]);
+    if (chat || reqAssignable(e)) facts.push(factReq(this._reqOf(x.id), x.id, short, t));
+    const about = factRecap(x, recap, when, this.recapWhole === x.id, t);
+    if (about) facts.push(about);
+    setButtons($('spFields'), cardFacts(facts), 'reqFor', 'asked', 'chat', 'recap', 'stages');
+    $('spFields').hidden = !facts.length;
+    // Answering is the thing to do while there is something to answer.
+    this._drawButtons(e, team, ask ? 'pc_open' : cardOpens(x, now));
+    $('spOpen').className = ask ? 'secondary is-main' : 'primary';
+    if (chat) $('spLook').hidden = true;
+  }
+
+  /** The details as a list of all there is. */
+  _drawList(e, team, now) {
+    const t = this.t;
+    $('spSay').hidden = false;
+    $('spStatus').hidden = false;
+    $('spFields').hidden = false;
     setText('spTitle', e.kind === 'companion' ? e.name : e.title || t('untitled'));
     const sub = [t('kind_' + e.kind)];
     if (team && e.kind !== 'companion') sub.push(this._teamTitle(team));
@@ -4427,8 +4748,7 @@ export class App {
       if (parent) rows.push([t('field_helping'), goTo(parent.id, truncateText(this._nameOf(parent), 30)) + (where ? ' ' + this._esc(where) : '')]);
     }
     if (e.reply && e.reply.text && (e.status === 'done' || e.kind === 'companion')) rows.push([t('field_reply'), `<div class="sp-reply">${this._esc(plainReply(e.reply.text))}</div>`]);
-    const workers = [...this.model.entities.values()].filter((x) => x.parentId === e.id);
-    const helpers = (this.helpers && this.helpers.byParent.get(e.id)) || workers;
+    const helpers = this._helpersOf(e);
     if (helpers.length) {
       rows.push([t('field_specialists'), `<ul class="sp-sent">${peopleList(helpers, {
         t, name: (w) => truncateText(w.title || w.subagentType || t('kind_worker'), 30),
@@ -4455,26 +4775,9 @@ export class App {
     if (work) rows.push([t(work.key), work.html, work.wide]);
     const html = rows.map(([k, v, wide]) => `<dt${wide ? ' class="is-wide"' : ''}>${this._esc(k)}</dt><dd${wide ? ' class="is-wide"' : ''}>${v}</dd>`).join('');
     setButtons($('spFields'), html, 'reqFor', 'pick', 'chat', 'asked');
-    const open = $('spOpen');
     const chat = this._chatOf(e);
-    setText('spOpen', t(!chat ? 'openInCindy' : chat.group ? 'openGroupChat' : 'openThisChat'));
-    open.hidden = false; // hidden on the whiteboard's panel
-    open.disabled = !e.open;
-    // On anyone's card but a buddy's, the look of everyone in the area they sit in: the button's name says whose.
-    const look = lookTarget(e, team, { mode: this.mode, demo: this.prefs.demo });
-    const lookBtn = $('spLook');
-    lookBtn.hidden = !look;
-    if (look) {
-      setText('spLook', t('custom_open'));
-      const label = lookWords(look, t).title;
-      if (lookBtn.getAttribute('aria-label') !== label) lookBtn.setAttribute('aria-label', label);
-    }
-    if (wasHidden) $('spError').hidden = true;
+    this._drawButtons(e, team, !chat ? 'openInCindy' : chat.group ? 'openGroupChat' : 'openThisChat');
     this._renderAsks(asks);
-    this.renderer.drawPortrait($('spPortrait'), e, this.office && this.office.actors.get(e.id));
-    this._announce(e);
-    this._fitSheet();
-    this._syncReqMenu(); // under its button, as the panel is now
   }
 
   // ── What a group chat said that somebody is at (ui/askedwords.js) ──
@@ -4503,7 +4806,7 @@ export class App {
   }
 
   _askedCame(id) {
-    if (this.selectedId === id) this._renderPanel();
+    if (this.selectedId === id || this.selectedChat === id) this._renderPanel();
     this.bench.reqs.askedCame(id);
   }
 
@@ -4738,15 +5041,17 @@ export class App {
     const note = asks.loose ? `<p class="sp-asks-note">${this._esc(this.t('ask_loose', { name: asks.buddy.name }))}</p>` : '';
     const active = document.activeElement;
     const key = active && list.contains(active) ? active.getAttribute('data-key') : null;
-    if (!setHtml(list, note + asks.items.map((r, i) => this._askHtml(r, i)).join('')) || !key) return;
+    const open = this._askShown(asks.items).ref;
+    if (!setHtml(list, note + asks.items.map((r, i) => this._askHtml(r, i, r.ref === open)).join('')) || !key) return;
     const again = [...list.querySelectorAll('[data-key]')].find((el) => el.getAttribute('data-key') === key);
     const target = again && !again.disabled ? again : again ? again.closest('.ask') : null;
     if (target) target.focus();
   }
 
   /** One request as a card: what it asks and the buttons that answer it. */
-  _askHtml(r, i) {
+  _askHtml(r, i, open) {
     const t = this.t;
+    const card = this._details() === 'card';
     const esc = (x) => this._esc(x);
     const st = this.asks.get(r.ref) || {};
     const busy = st.state === 'busy';
@@ -4755,8 +5060,10 @@ export class App {
     const id = `ask${i}`;
     const at = (what) => ` data-i="${i}" data-ref="${esc(r.ref)}" data-key="${esc(r.ref + '|' + what)}"`;
     const d = r.detail;
-    const kind = [t('req_' + r.kind)];
-    if (r.kind === 'permission' && d && d.tool) kind.push(d.tool);
+    if (card && !open) return `<button type="button" class="pc-next" data-act="unfold"${at('card')}><span class="sico sico-wait" aria-hidden="true"></span><span>${esc(this._askLine(r))}</span>${MENU_MORE}</button>`;
+    // The card says itself what kind of request it is.
+    const kind = card ? [] : [t('req_' + r.kind)];
+    if (!card && r.kind === 'permission' && d && d.tool) kind.push(d.tool);
     if (r.from && r.from.title) kind.push(t('ask_from', { title: truncateText(r.from.title, 24) }));
     else if (r.maybeFrom) {
       // It may be from any of these: the office cannot tell.
@@ -4766,7 +5073,7 @@ export class App {
     }
     let label = `${id}-k ${id}-q`;
     let body = '';
-    const open = (key) => `<div class="ask-btns"><button type="button" class="secondary is-small" data-act="open"${at('open')}>${esc(t(key))}</button></div>`;
+    const opens = (key) => `<div class="ask-btns"><button type="button" class="secondary is-small" data-act="open"${at('open')}>${esc(t(key))}</button></div>`;
     if (r.alsoAsking) {
       // Another task of the buddy, or the buddy itself, waits on the same words: a click here could answer that one. Only
       // Cindy's own way in.
@@ -4774,7 +5081,7 @@ export class App {
       const name = truncateText(other.title || t('untitled'), 24);
       const why = other.id === `companion:${r.companionId}` ? t('ask_also_buddy', { name }) : t('ask_also_asking', { title: name });
       body = `<p class="ask-q" id="${id}-q">${esc(friendlyRequestTitle(r, this._l()) || t('req_' + r.kind))}</p><p class="ask-hint">${esc(why)}</p>`;
-      body += open(r.kind === 'question' ? 'ask_open_question' : 'ask_open');
+      body += opens(r.kind === 'question' ? 'ask_open_question' : 'ask_open');
     } else if (r.kind === 'question' && d && d.answerHere) {
       const one = oneClick(d);
       label = `${id}-k ${id}-q0`;
@@ -4786,7 +5093,7 @@ export class App {
           return `<button type="button" class="ask-opt" data-act="${one ? 'choose' : 'pick'}" data-q="${qi}" data-o="${oi}"${pressed}${at(`o${qi}:${oi}`)}${off}><span class="ask-opt-label">${esc(o.label)}</span>${desc}</button>`;
         }).join('');
         const head = (q.header ? `<span class="ask-tag">${esc(q.header)}</span>` : '') + esc(q.question || r.title || '') + (q.multiSelect ? ` <span class="ask-multi">${esc(t('ask_multi'))}</span>` : '');
-        return `<p class="ask-q" id="${id}-q${qi}">${head}</p><div class="ask-opts" role="group" aria-labelledby="${id}-q${qi}">${opts}</div>`;
+        return `<p class="ask-q" id="${id}-q${qi}">${head}</p><div class="ask-opts${q.multiSelect ? '' : ' is-one'}" role="group" aria-labelledby="${id}-q${qi}">${opts}</div>`;
       }).join('');
       if (!one) {
         const ready = d.questions.every((q, qi) => ((st.picks && st.picks[qi]) || []).length > 0);
@@ -4807,17 +5114,30 @@ export class App {
       const reading = !d && (r.kind === 'question' || r.kind === 'permission');
       const why = reading ? 'ask_loading' : r.kind === 'plan' ? 'ask_in_cindy_plan' : r.kind === 'other' ? 'ask_in_cindy_other' : 'ask_in_cindy_question';
       body = `<p class="ask-q" id="${id}-q">${esc(friendlyRequestTitle(r, this._l()) || t('req_' + r.kind))}</p><p class="ask-hint">${esc(t(why))}</p>`;
-      body += open(r.kind === 'question' ? 'ask_open_question' : 'ask_open');
+      body += opens(r.kind === 'question' ? 'ask_open_question' : 'ask_open');
     }
     const said = this._askStatusText(st);
     if (said) {
       const tone = st.state === 'error' ? ' is-error' : st.state === 'done' ? ' is-done' : '';
       body += `<p class="ask-status${tone}">${esc(said)}</p>`;
       // After a failure the way into Cindy is right there (unless the request is gone anyway).
-      if (st.state === 'error' && st.code !== 'TARGET_UNAVAILABLE' && !/data-act="open"/.test(body)) body += open('ask_open');
+      if (st.state === 'error' && st.code !== 'TARGET_UNAVAILABLE' && !/data-act="open"/.test(body)) body += opens('ask_open');
     }
     const cls = st.state === 'done' ? ' is-done' : '';
     return `<div class="ask${cls}" role="group" aria-labelledby="${label}" aria-busy="${busy}" tabindex="-1"${at('card')}><div class="ask-kind" id="${id}-k">${esc(kind.join(' · '))}</div>${body}</div>`;
+  }
+
+  /** The request of these that is there in full on the card: the one asked for, else the first. */
+  _askShown(items) {
+    return items.find((r) => r.ref === this.askOpen) || items[0];
+  }
+
+  /** A request in one line. */
+  _askLine(r) {
+    const { t } = this;
+    const [q] = r.detail?.questions || [];
+    if (r.kind === 'permission' && r.detail) return t('ask_action_' + r.detail.action, { tool: r.detail.tool || t('req_permission') });
+    return q?.question || friendlyRequestTitle(r, this._l()) || t('req_' + r.kind);
   }
 
   _onAskClick(ev) {
@@ -4829,6 +5149,10 @@ export class App {
     if (act === 'open') {
       this._askOpen(r);
       return;
+    }
+    if (act === 'unfold') {
+      this.askOpen = r.ref;
+      return this._renderPanel(); // the focus goes to it: it has the same key
     }
     if (r.alsoAsking) return; // may be another task's
     if (act === 'allow' || act === 'deny') {
@@ -5045,12 +5369,13 @@ export class App {
     const l = this._l();
     const esc = (v) => this._esc(v);
     panel.hidden = false;
+    this._bareCard();
     setText('spTitle', t('board_title'));
     setText('spSub', t('board_sub', { date: this._dayLabel(s.now) }));
     setHtml($('spStatus'), `<span class="pill${s.done.length ? ' done' : ''}">${esc(t('board_done'))} ${s.done.length}</span> <span class="pill${s.errors.length ? ' error' : ''}">${esc(t('board_errors'))} ${s.errors.length}</span>`);
     setText('spSay', this._boardSay());
     // While it counts down: when the fireworks are.
-    const noteKey = fireworksNoteKey(new Date(), this.prefs.newYear, this.prefs.style);
+    const noteKey = fireworksNoteKey(new Date(), this.prefs.newYear, 'open');
     setText('spNote', noteKey ? t(noteKey) : '');
     $('spNote').hidden = !noteKey;
     this.notesPanel.draw();
@@ -5058,6 +5383,7 @@ export class App {
       const team = e.kind === 'companion' ? null : this.model.teams.find((x) => x.id === e.teamId);
       return team ? this._teamTitle(team) : '';
     };
+    if (this._details() === 'card') return this._boardCard(s, teamName);
     const pick = (e, more) => `<button type="button" class="sp-pick" data-pick="${esc(e.id)}">${esc(truncateText(this._nameOf(e), 28))}</button>${more ? ` · ${more}` : ''}`;
     const list = (items, max, line, none, more = true) => {
       if (!items.length) return `<span class="sp-none">${esc(t(none))}</span>`;
@@ -5078,6 +5404,24 @@ export class App {
     rows.push([t('board_f_pets'), esc(t('board_pets_n', { n: s.pets || 0 }))]);
     rows.push([t('board_f_how'), `<span class="sp-how">${esc(t('board_how') + (l === 'zh' ? '' : ' ') + t('board_how_more'))}</span>`]);
     setHtml($('spFields'), rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join(''));
+    this._boardSaid(s);
+  }
+
+  /** The same as a card: only the lists there is something in. */
+  _boardCard(s, team) {
+    const { t } = this;
+    const lang = this._l();
+    $('spStatus').hidden = true; // the sentence says how many
+    setButtons($('spWork'), cardBoard(s, { t, lang, team, name: (e) => this._nameOf(e), has: (id) => this.model.entities.has(id) }) +
+      `<section>${s.pets ? `<p class="pc-how">${escHtml(`${t('board_f_pets')} ${t('board_pets_n', { n: s.pets })}`)}</p>` : ''}${cardMore(t('board_f_how'), t('board_how') + (lang === 'zh' ? '' : ' ') + t('board_how_more'), this.sayWhole === BOARD_ID)}</section>`, 'pick', 'whole');
+    $('spWork').hidden = false;
+    $('spFields').hidden = true;
+    this._boardSaid(s);
+  }
+
+  _boardSaid(s) {
+    const t = this.t;
+    const l = this._l();
     $('spOpen').hidden = true;
     $('spLook').hidden = true;
     $('spError').hidden = true;
@@ -5097,11 +5441,19 @@ export class App {
   _renderMeetPanel() {
     const t = this.t;
     $('sidepanel').hidden = false;
+    this._bareCard();
     const m = this.meetRoom.current;
     const say = this.meetRoom.say();
     setText('spTitle', t('meet_room'));
     setText('spSub', m ? crewName(m.crew, t) : '');
-    setHtml($('spStatus'), `<span class="pill${m ? ' running' : ''}">${this._esc(t(m ? 'meet_on' : 'meet_free'))}</span>`);
+    const [card, state] = [this._details() === 'card', this._esc(t(m ? 'meet_on' : 'meet_free'))];
+    setHtml($('spStatus'), card ? '' : `<span class="pill${m ? ' running' : ''}">${state}</span>`);
+    if (card) {
+      $('spStatus').hidden = true;
+      if (m) $('sidepanel').dataset.tone = 'live';
+      $('spSub').__html = null; // the crew's name was written over it
+      setHtml($('spSub'), `<b>${state}</b>${m ? ` ${this._esc(crewName(m.crew, t))}` : ''}`);
+    }
     setText('spSay', say);
     setButtons($('spFields'), this.meetRoom.rows(Date.now()).map(([k, v]) => `<dt>${this._esc(k)}</dt><dd>${v}</dd>`).join(''), 'meet');
     for (const id of ['spNote', 'spOpen', 'spLook', 'spError']) $(id).hidden = true;
@@ -5293,7 +5645,7 @@ export class App {
   /** The custom look window for the one selected, or `id`. */
   _openLook(from, id = this.selectedId) {
     const e = id && this.model ? this.model.entities.get(id) : null;
-    const team = e ? this.model.teams.find((x) => x.id === e.teamId) : null;
+    const team = e ? this.model.teams.find((x) => x.id === (e.lookTeam || e.teamId)) : null;
     const target = lookTarget(e, team, { mode: this.mode, demo: this.prefs.demo });
     if (!target || this.lookOpen) return;
     this._clearFloats();
@@ -6949,6 +7301,12 @@ export class App {
       /** The parts of the requirements' page that are folded, and whether the requirements are at the office's edge. */
       get fold() { return app.prefs.reqFold; },
       get reqHandle() { return app.prefs.reqHandle; },
+      /** Where the handle was dragged to (workbench/handle.js handlePlace). */
+      get handleAt() { return app.prefs.reqHandleAt; },
+      putHandle(at) {
+        app.prefs.reqHandleAt = at;
+        app._savePrefs('reqHandleAt');
+      },
       setFold(list) {
         app.prefs.reqFold = REQ_PARTS.filter((k) => list.includes(k));
         app._savePrefs('reqFold');

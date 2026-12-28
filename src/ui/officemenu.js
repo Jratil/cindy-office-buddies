@@ -6,7 +6,7 @@ import { popIn, popOut, turnPage } from './motion.js';
 import { escHtml, pillClass, reqStyle, reqSwatch, reqSource, menuBack, MENU_MORE, reqFormHtml } from '../workbench/parts.js';
 import { reqAssignable, reqById, openReqs, REQ_MAX } from '../requirements/requirements.js';
 import { lookTarget } from '../looks/customui.js';
-import { sizeItems, partsItems } from './tips.js';
+import { sizeItems, partsItems, cornerName } from './tips.js';
 import { onlyChoices, onlyName, sameOnly } from '../office/only.js';
 import { BOARD_ID } from '../office/summary.js';
 import { MEET_ID } from '../office/meeting.js';
@@ -63,9 +63,9 @@ function giveFocus(was, office, byKey = false) {
 
 const LINE = null;
 const teamOf = (app, id) => app.model.teams.find((t) => t.id === id);
-const lookOf = (app, e) => e && lookTarget(e, teamOf(app, e.teamId), { mode: app.mode, demo: app.prefs.demo });
+const lookOf = (app, e) => e && lookTarget(e, teamOf(app, e.lookTeam || e.teamId), { mode: app.mode, demo: app.prefs.demo });
 /** Someone of an area whose look is everybody's there. */
-const dweller = (app, at) => [...app.model.entities.values()].find((e) => e.teamId === at.team && e.kind !== 'companion');
+const dweller = (app, at) => [...app.model.entities.values()].find((e) => e.teamId === at.team && e.kind !== 'companion' && !e.lookTeam);
 
 const reqMark = (q) => q && `<span class="menu-mark" style="${reqStyle(q.color)}">${reqSwatch(q)}</span>`;
 
@@ -118,6 +118,7 @@ const CALL = { id: 'call', icon: 'meet', word: crewWord, can: (app, at) => !app.
 
 const sizes = (app) => sizeItems(app._sizes(), app._sizeNow(), app.t).map((x) => ({ label: x.label, on: x.checked, stay: true, run: () => app._setSize(x.id.slice(5)) }));
 
+const cornerWord = (app, name) => cornerName(name, app.prefs.style !== 'classic', app.t);
 const parts = (app) => partsItems(app._tipState(), app.t).map((x) => (x.id ? { label: x.label, on: x.checked, check: true, state: x.state, stay: true, run: () => app._setPart(x.id.slice(5), !x.checked) } : LINE));
 
 /** The requirements someone can be put in, a new one, and none; as in their details (app.js _renderReqMenu). */
@@ -147,7 +148,7 @@ export const OFFICE_MENU = {
     { id: 'link', icon: 'link', word: 'menu_copyLink', can: (app, at) => Boolean(sessionLink(at.who)), run: (app, at) => app._copy(sessionLink(at.who), 'menu_copiedLink') },
   ],
   area: [
-    { id: 'only', icon: 'only', word: (app, at) => onlyWord(app, areaOnly(app, at)), can: (app) => !app.arrange.on, list: (app, at) => onlyList(app, areaOnly(app, at)) },
+    { id: 'only', icon: 'only', word: (app, at) => onlyWord(app, areaOnly(app, at)), can: (app, at) => !app.arrange.on && teamOf(app, at.team).members.length > 0, list: (app, at) => onlyList(app, areaOnly(app, at)) },
     { id: 'front', icon: 'front', word: 'menu_front', can: (app, at) => tierPosition(app.layout.order, at.key).pos > 1, run: (app, at) => app._toFront(at.key) },
     CALL,
     ARRANGE,
@@ -163,7 +164,7 @@ export const OFFICE_MENU = {
     { id: 'meet', icon: 'details', word: 'menu_details', can: (app) => app.selectedId !== MEET_ID, run: (app) => app._select(MEET_ID) },
   ],
   corner: [
-    { id: 'hide', icon: 'quietToggle', word: (app, at) => app.t('corner_hide', { name: app.t('part_' + at.name) }), run: (app, at) => app._hideCorner(at.name) },
+    { id: 'hide', icon: 'quietToggle', word: (app, at) => app.t('corner_hide', { name: cornerWord(app, at.name) }), run: (app, at) => app._hideCorner(at.name) },
     { id: 'parts', icon: 'officeParts', word: 'parts', list: parts },
   ],
   me: [
@@ -414,7 +415,7 @@ export class OfficeMenu {
     Object.assign(this, { at, path: [], side: null, back: (!byKey && this.before) || document.activeElement });
     const menu = $('officeMenu');
     const { t } = app;
-    menu.setAttribute('aria-label', { person: () => app._nameOf(at.who), area: () => at.name || t('team_standalone'), board: () => t('board_title'), meet: () => t('meet_room'), me: () => t('me_office'), corner: () => t('part_' + at.name), floor: () => t('appTitle'), rest: () => app._restLine(at.team) }[at.kind]());
+    menu.setAttribute('aria-label', { person: () => app._nameOf(at.who), area: () => at.name || app._teamTitle(teamOf(app, at.team)), board: () => t('board_title'), meet: () => t('meet_room'), me: () => t('me_office'), corner: () => cornerWord(app, at.name), floor: () => t('appTitle'), rest: () => app._restLine(at.team) }[at.kind]());
     menu.classList.toggle('is-rest', at.kind === 'rest');
     this.since = performance.now();
     $('officeLayer').hidden = false;

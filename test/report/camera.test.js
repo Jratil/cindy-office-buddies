@@ -303,7 +303,10 @@ async function demoApp(mode) {
   return app;
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 120));
+/** One turn after another, not one long wait: on a busy computer that may be over before the page's own steps are. */
+const settle = async () => {
+  for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 3));
+};
 const HASH = (n) => n.toString(16).padStart(2, '0').repeat(32);
 
 test('the switch: both photos taken in the same instant; flipping it shows the other, which takes the kept one\'s place', async () => {

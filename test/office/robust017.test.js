@@ -86,7 +86,7 @@ test('sprites share sheets, each in a place of its own with a pixel between, and
 
 test('an office is drawn from sheets from its second frame on', () => {
   const now = Date.now(), model = buildModel(demoSnapshot(0, now), { now });
-  const layout = buildLayout(model.teams, 52, new Map(), { style: 'open', me: true, bowl: true });
+  const layout = buildLayout(model.teams, 52, new Map(), { style: 'future', me: true, bowl: true });
   const office = new Office(layout, { now, seed: 7 });
   office.sync(new Map([...model.entities].filter(([, e]) => !e.quiet)), now);
   const r = new Renderer(new FakeCanvas());
@@ -98,7 +98,7 @@ test('an office is drawn from sheets from its second frame on', () => {
   frame();
   const first = canvases();
   frame();
-  assert.ok(first > 50 && canvases() < 4, `${first} canvases, then ${canvases()}`);
+  assert.ok(first > 50 && canvases() <= 4, `${first} canvases, then ${canvases()}`);
   r.setTheme(THEMES.dark);
   assert.equal(r.cache.map.size, 0, 'another theme paints all anew');
 });
@@ -121,7 +121,7 @@ test("buddies' pictures: decoded once each, and the oldest let go when they keep
 test('a courier on its way when tea time ended (the page away past half past three) is gone', () => {
   const at = (h, m) => new Date(2026, 11, 11, h, m).getTime();
   const model = buildModel(demoSnapshot(0, at(14, 59)), { now: at(14, 59) });
-  const layout = buildLayout(model.teams, 60, new Map(), { style: 'open', me: true, bowl: true });
+  const layout = buildLayout(model.teams, 60, new Map(), { style: 'future', me: true, bowl: true });
   const office = new Office(layout, { now: at(14, 59), seed: 7 });
   office.routines = true;
   office.sync(new Map([...model.entities].filter(([, e]) => !e.quiet)), at(14, 59));

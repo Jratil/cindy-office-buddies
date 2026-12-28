@@ -1,5 +1,6 @@
 // The area of whoever the pointer rests on (office/render.js hoverArea, lightArea, drawLitArea): a faint line round its block and the
-// lightest wash inside, on the floor under the furniture and the people.
+// lightest wash inside, on the floor under the furniture and the people. In the new layout, whose areas have a frame each, only the area a
+// menu is about or the keys are at has it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Renderer } from '../../src/office/render.js';
@@ -36,7 +37,7 @@ const LIGHT = THEMES.light;
 const DARK = THEMES.dark;
 
 /** The demo office a few seconds in: people at their desks, in the lounge, in the line at the owner's door. */
-function demoOffice(style = 'open', width = 60) {
+function demoOffice(style = 'classic', width = 60) {
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
   const layout = buildLayout(model.teams, width, new Map(), { style, me: true });
   const helpers = planHelpers(model.entities, layout.desks);
@@ -154,13 +155,14 @@ function added(lit, plain) {
 
 // ── Which area ─────────────────────────────────────────────────────────────────────────────────
 
-test('pointing at a project task at its desk outlines exactly that area, its name chip inside, in both styles and themes; nothing else drawn differently', () => {
-  for (const style of ['open', 'rooms']) {
+test('pointing at a project task at its desk outlines exactly that area, its name chip inside, in both styles and themes; so does a menu about the area in the new layout; nothing else drawn differently', () => {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = demoOffice(style);
     const a = someone(o, (q, e) => e.kind === 'task' && atDesk(q) && zoneOf(o, q.id).kind === 'team', 'at a project desk');
     const z = zoneOf(o, a.id);
+    const at = style === 'future' ? { area: z.teamId } : { hoverId: a.id };
     for (const theme of [LIGHT, DARK]) {
-      const r = drawn(o, { hoverId: a.id }, theme);
+      const r = drawn(o, at, theme);
       const where = `${style} ${theme.name}`;
       assert.equal(r.lit.zone, z, where);
       const box = lineBox(r, z);
@@ -172,9 +174,11 @@ test('pointing at a project task at its desk outlines exactly that area, its nam
       const T = TILE * r.scale;
       // In the open plan round its desks, a plant at the end of one beside it.
       const desks = o.layout.furniture.filter((f) => f.type === 'sharedDesk' && f.teamId === z.teamId);
-      const [from, to] = style === 'open' ? [Math.min(...desks.map((f) => f.x)), Math.max(...desks.map((f) => f.x + f.w))] : [z.x, z.x + z.w];
+      const [from, to] = style !== 'rooms' ? [Math.min(...desks.map((f) => f.x)), Math.max(...desks.map((f) => f.x + f.w))] : [z.x, z.x + z.w];
       assert.ok(box.x < from * T && box.x + box.w > to * T && box.y < z.y * T && box.y + box.h > (z.y + z.h) * T, `${where}: round every desk of the area`);
-      assert.ok(box.x < chip.x && chip.x + chip.w < box.x + box.w && box.y < chip.y && chip.y + chip.h < box.y + box.h, `${where}: its name chip inside`);
+      assert.ok(box.x < chip.x && chip.x + chip.w < box.x + box.w && chip.y + chip.h < box.y + box.h, `${where}: its name chip inside`);
+      if (style === 'future') assert.ok(Math.abs(chip.y + chip.h / 2 - box.y) <= 2, `${where}: on the line at its head`);
+      else assert.ok(box.y < chip.y, where);
       assert.ok(ls[0].alpha >= 0.35 && ls[0].alpha <= 0.45, `${where}: the line ${ls[0].alpha}`);
       const fills = blue(r.canvas, theme).filter((s) => s.op === 'fill');
       assert.equal(fills.length, 1, `${where}: nothing else washed in the blue`);
@@ -182,15 +186,35 @@ test('pointing at a project task at its desk outlines exactly that area, its nam
       assert.ok(near(wash.box, box) && wash.alpha > 0 && wash.alpha <= 0.06, `${where}: the wash ${wash.alpha}`);
       assert.ok(wash.at < ls[0].at, `${where}: the wash under the line`);
       // Only the outline is added: the rest is drawn as with the same one pointed at and no area lit.
-      const [lit, plain] = onClock(NOW, () => [drawn(o, { hoverId: a.id }, theme), unlit(() => drawn(o, { hoverId: a.id }, theme))]);
+      const [lit, plain] = onClock(NOW, () => [drawn(o, at, theme), unlit(() => drawn(o, at, theme))]);
       const paints = added(lit, plain).filter((x) => /^(fill|stroke)/.test(x.op) && !x.op.endsWith('='));
       assert.deepEqual(paints.map((x) => x.op), ['fill', 'stroke'], `${where}: the wash and the line, nothing more`);
     }
   }
 });
 
+test('the new layout draws nothing for the area pointed at: its frame is there anyway. With the names off the area still has its own', () => {
+  for (const width of [60, 20]) {
+    const o = demoOffice('future', width);
+    const ids = [...o.office.actors.keys(), ...[...o.model.entities.values()].filter((e) => e.quiet).map((e) => e.id), ...[...o.helpers.folded.keys()].map((pid) => 'fold:' + pid)];
+    for (const theme of [LIGHT, DARK]) {
+      const r = renderer(o, theme);
+      let inside = 0;
+      for (const hoverId of ids) for (const hoverDesk of [false, true]) {
+        frame(r, o, { hoverId, hoverDesk });
+        if (r.lit.zone) inside++;
+        assert.deepEqual([lines(r).length, blue(r.canvas, theme).filter((s) => s.op === 'fill').length], [0, 0], `${width} ${theme.name} ${hoverId} ${hoverDesk}`);
+      }
+      assert.ok(inside > 20, `${inside} in an area`);
+    }
+    const a = someone(o, (q, e) => e.kind === 'task' && atDesk(q), 'at a project desk');
+    const r = drawn(o, { hoverId: a.id, areaNames: false });
+    assert.deepEqual([r.areaNames.map((x) => x.key), lines(r).length], [[zoneOf(o, a.id).key], 0]);
+  }
+});
+
 test('the line is in the theme’s own blue, Cindy’s when the host gives one', () => {
-  const o = demoOffice('open');
+  const o = demoOffice();
   const a = someone(o, (q, e) => e.kind === 'task' && atDesk(q), 'at a project desk');
   for (const theme of [LIGHT, DARK, themeWithTokens(LIGHT, { info: '#2f6bd8' }), themeWithTokens(DARK, { info: '#7aa7f5' })]) {
     const r = drawn(o, { hoverId: a.id }, theme);
@@ -200,12 +224,13 @@ test('the line is in the theme’s own blue, Cindy’s when the host gives one',
 });
 
 test('every kind of area: the conversations, another computer, a buddy, a conversation a buddy started, a helper on a stool, an empty desk, someone out for lunch', () => {
-  const o = demoOffice('open');
+  const o = demoOffice();
   const cases = [
     ['a conversation at its desk', (a, e) => e.teamId === 'standalone' && atDesk(a), 'standalone'],
     ['a task on another computer', (a, e) => zoneOf(o, a.id).kind === 'remote' && atDesk(a), 'remote'],
     ['a buddy at their desk', (a, e) => e.kind === 'companion' && atDesk(a), 'room'],
-    ['a conversation a buddy started', (a, e) => e.kind === 'session' && e.delegatedById && atDesk(a), 'room'],
+    ['a conversation a buddy started', (a, e) => e.kind === 'session' && e.delegatedById && !e.orcaRole && atDesk(a), 'standalone'],
+    ['somebody of a team at work together', (a, e) => Boolean(e.orcaRole) && atDesk(a), 'orca'],
     // Beside the buddy's own place, as their helpers sit: their buddy's area all the same.
     ['a helper on a stool by a buddy', (a, e) => e.kind === 'worker' && e.parentId.startsWith('companion:') && a.mode === 'sitting', 'room'],
     ['a helper on a stool at a project desk', (a, e) => e.kind === 'worker' && e.parentId.startsWith('task:') && a.mode === 'sitting', 'team'],
@@ -232,7 +257,7 @@ test('every kind of area: the conversations, another computer, a buddy, a conver
 });
 
 test('a “+N” badge lights the area of the desk it is by, also while whoever sits there is away', () => {
-  const o = demoOffice('open');
+  const o = demoOffice();
   const [pid] = o.helpers.folded.keys();
   assert.ok(pid, 'the demo folds helpers into a badge');
   const z = zoneOf(o, pid);
@@ -248,7 +273,7 @@ test('a “+N” badge lights the area of the desk it is by, also while whoever 
 });
 
 test('nothing lit for no one, for the selected one alone, the whiteboard, someone in the lounge or in the line at the owner’s door, someone gone, nor in arrange mode', () => {
-  const o = demoOffice('open');
+  const o = demoOffice();
   const seated = someone(o, (a, e) => e.kind === 'task' && atDesk(a), 'at a project desk');
   const lounges = o.layout.zones.filter((z) => z.kind === 'lounge');
   const resting = someone(o, (a) => lounges.some((z) => inZone(z, a)), 'in the lounge');
@@ -280,7 +305,7 @@ test('nothing lit for no one, for the selected one alone, the whiteboard, someon
 });
 
 test('wherever the pointer rests, the area lit is the area of that person’s own desk, never the lounge or the owner’s office, its line inside the canvas', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['classic', 'rooms']) {
     for (const width of [60, 18]) {
       const o = demoOffice(style, width);
       const L = o.layout;
@@ -312,7 +337,7 @@ test('wherever the pointer rests, the area lit is the area of that person’s ow
 });
 
 test('an area at the very edge of the canvas keeps its line inside it', () => {
-  const o = demoOffice('open');
+  const o = demoOffice();
   const a = someone(o, (q, e) => e.kind === 'task' && atDesk(q), 'at a project desk');
   const z = zoneOf(o, a.id);
   const W = o.layout.w * TILE;
@@ -331,7 +356,7 @@ test('an area at the very edge of the canvas keeps its line inside it', () => {
 // ── How it is drawn ──────────────────────────────────────────────────────────────────────────
 
 test('the line goes on the floor: over the floor and the windows, under the furniture and the people, so it never crosses a face, a marker, a name or a bubble', () => {
-  const o = demoOffice('open');
+  const o = demoOffice();
   const a = someone(o, (q, e) => e.kind === 'task' && atDesk(q), 'at a project desk');
   const r = renderer(o);
   const steps = ['drawFurniture', 'drawFurnitureAt', 'drawActor', 'drawIcon', 'drawPlaques', 'drawLabels', 'drawTagsAndBubbles'];
@@ -356,7 +381,7 @@ test('the line goes on the floor: over the floor and the windows, under the furn
 });
 
 test('the outline is there in full in the first frame, with reduced motion or without, follows the pointer and goes when it leaves', () => {
-  const o = demoOffice('open');
+  const o = demoOffice();
   const tasks = [...o.office.actors.values()].filter((a) => o.model.entities.get(a.id).kind === 'task' && atDesk(a)).map((a) => a.id);
   const teamOf = (id) => o.model.entities.get(id).teamId;
   const a1 = tasks[0];
@@ -381,7 +406,7 @@ test('the outline is there in full in the first frame, with reduced motion or wi
 
 test('rooms style: a buddy’s room is outlined round its walls; every plaque stays wood, that room’s too', () => {
   const o = demoOffice('rooms');
-  const a = someone(o, (q, e) => e.kind === 'session' && e.delegatedById && atDesk(q), 'a conversation a buddy started, at its desk');
+  const a = someone(o, (q, e) => e.kind === 'companion' && atDesk(q), 'a buddy at their desk');
   const z = zoneOf(o, a.id);
   assert.equal(z.kind, 'room');
   // A plaque's frame: the colour of the top row of its outer rect (pxRoundRect, the corners cut).
@@ -412,10 +437,10 @@ test('rooms style: a buddy’s room is outlined round its walls; every plaque st
 });
 
 test('never in the group photo, which the year in review shows too, whoever the office was pointing at', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = demoOffice(style);
     const a = someone(o, (q, e) => e.kind === 'task' && atDesk(q), 'at a project desk');
-    const from = drawn(o, { hoverId: a.id });
+    const from = drawn(o, { hoverId: a.id, ...(style === 'future' ? { area: zoneOf(o, a.id).teamId } : {}) });
     assert.equal(lines(from).length, 1, `${style}: lit on screen`);
     const canvas = new FakeCanvas();
     renderPhoto(canvas, { layout: o.layout, from, state: from.lastState, date: new Date(2026, 11, 18) });

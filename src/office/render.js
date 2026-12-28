@@ -24,12 +24,13 @@ import { LOUNGE_WALL } from './lounge.js';
 import { DESK_CELL_W } from './roomsplan.js';
 import { skyAt, glassOf, overcast, moonPhase } from './seasons/sky.js';
 import { lightningAt } from './seasons/weather.js';
-import { ME_LOOK } from './model.js';
+import { ME_LOOK, AREAS_EXPLAINED } from './model.js';
 import { REQ_HEX, reqsAt, reqById } from '../requirements/requirements.js';
 import { sentTogether } from './sentwork.js';
 import { OWNER_LOOK } from './myoffice.js';
 import { fadedPlaces } from './only.js';
 import { DESK_TIERS } from './history.js';
+import { paintFloors, paintGlassDown, paintSportsRooms, roomSides, paintSouthWall, paintGarden, paintLight, paintGlassRun, glassDown, glassColours, floorColour, frameColours, paintPlanks } from './openart.js';
 
 const SIT_UP_DY = -10; // seated (back view) characters sit up into the desk row; heads stay clear of the monitor stand
 const SIT_DOWN_DY = -6; // companions seated behind their desk
@@ -47,6 +48,8 @@ const TAG_FONT_SM = `500 10px ${FONT_FAMILY}`;
 const REST_FONT = `600 11px ${FONT_FAMILY}`; // "+2" behind a name (drawRest)
 const REST_FONT_SM = `600 10px ${FONT_FAMILY}`;
 const REST_GAP = 5; // px between them
+const HELP_D = 13; // the "?" behind a name (drawHelp), CSS px across
+const HELP_FONT = `600 9.5px ${FONT_FAMILY}`;
 const BUBBLE_FONT_SM = `11px ${FONT_FAMILY}`;
 const BUBBLE_MAX_W = 200;
 // Written in the office itself, at its scale (sizes in art px).
@@ -212,14 +215,15 @@ const MAT_FOOT = 4;
  * beside it. So the mats in a column of desks are all as wide, their edges in line, and as a corner's (office/corners.js placeCorner).
  * Rooms have carpets.
  */
-function areaMats({ style, zones, furniture }) {
+function areaMats({ style, zones, furniture, future }) {
+  const head = future ? 1 : MAT_HEAD; // the open plan has the name on the frame's own line
   const mats = new Map();
   for (const z of style === 'open' ? zones : []) {
     if (z.tier !== 'teams') continue;
     const desks = furniture.filter((f) => f.type === 'sharedDesk' && f.teamId === z.teamId);
     const from = Math.min(...desks.map((f) => f.x)) * TILE - MAT_SIDE;
     const to = Math.max(...desks.map((f) => f.x + f.w)) * TILE + MAT_SIDE;
-    mats.set(z.key, { x: from, y: z.y * TILE - MAT_HEAD, w: to - from, h: z.h * TILE + MAT_HEAD + MAT_FOOT });
+    mats.set(z.key, { x: from, y: z.y * TILE - head, w: to - from, h: z.h * TILE + head + MAT_FOOT });
   }
   return mats;
 }
@@ -301,7 +305,7 @@ function withAlpha(hex, a) {
  * conversations of several buddies share (office/benches.js).
  */
 export function showsSentTag(e, zone, desk = null) {
-  if (!e || e.kind === 'companion' || !zone || (zone.kind !== 'team' && zone.kind !== 'standalone' && !(desk && desk.mixed))) return false;
+  if (!e || e.kind === 'companion' || !zone || (zone.kind !== 'team' && zone.kind !== 'standalone' && zone.kind !== 'orca' && !(desk && desk.mixed))) return false;
   return Boolean((e.delegatedById && e.delegatedBy) || (!e.sentBy && e.sentIn && e.sentIn.group));
 }
 
@@ -351,6 +355,7 @@ export function blockName(z, t) {
   if (!z) return '';
   if (z.kind === 'lounge') return t(loungeKey(z));
   if (z.kind === 'room') return t(z.open ? 'team_companion_open' : 'team_companion', { name: z.team.title }); // open plan: a desk, not a room
+  if (z.kind === 'orca') return t(z.team && z.team.emptyOrca ? 'team_orca_idle' : 'team_orca');
   if (z.kind === 'standalone') return t('team_standalone');
   if (z.kind === 'remote') return t('team_remote', { name: z.team.title });
   return z.team ? z.team.title : '';
@@ -554,6 +559,10 @@ export function paintCustomLook(look, slot, { mirror = false, grey = false, hat 
 /** Buddies' pictures kept decoded for their portraits: every new picture of a buddy is one more. */
 export const PORTRAITS_KEPT = 60;
 
+const NOBODY = new Set();
+/** Whom a lit requirement is about (Renderer reqHover). */
+const litOf = (q, state) => q.sent || q.only || state.reqs.members.get(q.id) || [];
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -572,6 +581,7 @@ export class Renderer {
     // The area the pointer is in (lightArea).
     this.lit = { zone: null };
     this.reqLit = []; // the requirements lit this frame (reqHover)
+    this.litIds = NOBODY; // and whom they are about
     this.reqChipRects = new Map(); // each requirement mark drawn last frame, by whose it is (drawReqMarks)
     this.usingSpot = (id) => {
       // Whether someone is at a corner's place now (office/cornerart.js).
@@ -715,7 +725,7 @@ export class Renderer {
   furnitureSprite(f) {
     const th = this.theme;
     // A shared desk is painted whole: its length and taken places are part of it.
-    const shape = f.type === 'sharedDesk' ? `|${f.w}|${f.seats || 1}|${f.mask || ''}` : f.type === 'planterDivider' ? `|${f.h}` : f.type === 'buddyBench' ? `|${f.w}|${f.key || ''}` : '';
+    const shape = f.type === 'sharedDesk' ? `|${f.w}|${f.seats || 1}|${f.mask || ''}` : f.type === 'planterDivider' ? `|${f.h}` : f.type === 'buddyBench' ? `|${f.w}|${f.key || ''}` : f.type === 'seasonTree' ? `|${f.season}|${f.size}` : f.snow ? '|snow' : '';
     const earned = f.tiers ? `|t${f.tiers.join('')}` : f.tier ? `|t${f.tier}${f.lead ? 'L' : ''}` : '';
     const key = `f|${f.type}|${f.facing || ''}|${f.variant || 0}|${f.color || ''}${shape}${earned}|${th.name}`;
     // The sprite and what was painted on it in one entry, so that both are inside the cache's size limit.
@@ -808,10 +818,13 @@ export class Renderer {
       g.fillStyle = speck[i % 3];
       g.fillRect(Math.floor(rng() * W), Math.floor(rng() * H), 1, 1);
     }
-    // Open plan: one wood floor instead of corridors in the page's colour.
+    // The classic layout: one wood floor inside the building.
+    const { future } = L;
     const open = L.style === 'open';
     const north = L.northWall * TILE;
-    if (open) this.officeFloor(g, TILE, north, W - 2 * TILE, H - north - TILE);
+    if (future) paintFloors(g, L, th);
+    else if (open) paintPlanks(g, TILE, north, W - 2 * TILE, (L.indoorBottom - L.northWall) * TILE, th);
+    if (L.frontGarden) paintGarden(g, L.frontGarden, th);
     for (const z of L.zones) {
       const x = z.x * TILE;
       const y = z.y * TILE;
@@ -823,8 +836,8 @@ export class Renderer {
         this.meFloor(g, z); // the owner's office: its floor, and its glass sides in the open plan
       } else if (z.kind === 'meet') {
         this.glassRoom(g, z, meetCarpet(th));
-      } else if (z.kind === 'room' && z.open) {
       } else if (z.kind === 'room') {
+        if (z.open) continue; // a buddy's place on the office's own floor
         const inner = z.inner;
         const tint = mixHex(th.floor, lookFor(z.team.seed, 'companion', this.companionIndex.get(z.team.companionId) || 0).clothes, th.night ? 0.1 : 0.07);
         g.fillStyle = tint;
@@ -832,7 +845,7 @@ export class Renderer {
         g.fillStyle = mixHex(tint, '#000000', 0.04);
         for (let yy = inner.y * TILE; yy < (inner.y + inner.h) * TILE; yy += 8) g.fillRect(inner.x * TILE, yy, inner.w * TILE, 1);
       } else if (open) {
-        this.areaMat(g, this.mats.get(z.key));
+        this.areaMat(g, this.mats.get(z.key), z.kind);
       } else {
         // A carpet each.
         const ci = z.kind === 'team' ? (z.team.seed % 5) : z.kind === 'remote' ? 5 : 6;
@@ -869,8 +882,14 @@ export class Renderer {
       g.fillStyle = mixHex(col, '#000000', 0.06);
       for (let j = ry + 8; j < ry + rh - 8; j += 4) g.fillRect(rx + 8, j, rw - 16, 1);
     }
+    if (future) paintSportsRooms(g, L, th);
     drawCornerMats(g, L.corners || [], L.furniture, th);
-    for (const wl of L.walls) this.wall(g, wl, xmas);
+    if (future) paintGlassDown(g, L, th);
+    for (const wl of L.walls) if (!future || !wl.bottom) this.wall(g, wl, xmas);
+    if (future) {
+      paintSouthWall(g, L, th);
+      paintLight(g, L, th);
+    }
     this.bulbs = [];
     for (const z of L.zones) {
       if (z.kind !== 'room') continue;
@@ -917,7 +936,7 @@ export class Renderer {
     const e = L.door;
     const span = ((e.w || 1) + 2) * TILE;
     const x0 = (e.x - 1) * TILE;
-    g.fillStyle = th.corridor;
+    g.fillStyle = future ? floorColour(L, th) : th.corridor;
     g.fillRect(x0, e.y * TILE, span, TILE);
     g.fillStyle = th.night ? '#5a4a3a' : '#c9a77c';
     g.fillRect(x0 + 4, e.y * TILE + 3, span - 8, 15);
@@ -928,55 +947,63 @@ export class Renderer {
     return c;
   }
 
-  /** An area's mat on the planks: a wash with a thin edge, its corners stepped. */
-  areaMat(g, { x, y, w, h }) {
-    const { areaMat, areaEdge } = this.theme;
-    const inset = (i) => CORNER_INSETS[4][i] || 0;
-    for (let i = 0; i < h; i++) {
-      const from = Math.min(i, h - 1 - i);
-      const k = inset(from);
-      const edge = from ? Math.max(1, inset(from - 1) - k) : w - 2 * k;
-      g.fillStyle = areaEdge;
-      g.fillRect(x + k, y + i, edge, 1);
-      if (!from) continue;
-      g.fillRect(x + w - k - edge, y + i, edge, 1);
-      g.fillStyle = areaMat;
-      g.fillRect(x + k + edge, y + i, w - 2 * (k + edge), 1);
-    }
-  }
-
-  /** Open plan: pale wood planks across the whole office (8 px boards, staggered joints). */
-  officeFloor(g, x, y, w, h) {
+  /** An area's mat: classic stepped fill in Classic mode, crisp 1px dashed pixel frame in Future mode. */
+  areaMat(g, { x, y, w, h }, kind = 'team') {
     const th = this.theme;
-    const base = th.night ? '#262421' : '#ece5da';
-    const alt = th.night ? '#2a2723' : '#e6ded1';
-    const seam = th.night ? '#1d1b19' : '#dcd2c3';
-    const joint = th.night ? '#1f1d1a' : '#d6cbba';
-    g.fillStyle = base;
-    g.fillRect(x, y, w, h);
-    for (let row = 0, yy = y; yy < y + h; row++, yy += 8) {
-      const bh = Math.min(8, y + h - yy);
-      // Board lengths 48–96 px, offset row by row so the joints never line up.
-      let xx = x - ((row * 37) % 48);
-      let k = row * 3;
-      while (xx < x + w) {
-        const len = 48 + ((k * 29) % 3) * 24;
-        const x0 = Math.max(x, xx);
-        const x1 = Math.min(x + w, xx + len);
-        if (k % 4 === 1 && x1 > x0) {
-          g.fillStyle = alt;
-          g.fillRect(x0, yy, x1 - x0, bh);
-        }
-        if (xx + len < x + w && xx + len > x) {
-          g.fillStyle = joint;
-          g.fillRect(xx + len, yy + 1, 1, bh - 1);
-        }
-        xx += len;
-        k++;
+    if (this.layout?.classic) {
+      const { areaMat, areaEdge } = th;
+      const inset = (i) => CORNER_INSETS[4][i] || 0;
+      for (let i = 0; i < h; i++) {
+        const from = Math.min(i, h - 1 - i);
+        const k = inset(from);
+        const edge = from ? Math.max(1, inset(from - 1) - k) : w - 2 * k;
+        g.fillStyle = areaEdge;
+        g.fillRect(x + k, y + i, edge, 1);
+        if (!from) continue;
+        g.fillRect(x + w - k - edge, y + i, edge, 1);
+        g.fillStyle = areaMat;
+        g.fillRect(x + k + edge, y + i, w - 2 * (k + edge), 1);
       }
-      g.fillStyle = seam;
-      g.fillRect(x, yy, w, 1);
+      return;
     }
+    const [stroke, corner] = frameColours(kind, this.layout, th);
+    const dash = 4;
+    const gap = 3;
+    const step = dash + gap;
+    const x1 = x + w - 1;
+    const y1 = y + h - 1;
+    g.fillStyle = stroke;
+    // Top & bottom dashed edges (inset 4px for solid corners).
+    for (let xx = x + 5; xx <= x1 - 5; xx += step) {
+      const len = Math.min(dash, x1 - 4 - xx);
+      if (len > 0) {
+        g.fillRect(xx, y, len, 1);
+        g.fillRect(xx, y1, len, 1);
+      }
+    }
+    // Left & right dashed edges.
+    for (let yy = y + 5; yy <= y1 - 5; yy += step) {
+      const len = Math.min(dash, y1 - 4 - yy);
+      if (len > 0) {
+        g.fillRect(x, yy, 1, len);
+        g.fillRect(x1, yy, 1, len);
+      }
+    }
+    // Crisp L-shaped pixel corners (1px rounded step).
+    g.fillStyle = corner;
+    const arm = 4;
+    // Top-left
+    g.fillRect(x + 1, y, arm, 1);
+    g.fillRect(x, y + 1, 1, arm);
+    // Top-right
+    g.fillRect(x1 - arm, y, arm, 1);
+    g.fillRect(x1, y + 1, 1, arm);
+    // Bottom-left
+    g.fillRect(x + 1, y1, arm, 1);
+    g.fillRect(x, y1 - arm, 1, arm);
+    // Bottom-right
+    g.fillRect(x1 - arm, y1, arm, 1);
+    g.fillRect(x1, y1 - arm, 1, arm);
   }
 
   parquet(g, x, y, w, h) {
@@ -1874,9 +1901,10 @@ export class Renderer {
       if (w > h) g.fillRect(x, y + h, w, 1);
       else g.fillRect(x + w, y, 1, h);
     };
-    strip(8, base, 3, H - base - TILE + 8);
-    strip(W - TILE + 8, base, 3, H - base - TILE + 8);
-    strip(0, H - TILE + 7, W, 2);
+    const foot = L.indoorBottom * TILE + 7;
+    strip(8, base, 3, foot - base + 1);
+    strip(W - TILE + 8, base, 3, foot - base + 1);
+    strip(0, foot, W, 2);
   }
 
   scroll(g, x, y, variant) {
@@ -1934,6 +1962,7 @@ export class Renderer {
     this.lookAt(state);
     // Whoever the pointer rests on: the places of their requirements are outlined (drawReqLight), or else their area (drawLitArea).
     this.reqLit = this.reqHover(state);
+    this.litIds = this.reqLit.length ? new Set(this.reqLit.flatMap((q) => [...litOf(q, state)])) : NOBODY;
     this.lightArea(state);
     const { office, model, xmas } = state;
     const tick = state.reduced ? 0 : state.tick;
@@ -2031,6 +2060,11 @@ export class Renderer {
       if (me.open) items.push({ z: (me.door.y + 1) * TILE, draw: () => this.meGlassFront(me) });
     }
     if (L.meet) this.meetingItems(L.meet, state, items);
+    for (const rm of L.sportsRooms || []) {
+      if (rm.back) items.push({ z: (rm.y + 1) * TILE, draw: () => this.glassRun(rm.y, ...roomSides(rm)) });
+      items.push({ z: (rm.door.y + 1) * TILE, draw: () => this.meGlassFront(rm, ...roomSides(rm)) });
+    }
+    for (const run of L.glass || []) if (run.y !== undefined) items.push({ z: (run.y + 1) * TILE, draw: () => this.glassAcross(run) });
     const cat = office.cat;
     if (cat) items.push({ z: this.catZ(cat), draw: () => this.drawCat(cat, state) });
     // In front of the cat while it eats (its head down in the bowl).
@@ -3108,7 +3142,21 @@ export class Renderer {
     return a.headY ?? a.screenY;
   }
 
-  /** The icon over someone's head (iconFor). With a hat on (`xmas`) it sits a little higher and never touches it. */
+  /** Whether someone sits at the buddies' desks of the new layout, or helps there: their rows are close, and what is over other heads is beside theirs. */
+  atBench(a) {
+    const { future, desks } = this.layout;
+    if (!future || a.mode !== 'sitting' || !a.target || !a.entity) return false;
+    const d = a.target.kind === 'desk' ? desks.get(a.id) : a.target.kind === 'stool' ? desks.get(a.entity.parentId) : null;
+    return Boolean(d && d.facing === 'down');
+  }
+
+  /** Where an icon of someone's goes (world px): over the middle of their head, `up` px of air under it, or right beside it (atBench), clear of a hat (`xmas`). */
+  iconAt(a, icon, top, up, xmas) {
+    if (this.atBench(a)) return [Math.round(a.screenX + (xmas ? 11 : 10)), Math.round(this.headTop(a) + 1)];
+    return [Math.round(a.screenX - icon.width / 2), Math.round(top - icon.height - up)];
+  }
+
+  /** The icon at someone's head (iconFor). With a hat on (`xmas`) it sits a little higher and never touches it. */
   drawIcon(a, tick, now, xmas) {
     const ctx = this.ctx;
     const x = a.screenX;
@@ -3116,8 +3164,8 @@ export class Renderer {
       // Just answered, the owner beside them: a brief "!".
       const icon = this.icon('ack');
       if (!icon) return;
-      const ix = Math.round(x - icon.width / 2);
-      const iy = Math.round(this.headTop(a) - icon.height - 1 + (tick % 4 < 2 ? 0 : -1));
+      const [ix, y] = this.iconAt(a, icon, this.headTop(a), 1, xmas);
+      const iy = y + (tick % 4 < 2 ? 0 : -1);
       icon.draw(ctx, ix, iy);
       a.iconRect = { x: ix, y: iy, w: icon.width, h: icon.height };
       return;
@@ -3131,8 +3179,7 @@ export class Renderer {
     const icon = which.kind === 'stuck' ? this.icon('stuck', [0, 1, 2, 2, 3][(tick >> 2) % 5]) : this.icon(which.kind, sip ? 'smile' : which.phase);
     if (!icon) return;
     if (which.kind === 'offline') {
-      const ox = Math.round(x - icon.width / 2);
-      const oy = Math.round(top - icon.height - 2);
+      const [ox, oy] = this.iconAt(a, icon, top, 2, xmas);
       icon.draw(ctx, ox, oy);
       a.iconRect = { x: ox, y: oy, w: icon.width, h: icon.height };
       return;
@@ -3142,8 +3189,8 @@ export class Renderer {
     else if (which.kind === 'error') bob = tick % 4 < 2 ? 0 : 1;
     else if (which.kind === 'phase') bob = tick % 16 < 8 ? 0 : -1;
     else if (which.kind === 'leisure') bob = (tick + (a.seed & 15)) % 24 < 12 ? 0 : -1;
-    const ix = Math.round(x - icon.width / 2);
-    const iy = Math.round(top - icon.height - 1 + bob);
+    const [ix, y] = this.iconAt(a, icon, top, 1, xmas);
+    const iy = y + bob;
     icon.draw(ctx, ix, iy);
     a.iconRect = { x: ix, y: iy, w: icon.width, h: icon.height };
     if (a.entity.status === 'done' && a.entity.unread) {
@@ -3944,17 +3991,9 @@ export class Renderer {
     if (this.platePeople) this.platePeople.push({ ...this.platePerson('me', OWNER, x, y + FOOT - CHAR_FOOT_Y, this.headRow(OWNER, 'sitFront', 'down', 0, state.xmas || state.party), 'sitFront'), feet: (me.desk.y + 1) * TILE - 6 });
   }
 
-  /** Colours of the owner's glass office (open plan): aluminium frames and a light tint of glass. */
-  meGlassColors() {
-    const th = this.theme;
-    return th.night
-      ? { frame: '#5f6672', frameHi: '#7b8390', frameLo: '#454b55', glass: 'rgba(130, 170, 215, 0.16)', glint: 'rgba(255, 255, 255, 0.16)' }
-      : { frame: '#a6aeb8', frameHi: '#c9cfd6', frameLo: '#8a929d', glass: 'rgba(160, 200, 228, 0.36)', glint: 'rgba(255, 255, 255, 0.6)' };
-  }
-
   /**
-   * The owner's office floor (background). Rooms style: a warm tint, like a buddy's room. Open plan: a soft carpet, and the glass sides
-   * seen from above, from the windows down to the front.
+   * The owner's office floor (background). Rooms style: a warm tint, like a buddy's room. Open plan: a soft carpet in the classic layout,
+   * and the glass sides seen from above, from the windows down to the front.
    */
   meFloor(g, z) {
     const th = this.theme;
@@ -3971,8 +4010,8 @@ export class Renderer {
   }
 
   /**
-   * The floor of a glass room (background): a soft carpet from the windows to the front, and the glass sides seen from above. The meeting
-   * room's left one is the owner's right one, drawn with their office.
+   * The floor of a glass room (background): a soft carpet from the windows to the front, in the new layout the floor it stands on, and the
+   * glass sides seen from above. The meeting room's left one is the owner's right one, drawn with their office.
    */
   glassRoom(g, z, col) {
     const th = this.theme;
@@ -3981,37 +4020,24 @@ export class Renderer {
     const x0 = z.x * TILE + (beside ? -9 : 14);
     const x1 = (z.x + z.w) * TILE - 14;
     const y1 = (z.y + z.h - 1) * TILE + 12;
-    g.fillStyle = col;
-    g.fillRect(x0, y0, x1 - x0, y1 - y0);
-    g.fillStyle = mixHex(col, '#000000', th.night ? 0.12 : 0.05);
-    for (let yy = y0 + 3; yy < y1; yy += 4) for (let xx = x0 + 2 + ((yy >> 2) % 2) * 2; xx < x1 - 1; xx += 4) g.fillRect(xx, yy, 1, 1);
-    const c = this.meGlassColors();
-    for (const side of beside ? [z.x + z.w - 1] : [z.x, z.x + z.w - 1]) {
-      const sx = side * TILE + 9;
-      const top = y0;
-      const bottom = (z.y + z.h - 1) * TILE + 17;
-      g.fillStyle = c.glass;
-      g.fillRect(sx + 1, top, 4, bottom - top);
-      g.fillStyle = c.frame;
-      g.fillRect(sx, top, 1, bottom - top);
-      g.fillRect(sx + 5, top, 1, bottom - top);
-      g.fillStyle = c.glint;
-      for (let yy = top + 6; yy < bottom - 4; yy += 22) g.fillRect(sx + 2, yy, 1, 7);
-      g.fillStyle = c.frameLo;
-      for (let yy = top + TILE; yy < bottom - 4; yy += 2 * TILE) g.fillRect(sx, yy, 6, 2); // posts
+    if (!this.layout.future) {
+      g.fillStyle = col;
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g.fillStyle = mixHex(col, '#000000', th.night ? 0.12 : 0.05);
+      for (let yy = y0 + 3; yy < y1; yy += 4) for (let xx = x0 + 2 + ((yy >> 2) % 2) * 2; xx < x1 - 1; xx += 4) g.fillRect(xx, yy, 1, 1);
     }
+    for (const side of beside ? [z.x + z.w - 1] : [z.x, z.x + z.w - 1]) glassDown(g, side * TILE + 9, y0, (z.y + z.h - 1) * TILE + 17, th);
   }
 
   /**
-   * The glass front of the owner's office (open plan) or of the meeting room, drawn over what is in it and under whoever stands in front of
-   * it: two panes either side of an open doorway. `left`: where it begins (world px).
+   * The glass front of the owner's office (open plan), of the meeting room or of a sports room, drawn over what is in it and under whoever
+   * stands in front of it: two panes either side of an open doorway. `left`, `right`: where it begins and ends (world px).
    */
-  meGlassFront(me, left = me.x * TILE + 9) {
+  meGlassFront(me, left = me.x * TILE + 9, right = (me.x + me.w - 1) * TILE + 15) {
     const ctx = this.ctx;
-    const c = this.meGlassColors();
+    const c = glassColours(this.theme);
     const top = me.door.y * TILE - 8;
     const sill = me.door.y * TILE + 15;
-    const right = (me.x + me.w - 1) * TILE + 15;
     const doorL = me.door.x * TILE - 1;
     const doorR = (me.door.x + me.door.w) * TILE + 1;
     for (const [a, b] of [[left, doorL], [doorR, right]]) {
@@ -4034,6 +4060,23 @@ export class Renderer {
     ctx.fillRect(doorL, top, doorR - doorL, 2);
     ctx.fillStyle = c.frameHi;
     ctx.fillRect(doorL, top, doorR - doorL, 1);
+  }
+
+  /** A run of glass across in row `y`, from `from` to `to` (world px). */
+  glassRun(y, from, to) {
+    const th = this.theme;
+    const w = to - from;
+    if (w > 0) this.cache.get(`glass|${w}|${th.name}`, () => paintGlassRun(w, th)).draw(this.ctx, from, y * TILE - 8);
+  }
+
+  /** A line of glass across the open plan (office/openplan.js), in front of whoever stands behind it, open where one walks through. */
+  glassAcross({ y, x0, x1, gaps }) {
+    let from = x0 === 1 ? TILE - 8 : x0 * TILE;
+    const end = x1 === this.layout.w - 1 ? x1 * TILE + 8 : x1 * TILE;
+    for (const [a, b] of [...gaps.map(([p, q]) => [p * TILE, q * TILE]), [end, end]]) {
+      this.glassRun(y, from, a);
+      from = b;
+    }
   }
 
   /**
@@ -4072,6 +4115,17 @@ export class Renderer {
    */
   mePlaque(state) {
     const me = this.layout.me;
+    if (state.t) {
+      for (const rm of this.layout.sportsRooms || []) {
+        // Right of the door, or left of it where the name is too long for that pane and the other one is wider.
+        const [from, to] = roomSides(rm);
+        const [left, right] = [[from + 4, rm.door.x * TILE - 3], [(rm.door.x + 2) * TILE, to - 4]];
+        const text = state.t('part_' + rm.name);
+        this.ctx.font = PLAQUE_FONT;
+        const short = this.ctx.measureText(text).width / this.scale + 4 > right[1] - right[0] && left[1] - left[0] > right[1] - right[0];
+        this.glassSign(rm, text, ...(short ? left : right));
+      }
+    }
     if (!me || !state.t) return;
     if (me.open) {
       // Drawn small, just "Me": the line at the door is right beside it.
@@ -4103,7 +4157,7 @@ export class Renderer {
     const x = Math.round(clamp(cx - w / 2, left, right - w));
     const y = room.door.y * TILE - 9;
     const slate = colour ? mixHex(colour, '#000000', 0.32) : th.night ? '#2b313b' : '#3f4756';
-    pxRoundRect(ctx, x, y, w, h, 1, colour ? mixHex(colour, '#000000', 0.5) : this.meGlassColors().frameLo);
+    pxRoundRect(ctx, x, y, w, h, 1, colour ? mixHex(colour, '#000000', 0.5) : glassColours(this.theme).frameLo);
     pxRoundRect(ctx, x + 1, y + 1, w - 2, h - 2, 1, slate);
     ctx.fillStyle = colour ? mixHex(slate, '#ffffff', 0.22) : th.night ? '#3b4350' : '#56607a';
     ctx.fillRect(x + 2, y + 1, w - 4, 1);
@@ -4150,6 +4204,7 @@ export class Renderer {
     const all = state.areaNames !== false || Boolean(state.arrange && state.arrange.on);
     this.areaNames = [];
     this.restRects = [];
+    this.helpRects = [];
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.font = this.smallType ? AREA_FONT_SM : AREA_FONT;
     ctx.textBaseline = 'middle';
@@ -4159,24 +4214,55 @@ export class Renderer {
       if (!all && z !== this.lit.zone) continue;
       const full = blockName(z, state.t);
       const rest = this.restWidth(z.overflow);
+      const help = !this.camera && AREAS_EXPLAINED.includes(z.kind) ? HELP_D + REST_GAP : 0;
       const mat = this.mats.get(z.key);
       // On its mat; on the edge of a carpet, beside the tree in the corner; over a lounge.
       const at = mat ? mat.x + MAT_SIDE : z.x * TILE + (z.kind === 'lounge' ? 4 : TILE + 4);
       const x = at * s;
-      const y = mat ? mat.y * s + Math.max(8, 12 * s) : z.kind === 'lounge' ? z.y * TILE * s - 14 : (z.y * TILE + 9) * s - 9;
+      const y = mat && L.future ? mat.y * s : mat ? mat.y * s + Math.max(8, 12 * s) : z.kind === 'lounge' ? z.y * TILE * s - 14 : (z.y * TILE + 9) * s - 9;
       // Inside its area, so that names side by side never meet: one that does not fit is cut, and pointed at it says all of it (app.js). Drawn
       // small it may go on up to the next area.
       const wide = ((mat ? mat.x + mat.w - MAT_SIDE : (z.x + z.w) * TILE - 4) - at + (this.tiny ? TILE : 0)) * s;
-      const text = fitText(ctx, full, wide - rest);
+      const text = fitText(ctx, full, wide - rest - help);
       const w = ctx.measureText(text).width;
+      if (mat && L.future) {
+        // On the line of its frame, which is open there.
+        ctx.fillStyle = floorColour(L, th);
+        ctx.fillRect(Math.round(x - 5), Math.round(y - 8), Math.ceil(w + rest + help) + 10, 16);
+      }
       if (this.fadesArea(z)) ctx.globalAlpha = 0.25;
       ctx.fillStyle = th.areaInk;
       ctx.fillText(text, x, y + 0.5);
       if (rest) this.drawRest(x + w + REST_GAP, y, z, z.overflow, state);
+      if (help) this.drawHelp(x + w + rest + REST_GAP, y, z);
       ctx.globalAlpha = 1;
-      this.areaNames.push({ x: x - 4, y: y - 9, w: Math.ceil(w + rest) + 8, h: 18, full, cut: text !== full, key: z.key });
+      this.areaNames.push({ x: x - 4, y: y - 9, w: Math.ceil(w + rest + help) + 8, h: 18, full, cut: text !== full, key: z.key });
     }
     ctx.setTransform(k, 0, 0, k, 0, 0);
+  }
+
+  /** A "?" behind the name of an area: what it is for is said where that is pointed at or pressed (helpAt, app.js _labelHover). */
+  drawHelp(x, y, z) {
+    const { ctx, theme: th } = this;
+    const [r, cx] = [HELP_D / 2, Math.round(x) + HELP_D / 2];
+    ctx.strokeStyle = th.areaInk;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, y, r - 0.5, 0, Math.PI * 2);
+    ctx.stroke();
+    const was = ctx.font;
+    ctx.font = HELP_FONT;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = th.areaInk;
+    ctx.fillText('?', cx, y + 0.5);
+    ctx.textAlign = 'left';
+    ctx.font = was;
+    this.helpRects.push({ x: cx - r, y: y - r, w: HELP_D, h: HELP_D, key: z.key });
+  }
+
+  /** The "?" at a point (canvas CSS px), or null; `slack`: how far beside it still counts, for a finger. */
+  helpAt(cssX, cssY, slack = 0) {
+    return (this.helpRects || []).find((r) => cssX >= r.x - slack && cssX < r.x + r.w + slack && cssY >= r.y - slack && cssY < r.y + r.h + slack) || null;
   }
 
   /** How much room the plate of drawRest takes behind a name, with the gap between them (CSS px); 0 when everybody has a desk. `small`: as there. */
@@ -4349,7 +4435,7 @@ export class Renderer {
       else if (badged.has(`${d.desk.x - d.desk.w},${d.desk.y}`)) x = Math.max(x, (d.desk.x * TILE + 11) * s - at);
       x = Math.round(Math.max(2, Math.min(L.w * TILE * s - w - 2, x)));
       const y = Math.round(((d.seat.y + 1) * TILE - 6) * s);
-      ctx.globalAlpha = e.quiet ? 0.62 : 1;
+      ctx.globalAlpha = e.quiet && !this.litIds.has(id) ? 0.62 : 1; // over an outline it does not show through
       ctx.fillStyle = th.labelBg;
       roundRect(ctx, x, y, w, h, 8);
       ctx.fill();
@@ -4438,6 +4524,43 @@ export class Renderer {
     return plates;
   }
 
+  /** Where a tag beside the line at the owner's door is, in the new layout: at the foot of the glass, over the heads of the buddies right under the line. */
+  lineTagY() {
+    return Math.round((this.layout.me.door.y + 1) * TILE * this.scale) - 3;
+  }
+
+  /** "3 waiting for you" right of the owner's door, for the `line` in front of it; a press on it is one on the first of them. */
+  drawLineTag(line, state, taken) {
+    const { ctx, scale: s, theme: th } = this;
+    const { door } = this.layout.me;
+    const h = this.smallType ? 16 : 18;
+    const text = state.t('waitingMany', { n: line.length });
+    const w = Math.ceil(ctx.measureText(text).width) + 30;
+    const r = { x: Math.round((door.x + 2) * TILE * s + 6), y: this.lineTagY(), w, h };
+    this.chip(r.x, r.y, w, h, h / 2);
+    ctx.strokeStyle = th.status.awaiting;
+    ctx.lineWidth = 1.25;
+    roundRect(ctx, r.x + 0.5, r.y + 0.5, w - 1, h - 1, (h - 1) / 2);
+    ctx.stroke();
+    ctx.fillStyle = th.status.awaiting;
+    ctx.beginPath();
+    ctx.arc(r.x + 10, r.y + h / 2, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = th.label;
+    ctx.fillText(text, r.x + 17, r.y + h / 2 + 0.5);
+    // There is more behind it.
+    const [cx, cy] = [r.x + w - 8, r.y + h / 2];
+    ctx.strokeStyle = th.textSoft;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - 3, cy - 3);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx - 3, cy + 3);
+    ctx.stroke();
+    this.tagRects.set(line.reduce((a, b) => (a.x > b.x ? a : b)).id, r);
+    taken.push(r);
+  }
+
   /** Who needs attention, as persistent name tags; then speech bubbles, avoiding everything. */
   drawTagsAndBubbles(state) {
     const { office, bubbles, now } = state;
@@ -4467,9 +4590,16 @@ export class Renderer {
     const apart = (r, list) => !list.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
     const free = (r) => apart(r, taken);
     const clampX = (x, w) => Math.max(4, Math.min(this.layout.w * TILE * s - w - 4, x));
-    // A bubble that would lie under the handle at the window's left edge (state.handle) goes to its right.
+    // In the new layout a name over a desk or under its chair stays in the frame of the area, where that is wide enough.
+    const frames = new Map(this.layout.future ? this.layout.zones.filter((z) => this.mats.has(z.key)).map((z) => [z.teamId, this.mats.get(z.key)]) : []);
+    const inFrame = (d, x, w) => {
+      const m = frames.get(d?.teamId);
+      return m && m.w * s >= w + 8 ? Math.max(Math.ceil(m.x * s) + 4, Math.min(Math.floor((m.x + m.w) * s) - 4 - w, x)) : clampX(x, w);
+    };
+    // A bubble that would lie under the handle at the window's edge (state.handle) goes beside it.
     const { handle } = state;
-    const beside = (r) => (handle && r.y < handle.y + handle.h && r.y + r.h > handle.y && r.x < handle.x + handle.w + 4 && r.x + r.w > handle.x ? { ...r, x: clampX(Math.ceil(handle.x + handle.w + 4), r.w) } : r);
+    const [handleFrom, handleTo] = !handle ? [] : handle.right ? [handle.x - 4, handle.x + handle.w] : [handle.x, handle.x + handle.w + 4];
+    const beside = (r) => (handle && r.y < handle.y + handle.h && r.y + r.h > handle.y && r.x < handleTo && r.x + r.w > handleFrom ? { ...r, x: clampX(handle.right ? Math.floor(handleFrom - r.w) : Math.ceil(handleTo), r.w) } : r);
     // People (sprites) are soft obstacles: bubbles try not to cover anyone.
     const people = (this.hits || []).map((h) => ({ x: h.x * s, y: h.y * s, w: h.w * s, h: h.h * s, id: h.id }));
     const clearOfPeople = (r, self, list = people) => !list.some((q) => q.id !== self && r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h);
@@ -4481,6 +4611,27 @@ export class Renderer {
     // Whoever sits behind a chair, with any marker over their head.
     const behind = people.slice();
     for (const { id, iconRect: q } of office.actors.values()) if (q) behind.push({ x: q.x * s, y: q.y * s, w: q.w * s, h: q.h * s, id });
+    const lineH = this.smallType ? 15 : 17;
+    const padY = this.smallType ? 5 : 6;
+    let words = null; // of whoever brought the tea
+    if (bearer && bearer.says) {
+      // That the tea is there: always shown, before any tag has its place, right over their head, or out to one side of it where the table
+      // or a marker is in the way (with something everywhere, only clear of the table), and then just there until they go.
+      ctx.font = this.smallType ? BUBBLE_FONT_SM : BUBBLE_FONT;
+      const lines = this.wrap(bearer.says, (this.layout.narrow ? 172 : BUBBLE_MAX_W) - 24, 2);
+      const w = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 24;
+      const h = lines.length * lineH + 2 * padY;
+      const ax = bearer.head.x * s;
+      const top = bearer.head.y * s;
+      const spots = [ax - w / 2, ax - 13, ax - w + 13].map((x) => beside({ x: clampX(Math.round(x), w), y: Math.max(2, Math.round(top - h - 7)), w, h }));
+      const clear = spots.map((r) => apart(r, bearerBoxes));
+      let i = this.saidAt && this.saidAt.at === bearer.at ? this.saidAt.i : -1;
+      if (!clear[i]) i = spots.findIndex(free);
+      if (i < 0) i = Math.max(0, clear.indexOf(true));
+      this.saidAt = { at: bearer.at, i };
+      words = { ...spots[i], lines, ax, top };
+      taken.push(words);
+    }
     // 1. Name tags.
     const prio = { error: 0, awaiting: 1, done: 2 };
     const tagged = [...office.actors.values()]
@@ -4489,6 +4640,7 @@ export class Renderer {
       .filter((a) => {
         if (!a.entity || a.screenX == null || (state.camera && a.entity.hideInPhoto)) return false;
         if (this.plateRects) return false; // the photo with names: everyone has a plate instead
+        if (a.entity.kind === 'companion' && this.atBench(a)) return false; // so has a buddy, on the desk, and over them is the next desk's
         if (state.hoverId === a.id || state.selectedId === a.id) return true;
         if (a.mode === 'walking' || a.mode === 'waiting' || inMeeting(a) || this.fades(a.id)) return false; // what is said in a meeting names who says it
         const e = a.entity;
@@ -4502,8 +4654,12 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     this.tagRects = new Map();
+    // Two and more in the line at the owner's door have one tag for all of them, which stands for the first.
+    const line = this.layout.future && !this.plateRects ? tagged.filter((a) => a.mode === 'standing' && a.target && a.target.kind === 'queue') : [];
+    if (line.length > 1) this.drawLineTag(line, state, taken);
     for (const a of tagged) {
       const e = a.entity;
+      if (line.length > 1 && line.includes(a) && state.hoverId !== a.id && state.selectedId !== a.id) continue;
       const full = e.kind === 'companion' ? e.name : fitChars(ctx, e.title || state.t('untitled'), 9);
       if (!full) continue;
       const h = this.smallType ? 16 : 18;
@@ -4529,7 +4685,7 @@ export class Renderer {
       const later = [];
       for (const candidate of [full, fitChars(ctx, full, 5)]) {
         const w = Math.ceil(ctx.measureText(candidate).width) + 20;
-        const x = clampX(Math.round(a.screenX * s - w / 2), w);
+        const x = inFrame(sd, Math.round(a.screenX * s - w / 2), w);
         // 4 px above the marker: clear of the person's own icon (free() keeps a 3 px margin).
         const y = Math.round(iconTop * s - h - 4);
         const add = (list, ...spots) => { for (const rr of spots) list.push({ name: candidate, ...rr, w, h }); };
@@ -4538,9 +4694,13 @@ export class Renderer {
         const area = a.iconRect && lower.length ? this.areaNames.find((q) => !apart({ x, y, w, h }, [q])) : null;
         add(tries, { x, y });
         if (!area) {
+          // Whoever is first in line has nobody on their right: beside them, where a row of buddies is right under the line. In the new layout
+          // it always is; the tag is at the foot of the glass then, over their heads, a place kept for it.
+          const first = inLine && !a.target.slot;
+          const right = first && { x: Math.round((a.screenX + 14) * s), y: this.layout.future ? this.lineTagY() : Math.round((a.target.y + 0.5) * TILE * s - h / 2), kept: this.layout.future };
+          if (right && this.layout.future) add(tries, right);
           add(tries, ...higher, ...lower);
-          // Whoever is first in line has nobody on their right: beside them, where a row of buddies is right under the line.
-          if (inLine && !a.target.slot) add(tries, { x: Math.round((a.screenX + 14) * s), y: Math.round((a.target.y + 0.5) * TILE * s - h / 2) });
+          if (right && !this.layout.future) add(tries, right);
           continue;
         }
         // The name of their area is there: after it while that is still over them, beside their marker, or under the chair. Over the name it
@@ -4557,7 +4717,7 @@ export class Renderer {
         const belowChair = under != null && rr.y >= under;
         const { beside: mat } = rr;
         if (mat && (rr.x < mat.x * s || rr.x + rr.w > (mat.x + mat.w) * s)) continue;
-        if (over || (free(rr) && (!onBreak || pinned || clearOfPeople(rr, a.id)) && (!(belowChair || meets || mat) || clearOfPeople(rr, a.id, belowChair || mat ? behind : people)))) {
+        if (over || rr.kept || (free(rr) && (!onBreak || pinned || clearOfPeople(rr, a.id)) && (!(belowChair || meets || mat) || clearOfPeople(rr, a.id, belowChair || mat ? behind : people)))) {
           r = { x: rr.x, y: rr.y, w: rr.w, h };
           name = rr.name;
           break;
@@ -4600,36 +4760,41 @@ export class Renderer {
     this.quietTagRects = new Map();
     const entities = state.model ? state.model.entities : new Map();
     const quietTaken = [];
-    const clearQ = (r) => !quietTaken.some((q) => r.x < q.x + q.w + 3 && q.x < r.x + r.w + 3 && r.y < q.y + q.h + 3 && q.y < r.y + r.h + 3);
+    const clearQ = (r) => apart(r, quietTaken);
     const quietIds = [...(this.quietIds || [])].sort((p, q) => {
       const pin = (id) => (id === state.hoverId || id === state.selectedId ? 0 : 1);
       return pin(p) - pin(q) || (entities.get(q).lastActivityAt || 0) - (entities.get(p).lastActivityAt || 0);
     });
-    for (const id of quietIds) {
+    const h = this.smallType ? 16 : 18;
+    const shown = quietIds.filter((id) => {
       const e = entities.get(id);
-      const d = this.layout.desks.get(id);
-      if (!e || !d || (state.camera && e.hideInPhoto)) continue;
       const pinned = id === state.hoverId || id === state.selectedId;
-      if (!pinned && (this.tiny || this.fades(id))) continue;
-      const h = this.smallType ? 16 : 18;
-      const cx = (d.desk.x + d.desk.w / 2) * TILE * s;
-      const y = Math.round((d.desk.y * TILE - 19) * s - h - 2);
-      let r = null;
-      let name = '';
-      for (const candidate of [fitChars(ctx, e.title || state.t('untitled'), 9), fitChars(ctx, e.title || state.t('untitled'), 5)]) {
-        const w = Math.ceil(ctx.measureText(candidate).width) + 20;
-        const rr = { x: clampX(Math.round(cx - w / 2), w), y, w, h };
-        if (pinned || (free(rr) && clearQ(rr))) {
-          r = rr;
-          name = candidate;
-          break;
-        }
+      return e && this.layout.desks.has(id) && !(state.camera && e.hideInPhoto) && (pinned || !(this.tiny || this.fades(id)));
+    });
+    /** The name of an empty desk, `n` characters of it, and where it goes. */
+    const nameOf = (id, n) => {
+      const d = this.layout.desks.get(id);
+      const name = fitChars(ctx, entities.get(id).title || state.t('untitled'), n);
+      const w = Math.ceil(ctx.measureText(name).width) + 20;
+      return { name, x: inFrame(d, Math.round((d.desk.x + d.desk.w / 2) * TILE * s - w / 2), w), y: Math.round((d.desk.y * TILE - 19) * s - h - 2), w, h };
+    };
+    for (const id of shown) {
+      const pinned = id === state.hoverId || id === state.selectedId;
+      const fits = (q) => pinned || (free(q) && clearQ(q));
+      let r = nameOf(id, 9);
+      if (!fits(r)) r = nameOf(id, 5);
+      else if (this.layout.future && !pinned) {
+        // A long one gives way to another name further along its desk that a short one leaves room for.
+        const { desk, teamId } = this.layout.desks.get(id);
+        const others = shown.filter((o) => o !== id && !this.quietTagRects.has(o) && this.layout.desks.get(o).desk.y === desk.y && this.layout.desks.get(o).teamId === teamId).map((o) => nameOf(o, 5)).filter((q) => !apart(r, [q]));
+        const short = others.length ? nameOf(id, 5) : null;
+        if (short && others.some((q) => apart(short, [q]))) r = short;
       }
-      if (!r) continue;
+      if (!fits(r)) continue;
       quietTaken.push(r);
       if (pinned) taken.push(r);
       this.quietTagRects.set(id, r);
-      ctx.globalAlpha = pinned ? 1 : 0.62;
+      ctx.globalAlpha = pinned || this.litIds.has(id) ? 1 : 0.62;
       this.chip(r.x, r.y, r.w, r.h, 9);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = th.textSoft;
@@ -4638,7 +4803,7 @@ export class Renderer {
       ctx.arc(r.x + 10, r.y + h / 2, 3, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = pinned ? th.label : th.textSoft;
-      ctx.fillText(name, r.x + 17, r.y + h / 2 + 0.5);
+      ctx.fillText(r.name, r.x + 17, r.y + h / 2 + 0.5);
     }
     // 1c. A requirement's colour mark beside each of its tasks and conversations (drawReqMarks).
     this.drawReqMarks(state, taken);
@@ -4655,26 +4820,10 @@ export class Renderer {
     const bprio = { awaiting: 0, error: 1, say: 2, done: 3 };
     list.sort((p, q) => (bprio[p.b.kind] ?? 5) - (bprio[q.b.kind] ?? 5));
     ctx.font = this.smallType ? BUBBLE_FONT_SM : BUBBLE_FONT;
-    const lineH = this.smallType ? 15 : 17;
-    const padY = this.smallType ? 5 : 6;
-    if (bearer && bearer.says) {
-      // That the tea is there: always shown, right over their head, or out to one side of it where the table or a tag is in the way (with
-      // something everywhere, only clear of the table), and then just there until they go.
-      const lines = this.wrap(bearer.says, (this.layout.narrow ? 172 : BUBBLE_MAX_W) - 24, 2);
-      const w = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 24;
-      const h = lines.length * lineH + 2 * padY;
-      const ax = bearer.head.x * s;
-      const top = bearer.head.y * s;
-      const spots = [ax - w / 2, ax - 13, ax - w + 13].map((x) => beside({ x: clampX(Math.round(x), w), y: Math.max(2, Math.round(top - h - 7)), w, h }));
-      const clear = spots.map((r) => apart(r, bearerBoxes));
-      let i = this.saidAt && this.saidAt.at === bearer.at ? this.saidAt.i : -1;
-      if (!clear[i]) i = spots.findIndex(free);
-      if (i < 0) i = Math.max(0, clear.indexOf(true));
-      this.saidAt = { at: bearer.at, i };
-      taken.push(spots[i]);
-      this.bubbleFrame(spots[i], ax, top, null);
+    if (words) {
+      this.bubbleFrame(words, words.ax, words.top, null);
       ctx.fillStyle = th.bubbleText;
-      lines.forEach((l, n) => ctx.fillText(l, spots[i].x + 12, spots[i].y + padY + lineH / 2 + 0.5 + n * lineH));
+      words.lines.forEach((l, n) => ctx.fillText(l, words.x + 12, words.y + padY + lineH / 2 + 0.5 + n * lineH));
     }
     const said = state.meeting && state.meeting.said;
     for (const { a, b } of list) {
@@ -4831,18 +4980,19 @@ export class Renderer {
     return [z, ...(z.also || [])].some(inside) ? z : null;
   }
 
-  /** Which area is lit this frame (drawLitArea), in full at once rather than faded in, so that it is there as the pointer arrives. */
+  /** Which area the pointer is in this frame. It is lit (drawLitArea) in full at once rather than faded in, so that it is there as the pointer arrives. */
   lightArea(state) {
     this.lit.zone = this.reqLit && this.reqLit.length ? null : this.hoverArea(state);
   }
 
   /**
    * The lit area's outline: a thin faint line of the theme's blue round the block (blockRect) and the lightest wash of it inside; for a buddy
-   * in the open plan also round the places of its conversations (placeBoxes).
+   * in the open plan also round the places of its conversations (placeBoxes). In the new layout the areas have a frame anyway: there it is only
+   * for the one a menu is about or the keys are at (state.area).
    */
   drawLitArea(state) {
     const { zone } = this.lit;
-    if (!zone) return;
+    if (!zone || (this.layout.future && !state.area)) return;
     const { night, status } = this.theme;
     const own = zone.also ? [...this.layout.desks].filter(([, d]) => d.teamId === zone.teamId && d.facing === 'up').map(([id]) => id) : NONE;
     for (const r of [this.blockRect(zone), ...this.placeBoxes(own, state)]) this.outline(r, 0, withAlpha(status.running, night ? 0.45 : 0.4), withAlpha(status.running, night ? 0.06 : 0.05));
@@ -4906,47 +5056,40 @@ export class Renderer {
   }
 
   /**
-   * Where a requirement's task or conversation is, outlined (canvas CSS px): its place at a desk from the monitor to the chair, with its
-   * mark and, near the desk, its name tag (not the one shown only while it is pointed at); a buddy's seat with its plate and mark (open
-   * plan) or its room. Null when it has no desk.
+   * Where a requirement's task or conversation is, outlined (canvas CSS px): its place at a desk, from over the monitor to under the tag below
+   * the chair; a buddy's part of their desk (open plan) or their room. Never what is written there: names and tags are of any length, and
+   * outlines beside and under each other are to be in line. Null when it has no desk.
    */
   reqBox(id, state) {
     const L = this.layout;
     const T = TILE * this.scale;
     const e = state.model && state.model.entities.get(id);
-    const chip = this.reqChipRects && this.reqChipRects.get(id);
-    const grow = (b, r) => {
-      if (!r) return;
-      b.x0 = Math.min(b.x0, r.x - 4);
-      b.y0 = Math.min(b.y0, r.y - 4);
-      b.x1 = Math.max(b.x1, r.x + r.w + 4);
-      b.y1 = Math.max(b.y1, r.y + r.h + 4);
-    };
     let b = null;
     if (e && e.kind === 'companion') {
       const z = L.zones.find((q) => q.teamId === e.teamId);
       if (!z) return null;
-      if (L.style !== 'open') {
-        const r = this.blockRect(z);
-        return { x: r.x, y: r.y, w: r.w, h: r.h };
-      }
-      const r = this.blockRect(z);
-      b = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
-      grow(b, (this.labelRects || []).find((l) => l.key === z.key));
+      const { x, y, w, h } = this.blockRect(z);
+      const [from, to] = (L.style === 'open' && this.benchPart(id)) || [x, x + w];
+      b = { x0: from, y0: y, x1: to, y1: y + h };
     } else {
       const d = L.desks.get(id);
       if (!d) return null;
-      b = { x0: d.desk.x * T - 4, y0: (d.desk.y - 1) * T - 4, x1: (d.desk.x + d.desk.w) * T + 4, y1: (d.seat.y + 1) * T + 2 };
-      if (id !== state.hoverId) grow(b, this.reqTagNear(id, d));
-      const sent = this.sentRects && this.sentRects.get(id); // a wide one sticks out rather than take in a neighbour's place
-      if (sent) grow(b, { ...sent, x: Math.max(sent.x, b.x0), w: Math.min(sent.x + sent.w, b.x1) - Math.max(sent.x, b.x0) });
+      b = { x0: d.desk.x * T - 4, y0: (d.desk.y - 1) * T - 4, x1: (d.desk.x + d.desk.w) * T + 4, y1: (d.seat.y + 1) * T + 14 };
     }
-    grow(b, chip);
-    const W = L.w * T;
-    const H = L.h * T;
     const x0 = Math.max(1, b.x0);
     const y0 = Math.max(1, b.y0);
-    return { x: x0, y: y0, w: Math.min(W - 1, b.x1) - x0, h: Math.min(H - 1, b.y1) - y0 };
+    return { x: x0, y: y0, w: Math.min(L.w * T - 1, b.x1) - x0, h: Math.min(L.h * T - 1, b.y1) - y0 };
+  }
+
+  /** A buddy's part of the desk they share, [from, to] (canvas CSS px): halfway to whoever sits beside them, else round its end. */
+  benchPart(id) {
+    const T = TILE * this.scale;
+    const d = this.layout.desks.get(id);
+    const bench = d && this.layout.furniture.find((f) => f.type === 'buddyBench' && f.y === d.desk.y && d.desk.x >= f.x && d.desk.x < f.x + f.w);
+    if (!bench) return null;
+    const i = bench.places.findIndex((p) => bench.x + p.s === d.desk.x);
+    const [before, p, after] = [bench.places[i - 1], bench.places[i], bench.places[i + 1]];
+    return [before ? (bench.x + (before.e + p.s) / 2) * T : bench.x * T - 4, after ? (bench.x + (p.e + after.s) / 2) * T : (bench.x + bench.w) * T + 4];
   }
 
   /** The name tag drawn for a desk's person while it is by the desk (a tag follows its person). */
@@ -4958,23 +5101,19 @@ export class Renderer {
     return Math.abs(t.x + t.w / 2 - cx) < 2 * T && t.y > (d.desk.y - 3) * T && t.y < (d.seat.y + 3) * T ? t : null;
   }
 
-  /** The boxes round the places of these people (reqBox), with their `ids`: one for those side by side at a shared desk. */
+  /** The boxes round the places of these people (reqBox), with their `ids`: one for those side by side at a desk they share. */
   placeBoxes(ids, state) {
-    const { desks } = this.layout;
+    const { desks, style } = this.layout;
     const places = [...ids].map((id) => ({ id, d: desks.get(id), r: this.reqBox(id, state) })).filter((p) => p.d && p.r);
     places.sort((p, q) => p.d.desk.y - q.d.desk.y || p.d.desk.x - q.d.desk.x);
     const out = [];
-    places.forEach(({ id, d, r }, i) => {
-      const left = i ? places[i - 1].d : null;
-      if (!left || !d.cellW || left.desk.y !== d.desk.y || left.desk.x + left.cellW !== d.desk.x) {
-        out.push({ ...r, ids: [id] });
-        return;
-      }
+    for (const { id, d, r } of places) {
       const b = out.at(-1);
-      const [x, y] = [Math.min(b.x, r.x), Math.min(b.y, r.y)];
-      Object.assign(b, { x, y, w: Math.max(b.x + b.w, r.x + r.w) - x, h: Math.max(b.y + b.h, r.y + r.h) - y });
-      b.ids.push(id);
-    });
+      if (b && b.y === r.y && r.x <= b.x + b.w + 1 && (d.cellW || style === 'open')) {
+        b.w = Math.max(b.w, r.x + r.w - b.x);
+        b.ids.push(id);
+      } else out.push({ ...r, ids: [id] });
+    }
     return out;
   }
 
@@ -4987,7 +5126,7 @@ export class Renderer {
     const done = new Map();
     for (const q of this.reqLit) {
       const color = this.reqColor(q);
-      for (const r of this.placeBoxes(q.sent || q.only || state.reqs.members.get(q.id) || [], state)) {
+      for (const r of this.placeBoxes(litOf(q, state), state)) {
         const n = Math.max(...r.ids.map((id) => done.get(id) || 0));
         for (const id of r.ids) done.set(id, n + 1);
         this.outline(r, 3 * n, withAlpha(color, night ? 0.75 : 0.6), n ? null : withAlpha(color, night ? 0.1 : 0.07));
@@ -5022,13 +5161,16 @@ export class Renderer {
     const placed = [];
     const W = L.w * T;
     const meets = (p, q, gap = 0) => p.x < q.x + q.w + gap && q.x < p.x + p.w + gap && p.y < q.y + q.h && q.y < p.y + p.h;
+    // A buddy's mark never goes over the name beside its own, not even where the two touch.
+    const plates = L.style === 'open' ? this.labelRects || [] : (this.plaques || []).map((p) => ({ key: p.key, x: p.x * s, y: p.y * s, w: p.w * s, h: p.h * s }));
     // A free gap over the next monitor belongs to the next person: a mark stays in its desk's own column.
     const put = (id, tries, reqs, desk = null, plate = null) => {
       if (this.fades(id)) return;
       const left = desk ? desk.x * T : 1;
       const right = desk ? (desk.x + desk.w) * T : W - 1;
+      const bare = (r) => !plate || !plates.some((q) => q !== plate && meets(r, q, 2));
       const clear = (r) => {
-        if (r.x < left || r.x + r.w > right || r.y < 1 || r.y + r.h > L.h * T) return false;
+        if (!bare(r) || r.x < left || r.x + r.w > right || r.y < 1 || r.y + r.h > L.h * T) return false;
         for (const q of obstacles) {
           if (desk && q.row === desk.y) continue; // their own desk is the last place there is, and those beside it are other columns
           if (plate && meets(q, plate)) continue; // includes the plaque's padded bounds
@@ -5037,7 +5179,7 @@ export class Renderer {
         return !placed.some((q) => meets(r, q, 2));
       };
       const r = tries.find(t => clear(t) && (!desk || !people.some(p => meets(t, p)))) ||
-        (desk ? tries.find(clear) : tries[0]);
+        (desk ? tries.find(clear) : tries.find(bare) || tries[0]);
       if (!r) return;
       placed.push(r);
       this.reqChipRects.set(id, r);
@@ -5054,9 +5196,7 @@ export class Renderer {
       const e = state.model.entities.get(id);
       const z = e && L.zones.find((q) => q.teamId === e.teamId);
       if (!z) continue;
-      const plate = L.style === 'open'
-        ? (this.labelRects || []).find((l) => l.key === z.key)
-        : (this.plaques || []).filter((p) => p.key === z.key).map((p) => ({ x: p.x * s, y: p.y * s, w: p.w * s, h: p.h * s }))[0];
+      const plate = plates.find((p) => p.key === z.key);
       if (!plate) continue;
       const h = Math.round(plate.h);
       put(id, besides(plate, reqs.length > 1 ? h + 9 : h, h), reqs, null, plate);
@@ -5239,13 +5379,22 @@ export class Renderer {
         roundRect(ctx, r.x, r.y, r.w, r.h, 8);
         ctx.fill();
       }
+      ctx.save();
+      const name = L.future && this.areaNames.find((n) => n.key === z.key);
+      if (name) {
+        // The name stands on the line: it is open there.
+        ctx.beginPath();
+        ctx.rect(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
+        ctx.rect(name.x, name.y, name.w, name.h);
+        ctx.clip('evenodd');
+      }
       ctx.setLineDash(picked && !lifted ? [] : [6, 4]);
       ctx.lineWidth = picked || lifted ? 2 : 1.5;
       ctx.strokeStyle = picked || lifted ? blue : withAlpha(blue, 0.6);
       roundRect(ctx, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 8);
       ctx.stroke();
+      ctx.restore();
     }
-    ctx.setLineDash([]);
     if (drag) {
       // While dragging, the other tier and the lounge are veiled: a block moves only within its own.
       const tier = tierOfKey(drag.key);
@@ -5521,10 +5670,13 @@ export class Renderer {
     if (img) img.draw(ctx, 0, 0, size, size);
   }
 
-  /** A portrait's canvas, cleared: 40 CSS px at the device's own resolution, so that its 20 art px are scaled by a whole number. */
+  /**
+   * A portrait's canvas, cleared: 40 CSS px (`data-px`: as many as that) at the device's own resolution, so that its 20 art px are scaled by a
+   * whole number.
+   */
   portraitCanvas(canvas) {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const size = 20 * Math.max(1, Math.round(2 * dpr));
+    const size = 20 * Math.max(1, Math.round(((Number(canvas.dataset?.px) || 40) / 20) * dpr));
     if (canvas.width !== size) canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, size, size);

@@ -2,7 +2,7 @@
 // below, in rows that each hold as many blocks as fit. office/layout.js builds it; the open plan has office/openplan.js.
 
 import { DESK_CELL_H } from './grid.js';
-import { loungeAtId, loungeSplit, LOUNGE_H } from './lounge.js';
+import { loungeSplit, LOUNGE_H } from './lounge.js';
 
 export const DESK_CELL_W = 4; // desk (2) + stool/aisle (2)
 export const WALL_FACE = 2; // visible height of a room's north wall, in tiles
@@ -51,7 +51,7 @@ export function buddyRoom(slots, maxInnerW) {
  * opts as buildLayout's. Returns { margin, inner, top (the first row of floor), me: { x, y, w, h } or null, lounges: [{ theme, x, y, w, h }],
  * low, last, end } as openPlan.
  */
-export function roomsPlan(W, wall, { buddies: rooms, areas, loose }, opts) {
+export function roomsPlan(W, wall, { buddies: rooms, orca = null, areas, loose }, opts) {
   const narrow = W < WIDE;
   const cap = W - 2;
   const widthOf = (items, max) => items.reduce((n, b) => n + Math.min(b.w, max), 0) + Math.max(0, items.length - 1);
@@ -84,9 +84,10 @@ export function roomsPlan(W, wall, { buddies: rooms, areas, loose }, opts) {
     prev.items.pop();
     last.items.unshift(mover);
   }
-  // The conversations have a row of their own: the setting's place, not the order's.
+  // The Orca island and conversations each have a row of their own.
+  const orcaRow = orca ? [{ items: [orca] }] : [];
   const looseRow = loose ? [{ items: [loose] }] : [];
-  const teamRows = opts.standaloneAt === 'above' ? [...looseRow, ...areaRows] : [...areaRows, ...looseRow];
+  const teamRows = opts.standaloneAt === 'above' ? [...orcaRow, ...looseRow, ...areaRows] : [...orcaRow, ...areaRows, ...looseRow];
   // Spare width: roomier rooms (all rooms of a row or none, so that it reads as one style), and a corridor along the outer walls when every
   // row still fits with it. Neither changes which block is in which row.
   const cost = (r) => r.items.reduce((n, b) => n + (b.kind === 'room' ? Math.max(0, ROOMY_INNER - b.innerW) : 0), 0);
@@ -107,7 +108,7 @@ export function roomsPlan(W, wall, { buddies: rooms, areas, loose }, opts) {
   }
   const split = loungeSplit(inner);
   const lounges = split.themes.map((theme) => ({ theme, w: split.w, h: LOUNGE_H }));
-  const low = loungeAtId(opts.loungeAt) === 'bottom';
+  const low = opts.loungeAt === 'bottom';
   const rows = low ? [...roomRows, ...teamRows, { items: lounges }] : [...roomRows, { items: lounges }, ...teamRows];
   for (const r of rows) {
     r.used = widthOf(r.items, inner);

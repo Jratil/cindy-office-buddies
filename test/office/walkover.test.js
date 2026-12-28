@@ -19,7 +19,7 @@ const tileOf = (a) => ({ x: Math.floor(a.x / TILE), y: Math.floor(a.y / TILE) })
 const dist = (p, q) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
 const present = (entities) => new Map([...entities].filter(([, e]) => !e.quiet));
 
-function setup({ style = 'open', width = 60, t = 0, minHeight = 0 } = {}) {
+function setup({ style = 'future', width = 60, t = 0, minHeight = 0 } = {}) {
   const model = buildModel(demoSnapshot(t, NOW), { now: NOW });
   const layout = buildLayout(model.teams, width, new Map(), { style, me: true, minHeight });
   const office = new Office(layout, { now: NOW, seed: 7 });
@@ -55,7 +55,7 @@ function walk(office, now, max = 1200) {
 }
 
 test('after an answer the owner walks out of their office to the one answered, pats them, leaves a note on their desk, and walks back to sit down (both styles)', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const { office, layout, now } = setup({ style });
     const id = 'task:demo-t1'; // at work at a project desk
     const a = office.actors.get(id);
@@ -122,7 +122,7 @@ test('no walk with reduced motion, for someone not in the office, or without the
 });
 
 test('a taller or shorter floor of the same office (extendFloor) keeps the walk going; an office rebuilt elsewhere puts the owner back in the chair', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const { office, model, now: t0 } = setup({ style });
     let now = t0;
     office.ownerVisit('task:demo-t10', now);
@@ -300,6 +300,7 @@ test('answered in the line and back at work at once: they wait at the door, the 
     assert.equal(office.ownerVisit(id, now), true);
     if (!first) flip(office, model, id, status, now); // the answer went through: their status changes before the owner is out
     let patAt = null;
+    let them = null; // where they stand then: a step off when they had set off already
     let maxAway = 0;
     let stepped = false;
     let acked = false;
@@ -311,7 +312,10 @@ test('answered in the line and back at work at once: they wait at the door, the 
       const w = office.ownerWalk;
       if (w && w.phase === 'back' && !backAt) backAt = now;
       if (backAt && now - backAt > 500 && !a.ownerHold) leftAfterPat = true;
-      if (w && w.phase === 'pat' && !patAt) patAt = tileOf(w);
+      if (w && w.phase === 'pat' && !patAt) {
+        patAt = tileOf(w);
+        them = tileOf(a);
+      }
       if (!patAt) {
         maxAway = Math.max(maxAway, dist(tileOf(a), spot));
         assert.notEqual(a.mode, 'walking', `${status}: they stand and wait, not walking on the spot`);
@@ -324,7 +328,7 @@ test('answered in the line and back at work at once: they wait at the door, the 
     }
     assert.ok(patAt, `${status}: patted`);
     assert.ok(maxAway <= (first ? 1 : 0), `${status}: they stayed at the door until patted`);
-    assert.equal(dist(patAt, spot), 1, `${status}: patted right beside them at the door`);
+    assert.equal(dist(patAt, them), 1, `${status}: patted right beside them at the door`);
     assert.ok(!stepped, `${status}: nobody stepped into their place meanwhile`);
     assert.ok(acked, `${status}: a "!" over them`);
     assert.ok(leftAfterPat, `${status}: they go on right after the pat, not once the owner is back in the chair`);

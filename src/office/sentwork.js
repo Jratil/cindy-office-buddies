@@ -9,8 +9,8 @@ import { laneTitle } from '../requirements/groups.js';
 /** The conversation the logic page named (host/senders.js) as the office has it, when it is a chat of a buddy's, or else the group chat named with it: sentIn. */
 export function chatRef(s) {
   if (!s) return null;
-  if (s.id && s.chat === 'group') return { id: `session:${s.id}`, title: laneTitle(s.title), group: true, ...(s.group ? { key: s.group.key, name: s.group.name } : {}) };
-  if (s.group) return { id: `group:${s.group.key}`, title: s.group.name, group: true, key: s.group.key };
+  if (s.id && s.chat === 'group') return { id: `session:${s.id}`, title: laneTitle(s.title), group: true, ...(s.group ? { key: s.group.key, name: s.group.name } : s.pending ? { pending: true } : {}), ...(s.group?.thread ? { thread: s.group.thread } : {}) };
+  if (s.group) return { id: `group:${s.group.key}`, title: s.group.name, group: true, key: s.group.key, ...(s.group.thread ? { thread: s.group.thread } : {}) };
   return s.id && s.chat === 'side' ? { id: `session:${s.id}`, title: s.title || '', group: false } : null;
 }
 

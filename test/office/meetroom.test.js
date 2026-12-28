@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLayout } from '../../src/office/layout.js';
 import { MEET_W, MEET_W_BIG, ME_W, ME_H_OPEN } from '../../src/office/openplan.js';
-import { LOUNGE_PLACES, loungeAtId } from '../../src/office/lounge.js';
+import { glassColours } from '../../src/office/openart.js';
+import { LOUNGE_CLASSIC_PLACES, loungeAtId } from '../../src/office/lounge.js';
 import { Office, sameSeats, TILE, TICK_MS } from '../../src/office/behavior.js';
 import { findPath, TILE_BLOCKED, TILE_GOAL_ONLY } from '../../src/office/path.js';
 import { dropTarget, blockKey } from '../../src/office/arrange.js';
@@ -40,7 +41,7 @@ drawOn(Recorder);
 
 const NOW = new Date(2026, 8, 15, 10, 0).getTime();
 const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
-const plan = (width, extra = {}) => buildLayout(model.teams, width, new Map(), { style: 'open', me: true, meet: true, corners: true, bowl: true, ...extra });
+const plan = (width, extra = {}) => buildLayout(model.teams, width, new Map(), { style: 'classic', me: true, meet: true, corners: true, bowl: true, ...extra });
 const apart = (p, q) => p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y;
 const WIDTHS = Array.from({ length: 42 }, (_, i) => 18 + 2 * i);
 /** The first width with the smaller room, and with the bigger one. */
@@ -87,19 +88,19 @@ test('every chair can be reached from the front door, past the table, the glass,
 });
 
 test('the lounge goes where the setting puts it, whatever the width; every place can be reached and nothing overlaps', () => {
-  assert.deepEqual(LOUNGE_PLACES.map(loungeAtId), LOUNGE_PLACES);
-  for (const odd of [null, 'top', 7]) assert.equal(loungeAtId(odd), null);
-  for (const style of ['open', 'rooms']) {
+  assert.deepEqual(LOUNGE_CLASSIC_PLACES.map(loungeAtId), LOUNGE_CLASSIC_PLACES);
+  for (const odd of [null, 'side', 'top', 7]) assert.equal(loungeAtId(odd), null);
+  for (const style of ['classic', 'rooms']) {
     for (const width of [18, 26, 30, 44, 72]) {
       const signatures = new Set();
-      for (const loungeAt of LOUNGE_PLACES) {
+      for (const loungeAt of LOUNGE_CLASSIC_PLACES) {
         const L = buildLayout(model.teams, width, new Map(), { style, loungeAt, me: true, meet: true, bowl: true });
         const at = `${style} ${width} ${loungeAt}`;
         signatures.add(L.signature);
         const desks = L.zones.filter((z) => z.tier === 'teams');
         const lounge = L.lounges[0];
         assert.ok(desks.every((z) => (loungeAt === 'bottom' ? z.y < lounge.y : z.y > lounge.y)), at);
-        assert.equal(Boolean(L.meet), style === 'open', `${at}: only the open plan has the room`);
+        assert.equal(Boolean(L.meet), style === 'classic', `${at}: only the open plan has the room`);
         const places = [...(L.meet ? L.meet.seats : []), ...L.restSpots, ...[...L.desks.values()].map((d) => d.seat)];
         for (const p of places) assert.ok(findPath(L.grid, L.entrance.x, L.entrance.y, p.x, p.y), `${at}: ${p.x},${p.y}`);
         L.zones.forEach((p, i) => L.zones.slice(i + 1).forEach((q) => assert.ok(apart(p, q), `${at}: ${p.kind} over ${q.kind}`)));
@@ -199,7 +200,7 @@ test('drawn: the wall between the two rooms is there once, and their fronts meet
   for (const width of [SMALL, BIG]) {
     const { r, canvas } = drawn(page({ width }));
     const { meet, me } = r.layout;
-    const glass = r.meGlassColors().glass;
+    const { glass } = glassColours(r.theme);
     assert.equal(r.bg.rects.filter((q) => q.c === glass && q.x === meet.x * TILE + 10 && q.w === 4).length, 1, 'one pane between them');
     assert.equal(r.bg.rects.filter((q) => q.c === glass && q.w === 4).length, 3, 'three walls of glass for two rooms');
     const panes = canvas.rects.filter((q) => q.c === glass && q.y === me.door.y * TILE - 6).sort((a, b) => a.x - b.x);

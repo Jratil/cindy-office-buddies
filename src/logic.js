@@ -18,6 +18,7 @@ import {
   SpecialistTracker,
   STANDALONE_KINDS,
   chatOf,
+  teamRole,
   sessionGone,
   isLocal,
 } from './host/sessions.js';
@@ -47,7 +48,7 @@ import { POOL, chatHits, oneHit, poolFull } from './search/chatsearch.js';
 import { Summaries, summaryMode } from './summaries/summaries.js';
 import { BOARD_READ, BOARD_WRITE, MULTICA_TOOL, MulticaRouter, MulticaService, runBoardTool } from './multica/logic.js';
 import { summaryRules, summaryExcept, exceptKeys } from './summaries/sumsettings.js';
-import { GROUPS_MAX, groupFromDetail, validateGroups, withAsked } from './requirements/groups.js';
+import { GROUPS_MAX, groupFromDetail, validateGroups, withAsked, laneTitle } from './requirements/groups.js';
 
 const LOGIC_CHANNEL = 'office-buddies-v1';
 
@@ -1697,11 +1698,13 @@ export class LogicPage {
    * them; how many that were.
    */
   async readRooms(budget, remote = false) {
+    // Recent messages can all be task receipts or scheduler ticks. The
+    // opening group request carries the stable room and thread identities.
     const due = this.senders.unread(budget, remote);
     for (const id of due) {
       let messages = null;
       try {
-        const data = await (remote ? this.remoteCall : this.call).call(this, 'get_chat_history', { session_ids: [id], roles: ['user'], order: 'desc', limit: ROOM_ROWS, include_rewound: false, include_full_history: false });
+        const data = await (remote ? this.remoteCall : this.call).call(this, 'get_chat_history', { session_ids: [id], roles: ['user'], order: 'asc', limit: ROOM_ROWS, include_rewound: false, include_full_history: false });
         messages = data.messages || [];
       } catch (_) { /* asked again */ }
       this.laneRead(id, messages);
@@ -1710,13 +1713,15 @@ export class LogicPage {
     return due.length;
   }
 
-  /** The latest messages of a buddy's conversation in a group chat were read, null when they could not be: which chat it is in, and for what it was opened. */
+  /** The messages of a buddy's conversation in a group chat were read, null when they could not be: which chat it is in, and for what it was opened. */
   laneRead(id, messages) {
+    const before = this.senders.roomOf(id);
     this.senders.noteRoom(id, messages);
+    if (!before && this.senders.roomOf(id)) this.piecesAt = 0;
     if (messages) this.joined.lane(id, messages);
   }
 
-  /** The tasks and conversations of this computer that somebody may have given more work (host/handed.js). */
+  /** The tasks and conversations of this computer that somebody may have given more work (host/handed.js): no team's workers, whose lead does that all the time. */
   handedQueue() {
     const out = [];
     const add = (id, running, at) => {
@@ -1724,7 +1729,7 @@ export class LogicPage {
       out.push({ id, running, at: Math.max(at, (e && Date.parse(e.la)) || 0), mark: e ? `${e.mc} ${e.la} ${at}` : String(at) });
     };
     for (const p of this.projects.values()) for (const t of p.tasks || []) add(String(t.id), t.status === 'running', t.lastActivityAt || 0);
-    for (const s of this.tracker.originSessionIds()) if (!s.first) add(s.id, Boolean(s.active), s.at);
+    for (const s of this.tracker.originSessionIds()) if (!s.first && !s.worker) add(s.id, Boolean(s.active), s.at);
     return out;
   }
 
@@ -2309,8 +2314,8 @@ export class LogicPage {
   /** A session as search/search.js has it, from a record of host/stats.js; null when the office could not open it. */
   offered(r, names, deviceId = '') {
     if (!deviceId) r = this.placed(r);
-    // A conversation a buddy started, or a task in its own folder, sits in its room and falls back to it; a task in a
-    // project stays the project's (office/model.js).
+    // A conversation a buddy started, or a task in its own folder, stands under the buddy and falls back to it; a task in a
+    // project stays the project's.
     const own = r.opens === 'buddy';
     const buddy = r.buddy || (!r.task && !deviceId && this.tracker.originOf(r.id)) || '';
     const there = names.has(buddy) || (Boolean(buddy) && this.companions.state !== 'ok'); // not known yet: taken as there
@@ -2875,14 +2880,14 @@ export class LogicPage {
 
   /**
    * What can go into a requirement by itself, session id → its name in the office: the projects' tasks, the conversations, and the
-   * buddies' own in group chats. A team's worker goes with its lead.
+   * buddies' own in group chats and for a team. A team's worker goes with its lead.
    */
   places() {
     const items = new Map();
     for (const p of this.projects.values()) for (const t of p.tasks || []) items.set(String(t.id), `task:${t.id}`);
     for (const [id, e] of this.tracker.rows) {
-      if (e.kind === 'worker') items.delete(id);
-      else if ((STANDALONE_KINDS.includes(e.kind) || (e.kind === 'companionSide' && chatOf(e.row) === 'group')) && !items.has(id)) items.set(id, `session:${id}`);
+      if (e.kind === 'worker' || teamRole(e.row) === 'worker') items.delete(id);
+      else if ((STANDALONE_KINDS.includes(e.kind) || e.kind === 'orca' || (e.kind === 'companionSide' && chatOf(e.row) === 'group')) && !items.has(id)) items.set(id, `session:${id}`);
     }
     return items;
   }
@@ -2909,7 +2914,7 @@ export class LogicPage {
     if (!this.fetch) return;
     this.piecesAt = this.now();
     try {
-      await this.book.notePieces((ids) => this.piecesNow(ids));
+      await this.book.notePieces((ids) => this.piecesNow(ids), true);
     } catch (_) { /* /kv or the file is out of reach: the next time */ }
   }
 
@@ -2925,7 +2930,23 @@ export class LogicPage {
       }
     }
     const names = new Map(groups.items.map((g) => [g.key, g.name]));
-    return new Map(ids.map((id) => [id, pieceOf(id)]).filter(([, p]) => here.has(p.key)).map(([id, p]) => [id, { ...here.get(p.key), group: names.get(p.group) }]));
+    const notes = new Map();
+    for (const id of ids) {
+      const p = pieceOf(id);
+      const prior = this.book.pieces.get(id);
+      const note = here.get(p.key) || prior;
+      if (!note || reqMemberKey(note.entity) !== p.key) continue;
+      const raw = note.entity.slice(note.entity.indexOf(':') + 1);
+      if (this._mcPrivate(raw)) continue;
+      // A conversation can leave the floor before its sender is identified.
+      // Resolve retained rows through the same local origin index as live ones.
+      const from = note.companionId ? null : this.senders.of(raw);
+      const room = note.companionId ? this.senders.roomOf(raw) : from?.group;
+      const group = room?.name || names.get(p.group);
+      const topic = room?.thread ? laneTitle(from?.chat === 'group' ? from.title : note.title) : '';
+      notes.set(id, { ...note, group, roomKey: room?.key, thread: room?.thread, topic });
+    }
+    return notes;
   }
 
   /** A buddy as they were last listed: { rests: not at work, waiting for the owner or stuck; at: when they last answered }, or null. */
@@ -3037,6 +3058,8 @@ export class LogicPage {
       const sender = noted(this.senders.of(id));
       return { companionId: (sender && sender.handed ? sender.companionId : this.tracker.originOf(id)) || undefined, sender };
     };
+    // What a task is in one of Cindy's teams: it sits with those (office/model.js).
+    const inTeam = (id) => teamRole(this.tracker.rows.get(String(id))?.row) || undefined;
     const drawn = (t) => !gone.has(t.id) && (t.status === 'running' || t.status === 'awaiting' || t.status === 'error' || now - (t.lastActivityAt || 0) <= PROJECT_WINDOW_MS);
     return {
       v: 1,
@@ -3049,7 +3072,7 @@ export class LogicPage {
         state: ps.state,
         message: ps.message,
         items: this.shownProjects()
-          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, ...(p.since ? { since: p.since } : {}), tasks: p.tasks.filter(drawn).map(({ inside, ...t }) => ({ ...t, ...(this._mcPrivate(t.id, p.path) ? { hideInPhoto: true } : {}), ...sentBy(t.id), quietSince: t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined, recap: this.recapOf(t.id) })) })),
+          .map((p) => ({ path: p.path, name: p.name, state: p.state, message: p.message, ...(p.since ? { since: p.since } : {}), tasks: p.tasks.filter(drawn).map(({ inside, ...t }) => ({ ...t, ...(this._mcPrivate(t.id, p.path) ? { hideInPhoto: true } : {}), ...sentBy(t.id), orcaRole: inTeam(t.id), quietSince: t.status === 'running' ? this.taskQuietSince(t.id) || undefined : undefined, recap: this.recapOf(t.id) })) })),
       },
       sessions: { state: this.sessions.state, message: this.sessions.message, items: (this.sessions.items || []).map((s) => (isLocal(s) ? { ...s, ...(this._mcPrivate(s.sessionId || s.id) ? { hideInPhoto: true } : {}), recap: this.recapOf(s.sessionId || s.id) } : s)) },
       stats: this.statsPart(),

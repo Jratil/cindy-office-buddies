@@ -8,12 +8,12 @@ import { Office, TICK_MS } from '../../src/office/behavior.js';
 const NOW = Date.parse('2026-12-05T15:00:00+08:00');
 const team = (id, kind, members, extra = {}) => ({ id, kind, title: id, members, seed: id.length * 7, ...extra });
 
-function office(W = 16) {
+function office(W = 16, style = 'rooms') {
   const teams = [
-    team('companion:b', 'companion', ['companion:b'], { companionId: 'b' }), // sidebar: compact room, 1 stool
+    team('companion:b', 'companion', ['companion:b'], { companionId: 'b' }), // rooms style in a sidebar: compact room, 1 stool
     team('project:/p', 'project', ['task:t']),
   ];
-  const L = buildLayout(teams, W, new Map());
+  const L = buildLayout(teams, W, new Map(), { style });
   const entities = new Map([
     ['companion:b', { id: 'companion:b', kind: 'companion', status: 'running', teamId: 'companion:b', name: 'B' }],
     ['task:t', { id: 'task:t', kind: 'task', status: 'running', teamId: 'project:/p', title: 'T' }],
@@ -23,10 +23,13 @@ function office(W = 16) {
 
 const helper = (parent, n, status = 'running', startedAt = NOW + n) => ({ id: `w:${parent}:${n}`, kind: 'worker', status, parentId: parent, teamId: '', title: `helper ${n}`, startedAt });
 
-for (const [where, W, parent] of [['compact room (sidebar)', 16, 'companion:b'], ['roomy room (wide window)', 60, 'companion:b'], ['project desk', 16, 'task:t']]) {
+for (const [where, W, parent, style] of [
+  ['compact room (sidebar)', 16, 'companion:b', 'rooms'], ['roomy room (wide window)', 60, 'companion:b', 'rooms'], ['project desk', 16, 'task:t', 'rooms'],
+  ['buddy\'s place by the windows', 60, 'companion:b', 'future'], ['desk several share', 60, 'task:t', 'future'],
+]) {
   for (const n of [1, 2, 3, 6]) {
     test(`${n} helper(s) at a ${where}: as many sit as there are stools, the rest fold into "+${n}"-style badge`, () => {
-      const { L, entities } = office(W);
+      const { L, entities } = office(W, style);
       const stools = L.desks.get(parent).stools.length;
       assert.ok(stools >= 1, 'every desk has a stool');
       const all = new Map(entities);

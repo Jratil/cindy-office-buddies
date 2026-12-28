@@ -1,9 +1,23 @@
 // The lounges: which pieces stand in one of a given width, where people take a break in it, how many there are side by side, and more of
 // them where a tall window leaves floor over. office/layout.js puts them on the floor.
 
-/** Where the lounges stand, kept in /kv as `loungeAt`: between the buddies and the projects, or by the front door. Null for anything else. */
-export const LOUNGE_PLACES = Object.freeze(['middle', 'bottom']);
-export const loungeAtId = (v) => (LOUNGE_PLACES.includes(v) ? v : null);
+/** Where the lounges stand in the classic layout, kept in /kv as `loungeAt`: above the projects, as long as nothing else is picked, or at the bottom. */
+export const LOUNGE_CLASSIC_PLACES = Object.freeze(['middle', 'bottom']);
+export const loungeAtId = (v) => (LOUNGE_CLASSIC_PLACES.includes(v) ? v : null);
+
+/**
+ * Where the lounge and the sports rooms can stand in the new layout: beside the desks, above them or at the bottom. Only a wide window has a
+ * side (office/openplan.js hasSide), so there is a choice for narrow windows and one for wide ones, kept in /kv under `future` by these names.
+ * The first place is the one as long as nothing is picked.
+ */
+export const BREAK_PLACES = Object.freeze({
+  loungeNarrow: Object.freeze(['middle', 'bottom']),
+  loungeWide: Object.freeze(['side', 'middle', 'bottom']),
+  sportsNarrow: Object.freeze(['bottom', 'middle']),
+  sportsWide: Object.freeze(['side', 'middle', 'bottom']),
+});
+/** Which of these is about the lounge ('lounge') or the sports rooms ('sports') in a window that is `wide` or not. */
+export const breakKey = (what, wide) => what + (wide ? 'Wide' : 'Narrow');
 
 // The lounge, one band across the building between the buddies and the project areas. Its furniture comes in pieces that are added while
 // there is room. Rows 0–1: its back wall; 2: the pieces against it; 3: where people use them; 4: a walkway; 5–6: floor pieces; 7: a
@@ -175,4 +189,163 @@ export function extrasHeight(baseH, extras) {
   if (!extras.length) return baseH;
   const more = extras[0].y - (baseH - 2); // as many rows as above them
   return extras.at(-1).y + 2 + EXTRA_ROWS + more;
+}
+
+// ── The lounge of the open plan ──
+// Groups of furniture in rows, each row spread over the width there is: `tall` down one side of the building, else across it.
+
+const seat = { seat: true };
+/**
+ * What stands together: `w` tiles wide; parts [type, x, y, w, h, more], spots [x, y, facing, activity, more], a rug [x, y, w, h, colour],
+ * cat: where it sleeps, with a way out below, and beside that its bowl.
+ */
+const GROUPS = {
+  plant: { w: 1, parts: [['plantTall', 0, 0, 1, 1]] },
+  coffee: { w: 3, parts: [['coffeeBar', 0, 0, 3, 1]], spots: [[0, 1, 'up', 'coffee'], [2, 1, 'up', 'coffee']] },
+  tea: { w: 3, parts: [['teaBar', 0, 0, 3, 1]], spots: [[0, 1, 'up', 'tea'], [2, 1, 'up', 'tea']] },
+  table: { w: 3, parts: [['highTable', 1, 0, 1, 1]], spots: [[0, 0, 'right', 'chat'], [2, 0, 'left', 'chat']] },
+  books: { w: 2, parts: [['bookshelf', 0, 0, 2, 1]], spots: [[1, 1, 'up', 'books']] },
+  fire: { w: 3, parts: [['fireplace', 0, 0, 3, 1]], spots: [[-1, 1, 'right', 'cat'], [2, 1, 'up', 'fire']], cat: [0, 1], bowl: [1, 1] },
+  library: {
+    w: 11,
+    parts: [['bookshelf', 0, 0, 2, 1], ['bookshelf', 2, 0, 2, 1], ['fireplace', 4, 0, 3, 1], ['bookshelf', 7, 0, 2, 1], ['bookshelf', 9, 0, 2, 1]],
+    spots: [[1, 1, 'up', 'books'], [5, 1, 'up', 'fire'], [10, 1, 'up', 'books'], [7, 1, 'right', 'cat']],
+    cat: [8, 1],
+    bowl: [9, 1],
+  },
+  hearth: {
+    w: 7,
+    parts: [['bookshelf', 0, 0, 2, 1], ['fireplace', 2, 0, 3, 1], ['bookshelf', 5, 0, 2, 1]],
+    spots: [[0, 1, 'up', 'books'], [3, 1, 'up', 'fire'], [5, 1, 'right', 'cat']],
+    cat: [6, 1],
+    bowl: [7, 1],
+  },
+  sofas: {
+    w: 7,
+    rug: [0, 0, 7, 4, 1],
+    parts: [['sofa', 2, 0, 3, 1, seat], ['coffeeTable', 3, 2, 1, 1], ['beanBag', 0, 2, 1, 1, { ...seat, variant: 1 }], ['beanBag', 6, 2, 1, 1, { ...seat, variant: 0 }]],
+    spots: [[2, 0, 'down', 'chat', { sit: true }], [3, 0, 'down', 'daydream', { sit: true }], [4, 0, 'down', 'chat', { sit: true }], [0, 2, 'down', 'nap'], [6, 2, 'down', 'nap']],
+  },
+  // The same with the table right at the sofa, so that there are two rows free under it all the same.
+  snug: {
+    w: 7,
+    rug: [0, 0, 7, 4, 1],
+    parts: [['sofa', 2, 0, 3, 1, seat], ['coffeeTable', 3, 1, 1, 1], ['beanBag', 0, 2, 1, 1, { ...seat, variant: 1 }], ['beanBag', 6, 2, 1, 1, { ...seat, variant: 0 }]],
+    spots: [[2, 0, 'down', 'chat', { sit: true }], [3, 0, 'down', 'daydream', { sit: true }], [4, 0, 'down', 'chat', { sit: true }], [0, 2, 'down', 'nap'], [6, 2, 'down', 'nap']],
+  },
+  nook: {
+    w: 5,
+    rug: [0, 0, 5, 4, 2],
+    parts: [['sofa', 1, 0, 3, 1, seat], ['coffeeTable', 2, 2, 1, 1]],
+    spots: [[1, 0, 'down', 'chat', { sit: true }], [3, 0, 'down', 'daydream', { sit: true }]],
+  },
+  music: { w: 2, parts: [['recordPlayer', 0, 0, 1, 1], ['guitar', 0, 2, 1, 1]], spots: [[0, 1, 'up', 'music'], [1, 2, 'left', 'guitar']] },
+  records: { w: 1, parts: [['recordPlayer', 0, 0, 1, 1]], spots: [[0, 1, 'up', 'music']] },
+  guitar: { w: 2, parts: [['guitar', 0, 0, 1, 1]], spots: [[1, 0, 'left', 'guitar']] },
+  chess: { w: 4, parts: [['puzzleTable', 1, 0, 2, 2], ['stool', 0, 0, 1, 1, seat], ['stool', 3, 1, 1, 1, seat]], spots: [[0, 0, 'right', 'chess'], [3, 1, 'left', 'chess']] },
+  foosball: { w: 4, parts: [['foosball', 1, 0, 2, 1]], spots: [[0, 0, 'right', 'foosball'], [3, 0, 'left', 'foosball']] },
+  arcade: { w: 1, parts: [['arcade', 0, 0, 1, 1]], spots: [[0, 1, 'up', 'arcade']] },
+  vending: { w: 1, parts: [['vending', 0, 0, 1, 1]], spots: [[0, 1, 'up', 'snack']] },
+  fish: { w: 2, parts: [['fishTank', 0, 0, 2, 1]], spots: [[1, 1, 'up', 'fish']] },
+  tree: { w: 2, parts: [['treeSpot', 0, 0, 2, 2]] },
+};
+/** Down a side, from the windows on: `h` rows with their free one each, rows: [row, groups from left to right]. */
+const CAFE = { h: 5, rows: [[0, ['plant', 'coffee', 'plant', 'tea', 'plant']], [2, ['table', 'table']]] };
+// Under the sofas two rows: Santa's sleigh stops in the one and leaves along the other (office/behavior.js _sleighWay).
+const READING = { h: 8, rows: [[0, ['library']], [2, ['music', 'sofas', 'tree']]] };
+/** The same on a slim side, with a way past the books and the tables. */
+const CAFE_SLIM = { ...CAFE, rows: [CAFE.rows[0], [2, ['table']]] };
+const READING_SLIM = { ...READING, rows: [[0, ['hearth']], [2, ['sofas', 'tree']]] };
+const GAMES = { h: 3, rows: [[0, ['chess', 'foosball', 'arcade', 'vending']]] };
+/** One more place to sit, for floor that goes on for longer. */
+const SEATS = [['fish', 'nook', 'plant'], ['nook', 'table', 'plant'], ['books', 'nook', 'table']].map((row) => ({ h: 7, rows: [[1, row]] }));
+export const CAFE_H = CAFE.h;
+export const BANK_H = CAFE.h + READING.h + GAMES.h;
+/**
+ * Across, as low as it gets: on either side of the way through its middle `back`, against the glass, with a row for whoever stands there and
+ * one to walk along; `front`, somewhere to sit, a game, the tree (two rows further down, `>` for each); `foot`, one more thing in the corner
+ * under the game. Under the sofas two rows are free here as well, for the sleigh.
+ */
+export const BAND_H = 8;
+const FRONT_Y = 3;
+const FOOT_Y = 6;
+const BANDS = [
+  { back: [['fire', 'books', 'plant'], ['coffee', 'fish', 'plant']], front: [['snug', 'table'], ['>>tree', 'chess', 'arcade', 'records']], foot: 'foosball' },
+  { back: [['vending', 'tea', 'plant'], ['arcade', 'fish', 'plant']], front: [['nook', 'table'], ['>>guitar', 'foosball']], foot: 'table' },
+  { back: [['books', 'plant'], ['books', 'plant']], front: [['nook', 'table'], ['>>plant', 'chess']], foot: 'table' },
+];
+const BAND_W = 16; // one of them, at the least
+const WAY_IN = 4; // and a tile less of it goes on between what is in front
+
+/** Groups side by side from `x` on, spread over `w` tiles; the last ones are left out where they do not fit. [{ name, x, dy }] */
+function rowOf(names, x, w) {
+  const list = names.map((name) => ({ name: name.replace(/^>+/, ''), dy: name.lastIndexOf('>') + 1 }));
+  const used = () => list.reduce((n, { name }) => n + GROUPS[name].w, 0);
+  while (list.length > 1 && used() > w) list.pop();
+  const gap = list.length > 1 ? (w - used()) / (list.length - 1) : 0;
+  let at = x + (list.length > 1 ? 0 : (w - used()) / 2);
+  return list.map((g) => {
+    const out = { ...g, x: Math.round(at) };
+    at += GROUPS[g.name].w + gap;
+    return out;
+  });
+}
+
+/** The parts of a lounge across a floor `w` wide, as many as fit side by side: [{ x, wide, half: the tiles left of the way in }] */
+function bandsOf(w) {
+  const n = Math.max(1, Math.min(BANDS.length, Math.floor((w + 3) / (BAND_W + 3))));
+  return Array.from({ length: n }, (_, i) => {
+    const x = Math.round((i * (w + 3)) / n);
+    const wide = Math.round(((i + 1) * (w + 3)) / n) - 3 - x;
+    return { x, wide, half: Math.floor((wide - WAY_IN) / 2) };
+  });
+}
+
+/** Where one comes into it from above: [[from, to]] */
+export const waysDown = (w) => bandsOf(w).map(({ x, wide, half }) => [x + half, x + wide - half]);
+
+/**
+ * What stands in a lounge `w` × `h` tiles large: { parts: [{ type, x, y, w, h, … }], spots: [{ id, x, y, facing, activity, … }], rugs:
+ * [{ x, y, w, h, variant }], cat, bowl: where it sleeps and eats, or null }. `tall`: down a side, with more to sit on where it is much longer; `cafe`:
+ * without the books and the games; `more`: only places to sit.
+ */
+export function livingRoom({ w, h, tall, cafe = false, more = false }) {
+  const rows = []; // [y, [{ name, x, dy }]]
+  if (tall) {
+    const slim = w < GROUPS.library.w + 2;
+    const first = more ? [] : slim ? [CAFE_SLIM, READING_SLIM] : [CAFE, READING];
+    if (cafe) first.pop();
+    const last = more || cafe ? [] : [GAMES];
+    const tallOf = (list) => list.reduce((n, b) => n + b.h, 0);
+    const n = Math.max(0, Math.floor((h - tallOf(first) - tallOf(last)) / SEATS[0].h));
+    const list = [...first, ...Array.from({ length: n }, (_, i) => SEATS[i % SEATS.length]), ...last];
+    // The rows over go between them, so that the last one stands at the foot.
+    const over = Math.max(0, h - tallOf(list));
+    let at = 0;
+    list.forEach((b, i) => {
+      const y = at + Math.round((over * i) / Math.max(1, list.length - 1));
+      for (const [dy, names] of b.rows) rows.push([y + dy, rowOf(names, 0, w)]);
+      at += b.h;
+    });
+  } else {
+    bandsOf(w).forEach(({ x, wide, half }, i) => {
+      const end = half > 5 ? 1 : 0; // a tile of floor at the wall
+      const { back, front, foot } = BANDS[i];
+      rows.push([0, rowOf(back[0], x + end, half - end)], [0, rowOf(back[1], x + wide - half, half - end)]);
+      rows.push([FRONT_Y, rowOf(front[0], x, wide - half - WAY_IN + 1)], [FRONT_Y, rowOf(front[1], x + wide - half, half)]);
+      if (half >= GROUPS[foot].w + 2) rows.push([FOOT_Y, rowOf([foot], x + wide - GROUPS[foot].w, GROUPS[foot].w)]); // beside the tree
+    });
+  }
+  const out = { parts: [], spots: [], rugs: [], cat: null, bowl: null };
+  const seen = {};
+  for (const [row, list] of rows) for (const { name, x, dy } of list) {
+    const g = GROUPS[name];
+    const y = row + dy;
+    const nth = (seen[name] = (seen[name] || 0) + 1);
+    if (g.rug) out.rugs.push({ x: x + g.rug[0], y: y + g.rug[1], w: g.rug[2], h: g.rug[3], variant: g.rug[4] });
+    for (const [type, px, py, pw, ph, f = {}] of g.parts) out.parts.push({ type, x: x + px, y: y + py, w: pw, h: ph, variant: (x + px) * 7 + y + py, ...f });
+    (g.spots || []).forEach(([sx, sy, facing, activity, f = {}], k) => out.spots.push({ id: `${name}${nth}:${k}`, x: x + sx, y: y + sy, facing, activity, ...f }));
+    if (g.cat && !out.cat) Object.assign(out, { cat: { x: x + g.cat[0], y: y + g.cat[1] }, bowl: { x: x + g.bowl[0], y: y + g.bowl[1] } });
+  }
+  return out;
 }

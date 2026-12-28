@@ -8,7 +8,7 @@ import { demoSnapshot } from '../../src/demo/demo.js';
 import { iconFor } from '../../src/office/render.js';
 import { paintLeisureIcon, paintStatusIcon, paintPhaseIcon, paintCharacter, paintCat, greyLook } from '../../src/office/sprites.js';
 import { THEMES, lookFor, SKINS, FEMALE_STYLES, HAIR_CLIP } from '../../src/office/palette.js';
-import { xmasOn, isDecember } from '../../src/shared/util.js';
+import { xmasOn, isXmasDays } from '../../src/shared/util.js';
 
 // What people do on a break. (There is one more icon, 'smile': the face now and then over a cup of milk tea.)
 const LEISURE = ['coffee', 'tea', 'fire', 'books', 'arcade', 'music', 'fish', 'snack', 'chat', 'daydream', 'cat', 'foosball', 'chess', 'nap', 'guitar', 'milktea'];
@@ -189,12 +189,20 @@ test('the cat sprite: walking, sitting and asleep, both ways, with a red scarf i
 
 // ── Christmas ─────────────────────────────────────────────────────────────────────────────
 
-test('Christmas shows only in December and only with the switch on', () => {
-  assert.equal(xmasOn(true, new Date(2026, 11, 7)), true);
-  assert.equal(xmasOn(false, new Date(2026, 11, 7)), false);
-  assert.equal(xmasOn(true, new Date(2026, 10, 30)), false);
-  assert.equal(xmasOn(true, new Date(2027, 0, 1)), false);
-  assert.equal(isDecember(new Date(2026, 11, 31)), true);
+test('Christmas shows from 1 December, is down three days after Christmas Day, back the next December, and only with the switch on', () => {
+  const days = [
+    [new Date(2026, 10, 30, 23, 59, 59), false],
+    [new Date(2026, 11, 1, 0, 0, 0), true],
+    [new Date(2026, 11, 25, 12), true],
+    [new Date(2026, 11, 27, 23, 59, 59), true],
+    [new Date(2026, 11, 28, 0, 0, 0), false],
+    [new Date(2026, 11, 31, 20), false],
+    [new Date(2027, 0, 1), false],
+    [new Date(2027, 5, 25), false],
+    [new Date(2027, 11, 1), true],
+    [new Date(2027, 11, 28), false],
+  ];
+  for (const [d, want] of days) assert.deepEqual([isXmasDays(d), xmasOn(true, d), xmasOn(false, d)], [want, want, false], d.toString());
 });
 
 test('people: fair or light-yellow skin only; men and women; women wear a hair clip, also under the hat', () => {

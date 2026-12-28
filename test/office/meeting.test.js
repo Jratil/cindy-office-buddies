@@ -29,7 +29,7 @@ function world(over = {}, { chairs = 4, reduced = false, meet = true } = {}) {
   w.model = { entities: w.entities, teams: w.teams };
   /** A floor plan with that many chairs in the meeting room; `other`: in another place than in the first one like it. */
   w.plan = (n = chairs, { other = false, ...extra } = {}) => {
-    const at = (width) => buildLayout(w.teams, width, new Map(), { style: 'open', me: true, meet, ...extra });
+    const at = (width) => buildLayout(w.teams, width, new Map(), { style: 'future', me: true, meet, loungeAt: 'side', ...extra });
     if (!meet || extra.meet === false) return at(40);
     const fit = Array.from({ length: 40 }, (_, i) => at(18 + 2 * i)).filter((L) => L.meet.seats.length === n);
     return other ? fit.find((L) => L.meet.x !== fit[0].meet.x) : fit[0];

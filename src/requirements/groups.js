@@ -12,6 +12,10 @@ export const GROUP_BOTS_MAX = 50; // buddies kept for one group
 /** The key a group goes by in the pages, which do not get its id. */
 export const groupKey = (groupId) => 'g' + (hashStr(String(groupId)) >>> 0).toString(36);
 
+// A thread belongs to one group. Only a short, group-scoped reference is
+// sent to the views, never the root message ID or the text of the request.
+export const threadKey = (group, root) => 't' + (hashStr(JSON.stringify([group, root])) >>> 0).toString(36);
+
 const KEY = /^g[0-9a-z]{1,7}$/;
 const ID_MAX = 80; // a buddy's id, as companions.list gives it
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
@@ -57,7 +61,7 @@ export function groupFromDetail(d) {
 export function withAsked(part, asked) {
   const items = part.items.slice();
   for (const [key, name] of asked) {
-    if (items.length < GROUPS_MAX && !groupNamed({ key, title: name }, items)) items.push({ key, name, bots: [], colleagues: 0, asked: true });
+    if (items.length < GROUPS_MAX && !items.some(g => g.key === key)) items.push({ key, name, bots: [], colleagues: 0, asked: true });
   }
   return items.length > part.items.length ? { state: 'ok', items } : part;
 }
@@ -65,7 +69,7 @@ export function withAsked(part, asked) {
 /** For the requirements: also those that only what is kept of their pieces tells of (`pieces`: piece id → requirements/book.js pieceNote's). */
 export function withPieces(part, pieces) {
   const items = part?.items || [];
-  const more = new Map([...(pieces || [])].map(([id, x]) => [id.slice(4, id.indexOf('/')), x.group]));
+  const more = new Map([...(pieces || [])].map(([id, x]) => [x.roomKey || id.slice(4, id.indexOf('/')), x.group]));
   for (const g of items) more.delete(g.key);
   return more.size ? { ...part, items: items.concat([...more].map(([key, name]) => ({ key, name, bots: [], colleagues: 0 }))) } : part;
 }
@@ -90,6 +94,10 @@ export function validateGroups(v) {
   }
   return { state, items };
 }
+
+// Synthetic keys used by earlier builds for conversation titles. A current
+// group ID takes precedence over these, even if the display names differ.
+export const titleGroupKey = name => groupKey('name:' + fold(name));
 
 const fold = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -117,11 +125,12 @@ export function groupsFromChats(chats) {
     const bot = botId(c.companionId);
     if (!name || !bot) continue;
     let g = c.group ? byKey.get(c.group.key) : byName.get(fold(name));
+    if (!c.group && g === null) continue; // two rooms with that name
     if (!g && byKey.size >= GROUPS_MAX) continue;
     if (!g) {
-      g = { key: c.group ? c.group.key : groupKey('name:' + fold(name)), name, bots: [], colleagues: 0 };
+      g = { key: c.group ? c.group.key : titleGroupKey(name), name, bots: [], colleagues: 0 };
       byKey.set(g.key, g);
-      if (!byName.has(fold(name))) byName.set(fold(name), g);
+      byName.set(fold(name), byName.has(fold(name)) ? null : g);
     }
     if (!g.bots.includes(bot) && g.bots.length < GROUP_BOTS_MAX) g.bots.push(bot);
   }
@@ -129,29 +138,31 @@ export function groupsFromChats(chats) {
   return [...byKey.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
-/** The group Cindy named with a message or a conversation, by its key or else its name; undefined when it is in no list. */
-const groupNamed = ({ key, title, name = title }, items) => items.find((g) => g.key === key) || items.find((g) => fold(g.name) === fold(name));
+/** The group Cindy named with a message or a conversation, by its key; undefined when it is in no list. */
+const groupNamed = ({ key }, items) => items.find(g => g.key === key);
 
 /**
  * The keys of the groups a buddy's conversation in a group may belong to: the one it says it is in (`own`: { key, name }). Of one that
  * does not say the buddy's only one; of several the one it is named after, or those whose name its title has (the longer when one name
- * is inside another); else all of them, there being no telling which.
+ * is inside another); otherwise leave the source unresolved.
  */
 export function laneGroupKeys(title, buddyId, items, own = null) {
+  if (own?.pending) return [];
   if (own) return [groupNamed(own, items || [])].filter(Boolean).map((g) => g.key);
   const mine = (items || []).filter((g) => g.bots.includes(buddyId));
   if (mine.length < 2) return mine.map((g) => g.key);
   const named = fold(cleanGroupName(laneTitle(title)));
   const exact = mine.filter((g) => fold(g.name) === named);
-  if (exact.length) return exact.map((g) => g.key);
+  if (exact.length) return exact.length === 1 ? [exact[0].key] : [];
   const t = fold(title);
   const hit = mine.filter((g) => [...g.name].length >= 2 && t.includes(fold(g.name)));
   const best = hit.filter((g) => !hit.some((o) => o !== g && fold(o.name).length > fold(g.name).length && fold(o.name).includes(fold(g.name))));
-  return (best.length ? best : mine).map((g) => g.key);
+  return best.length === 1 ? [best[0].key] : [];
 }
 
 /** The keys of the groups that work belongs to by the chat it was sent from (office/sentwork.js sentIn): the one Cindy named, or as laneGroupKeys has it. */
 export function sentGroupKeys(sentIn, buddyId, items) {
+  if (sentIn.pending) return [];
   if (!sentIn.key) return laneGroupKeys(sentIn.title, buddyId, items);
   const g = groupNamed(sentIn, items || []);
   return g ? [g.key] : [];

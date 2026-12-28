@@ -173,7 +173,7 @@ const YUZU = 'companion:demo-buddy-yuzu';
 const GARDEN = 'project:/Users/demo/Code/pixel-garden';
 
 /** The demo office from its start, as the page runs it, up to `upto` ms in (and on with step()). */
-function demoOffice(style = 'open', { reduced = false, from = 0 } = {}) {
+function demoOffice(style = 'future', { reduced = false, from = 0 } = {}) {
   const o = { style, office: null, layout: null, model: null, t: from };
   o.ingest = () => {
     const now = START + o.t;
@@ -234,7 +234,7 @@ test('a new colleague walks in at the door with a box; whoever is idle stands an
 
 test('what only looks new does not walk in: the first snapshots, someone made long ago, the first buddy, reduced motion', () => {
   // The office opened after she came.
-  const late = demoOffice('open', { from: 20000 });
+  const late = demoOffice('future', { from: 20000 });
   const a = late.office.actors.get(YUZU);
   assert.ok(a && !a.carry, 'no box in hand');
   assert.ok(![...late.office.actors.values()].some((b) => b.moment && b.moment.kind === 'clap'));
@@ -246,13 +246,13 @@ test('what only looks new does not walk in: the first snapshots, someone made lo
     const snap = demoSnapshot(o.t, now);
     snap.companions.items.push({ ...item, status: 'idle', home: { isSelf: true, online: true }, interactions: [] });
     const model = buildModel(snap, { now });
-    const layout = buildLayout(model.teams, 60, new Map(), { style: 'open', me: true });
+    const layout = buildLayout(model.teams, 60, new Map(), { style: 'future', me: true });
     o.office.setLayout(layout);
     o.office.sync(model.entities, now, model.teams);
     const b = o.office.actors.get(`companion:${item.id}`);
     assert.ok(b && b.carry !== 'box', `${item.name}: no box`);
   }
-  const still = demoOffice('open', { reduced: true });
+  const still = demoOffice('future', { reduced: true });
   still.step(17000);
   const y = still.office.actors.get(YUZU);
   assert.ok(y && !y.carry);
@@ -260,7 +260,7 @@ test('what only looks new does not walk in: the first snapshots, someone made lo
 });
 
 test("a new project's desk is carried in by two movers; its people wait inside the door until it is in place", () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = demoOffice(style);
     o.step(35000);
     assert.equal(o.office.moves.size, 0, `${style}: nothing before`);
@@ -288,10 +288,10 @@ test("a new project's desk is carried in by two movers; its people wait inside t
 });
 
 test('no movers for a project already there when the office opens, one not known to be new, or with reduced motion', () => {
-  const late = demoOffice('open', { from: 40000 });
+  const late = demoOffice('future', { from: 40000 });
   late.step(2000);
   assert.equal(late.office.moves.size, 0, 'opened after it came');
-  const still = demoOffice('open', { reduced: true });
+  const still = demoOffice('future', { reduced: true });
   still.step(35000);
   still.t = 36000;
   still.ingest();
@@ -303,7 +303,7 @@ test('no movers for a project already there when the office opens, one not known
   const snap3 = demoSnapshot(early.t, t3);
   snap3.projects.items.push({ path: '/p/brand-new', name: 'brand-new', state: 'ok', since: t3 - MIN, tasks: [{ id: 'bn1', title: 'x', status: 'running', lastActivityAt: t3 }] });
   const model3 = buildModel(snap3, { now: t3 });
-  early.office.setLayout(buildLayout(model3.teams, 60, new Map(), { style: 'open', me: true }));
+  early.office.setLayout(buildLayout(model3.teams, 60, new Map(), { style: 'future', me: true }));
   early.office.sync(model3.entities, t3, model3.teams);
   assert.equal(early.office.moves.size, 0, 'while the office settles');
   const o = demoOffice();
@@ -312,7 +312,7 @@ test('no movers for a project already there when the office opens, one not known
   const snap = demoSnapshot(o.t, now);
   snap.projects.items.push({ path: '/p/quiet-return', name: 'quiet-return', state: 'ok', tasks: [{ id: 'qr1', title: 'x', status: 'running', lastActivityAt: now }] });
   const model = buildModel(snap, { now });
-  o.office.setLayout(buildLayout(model.teams, 60, new Map(), { style: 'open', me: true }));
+  o.office.setLayout(buildLayout(model.teams, 60, new Map(), { style: 'future', me: true }));
   o.office.sync(model.entities, now, model.teams);
   assert.equal(o.office.moves.size, 0, 'no since: not new');
   const m = demoOffice();

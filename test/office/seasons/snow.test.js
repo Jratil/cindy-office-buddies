@@ -21,7 +21,7 @@ class FakeCanvas extends TestCanvas {
 }
 drawOn(FakeCanvas);
 
-function scene(style = 'open') {
+function scene(style = 'future') {
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
   const layout = buildLayout(model.teams, 60, new Map(), { style, me: true });
   const office = new Office(layout, { now: NOW, seed: 7 });

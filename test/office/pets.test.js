@@ -33,7 +33,7 @@ function run(office, now, ticks, each) {
   return now;
 }
 /** The demo office as the page builds it (with the owner's office and the cat's bowl), settled. */
-function setup({ style = 'open', width = 60 } = {}) {
+function setup({ style = 'future', width = 60 } = {}) {
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
   const layout = buildLayout(model.teams, width, new Map(), { style, me: true, bowl: true });
   const office = new Office(layout, { now: NOW, seed: 7 });
@@ -76,7 +76,7 @@ test("the day's count: the local date and a whole number; past midnight, or anyt
 
 test('the bowl: by the cat\'s bed in its lounge, a goal nobody walks across, only when asked for; a taller window keeps it', () => {
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     for (const width of [24, 40, 60, 90]) {
       const what = `${style} ${width}`;
       const opts = { entities: model.entities, style, me: true };
@@ -236,13 +236,13 @@ test('a new floor plan, or a taller window, keeps a full bowl full', () => {
   const { model, layout, office, c } = setup();
   far(office);
   office.feedCat();
-  const tall = buildLayout(model.teams, 60, new Map(), { style: 'open', me: true, bowl: true, minHeight: layout.h + 9 });
+  const tall = buildLayout(model.teams, 60, new Map(), { style: 'future', me: true, bowl: true, minHeight: layout.h + 9 });
   office.extendFloor(tall);
   assert.deepEqual(c.bowl, { x: tall.catBowl.x, y: tall.catBowl.y, full: true });
-  const wide = buildLayout(model.teams, 90, new Map(), { style: 'open', me: true, bowl: true });
+  const wide = buildLayout(model.teams, 90, new Map(), { style: 'future', me: true, bowl: true });
   office.setLayout(wide);
   assert.deepEqual(office.cat.bowl, { x: wide.catBowl.x, y: wide.catBowl.y, full: true });
-  office.setLayout(buildLayout(model.teams, 60, new Map(), { style: 'open', me: true }));
+  office.setLayout(buildLayout(model.teams, 60, new Map(), { style: 'future', me: true }));
   assert.equal(office.cat.bowl, null);
   assert.equal(office.feedCat(), false);
 });

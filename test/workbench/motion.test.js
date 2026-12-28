@@ -93,6 +93,29 @@ test('the handle slides in from the edge as it shows, not again while it stays; 
   assert.deepEqual(ids(moves).filter((id) => id === 'wbHandle'), ['wbHandle', 'wbHandle']);
 });
 
+test('at the right edge they come from there: the handle, its list, the docked window; moved, the handle glides to its new place', () => {
+  const page = openPage();
+  const { $ } = page;
+  const { app, moves } = office(page);
+  app.prefs.reqHandleAt = { side: 'right', y: 0.5 };
+  app._setPart('reqs', false);
+  moves.length = 0;
+  app._setPart('reqs', true);
+  assert.deepEqual([ids(moves), moves[0][1][0]], [['wbHandle'], { transform: 'translateX(100%)' }]);
+  moves.length = 0;
+  app.bench.handle.show();
+  assert.match(moves[0][1][0].transform, /^translate\(\d+px, 0px\)/);
+  app.bench.handle.hide(false);
+  moves.length = 0;
+  app.bench.open();
+  assert.deepEqual([ids(moves), moves[0][1][0]], [['reqLayer'], { transform: 'translateX(100%)' }]);
+  app.bench.close();
+  moves.length = 0;
+  boxAt($('wbHandle'), 0, 300, 30, 100);
+  app.bench.handle.put({ side: 'left', y: 0.2 }, { left: 640, top: 180 });
+  assert.deepEqual(moves.map(([id, frames]) => [id, frames]), [['wbHandle', [{ transform: 'translate(640px, -120px)' }, { transform: 'none' }]]]);
+});
+
 test('hover shows the list instantly; a keyboard opening grows out beside the handle once', () => {
   const page = openPage();
   const { $ } = page;

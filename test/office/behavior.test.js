@@ -2,16 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Office, desiredPlace, sameSeats, TILE, TICK_MS } from '../../src/office/behavior.js';
 import { buildLayout } from '../../src/office/layout.js';
-import { buildModel } from '../../src/office/model.js';
+import { buildModel, DESK_STAY, DESK_STAY_IDS, deskStayId, deskStayMs } from '../../src/office/model.js';
 import { demoSnapshot } from '../../src/demo/demo.js';
 import { TILE_BLOCKED } from '../../src/office/path.js';
 
 const NOW = 1_800_000_000_000;
 
-function setup(width = 60) {
+function setup(width = 60, style = 'future') {
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
   const mem = new Map();
-  const layout = buildLayout(model.teams, width, mem);
+  const layout = buildLayout(model.teams, width, mem, { style });
   const office = new Office(layout, { now: NOW, seed: 7 });
   office.sync(model.entities, NOW);
   return { model, layout, office, mem };
@@ -41,6 +41,83 @@ test('on first load everyone is already in place: workers seated, idle people in
       assert.ok(a.mode === 'activity', `${e.id} should be doing something in the lounge (${a.mode})`);
     }
   }
+});
+
+// ── Done, they stay at their desk for a while (Office.stayMs) ──
+
+const MIN = 60000;
+/** An office with these people of one project: { id: [status, minutes since they last did something] }. `set`: what changes, `min` minutes after it opened. */
+function done(people, { stay = 5 * MIN, more = {} } = {}) {
+  const team = { id: 'project:/p', kind: 'project', path: '/p', title: 'p', seed: 1, members: Object.keys(people) };
+  const layout = buildLayout([team], 40, new Map(), { style: 'future', me: true });
+  const entities = new Map();
+  const put = (id, status, at) => entities.set(id, { id, kind: 'task', teamId: team.id, seed: 3, interactions: [], status, lastActivityAt: at, ...more[id] });
+  for (const [id, [status, min]] of Object.entries(people)) put(id, status, NOW - min * MIN);
+  const office = new Office(layout, { now: NOW, seed: 7 });
+  office.stayMs = stay;
+  office.sync(entities, NOW);
+  let now = NOW;
+  const run = (min) => { for (const to = NOW + min * MIN; now < to;) office.tick((now = Math.min(to, now + TICK_MS))); };
+  const where = (id) => { const a = office.actors.get(id); const { seat } = layout.desks.get(id); const t = tileOf(a); return a.mode === 'sitting' && t.x === seat.x && t.y === seat.y ? 'desk' : a.mode === 'activity' ? 'break' : a.mode; };
+  return { office, run, where, set: (min, id, status, at) => { run(min); put(id, status, at ?? now); office.sync(entities, now); } };
+}
+
+test('done or idle, they are still at their desk for as long as is set, counted from when they last did something; then they walk off for a break', () => {
+  const o = done({ just: ['done', 0], late: ['done', 4], idle: ['idle', 2], over: ['done', 5], old: ['idle', 600] });
+  const all = () => ['just', 'late', 'idle', 'over', 'old'].map(o.where);
+  assert.deepEqual(all(), ['desk', 'desk', 'desk', 'break', 'break'], 'as the office opens');
+  o.run(0.9);
+  assert.deepEqual(all(), ['desk', 'desk', 'desk', 'break', 'break']);
+  o.run(1.02);
+  assert.ok(['waiting', 'walking'].includes(o.where('late')), 'on foot');
+  o.run(2.5);
+  assert.deepEqual(all().slice(0, 3), ['desk', 'break', 'desk']);
+  o.run(6);
+  assert.deepEqual(all(), Array(5).fill('break'));
+});
+
+test('seen to stop, they stay from then on; new work goes on where they sit, and the next stop counts anew', () => {
+  const o = done({ a: ['running', 30], b: ['running', 30], c: ['awaiting', 30] });
+  // The time it did something last may be older than the stop, as when the owner ended it.
+  o.set(1, 'a', 'idle', NOW - 30 * MIN);
+  o.set(1, 'b', 'done');
+  o.set(1, 'c', 'idle', NOW - 30 * MIN);
+  o.run(5.9);
+  assert.deepEqual(['a', 'b', 'c'].map(o.where), ['desk', 'desk', 'desk']);
+  o.set(5.9, 'b', 'running');
+  o.run(7);
+  assert.deepEqual(['a', 'b', 'c'].map(o.where), ['break', 'desk', 'break']);
+  o.set(8, 'b', 'done');
+  o.run(12.9);
+  assert.equal(o.where('b'), 'desk');
+  o.run(14);
+  assert.equal(o.where('b'), 'break');
+  // Read, or its computer back within reach: it has not just stopped.
+  const p = done({ read: ['done', 60], back: ['offline', 60] });
+  p.set(1, 'read', 'idle', NOW - 60 * MIN);
+  p.set(1, 'back', 'idle', NOW - 60 * MIN);
+  p.run(1.5);
+  assert.deepEqual([p.where('read'), p.where('back') !== 'desk'], ['break', true]);
+});
+
+test('at once when that is set; another time counts for whoever sits there and whoever is on a break; a clock that is ahead holds nobody', () => {
+  const at0 = done({ a: ['done', 0], b: ['running', 0] }, { stay: 0 });
+  assert.equal(at0.where('a'), 'break');
+  at0.set(1, 'b', 'done');
+  at0.run(1.6);
+  assert.equal(at0.where('b'), 'break');
+  const o = done({ a: ['done', 1], b: ['done', 20], ahead: ['done', -90] });
+  assert.deepEqual(['a', 'b', 'ahead'].map(o.where), ['desk', 'break', 'break']);
+  o.office.stayMs = 30 * MIN;
+  o.run(1);
+  assert.deepEqual(['a', 'b'].map(o.where), ['desk', 'desk'], 'back to it');
+  o.office.stayMs = 0;
+  o.run(2);
+  assert.deepEqual(['a', 'b'].map(o.where), ['break', 'break']);
+  // A buddy may have done it in one of their chats.
+  const chat = done({ busy: ['idle', 600], not: ['idle', 600] }, { more: { busy: { sideChats: [{ lastActivityAt: NOW - 600 * MIN }, { lastActivityAt: NOW - MIN }] }, not: { sideChats: [{ lastActivityAt: NOW - 6 * MIN }] } } });
+  assert.deepEqual([chat.where('busy'), chat.where('not')], ['desk', 'break']);
+  assert.deepEqual([DESK_STAY_IDS.map((id) => DESK_STAY[id] / MIN), deskStayId('5m'), deskStayId('2h'), deskStayMs(null) / MIN, deskStayMs('1h') / MIN], [[0, 5, 10, 30, 60], '5m', null, 5, 60]);
 });
 
 test('rest spots are never shared', () => {
@@ -154,7 +231,7 @@ test('someone who starts waiting for the owner or hits an error appears at their
 });
 
 test('specialists who arrive later get their own stools; extra ones wait off the floor without taking lounge spots', () => {
-  const { model, layout, office } = setup();
+  const { model, layout, office } = setup(60, 'rooms'); // where a desk has two of them
   let now = NOW + 10000;
   office.tick(now);
   const parent = [...model.entities.values()].find((e) => e.kind === 'task' && e.status === 'running' && layout.desks.get(e.id).stools.length === 2 && ![...model.entities.values()].some((w) => w.parentId === e.id));
@@ -237,7 +314,7 @@ function stretched(model, mem, minHeight, style) {
 }
 
 test('a taller or shorter window is the same office: desks, stools, lounge spots and the cat bed stay put', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
     const mem = new Map();
     const base = stretched(model, mem, 0, style);
@@ -357,7 +434,7 @@ test('anything more than the height changed: extendFloor rebuilds as setLayout d
 
 test('breaks are mostly taken in the part of the office on screen, elsewhere too, and there when nothing is free in sight', () => {
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
-  const layout = buildLayout(model.teams, 18, new Map(), { style: 'open', me: true, meet: true, corners: true });
+  const layout = buildLayout(model.teams, 18, new Map(), { style: 'future', me: true, meet: true, corners: true });
   const office = new Office(layout, { now: NOW, seed: 7 });
   const [someone] = [...model.entities.values()].filter((e) => e.status === 'idle');
   office.sync(new Map([[someone.id, someone]]), NOW);

@@ -5,7 +5,7 @@
 // What they say stays in memory.
 
 import { isObj } from '../shared/util.js';
-import { cleanGroupName, groupKey, nameLine } from '../requirements/groups.js';
+import { cleanGroupName, groupKey, nameLine, threadKey } from '../requirements/groups.js';
 
 const HOUR_MS = 3600 * 1000;
 /** Looked at is what was active, and what was said, this lately. */
@@ -43,7 +43,11 @@ function groupOf(meta, origin) {
   for (const g of [origin.groupRequest, origin.groupThread, meta.sourceGroup]) {
     const id = isObj(g) ? idOf(g.groupId) : '';
     const name = id && cleanGroupName(g.groupName || g.name);
-    if (name) return { key: groupKey(id), name };
+    if (name) {
+      const key = groupKey(id);
+      const root = idOf(g.threadRootId);
+      return { key, name, ...(root ? { thread: threadKey(key, root) } : {}) };
+    }
   }
   return null;
 }
@@ -79,7 +83,7 @@ export function groupMessage(m) {
     if (!said) continue;
     const [, room] = IN_GROUP.exec(m.clientId) || [];
     const name = cleanGroupName(d.group);
-    const root = isObj(d.thread) && isObj(d.thread.root) ? idOf(d.thread.root.id) : '';
+    const root = idOf(d.thread?.root?.id) || idOf(said.threadRootId) || (said.location === 'thread' ? idOf(said.id) : '');
     return { group: room && name ? { key: groupKey(room), name } : null, id: idOf(d.sourceMessageId) || idOf(said.id), root, by: speaker(said.from), text: typeof said.text === 'string' ? said.text : '' };
   }
   return null;

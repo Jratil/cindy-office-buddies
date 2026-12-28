@@ -75,7 +75,7 @@ test('what a page takes: a known state and items each well formed', () => {
   assert.equal(lots.items.length, GROUPS_MAX);
 });
 
-test('which group a buddy\'s conversation goes with: its only one; of several, the one its title names; else all', () => {
+test('which group a buddy\'s conversation goes with: its only one; of several, the one its title names; else unresolved', () => {
   const items = [
     { key: 'g1', name: '活动报名页改版', bots: ['a', 'd'], colleagues: 2 },
     { key: 'g2', name: '家庭群', bots: ['d'], colleagues: 3 },
@@ -86,17 +86,17 @@ test('which group a buddy\'s conversation goes with: its only one; of several, t
   assert.deepEqual(laneGroupKeys('家庭群：周末聚餐', 'd', items), ['g2']);
   assert.deepEqual(laneGroupKeys('活动报名页改版：核对名额', 'd', items), ['g1'], 'the longer name, not the one inside it');
   assert.deepEqual(laneGroupKeys('报名页 的提示', 'd', items), ['g3']);
-  assert.deepEqual(laneGroupKeys('核对名额', 'd', items), ['g1', 'g2', 'g3', 'g4'], 'no name in it: all of its groups');
-  assert.deepEqual(laneGroupKeys('x marks', 'd', items), ['g1', 'g2', 'g3', 'g4'], 'a one-letter name is too short to tell');
+  assert.deepEqual(laneGroupKeys('核对名额', 'd', items), [], 'no name in it: do not attribute to every group');
+  assert.deepEqual(laneGroupKeys('x marks', 'd', items), [], 'a one-letter name is too short to tell');
   assert.deepEqual(laneGroupKeys('家庭群', 'nobody', items), []);
   assert.deepEqual(laneGroupKeys('家庭群', 'd', null), []);
 });
 
-test('a conversation that says which group it is in goes with that one: by its id, else its name, whatever its title and however many groups the buddy is in', () => {
+test('a conversation that says which group it is in goes with that one: only by its id, whatever its title and however many groups the buddy is in', () => {
   const items = [{ key: 'g1', name: '春游', bots: ['a'], colleagues: 0 }, { key: 'g2', name: '报名页', bots: ['a', 'b'], colleagues: 0 }];
   assert.deepEqual(laneGroupKeys('群聊·阿杏 · 报名页', 'a', items, { key: 'g1', name: '春游' }), ['g1'], 'a thread is called what it is about');
   assert.deepEqual(laneGroupKeys('集合时间', 'b', items, { key: 'g1', name: '改过名' }), ['g1'], 'nor who is known to be in it');
-  assert.deepEqual(laneGroupKeys('集合时间', 'a', items, { key: 'g9', name: '春游 ' }), ['g1']);
+  assert.deepEqual(laneGroupKeys('集合时间', 'a', items, { key: 'g9', name: '春游 ' }), [], 'different group with the same name');
   assert.deepEqual([laneGroupKeys('报名页', 'a', items, { key: 'g9', name: '别的群' }), laneGroupKeys('x', 'a', null, { key: 'g1', name: '春游' })], [[], []], 'in no list: with none, not with a guess');
   const lane = { key: 'g1', title: '集合时间', name: '春游' };
   assert.deepEqual([sentGroupKeys(lane, 'b', items), sentGroupName(lane, 'b', items), sentGroupName({ ...lane, key: 'g9', name: '新群' }, 'b', items)], [['g1'], '春游', '新群'], 'what was sent from one the same');
@@ -132,13 +132,13 @@ test('a group named with the work itself: that one, by its key or else its name,
   const items = [{ key: 'g1', name: '春游', bots: ['a'], colleagues: 1 }, { key: 'g2', name: 'Sign-up  page', bots: ['a', 'b'], colleagues: 0 }];
   const named = (key, title) => [sentGroupKeys({ key, title }, 'a', items), sentGroupName({ key, title }, 'a', items)];
   assert.deepEqual(named('g2', '旧名字'), [['g2'], 'Sign-up  page'], 'renamed since');
-  assert.deepEqual(named('g9', 'sign-up page'), [['g2'], 'Sign-up  page']);
+  assert.deepEqual(named('g9', 'sign-up page'), [[], 'sign-up page']);
   assert.deepEqual(named('g9', '别的群'), [[], '别的群'], 'not the one group the buddy is in');
   assert.deepEqual([sentGroupKeys({ key: 'g1', title: 'x' }, '', null), sentGroupName({ key: 'g1', title: 'x' }, '', undefined)], [[], 'x']);
   assert.deepEqual([sentGroupKeys({ title: '春游' }, 'a', items), sentGroupName({ title: '春游' }, 'a', items)], [['g1'], '春游'], 'without a key as a chat\'s title has it');
   // Those that work came from, though none of the buddies is known to be in them.
   const part = { state: 'ok', items };
-  assert.ok(withAsked(part, new Map([['g1', '春游'], ['g8', 'sign-up page']])) === part, 'both are there');
+  assert.equal(withAsked(part, new Map([['g1', '春游'], ['g8', 'sign-up page']])).items[2].key, 'g8', 'two distinct rooms with the same label');
   const more = withAsked(part, new Map([['g9', '读书会']]));
   assert.deepEqual([part.items.length, more.items.length, more.items[2]], [2, 3, { key: 'g9', name: '读书会', bots: [], colleagues: 0, asked: true }]);
   assert.deepEqual(withAsked({ state: 'unavailable', items: [] }, new Map([['g9', '读书会']])).state, 'ok', 'of these at least something is known');
@@ -176,7 +176,7 @@ test('the groups by what the chats say of them: one for each id, by the name it 
     { companionId: 'a', title: '群聊·阿杏 · 集合时间', at: 5, group: trip() }, { companionId: 'b', title: '群聊·小满 · 订大巴', at: 9, group: trip('秋游') }, { companionId: 'a', title: '报名页', at: 9, group: trip() },
     { companionId: 'c', title: '秋游', at: 99, group: null }, { companionId: 'c', title: '家庭群', at: 1, group: null }, { companionId: 'd', title: 'x', at: 1, group: { key: 'g3', name: '秋游' } },
   ]);
-  assert.deepEqual(groups.map((g) => [g.key, g.name, g.bots]).filter(([k]) => ['g1', 'g3'].includes(k)), [['g1', '秋游', ['a', 'b', 'c']], ['g3', '秋游', ['d']]]);
+  assert.deepEqual(groups.map((g) => [g.key, g.name, g.bots]).filter(([k]) => ['g1', 'g3'].includes(k)), [['g1', '秋游', ['a', 'b']], ['g3', '秋游', ['d']]]);
   assert.deepEqual(groups.filter((g) => !['g1', 'g3'].includes(g.key)).map((g) => [g.name, g.bots]), [['家庭群', ['c']]], 'and no group for a topic');
 });
 
@@ -205,10 +205,10 @@ test('what a buddy sent from a chat in a group is the group\'s: counted, lit wit
   assert.deepEqual(reqsAt(w, 'task:t1').map((q) => q.id), ['aaaa1111']);
   assert.ok(!w.members.get('grp-g1').includes('task:t1') && !w.laneGroups.has('task:t1'));
   assert.equal(w.counts.get('grp-g1').running, 0);
-  // From a chat that could be in either of the buddy's groups: with both.
+  // No evidence for either room: keep it out of both.
   const both = requirementView([], new Map([buddy('a'), sent('task:t6', 'a', '核对名额')]), gs);
-  assert.deepEqual(reqsAt(both, 'task:t6').map((q) => q.key).sort(), ['g1', 'g2']);
-  assert.deepEqual([...both.counts.values()].map((c) => c.total), [1, 1]);
+  assert.deepEqual(reqsAt(both, 'task:t6'), []);
+  assert.deepEqual([...both.counts.values()].map((c) => c.total), []);
 });
 
 // Three buddies: a and b in the office, c away from it.
@@ -277,13 +277,11 @@ test('a buddy in several groups: each group its conversations go with, the group
     { key: 'g1', name: '报名页', bots: ['a', 'd'], colleagues: 2 },
   ]);
   const v = requirementView([], entities, gs);
-  assert.deepEqual(v.groups.map((q) => q.name), ['报名页', '家庭群'].sort((p, q) => p.localeCompare(q)));
-  assert.deepEqual(v.laneGroups.get('session:f').map((q) => q.key), ['g2']);
-  assert.deepEqual(v.laneGroups.get('session:x').map((q) => q.key).sort(), ['g1', 'g2'], 'no telling which: both');
-  assert.equal(v.buddyReqs.get('companion:d').length, 2, 'each group once');
-  assert.deepEqual(v.buddyReqs.get('companion:d').map((q) => q.id), v.groups.map((q) => q.id), 'in the groups\' order');
-  assert.deepEqual(v.members.get('grp-g1'), ['companion:d', 'companion:a'], 'office order');
-  assert.deepEqual(v.counts.get('grp-g2'), { running: 1, awaiting: 0, error: 0, done: 1, idle: 0, total: 2 });
+  assert.deepEqual(v.groups.map(q => q.name), ['家庭群']);
+  assert.deepEqual(v.laneGroups.get('session:f').map(q => q.key), ['g2']);
+  assert.ok(!v.laneGroups.has('session:x'));
+  assert.equal(v.buddyReqs.get('companion:d').length, 1);
+  assert.deepEqual(v.counts.get('grp-g2'), { running: 0, awaiting: 0, error: 0, done: 1, idle: 0, total: 1 });
 });
 
 test('without group chats read the view is as before', () => {
@@ -438,8 +436,7 @@ test('a done group chat: out of its buddies\' marks and light, still there for i
   assert.deepEqual(names(reqsAt(v, 'companion:a')), ['报名页']);
   // Its own things still say where they are from, and light the rest of it.
   assert.deepEqual([names(reqsAt(v, 'task:t')), names(v.laneGroups.get('session:l2'))], [['家庭群'], ['家庭群']]);
-  assert.deepEqual([v.members.get('grp-g2'), v.counts.get('grp-g2').total], [['companion:a', 'task:t'], 3]);
+  assert.deepEqual([v.members.get('grp-g2'), v.counts.get('grp-g2').total], [['companion:a', 'task:t'], 2]);
   assert.equal(reqById(v, 'grp-g2'), v.past[1]);
-  // With no telling which group it is, the one that is not done comes first.
-  assert.deepEqual(names(v.laneGroups.get('session:l3')), ['报名页', '家庭群']);
+  assert.ok(!v.laneGroups.has('session:l3'), 'a guess cannot revive an accepted group');
 });

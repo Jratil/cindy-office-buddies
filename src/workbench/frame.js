@@ -1,5 +1,5 @@
 // The workbench: the requirements (reqs.js) and the board (multica/page.js) in one window with three sizes. Folded it is the
-// handle at the office's left edge (handle.js), docked it stands beside the office, whole it covers it. It is the same
+// handle at the office's edge (handle.js), docked it stands beside the office on that side, whole it covers it. It is the same
 // element in every size, so what is open, typed or on its way in it stays. `host`: what the office hands in (app.js _benchHost).
 import { MulticaLink, MulticaPanel, PLACE_FOOT, findsKey, issueWaits } from '../multica/page.js';
 import { reqMemberKey } from '../requirements/requirements.js';
@@ -148,9 +148,9 @@ export class Workbench {
     } else if (was && now) resizeWindow(layer, dialog, change, { grows: now === 'full', reduced });
     else if (now) {
       change();
-      return () => (now === 'dock' ? edgeIn(layer, { reduced }) : host.windowIn(from));
+      return () => (now === 'dock' ? edgeIn(layer, { reduced, right: this.handle.right }) : host.windowIn(from));
     } else {
-      if (was === 'dock') edgeOut(layer, reduced);
+      if (was === 'dock') edgeOut(layer, reduced, this.handle.right);
       else host.windowOut();
       change();
     }

@@ -1,6 +1,6 @@
-// The open plan's work floor (office/openplan.js says where it goes): the project areas in a grid of columns whose desk rows line up across
-// the floor, the conversations in a row of their own under or above them, and the corners (office/corners.js) that found no place beside
-// the lounges, one under the other at the right.
+// The open plan's work floor: areas of desks in a grid of columns whose desk rows line up across the floor. In the new layout
+// (office/openplan.js) every area is part of it (lowGrid). In the classic one (workFloor) the conversations have a row of their own under or
+// above the projects, and the corners (office/corners.js) that found no place beside the lounges stand one under the other at the right.
 
 import { CORNER_H } from './corners.js';
 
@@ -51,6 +51,43 @@ export function rowTops(n, begins) {
   const tops = [];
   for (let u = 0; u < n; u++) tops.push(u ? tops[u - 1] + (begins(u) ? UNIT_H : DESK_CELL_H) : 0);
   return { tops, tall: n ? tops[n - 1] + UNIT_H - 1 : 0 };
+}
+
+/**
+ * The areas of the new layout, from their numbers of shared desks, in `cols` columns: as low as it gets. An area's desks stand one under the
+ * other or spread over several columns. Once from all of them in one column each and once from all of them as wide as they get, the width of
+ * one area, or of two at once, changes as long as that makes the floor lower (of many areas only one at a time: a millisecond is enough for
+ * this); in the end none is wider than that takes. Returns { shapes, places, tops, tall } (gridPlaces).
+ */
+export function lowGrid(desks, cols) {
+  // The narrowest shape for every number of rows an area can have.
+  const ways = desks.map((d) => {
+    const widths = new Set(Array.from({ length: d }, (_, i) => Math.ceil(d / (d - i))).filter((w) => w <= cols));
+    return [...widths].map((w) => ({ cols: w, rows: Math.ceil(d / w) }));
+  });
+  const planOf = (shapes) => ({ shapes, ...gridPlaces(shapes, cols) });
+  /** The first plan with other shapes for some areas, starting at `from` with up to `more` of them, that `ok` takes. */
+  const other = (shapes, ok, from, more) => {
+    for (let i = from; i < desks.length; i++) {
+      for (const way of ways[i]) {
+        if (way.cols === shapes[i].cols) continue;
+        const next = shapes.map((s, k) => (k === i ? way : s));
+        const plan = more > 1 ? other(next, ok, i + 1, more - 1) : planOf(next);
+        if (plan && ok(plan)) return plan;
+      }
+    }
+    return null;
+  };
+  const lower = (plan) => {
+    const ok = (p) => p.tall < plan.tall;
+    const next = other(plan.shapes, ok, 0, 1) || (desks.length <= 12 ? other(plan.shapes, ok, 0, 2) : null);
+    return next ? lower(next) : plan;
+  };
+  const [narrow, wide] = [0, -1].map((at) => lower(planOf(ways.map((w) => w.at(at)))));
+  let best = wide.tall < narrow.tall ? wide : narrow;
+  const across = (p) => sum(p.shapes.map((s) => s.cols));
+  for (let next = best; next; next = other(best.shapes, (p) => p.tall <= best.tall && across(p) < across(best), 0, 1)) best = next;
+  return best;
 }
 
 /** The lowest grid in `cols` columns for areas of that many shared desks (gridPlan). `least`: no lower than this. */

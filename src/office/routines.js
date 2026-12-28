@@ -61,7 +61,7 @@ export function teaTime(now) {
 }
 
 /**
- * Santa brings the tea from 18 to 25 December, and only while the Christmas decorations are on. The rest of December the courier comes, in
+ * Santa brings the tea from 18 to 25 December, and only while the Christmas decorations are on. On their other days the courier comes, in
  * a Santa hat.
  */
 export const SANTA_TEA_FROM = 18;

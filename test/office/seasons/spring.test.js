@@ -1,7 +1,7 @@
 // Spring Festival decorations: the days (a table checked here against the sky), the switch, the scarves, what the office draws.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPRING_FESTIVAL, SPRING_BEFORE, SPRING_AFTER, isSpringFestival, springOn, isDecember } from '../../../src/shared/util.js';
+import { SPRING_FESTIVAL, SPRING_BEFORE, SPRING_AFTER, isSpringFestival, springOn, isXmasDays } from '../../../src/shared/util.js';
 import { prefsFromStore, prefsToStore, App } from '../../../src/app.js';
 import { MORE_ITEMS, chipTip, menuItem } from '../../../src/ui/tips.js';
 import { makeT } from '../../../src/shared/i18n.js';
@@ -90,7 +90,7 @@ test('the decorations are up from 15 days before the New Year to the Lantern Fes
     assert.equal(isSpringFestival(at(0)), true, `${y}: the New Year`);
     assert.equal(isSpringFestival(at(14, 23, 59)), true, `${y}: the Lantern Festival, to its end`);
     assert.equal(isSpringFestival(at(15, 0, 0)), false, `${y}: the day after`);
-    for (let n = -15; n <= 14; n++) assert.equal(isDecember(at(n)), false, `${y} ${n}`);
+    for (let n = -15; n <= 14; n++) assert.equal(isXmasDays(at(n)), false, `${y} ${n}`);
     assert.equal(springOn(true, at(0)), true);
     assert.equal(springOn(false, at(0)), false);
     assert.equal(springOn(true, at(20)), false);
@@ -107,7 +107,7 @@ test('the decorations are up from 15 days before the New Year to the Lantern Fes
 // ── The switch ────────────────────────────────────────────────────────────────────────────────
 
 test('the switch is saved with the others and read back, on by default; it is in More only in its days', () => {
-  const defaults = { xmas: true, spring: true, demo: false, hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
+  const defaults = { xmas: true, spring: true, demo: false, hideQuiet: false, order: [], lang: null, style: 'future', styleChosen: false, seen: [] };
   const fresh = prefsFromStore({}, defaults);
   assert.equal(fresh.spring, true, 'on by default');
   assert.equal(prefsToStore(fresh).spring, true, 'saved like December\'s');
@@ -285,7 +285,7 @@ function drawn(o, style, { spring = false, xmas = false } = {}) {
 }
 
 test('in the office, both styles: lanterns, couplets and the fu sign at the door, the New Year table where the big tree stands, kumquats by the door; nothing of it otherwise', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = officeOf(style);
     const on = drawn(o, style, { spring: true });
     const off = drawn(o, style);
@@ -302,7 +302,7 @@ test('in the office, both styles: lanterns, couplets and the fu sign at the door
 });
 
 test('the people in the office wear their scarf only at the Spring Festival (it is part of how they are drawn)', () => {
-  const o = officeOf('open');
+  const o = officeOf('future');
   drawOn(FakeCanvas);
   const r = new Renderer(new FakeCanvas());
   r.setTheme(THEMES.light);

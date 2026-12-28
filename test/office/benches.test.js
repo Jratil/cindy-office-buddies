@@ -23,7 +23,7 @@ const convs = (k, n) => (Array.isArray(n) ? n : Array.from({ length: n }, (_, i)
 const buddyTeam = (k, n) => ({ id: `companion:${k}`, companionId: k, kind: 'companion', title: k, seed: k.charCodeAt(0), members: [`companion:${k}`, ...convs(k, n)] });
 const project = (n, tasks) => ({ id: `project:/p${n}`, path: `/p${n}`, kind: 'project', title: `p${n}`, seed: n, members: Array.from({ length: tasks }, (_, i) => `task:${n}-${i}`) });
 /** An office with as many conversations of each buddy as `own` says. */
-const plan = (own, width, seats = new Map(), extra = {}) => buildLayout([...own.map((n, i) => buddyTeam(KEYS[i], n)), project(1, 5), project(2, 2)], width, seats, { style: 'open', me: true, meet: true, corners: true, bowl: true, ...extra });
+const plan = (own, width, seats = new Map(), extra = {}) => buildLayout([...own.map((n, i) => buddyTeam(KEYS[i], n)), project(1, 5), project(2, 2)], width, seats, { style: 'classic', me: true, meet: true, corners: true, bowl: true, ...extra });
 const benches = (L) => L.furniture.filter((f) => f.type === 'buddyBench').sort((p, q) => p.y - q.y || p.x - q.x);
 /** The desks in front of a bench, top to bottom, left to right. */
 const inFront = (L, bench) => {
@@ -138,7 +138,7 @@ test("a buddy's area is its own place, two by three, and the places of its conve
   assert.deepEqual(zone('d').also, [{ x: zone('d').x, y, w: 2, h: 3 }]);
   for (let n = 0; n < 40; n++) {
     // Which tiles they wander to depends on the names of the areas.
-    const M = buildLayout([buddyTeam('a', 8), buddyTeam('b', 7), { ...project(n + 3, 2) }], 18, new Map(), { style: 'open', corners: true });
+    const M = buildLayout([buddyTeam('a', 8), buddyTeam('b', 7), { ...project(n + 3, 2) }], 18, new Map(), { style: 'classic', corners: true });
     for (const z of M.zones.filter((q) => q.also)) for (const r of z.also) assert.ok(!M.wanderPoints.some((p) => within(r, p.x, p.y)), `office ${n}`);
   }
 });
@@ -157,8 +157,18 @@ class Canvas extends TestCanvas {
 }
 drawOn(Canvas);
 
+/** The conversations buddies started, from the shared desks to those in front of their own: the floor plan can have them there. */
+function seatByBuddies(model) {
+  const shared = model.teams.find((t) => t.id === 'standalone');
+  for (const id of shared ? shared.members.slice() : []) {
+    const e = model.entities.get(id);
+    e.teamId = `companion:${e.delegatedById}`;
+    model.teams.find((t) => t.id === e.teamId).members.push(id);
+  }
+  model.teams.splice(0, model.teams.length, ...model.teams.filter((t) => t !== shared));
+}
 /** The office as the page draws it. `is`: what is different about one of the conversations, `helps`: how many help one. */
-function office(own, { width = 18, is = {}, helps = {}, style = 'open' } = {}) {
+function office(own, { width = 18, is = {}, helps = {}, style = 'classic' } = {}) {
   const talks = own.flatMap((n, i) => convs(KEYS[i], n).map((id, j) => ({ id: id.slice(8), title: '整理接口', phase: 'running', kind: 'dialogue', companionId: KEYS[i], lastActivityAt: NOW - j * MIN, ...is[id.slice(8)] })));
   const workers = Object.entries(helps).flatMap(([to, n]) => Array.from({ length: n }, (_, i) => ({ id: `w-${to}-${i}`, title: '查资料', phase: 'running', role: 'worker', kind: 'worker', parentId: to, startedAt: NOW - i * MIN, lastActivityAt: NOW })));
   const model = buildModel({
@@ -167,6 +177,7 @@ function office(own, { width = 18, is = {}, helps = {}, style = 'open' } = {}) {
     projects: { state: 'ok', items: [{ path: '/p/one', name: 'one', tasks: [{ id: 'mine', title: '配色', status: 'running', lastActivityAt: NOW }] }] },
     sessions: { state: 'ok', items: [...talks, ...workers] },
   }, { now: NOW });
+  seatByBuddies(model);
   const layout = buildLayout(model.teams, width, new Map(), { style, me: true, meet: true, corners: true });
   const helpers = planHelpers(model.entities, layout.desks);
   const folded = new Set([...helpers.folded.values()].flat().map((w) => w.id));

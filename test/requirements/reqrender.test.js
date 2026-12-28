@@ -190,6 +190,30 @@ test("a buddy's mark beside its plate; with chats in two requirements, the first
   assert.equal(inColour(two.canvas, REQ_HEX.olive).filter((x) => x.op === 'fill' && x.alpha === 1).length, 1, "the buddy's square: the first one's colour");
 });
 
+test('where the names of two buddies touch, the mark of one goes before its own name or under it, never over the next one', () => {
+  for (const style of ['future', 'classic']) for (const width of [18, 24, 60]) {
+    const o = demoOffice(style, width);
+    const entities = new Map(o.model.entities);
+    const buddies = [...entities.values()].filter((e) => e.kind === 'companion');
+    let list = applyReqOp([], { kind: 'add', id: 'reqa0001', name: 'A', color: 'teal', now: 1, members: [] });
+    buddies.forEach((e, i) => {
+      const id = `session:demo-x${i}`;
+      entities.set(e.id, { ...e, sideChats: [{ id, title: '编的群', status: 'running' }] });
+      list = applyReqOp(list, { kind: 'assign', entityId: id, id: 'reqa0001' });
+      o.layout.zones.find((z) => z.teamId === e.teamId).team.title = 'Wilhelmina the Second';
+    });
+    const model = { ...o.model, entities };
+    const r = drawn({ ...o, model }, { reqs: requirementView(list, entities) });
+    const plates = buddies.map((e) => r.labelRects.find((l) => l.key === o.layout.zones.find((z) => z.teamId === e.teamId).key));
+    assert.ok(plates.some((p, i) => plates.some((q, k) => k !== i && q.y === p.y && q.x > p.x && q.x - p.x - p.w < 12)), `${style} ${width}: no room for a mark between some of them`);
+    buddies.forEach((e, i) => {
+      const m = r.reqChipRects.get(e.id);
+      assert.ok(m, `${style} ${width}: ${i} has its mark`);
+      assert.equal(plates.findIndex((p, k) => k !== i && overlap(m, p)), -1, `${style} ${width}: the mark of ${i} is on a name that is not its own`);
+    });
+  }
+});
+
 test('rooms style: a buddy\'s mark beside the plaque of its room', () => {
   const o = demoOffice('rooms');
   const list = applyReqOp([], { kind: 'add', id: 'reqa0001', name: 'A', color: 'teal', now: 1, members: ['session:demo-s7'] });
@@ -234,6 +258,37 @@ test('pointing at one lights every place of its requirement in its colour, inste
   const other = drawn(o, { reqs, hoverId: 'task:demo-t2' });
   assert.deepEqual(other.reqLit, []);
   assert.ok(other.lit.zone, 'the area outline');
+});
+
+test('the outlines are in line beside and under each other, however long the names and tags there are; a buddy\'s goes with their part of the desk', () => {
+  for (const style of ['future', 'classic']) for (const [width, scale] of [[20, 1], [60, 1], [40, 1.5]]) {
+    const o = demoOffice(style, width);
+    const ids = [...o.layout.desks.keys()];
+    const list = applyReqOp([], { kind: 'add', id: 'reqa0001', name: 'A', color: 'teal', now: 1, members: ids.filter((id) => !id.startsWith('companion:')) });
+    const reqs = requirementView(list, o.model.entities);
+    const r = drawn(o, { reqs, reqPreview: 'reqa0001' }, LIGHT, scale);
+    assert.ok(r.quietTagRects.size + r.sentRects.size >= 4, 'names and tags are there');
+    const T = TILE * scale;
+    const boxes = r.placeBoxes(ids, stateOf(o, { reqs }));
+    assert.equal(boxes.flatMap((b) => b.ids).length, ids.length);
+    for (const b of boxes) {
+      const at = `${style} ${width} ${b.ids}`;
+      const ds = b.ids.map((id) => o.layout.desks.get(id));
+      if (ds[0].facing === 'down') {
+        const bench = o.layout.furniture.find((f) => f.type === 'buddyBench' && f.y === ds[0].desk.y && ds[0].desk.x >= f.x && ds[0].desk.x < f.x + f.w);
+        assert.deepEqual([b.x, b.x + b.w], [Math.max(1, bench.x * T - 4), (bench.x + bench.w) * T + 4], `${at}: all of its buddies, all of the desk`);
+        continue;
+      }
+      assert.equal(b.x, ds[0].desk.x * T - 4, at);
+      assert.equal(b.x + b.w, (ds.at(-1).desk.x + 2) * T + 4, at);
+      assert.deepEqual([b.y, b.h], [(ds[0].desk.y - 1) * T - 4, 3 * T + 18], at);
+    }
+    // One of two at a desk: up to halfway to the other.
+    const [bench] = o.layout.furniture.filter((f) => f.type === 'buddyBench' && f.places.length > 1);
+    const first = ids.find((id) => o.layout.desks.get(id).facing === 'down' && o.layout.desks.get(id).desk.x === bench.x + bench.places[0].s && o.layout.desks.get(id).desk.y === bench.y);
+    const half = r.reqBox(first, stateOf(o, { reqs }));
+    assert.equal(half.x + half.w, (bench.x + (bench.places[0].e + bench.places[1].s) / 2) * T, `${style} ${width}`);
+  }
 });
 
 test('a buddy in two requirements lights both, each in its colour, the second line just inside the first round the buddy', () => {
@@ -372,14 +427,14 @@ test('pointing at a buddy in a group chat lights every buddy of it in violet, on
   assert.deepEqual(r.reqLit.map((q) => q.id), ['grp-gdemo1']);
   assert.equal(r.lit.zone, null, 'not the area');
   const lines = inColour(r.canvas, VIOLET).filter((x) => x.op === 'stroke' && x.width === 1.5);
-  assert.equal(lines.length, 6, 'four buddies, and the three tasks sent from the group, two of them side by side');
+  assert.equal(lines.length, 4, 'four buddies at two desks, and the three tasks sent from the group, two of them side by side');
   assert.ok(!r.reqChipRects.has('companion:demo-buddy-zhou'), 'no mark on the one with no conversation in it');
   const z = drawn(o, { reqs, hoverId: 'companion:demo-buddy-zhou' });
   assert.deepEqual(z.reqLit.map((q) => q.id), ['grp-gdemo1'], 'yet pointing at it lights the group');
   // 豆豆, in two: both, the family group's line round 豆豆 alone, the second just inside the first.
   const d = drawn(o, { reqs, hoverId: 'companion:demo-buddy-doudou' });
   assert.equal(d.reqLit.length, 2);
-  assert.equal(inColour(d.canvas, VIOLET).filter((x) => x.op === 'stroke' && x.width === 1.5).length, 7);
+  assert.equal(inColour(d.canvas, VIOLET).filter((x) => x.op === 'stroke' && x.width === 1.5).length, 5);
 });
 
 test("a row of the handle's list pointed at lights its group; none of it in the group photo or in arrange mode", () => {
@@ -387,7 +442,7 @@ test("a row of the handle's list pointed at lights its group; none of it in the 
   const reqs = requirementView([], o.model.entities, demoGroups(), NOW);
   const r = drawn(o, { reqs, reqPreview: 'grp-gdemo1' });
   assert.deepEqual(r.reqLit.map((q) => q.id), ['grp-gdemo1']);
-  assert.equal(inColour(r.canvas, VIOLET).filter((x) => x.op === 'stroke' && x.width === 1.5).length, 5, 'three buddies and three tasks, two of them side by side');
+  assert.equal(inColour(r.canvas, VIOLET).filter((x) => x.op === 'stroke' && x.width === 1.5).length, 4, 'three buddies at two desks and three tasks, two of them side by side');
   assert.deepEqual(drawn(o, { reqs, reqPreview: 'grp-nothere' }).reqLit, []);
   const arranging = drawn(o, { reqs, hoverId: 'companion:demo-buddy-apricot', arrange: { on: true, sel: null, drag: null, drop: null } });
   assert.deepEqual(arranging.reqLit, []);

@@ -1,5 +1,5 @@
-// In the details of someone: their chats with what was sent out from each, and names that go to whom they are. Strings of
-// HTML, which app.js puts into its rows.
+// In the details of someone as a list (app.js _drawList): their chats with what was sent out from each, and names that go to whom they are.
+// Strings of HTML, which app.js puts into its rows.
 
 import { truncateText } from '../shared/util.js';
 import { sentGroupName } from '../requirements/groups.js';
@@ -53,7 +53,7 @@ export const peopleList = (list, { t, name, more = () => '' }) =>
   list.map((x) => `<li>${dot(x)}${goTo(x.id, name(x))} <span class="sp-state">${escHtml(t(stateOf(x)))}${more(x)}</span></li>`).join('');
 
 /** Whoever needs the owner first, empty desks last. */
-const byUrgency = (a, b) => Number(Boolean(a.quiet)) - Number(Boolean(b.quiet)) || STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status] || b.lastActivityAt - a.lastActivityAt;
+export const byUrgency = (a, b) => Number(Boolean(a.quiet)) - Number(Boolean(b.quiet)) || STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status] || b.lastActivityAt - a.lastActivityAt;
 
 /**
  * What came out of someone: of a buddy each chat with what was sent from it below, then the same of the conversation with the

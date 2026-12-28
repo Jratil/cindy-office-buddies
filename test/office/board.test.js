@@ -118,7 +118,7 @@ test('the demo office has something on every line of the board', () => {
 const TEAMS = buildModel(demoSnapshot(0, NOW), { now: NOW });
 
 test('the board stands in the lounge with the cat, beside the coffee bar, at every width from 16 tiles, both styles, clear of everything', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['classic', 'rooms']) {
     for (let w = 16; w <= 90; w += 2) {
       const L = buildLayout(TEAMS.teams, w, new Map(), { style });
       const boards = L.furniture.filter((f) => f.type === 'summaryBoard');
@@ -173,7 +173,7 @@ function drawBoard(style, board) {
 const VIEW = { title: '今日小结', done: 41, errors: 7, notes: 0 };
 
 test('the board shows what the page gives it, and a click on it picks it; given nothing, there is no board', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['classic', 'rooms']) {
     const { r, L, text } = drawBoard(style, VIEW);
     for (const s of ['今日小结', '41', '7']) assert.ok(text.includes(s), `${style}: ${s}`);
     const f = L.furniture.find((x) => x.type === 'summaryBoard');
@@ -189,11 +189,11 @@ test('the board shows what the page gives it, and a click on it picks it; given 
 });
 
 test('green for work done and red for errors, grey while there is none', () => {
-  const { colour } = drawBoard('open', VIEW);
-  const none = drawBoard('open', { ...VIEW, done: 0, errors: 30 }).colour;
+  const { colour } = drawBoard('classic', VIEW);
+  const none = drawBoard('classic', { ...VIEW, done: 0, errors: 30 }).colour;
   assert.equal(new Set([colour['41'], colour['7'], none['0']]).size, 3);
   assert.equal(none['30'], colour['7']);
-  assert.equal(drawBoard('open', { ...VIEW, errors: 0 }).colour['0'], none['0']);
+  assert.equal(drawBoard('classic', { ...VIEW, errors: 0 }).colour['0'], none['0']);
 });
 
 // ── What the page says ────────────────────────────────────────────────────────────────────────
@@ -218,7 +218,7 @@ test('the page puts the day into words: the board in short, one sentence, both l
   app.lang = 'zh-CN';
   app.t = makeT('zh-CN');
   app.model = TEAMS;
-  app.layout = buildLayout(TEAMS.teams, 60, new Map(), { style: 'open' });
+  app.layout = buildLayout(TEAMS.teams, 60, new Map(), { style: 'classic' });
   app._updateSummary(NOW);
   const order = app._navOrder();
   assert.equal(order.filter((id) => id === BOARD_ID).length, 1);

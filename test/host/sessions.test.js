@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveProjectRoots, sessionGone, sessionRows, classifySession, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool, sessionsQuery, SESSION_KEEP_MS } from '../../src/host/sessions.js';
+import { deriveProjectRoots, sessionGone, sessionRows, classifySession, teamRole, digestToSession, SessionTracker, originFromHistory, SpecialistTracker, phaseForTool, sessionsQuery, SESSION_KEEP_MS } from '../../src/host/sessions.js';
 import { STANDALONE_KEEP } from '../../src/office/model.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
@@ -57,13 +57,45 @@ test('classification follows the documented rules', () => {
   assert.equal(classifySession({ status: 'active', workspaceKind: 'project', workingDir: '/elsewhere' }, ctx), 'unregistered');
   assert.equal(classifySession({ status: 'active', workspaceKind: 'dialogue', source: 'scheduler' }, ctx), 'scheduled');
   assert.equal(classifySession({ status: 'active', workspaceKind: 'dialogue', source: 'desktop' }, ctx), 'dialogue');
-  assert.equal(classifySession({ status: 'active', orcaRole: 'worker', parentSessionId: 'p' }, ctx), 'worker');
-  assert.equal(classifySession({ status: 'active', orcaRole: 'worker', workspaceKind: 'dialogue' }, ctx), 'worker', 'one that does not name its lead');
-  assert.equal(classifySession({ status: 'active', orcaRole: 'lead', workspaceKind: 'dialogue' }, ctx), 'dialogue');
-  // A buddy in a team is still that buddy.
-  assert.equal(classifySession({ status: 'active', orcaRole: 'worker', companion: { id: 'b1', role: 'collab' } }, ctx), 'companionSide');
-  assert.equal(classifySession({ status: 'active', orcaRole: 'lead', companion: { id: 'b1', role: 'collab' } }, ctx), 'companionSide');
   assert.equal(classifySession({ status: 'active', deviceId: 'd2', workspaceKind: 'project', workingDir: '/a/proj' }, ctx), 'unregistered');
+});
+
+test('a team: its workers and what a buddy opened for it are a kind of their own, wherever they work; a lead is the conversation or task it was, and a buddy who leads from their main conversation that buddy', () => {
+  const ctx = { projectPaths: new Set(['/a/proj']) };
+  const kind = (over) => classifySession({ status: 'active', workspaceKind: 'dialogue', ...over }, ctx);
+  const project = { workspaceKind: 'project', workingDir: '/a/proj' };
+  assert.deepEqual([kind({ orcaRole: 'worker', parentSessionId: 'p' }), kind({ orcaRole: 'worker' }), kind({ ...project, orcaRole: 'worker' })], ['orca', 'orca', 'orca'], 'whether it names its lead or not');
+  assert.deepEqual([{}, project, { ...project, workingDir: '/elsewhere' }, { source: 'scheduler' }].map((over) => kind({ ...over, orcaRole: 'lead' })), ['dialogue', 'observed', 'unregistered', 'scheduled']);
+  const buddy = (role, orcaRole) => ({ companion: { id: 'b1', role }, orcaRole });
+  assert.deepEqual([kind(buddy('collab', 'lead')), kind(buddy('collab', 'worker')), kind(buddy('collab')), kind(buddy('canonical', 'lead'))], ['orca', 'orca', 'orca', 'companionMain']);
+  assert.deepEqual([buddy('collab', 'worker'), buddy('collab'), buddy('channel'), { orcaRole: 'main' }, null].map(teamRole), ['worker', 'lead', '', '', '']);
+  assert.equal(kind({ orcaRole: 'worker', hiddenAt: 'x' }), 'skip');
+});
+
+test('the tracker says who leads and who works in a team, a worker by what it does; once over, a lead is there as long as any conversation, the others are not', () => {
+  const HOUR = 3600 * 1000;
+  const row = (id, over) => ({ id, status: 'active', workspaceKind: 'dialogue', messageCount: 1, lastActivityAt: iso(NOW - 7 * HOUR), ...over });
+  const tr = new SessionTracker();
+  tr.ingest([row('l', { orcaRole: 'lead', title: 'Worker · 前端 · 说明' }), row('w', { orcaRole: 'worker', title: 'Worker · 前端 · web-1' }), row('c', { companion: { id: 'b1', role: 'collab' }, title: '比价' })], { projectPaths: new Set() }, NOW);
+  assert.deepEqual(tr.digestCandidates(9, NOW).map((c) => c.id).sort(), ['c', 'l', 'w'], 'looked at like the others');
+  const all = (phase) => { for (const id of ['l', 'w', 'c']) tr.setDigest(id, { phase }, NOW); return tr.visibleItems(NOW); };
+  assert.deepEqual(all('running').map((i) => [i.id, i.kind, i.orcaRole, i.title, i.companionId]), [['l', 'dialogue', 'lead', 'Worker · 前端 · 说明', undefined], ['w', 'orca', 'worker', '前端', undefined], ['c', 'orca', 'lead', '比价', 'b1']]);
+  assert.deepEqual(all('finished').map((i) => i.id), ['l']);
+});
+
+test('short-lived: what a schedule, a buddy\'s routine or a lesson opened, and nothing else; the week\'s list brings none of them, so that they take no conversation\'s place', () => {
+  const row = (id, over) => ({ id, status: 'active', workspaceKind: 'dialogue', messageCount: 1, lastActivityAt: iso(NOW), ...over });
+  const rows = [row('talk'), row('cron', { source: 'scheduler' }), row('lesson', { source: 'learn' }), row('plugin', { source: 'plugin' }), row('routine', { companion: { id: 'b1', role: 'routine' } }), row('im', { companion: { id: 'b1', role: 'channel' } })];
+  const ctx = { projectPaths: new Set() };
+  const tr = new SessionTracker();
+  tr.ingest(rows, ctx, NOW);
+  for (const r of rows) tr.setDigest(r.id, { phase: 'finished' }, NOW);
+  assert.deepEqual(tr.visibleItems(NOW).filter((i) => i.ephemeral).map((i) => i.id), ['cron', 'lesson', 'routine']);
+  // An hourly schedule of the week, and a conversation from before it all.
+  const week = [...Array.from({ length: 100 }, (_, i) => row(`run${i}`, { source: 'scheduler', lastActivityAt: iso(NOW - (i + 1) * 3600 * 1000) })), row('monday', { lastActivityAt: iso(NOW - 6 * 24 * 3600 * 1000) })];
+  tr.standaloneKeepMs = STANDALONE_KEEP['7d'];
+  tr.ingestWide(week, ctx, NOW);
+  assert.deepEqual([...tr.rows.keys()].filter((id) => !rows.some((r) => r.id === id)), ['monday']);
 });
 
 test('digest maps to status pieces', () => {
@@ -156,7 +188,7 @@ test('tracker keeps idle and finished sessions for their area\'s time after thei
   assert.deepEqual(tr.visibleItems(NOW + 5 * HOUR + 1).map((i) => i.id), ['a', 'd2::b'], 'a moment later: gone');
   assert.deepEqual(tr.visibleItems(NOW + 10 * HOUR + 1).map((i) => i.id), ['d2::b'], 'idle 12 hours: gone');
   tr.standaloneKeepMs = STANDALONE_KEEP['1h'];
-  assert.deepEqual(tr.visibleItems(NOW).map((i) => i.id), ['a', 'd2::b'], 'set to 1 hour: 6 hours\' worth still sent (the page keeps 1; a buddy\'s may come to its room)');
+  assert.deepEqual(tr.visibleItems(NOW).map((i) => i.id), ['a', 'd2::b'], 'set to 1 hour: 6 hours\' worth still sent, of which the page keeps one');
 });
 
 // Counted from its last activity: from when the office first read it, it would stay for as long as the office is open.

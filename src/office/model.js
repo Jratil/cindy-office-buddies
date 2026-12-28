@@ -35,6 +35,19 @@ export function standaloneKeepMs(v) {
   return STANDALONE_KEEP[standaloneKeepId(v) || STANDALONE_KEEP_DEFAULT];
 }
 
+/**
+ * How long someone stays at their desk once they have stopped working, before they go for a break: the choices of the setting, kept in /kv as
+ * `deskStay`.
+ */
+export const DESK_STAY = Object.freeze({ now: 0, '5m': 5 * 60000, '10m': 10 * 60000, '30m': 30 * 60000, '1h': HOUR_MS });
+export const DESK_STAY_IDS = Object.freeze(Object.keys(DESK_STAY));
+export const DESK_STAY_DEFAULT = '5m';
+export const deskStayId = (v) => (DESK_STAY_IDS.includes(v) ? v : null);
+export const deskStayMs = (v) => DESK_STAY[deskStayId(v) || DESK_STAY_DEFAULT];
+
+/** The kinds of areas whose name alone does not say who sits there: what they are for is behind a "?" at it (ui/tips.js areaHelp). */
+export const AREAS_EXPLAINED = Object.freeze(['orca', 'standalone']);
+
 /** Where the conversation area's row goes, below every project area or above them: kept in /kv as `standaloneAt`, buildLayout's opts.standaloneAt. */
 export const STANDALONE_AT_IDS = Object.freeze(['below', 'above']);
 export const STANDALONE_AT_DEFAULT = 'below';
@@ -47,10 +60,13 @@ export function standaloneAtId(v) {
 export const MODEL_DEFAULTS = {
   recentIdleMs: 6 * 3600 * 1000, // after this long without activity a task's person goes home
   standaloneKeepMs: STANDALONE_KEEP[STANDALONE_KEEP_DEFAULT], // the conversation area's, as the owner set it
+  ephemeralKeepMs: 15 * 60 * 1000, // transient runs (one-shot schedules, routines, learn) leave shortly after finishing
+  orcaKeepMs: 30 * 60 * 1000, // so long after the last of a team's workers stopped its area is theirs
   recentDoneMs: 24 * 3600 * 1000, // "hide quiet projects": finished tasks older than this stay off the floor
   recentProjectMs: 7 * 24 * 3600 * 1000, // projects keep their (empty) desks for tasks active this recently
   maxDesksPerTeam: 12,
   hideQuiet: false, // no empty desks; projects without visible tasks are hidden
+  orcaIdle: false, // keep an empty Orca collab island when no collab team is active
 };
 
 const SESSION_PHASE_TO_STATUS = {
@@ -170,7 +186,7 @@ function byUrgency(a, b) {
 /**
  * Build the model: { teams, entities (Map), counts, hiddenTeams, problems, canAnswer, stats }. Quiet project tasks are entities with
  * `quiet: true`: a desk but no person. Every entity has `sentBy` and `sentIn`: who sent it, and from which chat of a buddy's
- * (sentwork.js). Team kinds: 'companion' | 'project' | 'standalone' | 'remote'.
+ * (sentwork.js). Team kinds: 'companion' | 'orca' | 'project' | 'standalone' | 'remote'.
  */
 export function buildModel(snapshot, options = {}) {
   const opts = { ...MODEL_DEFAULTS, ...options };
@@ -234,8 +250,35 @@ export function buildModel(snapshot, options = {}) {
     teamById.get(teamId).members.push(e.id);
   }
 
-  // 2. Project teams from observe.projectTasks.
+  // Who leads one of Cindy's teams, or works in one (Orca): they sit together in an area of their own while the team is at it.
+  const sess = snap.sessions || {};
+  const items = (sess.items || []).filter((s) => s && s.id);
   const proj = snap.projects || {};
+  const statusOf = (s) => (s.deviceOnline === false ? 'offline' : sessionStatus(s));
+  const roleOf = (s) => s.orcaRole || (s.kind === 'orca' ? 'worker' : '');
+  // The workers that are at it, or were until a little while ago: [{ lead: whom they work for, '' while that is not known, busy }].
+  const crew = [];
+  const hand = (s, status, lead) => {
+    if (isVisibleSession({ ...s, status }, now, opts.orcaKeepMs)) crew.push({ lead, busy: goingOn(status) });
+  };
+  for (const s of items) if (roleOf(s) === 'worker') hand(s, statusOf(s), s.parentId || s.parentCompanionId || '');
+  const listed = new Set(items.map((s) => s.sessionId || s.id));
+  for (const p of proj.items || []) for (const t of (p && p.tasks) || []) if (t && t.orcaRole === 'worker' && !listed.has(t.id)) hand(t, normalizeTaskStatus(t.status), '');
+  /**
+   * Whether someone with this role has a place in that area now; it is then their team. A lead (`id`) is there for its workers: with none of
+   * them at it, it is where it would be without a team, unless that is nowhere (`only`). It has nothing to do itself while they are at work,
+   * and then stays like anybody else who rests.
+   */
+  const joinsOrca = (e, role, id, only = false) => {
+    if (!role) return false;
+    const own = role === 'lead' ? crew.filter((w) => !w.lead || w.lead === id) : [];
+    if (role === 'lead' && !own.length && !only) return false;
+    if (!isVisibleSession(e, now, own.some((w) => w.busy) ? opts.recentIdleMs : opts.orcaKeepMs)) return false;
+    Object.assign(e, { orcaRole: role, teamId: addTeam({ id: 'orca', kind: 'orca', title: '', seed: hashStr('orca') }).id });
+    return true;
+  };
+
+  // 2. Project teams from observe.projectTasks.
   if (proj.state && proj.state !== 'ok') problems.push({ source: 'projects', state: proj.state, message: proj.message });
   const hidden = new Set(); // the projects hidden by "hide quiet projects"
   const deskless = new Set(); // the tasks a project has no desk for
@@ -287,6 +330,12 @@ export function buildModel(snapshot, options = {}) {
         e.delegatedBy = sender.title;
         e.delegatedById = t.companionId;
       }
+      // One that leads a team sits with that, and is back at its project's desk when they are done.
+      if (joinsOrca(e, t.orcaRole, t.id)) {
+        entities.set(e.id, e);
+        teamById.get(e.teamId).members.push(e.id);
+        continue;
+      }
       // Tasks in a buddy's own workspace (no real project) sit in that buddy's room. Rooms never keep empty desks.
       if (ownerRoom) {
         if (!isVisibleTask(e, now, opts)) continue;
@@ -333,19 +382,17 @@ export function buildModel(snapshot, options = {}) {
   }
 
   // 3. Sessions the observe API cannot see (from the history host tools), already classified by the logic page.
-  const sess = snap.sessions || {};
   if (sess.state && sess.state !== 'ok' && sess.state !== 'off') problems.push({ source: 'sessions', state: sess.state, message: sess.message });
   const workers = [];
   const leadOf = (w) => (w.parentCompanion ? entities.get(`companion:${w.parentCompanion}`) : entities.get(`task:${w.parentRef}`) || entities.get(`session:${w.parentRef}`));
   // A team's workers that may have to sit elsewhere than by their lead last: by then it is known who else is here. With the
   // conversations (`alone`), or at a desk of the project they work in (`project`).
-  const items = (sess.items || []).filter((s) => s && s.id);
   const later = (s) => Boolean(s.alone || s.project);
   const grown = new Set(); // the projects with desks of theirs
   for (const s of [...items.filter((x) => !later(x)), ...items.filter(later)]) {
     const taskId = `task:${s.sessionId || s.id}`;
     if ((entities.has(taskId) || deskless.has(taskId)) && (s.role !== 'worker' || s.kind === 'worker')) continue; // already a project's task
-    const status = s.deviceOnline === false ? 'offline' : sessionStatus(s);
+    const status = statusOf(s);
     const e = {
       id: `session:${s.id}`,
       kind: s.role === 'worker' ? 'worker' : 'session',
@@ -399,33 +446,36 @@ export function buildModel(snapshot, options = {}) {
       continue;
     }
     sources.set(e.id, s);
+    const inTeam = joinsOrca(e, roleOf(s), s.id, s.kind === 'orca');
+    if (s.kind === 'orca' && !inTeam) continue; // it was only there for the team; any other lead is back with the conversations
     const buddy = s.kind === 'companionSide' && s.companionId ? entities.get(`companion:${s.companionId}`) : null;
-    // In the conversation area they stay as long as the owner set it, everywhere else 6 hours.
-    const standalone = !buddy && !(s.companionId && teamById.has(`companion:${s.companionId}`)) && !(s.deviceId && s.deviceId !== 'local');
-    if (!isVisibleSession(e, now, standalone ? opts.standaloneKeepMs : opts.recentIdleMs) && status !== 'offline') continue;
+    // In the conversation area they stay as long as the owner set it; transient sessions clear out quickly.
+    const standalone = !buddy && !(s.deviceId && s.deviceId !== 'local');
+    const keepMs = s.ephemeral ? opts.ephemeralKeepMs : standalone ? opts.standaloneKeepMs : opts.recentIdleMs;
+    if (!inTeam && !isVisibleSession(e, now, keepMs) && status !== 'offline') continue;
     if (buddy) {
       // A buddy chatting in an IM group is still that buddy: the chat is listed on them, no second person is drawn. group: a chat that goes
       // with its group (requirements/requirements.js); inGroup: which that is, { key, name }, when it is known.
-      buddy.sideChats.push({ id: e.id, open: { ...e.open, fallbackCompanionId: s.companionId }, title: s.groupLane === true ? laneTitle(e.title) : e.title, status, lastActivityAt: e.lastActivityAt, quietSince: e.quietSince, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit, reply: e.reply, group: s.groupLane === true, ...(s.groupLane === true && s.group ? { inGroup: s.group } : {}) });
+      buddy.sideChats.push({ id: e.id, open: { ...e.open, fallbackCompanionId: s.companionId }, title: s.groupLane === true ? laneTitle(e.title) : e.title, status, lastActivityAt: e.lastActivityAt, quietSince: e.quietSince, interactions: e.interactions, errorText: e.errorText, usageLimit: e.usageLimit, reply: e.reply, group: s.groupLane === true, ...(s.groupLane === true && s.group ? { inGroup: s.group } : s.groupPending ? { inGroup: { pending: true } } : {}) });
       continue;
     }
-    if (s.companionId && teamById.has(`companion:${s.companionId}`)) {
-      e.teamId = `companion:${s.companionId}`;
-      if (s.kind !== 'companionSide') {
-        // Not in a project: a conversation or task a buddy started sits in that buddy's room.
-        e.delegatedBy = teamById.get(e.teamId).title;
-        e.delegatedById = s.companionId;
-      }
-      // Buddy conversations open through the buddy; delegated sessions fall back to the buddy.
-      if (s.kind === 'companionSide') e.open = { kind: 'companion', companionId: s.companionId };
-      else e.open = { ...e.open, fallbackCompanionId: s.companionId };
-    } else if (s.deviceId && s.deviceId !== 'local') {
+    if (inTeam) Object.assign(e, { parentRef: s.parentId || null, parentCompanion: s.parentCompanionId || null }); // whom a worker works for, where that is known
+    else if (s.deviceId && s.deviceId !== 'local') {
       const tid = `remote:${s.deviceId}`;
       addTeam({ id: tid, kind: 'remote', title: s.deviceName || s.deviceId, deviceId: s.deviceId, seed: hashStr(tid) });
       e.teamId = tid;
     } else {
       addTeam({ id: 'standalone', kind: 'standalone', title: '', seed: hashStr('standalone') });
       e.teamId = 'standalone';
+    }
+    const starter = (inTeam || standalone) && s.companionId ? teamById.get(`companion:${s.companionId}`) : null;
+    if (starter) {
+      // Non-project sessions started by a buddy sit at the shared desks with the buddy's badge, keeping the buddy row clean. There they
+      // wear what the owner gave that buddy's conversations.
+      e.delegatedBy = starter.title;
+      e.delegatedById = s.companionId;
+      e.open = { ...e.open, fallbackCompanionId: s.companionId };
+      if (!inTeam) e.lookTeam = starter.id;
     }
     // Given more work by a buddy, where it is: it keeps its seat, and has their tag like a project's task.
     const giver = s.sender && s.sender.handed && s.sender.companionId ? teamById.get(`companion:${s.sender.companionId}`) : null;
@@ -436,6 +486,8 @@ export function buildModel(snapshot, options = {}) {
     entities.set(e.id, e);
     teamById.get(e.teamId).members.push(e.id);
   }
+  // Cindy opens no worker of a team by its id: the conversation of their lead opens, as with a helper.
+  for (const e of entities.values()) if (e.orcaRole === 'worker' && leadOf(e)) e.open = leadOf(e).open;
 
   // A chat that needs the owner, or a buddy busy only in a chat, shows on the buddy.
   for (const c of entities.values()) {
@@ -460,18 +512,23 @@ export function buildModel(snapshot, options = {}) {
     }
   }
 
-  // Cap teams that grew from sessions (companion rooms keep the companion first, projects their people before the empty desks).
+  // Cap teams that grew from sessions (companion rooms keep the companion first, orca puts leads first, projects keep people before empty desks).
   const need = (e) => (e.quiet ? 99 : STATUS_PRIORITY[e.status] ?? 9);
   const byNeed = (a, b) => need(a) - need(b) || (b.lastActivityAt || 0) - (a.lastActivityAt || 0);
+  const byOrca = (a, b) => (a.orcaRole === 'lead' ? 0 : 1) - (b.orcaRole === 'lead' ? 0 : 1) || byNeed(a, b);
   for (const team of teams) {
     if (team.kind === 'project' && !grown.has(team)) continue;
     const lead = team.kind === 'companion' ? team.members.slice(0, 1) : [];
-    const rest = (team.kind === 'companion' ? team.members.slice(1) : team.members).map((id) => entities.get(id)).sort(byNeed);
+    const sorter = team.kind === 'orca' ? byOrca : byNeed;
+    const rest = (team.kind === 'companion' ? team.members.slice(1) : team.members).map((id) => entities.get(id)).sort(sorter);
     const cap = team.kind === 'companion' ? Math.max(0, opts.maxDesksPerTeam - 1) : opts.maxDesksPerTeam;
     const kept = rest.slice(0, cap);
     for (const e of rest.slice(cap)) entities.delete(e.id);
     team.rest.push(...rest.slice(cap).map(restItem));
     team.members = lead.concat(kept.map((e) => e.id));
+  }
+  if (opts.orcaIdle && !teamById.has('orca')) {
+    addTeam({ id: 'orca', kind: 'orca', title: '', seed: hashStr('orca'), emptyOrca: true });
   }
   for (const team of teams) {
     team.rest.sort((a, b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0));
@@ -487,16 +544,16 @@ export function buildModel(snapshot, options = {}) {
     if (!(w.status === 'running' || w.status === 'awaiting' || w.status === 'error')) continue;
     w.parentId = parent.id;
     w.teamId = parent.teamId;
+    if (parent.lookTeam) w.lookTeam = parent.lookTeam;
     w.open = parent.open; // specialists open the conversation they are helping
     entities.set(w.id, w);
   }
 
-  // Companions, project teams (those where nobody is around last), conversations, other computers. Only the first order the office lays
-  // out: from then on it is kept (office/arrange.js keepOrder).
-  const order = { companion: 0, project: 1, standalone: 2, remote: 3 };
+  // Companions, Orca collab island, project teams (those where nobody is around last), conversations, other computers.
+  const order = { companion: 0, orca: 0.5, project: 1, standalone: 2, remote: 3 };
   const rank = (t) => (t.kind === 'project' && t.quietOnly ? 1.5 : order[t.kind]);
   teams.sort((a, b) => rank(a) - rank(b));
-  const shown = teams.filter((t) => t.kind === 'companion' || t.members.length);
+  const shown = teams.filter((t) => t.kind === 'companion' || t.members.length || (t.kind === 'orca' && t.emptyOrca));
 
   const stats = statsPart(snap.stats);
   for (const t of teams) {
@@ -509,7 +566,7 @@ export function buildModel(snapshot, options = {}) {
   }
 
   markSent(entities, sources);
-  for (const e of entities.values()) e.lookKey = lookKeyOf(e, teamById.get(e.teamId));
+  for (const e of entities.values()) e.lookKey = lookKeyOf(e, teamById.get(e.lookTeam || e.teamId));
 
   markCoveredRequests(entities);
   // The conversation that a group chat itself works in has the same kind of title as the buddies' there.
@@ -550,7 +607,7 @@ const normTitle = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase
 function markCoveredRequests(entities) {
   for (const c of entities.values()) {
     if (c.kind !== 'companion' || c.status !== 'awaiting' || c.via) continue;
-    // The buddy's delegated tasks: in their room, or (with a project) in the project's team.
+    // The buddy's delegated tasks: in their room, in a project, at the shared desks or with a team.
     const cid = c.open && c.open.companionId;
     const tasks = [...entities.values()].filter((t) => (t.teamId === c.teamId || (cid && t.delegatedById === cid)) && t.kind !== 'companion' && t.kind !== 'worker' && t.status === 'awaiting');
     if (!tasks.length) continue;
@@ -568,7 +625,10 @@ export const AREA_LOOK = 'area:';
 /** The look the owner wears themselves, under a key no buddy or area has: the library then knows it is worn and does not let it be deleted. */
 export const ME_LOOK = 'me:owner';
 
-/** Whose custom look a person wears: a buddy their own, everyone else the one set for the area they sit in; null when there is no such area. */
+/**
+ * Whose custom look a person wears: a buddy their own, everyone else the one set for `team`, the area they sit in or, of a conversation a buddy
+ * started, that buddy's (`lookTeam`); null when there is no such area.
+ */
 export function lookKeyOf(e, team) {
   if (!e) return null;
   if (e.kind === 'companion') return (e.open && e.open.companionId) || null;

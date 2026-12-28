@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { App, Bridge, reqHoverHtml } from '../../src/app.js';
 import { applyReqOp, reqMemberKey, requirementView, REQ_COLORS, REQ_HEX, openReqs, doneReqs } from '../../src/requirements/requirements.js';
 import { demoRequirements, relabelDemoRequirements } from '../../src/demo/demo.js';
-import { MORE_GROUPS, chipTip, menuItem } from '../../src/ui/tips.js';
+import { MORE_ITEMS, chipTip, menuItem } from '../../src/ui/tips.js';
 import { THEMES } from '../../src/office/palette.js';
 import { makeT, hasString } from '../../src/shared/i18n.js';
 import { buildModel } from '../../src/office/model.js';
@@ -332,6 +332,7 @@ test('the details panel: a task\'s requirement first (colour, name, 「更换」
   const { $, click, press, type, doc } = page;
   const kv = kvStore({ requirements: [stored('aaaa1111', '风筝节', ['task:k1']), stored('bbbb2222', '读书会', ['session:s1'], 'rose')] });
   const app = await office(page, { kv });
+  app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
   app._select('task:k1');
   assert.deepEqual(fields($)[0], ['需求', '风筝节更换'], 'the first row');
   const sq = $('spFields').querySelector('.sp-req');
@@ -454,6 +455,7 @@ test('a buddy\'s chats: each listed one has the same control after its title, an
   const { $, click } = page;
   const kv = kvStore({ requirements: [stored('aaaa1111', '风筝节', ['task:k1'])] });
   const app = await office(page, { kv, snap: liveSnapshot(Date.now(), { chats: 2 }) });
+  app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
   app._select('companion:b1');
   const chats = () => fields($).find(([k]) => k === '会话');
   assert.ok(chats(), 'the chats are listed');
@@ -493,8 +495,8 @@ test('a buddy\'s chats: each listed one has the same control after its title, an
 
 // ── The window ──
 
-test('More → 需求, right after arrange: says how many there are; opens the whole window, a card for each; Esc closes it', async () => {
-  assert.deepEqual(MORE_GROUPS[1], ['arrangeToggle', 'requirements', 'photoShot', 'yearReport']);
+test('More → 需求, the first of all: says how many there are; opens the whole window, a card for each; Esc closes it', async () => {
+  assert.equal(MORE_ITEMS[0], 'requirements');
   for (const [t, label, state, now] of [[zh, '需求', '2 个', '现在：2 个需求'], [en, 'Requirements', '2', 'Now: 2 requirements']]) {
     const it = menuItem('requirements', { reqs: 2 }, t);
     assert.deepEqual([it.label, it.role, it.checked, it.state], [label, 'menuitem', null, state]);
@@ -511,8 +513,7 @@ test('More → 需求, right after arrange: says how many there are; opens the w
   const it = $('moreMenu').querySelector('[data-item="requirements"]');
   assert.deepEqual([it.querySelector('.menu-label').textContent, it.querySelector('.menu-state').textContent], ['需求', '4 个']);
   assert.ok(it.querySelector('svg.chip-svg'), 'its own icon');
-  const order = $('moreMenu').querySelectorAll('[data-item]').map((b) => b.dataset.item);
-  assert.equal(order[order.indexOf('arrangeToggle') + 1], 'requirements');
+  assert.equal($('moreMenu').querySelector('[data-item]').dataset.item, 'requirements');
   click(it);
   assert.equal($('moreMenu').hidden, true);
   assert.equal($('reqLayer').hidden, false);
@@ -903,7 +904,7 @@ test('「＋ 添加会话」: what the office has, by area, to tick; a filter by
   assert.deepEqual(rows(), [
     ['小葵', ['羽毛球群：周末约场']],
     ['kite-tracker', ['尾翼配色', '风筝线长度计算 ✓', '起飞时间表']],
-    ['独立对话', ['读书会选书']],
+    ['零散会话', ['读书会选书']],
     ['画室 Mac（其他电脑）', ['合成延时视频']],
   ]);
   // One in another requirement says which, after its title.
@@ -934,7 +935,7 @@ test('「＋ 添加会话」: what the office has, by area, to tick; a filter by
   tick('session:g1', true);
   tick('task:k1', false);
   type('读书');
-  assert.deepEqual(rows(), [['独立对话', ['读书会选书 ✓']]]);
+  assert.deepEqual(rows(), [['零散会话', ['读书会选书 ✓']]]);
   click(ctl(card(), 'pick-done'));
   assert.equal(app.ops.length, 1, 'one op');
   assert.deepEqual(app.ops[0], {
@@ -948,7 +949,7 @@ test('「＋ 添加会话」: what the office has, by area, to tick; a filter by
   assert.equal(doc.activeElement, ctl(card(), 'add'));
   assert.equal($('reqNote').textContent, '「风筝节」里现在有 2 个会话');
   assert.deepEqual(card().querySelectorAll('.req-member-title').map((x) => x.textContent), ['羽毛球群：周末约场', '读书会选书']);
-  assert.deepEqual(card().querySelectorAll('.req-member-where').map((x) => x.textContent), ['小葵', '独立对话'], 'a buddy\'s chat by the buddy');
+  assert.deepEqual(card().querySelectorAll('.req-member-where').map((x) => x.textContent), ['小葵', '零散会话'], 'a buddy\'s chat by the buddy');
   await app._reqsSaved();
   assert.equal(kv.puts, 1, 'one write');
   assert.deepEqual(kv.value.requirements, app.reqs);

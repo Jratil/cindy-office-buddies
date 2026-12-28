@@ -63,7 +63,10 @@ function itemOf(v) {
 export function pieceNote(v) {
   if (!isObj(v)) return null;
   const [title, group, entity] = [nameLine(v.title, 120), cleanGroupName(v.group), short(v.entity, 220)];
-  return title && group && entity ? only({ entity, title, group, where: nameLine(v.where, 80) || undefined, by: nameLine(v.by, 80) || undefined, companionId: short(v.companionId, 80) }) : null;
+  const roomKey = typeof v.roomKey === 'string' && /^g[0-9a-z]{1,7}$/.test(v.roomKey) ? v.roomKey : undefined;
+  const thread = roomKey && typeof v.thread === 'string' && /^t[0-9a-z]{1,7}$/.test(v.thread) ? v.thread : undefined;
+  return title && group && entity ? only({ entity, title, group, roomKey, thread,
+    topic: thread && nameLine(v.topic, 48) || undefined, where: nameLine(v.where, 80) || undefined, by: nameLine(v.by, 80) || undefined, companionId: short(v.companionId, 80) }) : null;
 }
 
 /** What the pages are told of one: no request keys, and no ids of Cindy's own. */
@@ -146,14 +149,28 @@ export class ReqBook {
    * Notes what the pieces of the list are called that nothing is known of yet, and forgets those that the list has no more. `find(ids)`: what the
    * office has of these now, id → pieceNote's; asked only when there are any.
    */
-  notePieces(find) {
+  notePieces(find, refreshRoutes = false) {
     return this.inLine(async () => {
       await this.load();
       const ids = (await this.list()).flatMap((q) => Object.keys(q.pieces || {}).map((key) => `${q.id}/${key}`));
-      const news = ids.filter((id) => !this.pieces.has(id));
+      const news = ids.filter(id => !this.pieces.has(id) || (refreshRoutes && !this.pieces.get(id).thread));
       const found = news.length ? find(news) : new Map();
-      const pieces = new Map(ids.map((id) => [id, this.pieces.get(id) || pieceNote(found.get(id))]).filter(([, v]) => v));
-      if (pieces.size !== this.pieces.size || ids.some((id) => pieces.has(id) && !this.pieces.has(id))) await this.write({ pieces });
+      const pieces = new Map();
+      let changed = false;
+      for (const id of ids) {
+        const previous = this.pieces.get(id);
+        const next = pieceNote(found.get(id));
+        // Only enrich a retained row from the same conversation. The
+        // original title and all review/acceptance records remain intact.
+        let note = previous || next;
+        if (previous && next?.roomKey && previous.entity === next.entity &&
+            (previous.roomKey !== next.roomKey || previous.thread !== next.thread || previous.group !== next.group)) {
+          note = pieceNote({ ...previous, group: next.group, roomKey: next.roomKey, thread: next.thread, topic: next.topic });
+        }
+        if (note) pieces.set(id, note);
+        if (note && note !== previous) changed = true;
+      }
+      if (changed || pieces.size !== this.pieces.size) await this.write({ pieces });
     });
   }
 

@@ -1,8 +1,28 @@
 // What is new: the changes of each version in the words of whoever uses the office, and who hears of them after an update.
 // All of it comes with the package; nothing is fetched.
 
-/** Newest first, the first being this version: [a few words, a sentence] each, the same in both languages. */
+/** Newest first, the first being this version: [a few words, a sentence] each, the same in both languages. `big`: said beside its number. */
 export const CHANGES = [
+  {
+    version: '0.3.1',
+    big: true,
+    zh: [
+      ['办公室重新布置', '伙伴靠窗，工位在下面，休息区窄屏时在中间、宽屏时在右侧，门外有花园。要换回原来的：「更多」→「界面版本」。'],
+      ['伙伴弹窗换了样子', '点开小人先说最要紧的一件，再把他的活排成一列。想用原来的：「更多」→「伙伴弹窗」。'],
+      ['协作和零散会话各有位置', '一起协作的会话坐在协同作战岛，不属于哪个项目的坐在「零散会话」。名字后面的「?」有说明。'],
+      ['群聊按话题归类', '同一话题里的任务归在一起，重复的只列一次，整张卡验收也只针对这个话题。'],
+      ['圣诞装饰按时收起', '圣诞节后第三天（28 日）收起，不再挂满整个 12 月，下一个 12 月 1 日再挂出来。'],
+      ['最早的布局下线了', '每位伙伴一间房的那一版不再提供，还在用它的会换成新版。'],
+    ],
+    en: [
+      ['A new floor plan', 'Buddies at the windows, desks below, a garden outside. The lounge is between them in a narrow window, on the right in a wide one. The old layout: More → Layout version.'],
+      ['Buddy cards with one focus', 'Click someone: the one thing that matters now comes first, then their work in one list. The old one: More → Buddy card.'],
+      ['Teams and chats have a place', 'Collaboration teams sit together at the collab island, what belongs to no project under Other conversations. A "?" behind the names says more.'],
+      ['Group tasks by thread', 'Tasks from the same thread stay together across buddies and are listed once. Accepting a card applies only to its thread.'],
+      ['Christmas ends in time', 'The holiday decor comes down on 28 December, three days after Christmas, and is back on 1 December.'],
+      ['The oldest layout is gone', 'That was the one with a room for each buddy. Whoever still used it has the new one now.'],
+    ],
+  },
   {
     version: '0.2.2',
     zh: [
@@ -29,21 +49,6 @@ export const CHANGES = [
       ['Requirements from links', 'Fixed: send an agent the links of conversations and ask for a requirement, and they are now put in it.'],
     ],
   },
-  {
-    version: '0.2.1',
-    zh: [
-      ['需求能派出去了', '写下要做的事，派给伙伴、群聊里的一位或某个会话。他们为它新开的会话会自动归进来。'],
-      ['做完由你验收', 'AI 做完先到「待验收」，你点「验收」才算完成。没做好就点「继续做」写一句，直接发回去。'],
-      ['在对话里也能用', 'AI 能查需求、新建需求。做完后，对话末尾会有一张卡片问你。'],
-      ['左边缘的「需求」一直在', '不想要的，在「更多」→「显示哪些」里关掉。'],
-    ],
-    en: [
-      ['Requirements go out', 'Write down what is to be done and hand it to a buddy, to one in a group chat or to a conversation. What they open for it is sorted in by itself.'],
-      ['Done when you accept', 'When the work is over it waits for you: Accept marks it done, Keep going sends a line back.'],
-      ['In your chats too', 'Agents can look requirements up and write new ones down. When the work is over, a card at the end of the chat asks you.'],
-      ['Always at the left edge', 'Switch it off under More → What is shown if you do not want it.'],
-    ],
-  },
 ];
 
 /** The version this is. */
@@ -59,6 +64,9 @@ export function isLater(a, b) {
   for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
   return false;
 }
+
+/** The version that brought new looks, of which the old ones are still there to be used (ui/trycard.js). */
+export const LOOKS_SINCE = '0.3.1';
 
 /** The version that ran here last, by what is kept (/kv), when this one came after it; null when nothing is new, or all of it is. */
 export function updatedFrom(kept) {

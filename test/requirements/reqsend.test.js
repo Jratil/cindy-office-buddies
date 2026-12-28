@@ -270,7 +270,7 @@ test('conversations: those on this computer by project, with a field to find one
   click(ctl(card('aaaa1111'), 'send'));
   w.tab('chat');
   const groups = () => w.pop().querySelectorAll('h5').map((h) => h.textContent);
-  assert.deepEqual([groups(), w.list()], [['kite-tracker', '独立对话'], [['尾翼配色', '等你', false], ['风筝线长度计算', '在忙', false], ['起飞时间表', '做完', false], ['读书会选书', '安静', false]]]);
+  assert.deepEqual([groups(), w.list()], [['kite-tracker', '零散会话'], [['尾翼配色', '等你', false], ['风筝线长度计算', '在忙', false], ['起飞时间表', '做完', false], ['读书会选书', '安静', false]]]);
   assert.equal(v.item('who-find'), null);
   assert.equal(w.pop().querySelector('[data-role="who-find"]'), null, 'few: seen at once');
   w.pick('chat:task:k2');

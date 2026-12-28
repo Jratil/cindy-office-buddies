@@ -34,6 +34,7 @@ export function lookTargets(model, t) {
       out.push({ key: AREA_LOOK + blockKey(team), scope: 'buddyArea', name, label: t('custom_tool_buddyArea', { name }) });
     } else if (team.kind === 'project') out.push({ key: AREA_LOOK + blockKey(team), scope: 'project', name, label: name });
     else if (team.kind === 'standalone') out.push({ key: AREA_LOOK + blockKey(team), scope: 'standalone', name: '', label: t('custom_tool_standalone') });
+    else if (team.kind === 'orca') out.push({ key: AREA_LOOK + blockKey(team), scope: 'orca', name: '', label: t('team_orca') });
     else if (team.kind === 'remote') out.push({ key: AREA_LOOK + blockKey(team), scope: 'remote', name, label: name });
   }
   // There or not: a look set now is worn by the next conversation started.
@@ -43,7 +44,7 @@ export function lookTargets(model, t) {
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s「」『』“”"'‘’《》()（）[\]【】.,，。:：!！?？]/g, '');
 const SCOPE_WORDS = [
-  ['standalone', /^(独立对话|独立会话|standaloneconversations?|standalone)$/],
+  ['standalone', /^(零散会话|零散对话|独立对话|独立会话|(the)?otherconversations?|standaloneconversations?|standalone)$/],
   ['buddyArea', /(开的对话|开的会话|的对话|的会话|sconversations?|conversations?)$/],
   ['project', /(项目|project)$|^(项目|project)/],
   ['remote', /(这台电脑|电脑上的会话|电脑上|电脑|computer|machine)$/],

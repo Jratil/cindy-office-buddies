@@ -1,4 +1,4 @@
-// A bubble keeps clear of the workbench's handle, which lies over the office at the window's left edge (office/render.js drawTagsAndBubbles, workbench/handle.js over).
+// A bubble keeps clear of the workbench's handle, which lies over the office at an edge of the window (office/render.js drawTagsAndBubbles, workbench/handle.js over).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Renderer } from '../../src/office/render.js';
@@ -34,8 +34,8 @@ function office(style, width, scale) {
 }
 
 test('a bubble level with the handle goes to its right, no further; every other one, and everybody, stays where they are', () => {
-  let moved = 0, level = 0, stayed = 0;
-  for (const [style, width, scale] of [['open', 18, 1], ['open', 20, 1], ['open', 60, 1], ['rooms', 20, 1]]) {
+  let moved = 0, level = 0, stayed = 0, aside = 0;
+  for (const [style, width, scale] of [['future', 18, 1], ['future', 20, 1], ['future', 60, 1], ['classic', 20, 1], ['classic', 60, 1], ['rooms', 20, 1]]) {
     const { say, rest, ids, wide } = office(style, width, scale);
     for (const id of ids) {
       const was = say(id);
@@ -65,7 +65,15 @@ test('a bubble level with the handle goes to its right, no further; every other 
       assert.deepEqual(say(id, { x: -31, y: was.y, w: 30, h: was.h }), was);
       const inside = say(id, { x: was.x + was.w + 1, y: was.y - 40, w: 30, h: 120 });
       assert.deepEqual(inside, was, 'left of it');
+      // At the right edge of the window it goes to its left.
+      const edge = { x: wide - 30, y: was.y - 40, w: 30, h: 120, right: true };
+      const right = say(id, edge);
+      if (was.x + was.w <= edge.x - 4) assert.deepEqual(right, was, 'clear of it');
+      else if (right.y === was.y) {
+        assert.equal(right.x + right.w, edge.x - 4, `${style} ${width} ${id}`);
+        aside++;
+      }
     }
   }
-  assert.ok(level > 5 && moved > 5 && stayed > 200, JSON.stringify({ level, moved, stayed }));
+  assert.ok(level > 5 && moved > 5 && stayed > 200 && aside > 5, JSON.stringify({ level, moved, stayed, aside }));
 });

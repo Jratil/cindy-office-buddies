@@ -1,5 +1,5 @@
-// Characters ("actors") and what they do each tick: at their desk when there is work, in the lounge when idle or done, on their way round
-// the furniture with the shared path planner; and the office's little scenes, the cat, lunch and tea.
+// Characters ("actors") and what they do each tick: at their desk when there is work and a while after, then in the lounge, on their way
+// round the furniture with the shared path planner; and the office's little scenes, the cat, lunch and tea.
 
 import { hashStr, makeRng } from '../shared/util.js';
 import { PathPlanner, TileGrid, TILE_BLOCKED, TILE_FREE, findPath, within } from './path.js';
@@ -70,6 +70,7 @@ const OWNER_HOLD_MS = 12000;
 /** How often a break is taken in the part of the office that is in sight, where there is a place left. */
 const IN_SIGHT = 0.75;
 
+/** Where someone belongs by what they do: 'rest' for whoever has nothing to do, if not at once (Office._rests). */
 export function desiredPlace(entity) {
   if (!entity) return 'exit';
   if (entity.kind === 'worker') return 'stool';
@@ -83,6 +84,9 @@ export function desiredPlace(entity) {
       return 'rest';
   }
 }
+
+/** When someone last did something, a buddy maybe in one of their chats (ms). */
+const lastWork = (e) => (e.sideChats || []).reduce((at, c) => Math.max(at, c.lastActivityAt || 0), e.lastActivityAt || 0);
 
 /** The middle of tile column or row `n`, world px. */
 const centre = (n) => n * TILE + TILE / 2;
@@ -147,6 +151,7 @@ export class Office {
     this.spotOwner = new Map(); // restSpot id → actor id
     this.stoolOwner = new Map(); // `${parent entity id}#${stool index}` → actor id
     this.inSight = null; // the page's: (a place) => whether it is in the part of the office on screen
+    this.stayMs = 0; // the page's: how long someone stays at their desk once they have stopped working (office/model.js DESK_STAY)
     this.meetings = new Meetings(this); // who sits together in the meeting room
     this.drops = new Map(); // desk owner id → a file just put down on that desk: { kind, at, until }
     // The office's day (office/routines.js): off unless the page turns it on.
@@ -191,15 +196,24 @@ export class Office {
 
   /**
    * Where someone wants to be: in the line at the owner's door while waiting for them; out for lunch, or off for a cup of milk tea, while
-   * free; else as desiredPlace says.
+   * on a break, for which they do not get up at once; else as desiredPlace says.
    */
   _want(a) {
     if (a.carry === 'box' && !a.leaving) return 'desk'; // a new colleague takes their box to their desk first
     if (this.meetings.holds(a)) return 'meet';
     const place = desiredPlace(a.entity);
-    if (place === 'rest' && a.lunch) return 'out';
-    if (place === 'rest' && a.teaRun) return 'tea';
+    if (place === 'rest') return !this._rests(a) ? 'desk' : a.lunch ? 'out' : a.teaRun ? 'tea' : 'rest';
     return a.entity && a.entity.status === 'awaiting' && this.queueSlot(a.id) >= 0 ? 'queue' : place;
+  }
+
+  /**
+   * Whether someone is on a break: with nothing to do, `stayMs` after they stopped. That is when they last did something or were seen to
+   * stop, whichever is later; a time yet to come (the clock of another computer) says nothing.
+   */
+  _rests(a) {
+    if (desiredPlace(a.entity) !== 'rest') return false;
+    const at = lastWork(a.entity);
+    return this.now - Math.max(at <= this.now ? at : 0, a.stoppedAt || 0) >= this.stayMs;
   }
 
   /** The owner is back after a while away (office/away.js): whoever stands in the line at their door waves for a moment. */
@@ -568,7 +582,7 @@ export class Office {
       if (free) this._place(a, free.x, free.y);
       else if (layout.entrance) this._place(a, layout.entrance.x, layout.entrance.y);
       // People in the lounge keep their spot (ids are stable across rebuilds).
-      if (keepSpot && !a.leaving && desiredPlace(a.entity) === 'rest') {
+      if (keepSpot && !a.leaving && this._rests(a)) {
         const spot = layout.restSpots.find((r) => r.id === keepSpot);
         if (spot && !this.spotOwner.has(spot.id)) {
           this.spotOwner.set(spot.id, a.id);
@@ -722,6 +736,7 @@ export class Office {
         const urgent = e.status === 'awaiting' || e.status === 'error';
         const moment = live ? momentFor(prevStatus, e.status) : null;
         a.moment = moment ? { kind: moment, at: now, until: now + MOMENT_MS } : null;
+        if (!this.settling() && prevStatus !== 'offline' && desiredPlace({ ...e, status: prevStatus }) === 'desk' && desiredPlace(e) === 'rest') a.stoppedAt = now;
         a.holdUntil = 0;
         if (urgent) this._endErrand(a, true); // needed at the desk: no errands now
         if (live && returnsResult(prevStatus, e)) this._queueErrand(a, { kind: 'result', to: `companion:${e.delegatedById}` }, now);
@@ -730,7 +745,7 @@ export class Office {
         if (this._held(a, now)) {
           // Waiting at the door for the owner: the new status takes them where it says after the pat, not before.
         } else if (moment === 'cheer' && a.target && (a.mode === 'sitting' || a.mode === 'activity' || a.mode === 'standing')) {
-          // The stretch happens where they are; then on to the lounge.
+          // The stretch happens where they are, then whatever is next.
           a.holdUntil = now + MOMENT_MS;
         } else if ((this.settling() || (urgent && !away && this._want(a) !== 'queue')) && !this._awaitsDesk(a)) {
           // Someone who needs the owner appears at their own desk at once, instead of walking across other teams with a "?" or "!" over
@@ -1075,7 +1090,7 @@ export class Office {
     for (const a of this.actors.values()) {
       a.step++;
       if (a.moment && now >= a.moment.until) a.moment = null;
-      if (a.cup && (a.leaving || desiredPlace(a.entity) !== 'rest' || (a.cup.until && now >= a.cup.until))) a.cup = null;
+      if (a.cup && (a.leaving || !this._rests(a) || (a.cup.until && now >= a.cup.until))) a.cup = null;
       if (a.holdUntil > now) continue; // stretching where they are after finishing
       if (this._held(a, now)) continue; // waiting at the door for the owner
       if (a.teaRun && a.teaRun.at && now - a.teaRun.at >= TEA_PICK_MS) {
@@ -1763,10 +1778,10 @@ export class Office {
     this._teaTick(now, direct);
   }
 
-  /** Free to go to lunch or for a cup: on a break (or about to be), nothing else under way. */
+  /** Free to go to lunch or for a cup: on a break, nothing else under way. */
   _offFree(a) {
     const e = a.entity;
-    return Boolean(e) && e.kind !== 'worker' && !a.leaving && a.mode !== 'gone' && desiredPlace(e) === 'rest' && !a.errand && !(a.errands && a.errands.length) && !(a.holdUntil > this.now) && !(a.benched && !a.target) && a.carry !== 'box' && !a.chore && !this.meetings.holds(a) && !this._awaitsDesk(a);
+    return Boolean(e) && e.kind !== 'worker' && !a.leaving && a.mode !== 'gone' && this._rests(a) && !a.errand && !(a.errands && a.errands.length) && !(a.holdUntil > this.now) && !(a.benched && !a.target) && a.carry !== 'box' && !a.chore && !this.meetings.holds(a) && !this._awaitsDesk(a);
   }
 
   /** Put someone out for lunch at once, by the front door. */
@@ -1789,7 +1804,7 @@ export class Office {
     // Back: their time has come, or there is work for them again. Only work does it: a moment held where they are (a clap, a stretch) does
     // not.
     for (const a of this.actors.values()) {
-      if (a.lunch && (a.lunch.day !== day || now >= a.lunch.back || a.leaving || !a.entity || desiredPlace(a.entity) !== 'rest')) {
+      if (a.lunch && (a.lunch.day !== day || now >= a.lunch.back || a.leaving || !a.entity || !this._rests(a))) {
         a.lunch = null;
         a.lunchDay = day; // one lunch a day
       }
@@ -1819,7 +1834,7 @@ export class Office {
     const day = dayKey(now);
     // Whoever is needed elsewhere (or the bag is gone) is not off for a cup any more.
     const serving = teaTime(now);
-    for (const a of this.actors.values()) if (a.teaRun && (!serving || !this.tea || a.lunch || a.leaving || desiredPlace(a.entity) !== 'rest')) a.teaRun = null;
+    for (const a of this.actors.values()) if (a.teaRun && (!serving || !this.tea || a.lunch || a.leaving || !this._rests(a))) a.teaRun = null;
     if (!serving) {
       this.tea = null; // cleared away (or not yet come)
       // A courier still on the way (the page was away) is gone too: it would walk on the spot with its bag until the next relayout.

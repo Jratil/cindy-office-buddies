@@ -209,7 +209,7 @@ test('a buddy in a group chat gives work to a task of the owner\'s: it is in the
 
 test('what is asked: the latest user messages of the last day, a few of this computer\'s tasks and conversations a round', async () => {
   const ids = ['t1', 't2', 't3', 't4', 't5'];
-  const team = row('worker', { orcaRole: 'worker' }); // it sits by its lead, whoever writes to it
+  const team = row('worker', { orcaRole: 'worker' }); // its lead writes to it all the time
   const o = office({ sessions: [...CHATS, ...ids.map((id) => at(id)), row('talk'), team, at('week', { lastActivityAt: iso(NOW - 3 * DAY) })], tasks: [...ids.map((id) => task(id)), task('week', { status: 'done', lastActivityAt: NOW - 3 * DAY })], phases: { talk: 'running', worker: 'running' } });
   await o.p.refreshCompanions();
   await o.p.pollSessions(true);
@@ -233,21 +233,21 @@ test('what is asked: the latest user messages of the last day, a few of this com
   assert.equal(o.looks().length, looks + 2);
 });
 
-test('a buddy\'s own conversation gives work: only the buddy is named; who gave it last stands for who opened it, also in a buddy\'s room', async () => {
+test('a buddy\'s own conversation gives work: only the buddy is named; who gave it last stands for who opened it, also at a shared desk and in a team', async () => {
   const messages = {
     opened: [byBuddy(MIN, 'bot-b', 'main-b'), byBuddy(HOUR, 'bot-a', 'grp-a')],
     talk: [byBuddy(MIN, 'bot-b', 'im-b'), byBuddy(HOUR, 'bot-a', 'grp-a')],
     lone: [byBuddy(MIN, 'bot-b', 'im-b'), owner(HOUR)],
+    lead: [byBuddy(MIN, 'bot-b', 'im-b'), byBuddy(HOUR, 'bot-a', 'grp-a')],
     self: [byBuddy(MIN, 'bot-a', 'self'), owner(HOUR)],
   };
-  const o = office({ sessions: [...CHATS, chat('main-b', 'bot-b', 'canonical', '主对话'), at('opened'), at('self'), row('talk'), row('lone')], tasks: [task('opened'), task('self')], messages, phases: { talk: 'running', lone: 'running' } });
+  const o = office({ sessions: [...CHATS, chat('main-b', 'bot-b', 'canonical', '主对话'), at('opened'), at('self'), row('talk'), row('lone'), row('lead', { orcaRole: 'lead' }), row('hand', { orcaRole: 'worker', parentSessionId: 'lead' })], tasks: [task('opened'), task('self')], messages, phases: { talk: 'running', lone: 'running', lead: 'running', hand: 'running' } });
   await o.start();
-  await o.poll(2);
+  await o.poll(3);
   assert.deepEqual(o.from('task:opened'), ['companion:bot-b', null, '小满'], 'no longer the one who opened it, nor their group');
   assert.deepEqual(o.from('task:self'), ['companion:bot-a', null, '阿杏'], 'its own chat is no place to come from');
-  // Conversations stay where they sit: in the room of who opened it, or among the conversations.
-  assert.deepEqual([o.person('session:talk').teamId, o.from('session:talk')], ['companion:bot-a', ['companion:bot-b', '订单答疑', '小满']]);
-  assert.deepEqual([o.person('session:lone').teamId, o.from('session:lone')], ['standalone', ['companion:bot-b', '订单答疑', '小满']]);
+  // Conversations stay where they sit, whoever opened them: at the shared desks, or with their team.
+  for (const [id, area] of [['talk', 'standalone'], ['lone', 'standalone'], ['lead', 'orca']]) assert.deepEqual([o.person(`session:${id}`).teamId, o.from(`session:${id}`)], [area, ['companion:bot-b', '订单答疑', '小满']], id);
 });
 
 test('work the group\'s own Cindy does: the task is in the group, with no buddy in it, by the name Cindy gives; later requests too', async () => {
@@ -300,4 +300,25 @@ test('the group chats are read for a buddy whose conversation in one has left th
   o.p.snapshot();
   await o.p.readGroups();
   assert.deepEqual(lanes.pop(), []);
+});
+
+test('opening requests identify one thread across buddies after timers and reports have buried the request', async () => {
+  const lane = (id, bot, title) => chat(id, bot, 'group', '群聊·伙伴 · ' + title);
+  const history = (thread, room = 'work') => [
+    said(MIN, { origin: { kind: 'scheduler' } }), byTask(2 * MIN, 'abc', { dispatchReceipt: {} }),
+    byTask(3 * MIN, 'xyz', { reportOutcome: 'done' }),
+    askedInGroup(NOW - HOUR, 'private text', { room, name: '活动组', thread }),
+  ];
+  const o = office({
+    sessions: [lane('l1', 'bot-a', '节目和安排'), lane('l2', 'bot-b', '晚会流程'), lane('l3', 'bot-a', '晚会流程')],
+    messages: { l1: history('root-one'), l2: history('root-one'), l3: history('root-two') },
+  });
+  await o.start();
+  const [a, b, c] = ['l1','l2','l3'].map(id => o.p.senders.roomOf(id));
+  assert.equal(a.key, groupKey('work'));
+  assert.ok(a.thread && a.thread === b.thread && a.thread !== c.thread);
+  assert.equal(o.p.senders.groups().length, 1);
+  assert.doesNotMatch(JSON.stringify([a,b,c]), /root-one|root-two|private text/);
+  const source = messageSender(inGroup(MIN, { groupRequest: { ...TRIP, groupId:'work', threadRootId:'root-one' } }));
+  assert.equal(source.group.thread, a.thread);
 });

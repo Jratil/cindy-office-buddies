@@ -24,7 +24,7 @@ const RUNNING_PHASES = new Set(['running', 'provisioning']);
 const WAITING_PHASES = new Set(['waiting-permission', 'waiting-answer', 'errored', 'usage-limit']);
 /** At work, waiting for the owner, or failed. */
 const goingOn = (phase) => RUNNING_PHASES.has(phase) || WAITING_PHASES.has(phase);
-const DIGEST_KINDS = new Set(['dialogue', 'scheduled', 'companionSide', 'unregistered', 'worker']);
+const DIGEST_KINDS = new Set(['dialogue', 'scheduled', 'companionSide', 'unregistered', 'worker', 'orca']);
 const ORIGIN_RETRY_MS = 5 * 60 * 1000;
 const ORIGIN_MAX_TRIES = 3;
 /** Lookups remembered in one run, each list: a logic page lives as long as Cindy does. The oldest go first. */
@@ -41,10 +41,17 @@ export function sessionsQuery(now, device = 'local', limit = 60) {
 /** Whether something of a session list is this computer's. */
 export const isLocal = (s) => !s.deviceId || s.deviceId === 'local';
 
-/** Which of a buddy's conversations a row is: 'main' (its own with the owner), 'group' (in a group chat) or 'side' (any other); '' when it is no buddy's. */
+/** Which of a buddy's conversations a row is: 'main' (its own with the owner), 'group' (in a group chat) or 'side' (any other); '' when it is no buddy's or is a collab session. */
 export function chatOf(s) {
   if (!s || !s.companion || typeof s.companion.id !== 'string' || !s.companion.id) return '';
+  if (s.companion.role === 'collab') return '';
   return s.companion.role === 'canonical' ? 'main' : s.companion.role === 'group' ? 'group' : 'side';
+}
+
+/** What a session is in one of Cindy's teams (Orca): 'lead', 'worker', or '' for none. A buddy's own conversation in a team leads it unless it says otherwise. */
+export function teamRole(s) {
+  if (s?.orcaRole === 'lead' || s?.orcaRole === 'worker') return s.orcaRole;
+  return s?.companion?.role === 'collab' ? 'lead' : '';
 }
 
 /** A session one of Cindy's teams works in: not the lead's. */
@@ -102,14 +109,18 @@ export function sessionRows(data, device = 'local', deviceName) {
  *  observed      a project task the observe API already reports
  *  companionMain a companion's main conversation (drawn as the companion itself)
  *  companionSide a companion's IM channel / group / routine conversation
- *  worker        an Orca worker (orcaRole) — sits on a stool by its lead; one that does not name it has its first message
- *                say so (host/senders.js). A buddy's own conversation in a team stays the buddy's
+ *  orca          a worker in one of Cindy's teams, or a conversation a buddy has for one (teamRole): they sit with their lead in an area of
+ *                their own. Any other lead is the conversation or task it was, and only sits with them; a buddy who leads a team from
+ *                their main conversation is still that buddy
+ *  worker        somebody with any other role in a team: on a stool by the lead, which the first message names where the list does not
+ *                (host/senders.js)
  *  dialogue      standalone conversation
  *  scheduled     conversation opened by an automation
  *  unregistered  task in a directory that is not a registered project
  */
 export function classifySession(s, ctx) {
   if (!s || sessionGone(s)) return 'skip';
+  if (chatOf(s) !== 'main' && (teamRole(s) === 'worker' || (teamRole(s) && s.companion?.id))) return 'orca';
   if (teamWorker(s) && (s.parentSessionId || !chatOf(s))) return 'worker';
   if (chatOf(s)) return chatOf(s) === 'main' ? 'companionMain' : 'companionSide';
   const remote = !isLocal(s);
@@ -124,6 +135,9 @@ export function classifySession(s, ctx) {
   if (s.source === 'scheduler') return 'scheduled';
   return 'dialogue';
 }
+
+/** What a schedule, a buddy's routine or a lesson opened: nobody goes on with it, and once it is over the office lets it go soon (office/model.js ephemeralKeepMs). */
+const shortLived = ({ kind, row }) => kind === 'scheduled' || row.source === 'learn' || row.companion?.role === 'routine';
 
 /** Digest → session fields. What was said stays short and in memory. */
 export function digestToSession(d, now) {
@@ -206,8 +220,9 @@ export class SessionTracker {
   }
 
   /**
-   * The conversation area's sessions from the week's list that the change poll does not reach, WIDE_MAX of them at most. Those of
-   * an earlier week's list that this one no longer has go. `ctx` as for classifySession.
+   * The conversation area's sessions from the week's list that the change poll does not reach, WIDE_MAX of them at most: none of the
+   * short-lived ones, which have left by then and would only take the places of conversations. Those of an earlier week's list that this
+   * one no longer has go. `ctx` as for classifySession.
    */
   ingestWide(rows, ctx, now) {
     const latest = this.polled.get('local');
@@ -218,7 +233,7 @@ export class SessionTracker {
       const at = Date.parse(r.lastActivityAt || r.updatedAt || '') || 0;
       if (!(now - at <= this.standaloneKeepMs)) continue;
       const kind = classifySession(r, ctx);
-      if (STANDALONE_KINDS.includes(kind)) picked.push({ r, kind, at });
+      if (STANDALONE_KINDS.includes(kind) && !shortLived({ kind, row: r })) picked.push({ r, kind, at });
     }
     picked.sort((a, b) => b.at - a.at);
     let n = 0;
@@ -376,17 +391,18 @@ export class SessionTracker {
   }
 
   /**
-   * Conversations outside projects that may be drawn (a buddy may have started them), this computer's or the `remote` ones. A
-   * team's worker that does not name its lead is `first`: it is not drawn before the lead is known.
+   * Conversations outside projects that may be drawn (a buddy may have started them), this computer's or the `remote` ones, and the
+   * workers of teams that do not name their lead (`worker`). One that sits by its lead is `first`: it is not drawn before that is known.
    */
   originSessionIds(remote = false) {
     const out = [];
     for (const [id, e] of this.rows) {
       const first = e.kind === 'worker' && !e.row.parentSessionId;
-      if (!(first || STANDALONE_KINDS.includes(e.kind)) || isLocal(e.row) === remote) continue;
+      const worker = e.kind === 'orca' && !e.row.companion?.id && !e.row.parentSessionId;
+      if (!(first || worker || STANDALONE_KINDS.includes(e.kind)) || isLocal(e.row) === remote) continue;
       const d = e.digest;
       const active = d && !d.error && goingOn(d.phase);
-      out.push({ id, first, active, at: Date.parse(e.la) || 0 });
+      out.push({ id, first, worker, active, at: Date.parse(e.la) || 0 });
     }
     return out;
   }
@@ -427,7 +443,7 @@ export class SessionTracker {
     if (this.origins.has(id)) return true;
     const e = this.rows.get(id);
     const { known, companionId } = this.store.get(id);
-    return known && !(e && e.kind === 'worker' && !companionId && !this.store.sender(id).key);
+    return known && !(e && (e.kind === 'worker' || teamRole(e.row) === 'worker') && !companionId && !this.store.sender(id).key);
   }
 
   /** Not known, and asking has not helped so far: nothing said there yet, or the lookup failed. */
@@ -481,13 +497,17 @@ export class SessionTracker {
       const r = e.row;
       const last = Date.parse(r.lastActivityAt || '') || 0;
       if (!goingOn(phase) && !(now - last <= this.keepFor(e))) continue; // no last activity (0): long gone
-      // Not before it is known who started it: a buddy's goes to its room, where it stays 6 hours, and would vanish here. One
-      // nothing was said in is nobody's so far.
+      // Not before it is known who started it: a buddy's has their tag from the first. One nothing was said in is nobody's so far.
       if (this.wideOnly(e) && !this.originKnown(id) && !this.wasEmpty(id)) continue;
       const remote = !isLocal(r);
+      const role = teamRole(r);
       let place = null;
       if (e.kind === 'worker') place = senders ? senders.workerPlace(id, e) : { role: 'worker', parentId: r.parentSessionId };
-      else if (e.kind !== 'companionSide' && senders) {
+      else if (role === 'worker') {
+        // Cindy opens no worker by its id, but the conversation of whoever leads them (office/model.js), once that is known.
+        const { parentId, parentCompanionId } = senders?.workerPlace(id, e) || {};
+        place = { parentId, parentCompanionId };
+      } else if (e.kind !== 'companionSide' && senders) {
         // One on another computer stays there whoever sent it: the buddy is only named with it. So is whoever gave a
         // conversation more work: it keeps its seat.
         const sent = senders.of(id) || (remote && this.originOf(id) ? { companionId: this.originOf(id) } : null);
@@ -500,14 +520,17 @@ export class SessionTracker {
         deviceId: remote ? r.deviceId : undefined,
         deviceName: remote ? r.deviceName : undefined,
         deviceOnline: remote && deviceOnline ? deviceOnline(r.deviceId) : undefined,
-        title: typeof r.title === 'string' ? (e.kind === 'worker' ? workerName(r.title) : r.title).slice(0, 120) : '',
+        title: typeof r.title === 'string' ? (e.kind === 'worker' || role === 'worker' ? workerName(r.title) : r.title).slice(0, 120) : '',
         agentKind: r.agentKind,
         kind: e.kind,
+        ...(shortLived(e) ? { ephemeral: true } : {}),
         ...place,
-        companionId: e.kind === 'companionSide' ? r.companion.id : (!remote && e.kind !== 'worker' && this.originOf(id)) || undefined,
+        ...(role ? { orcaRole: role } : {}),
+        companionId: e.kind === 'companionSide' ? r.companion.id : (e.kind === 'orca' && r.companion?.id) ? r.companion.id : (!remote && e.kind !== 'worker' && this.originOf(id)) || undefined,
         // A buddy's conversation in a group chat goes with the group (requirements/groups.js): which that is, once it is known.
         groupLane: e.kind === 'companionSide' && chatOf(r) === 'group' ? true : undefined,
         group: (e.kind === 'companionSide' && senders && senders.roomOf(id)) || undefined,
+        ...(senders && e.kind === 'companionSide' && chatOf(r) === 'group' && senders.roomPending?.(id) ? { groupPending: true } : {}),
         lastActivityAt: last,
         phase,
         startedAt: d.startedAt,

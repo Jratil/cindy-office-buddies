@@ -65,6 +65,31 @@ test('what the pieces of the group chats are called: asked once for those not kn
   assert.equal(again.book.pieces.size, 0, 'not kept, not told');
 });
 
+test('a retained title gains its verified group and thread once, only for the same conversation', async () => {
+  const s = openBook({ kv: { requirements: [] } });
+  const id = 'grp-gold/abc';
+  const old = { entity: 'task:t', title: '订车', group: '出行计划' };
+  const route = { group: '春游', roomKey: 'g2', thread: 't4', topic: '交通' };
+  const find = note => () => new Map([[id, note]]);
+  await s.book.change({ kind: 'accept', ids: [id], now: 9 });
+  await s.book.notePieces(find(old));
+  const times = structuredClone(s.kv.requirements);
+  const writes = s.writes;
+  await s.book.notePieces(find({ ...old, ...route, entity: 'task:other' }), true);
+  assert.deepEqual(s.file.pieces[id], old);
+  const roomOnly = { ...old, group: route.group, roomKey: route.roomKey };
+  await s.book.notePieces(find(roomOnly), true);
+  await s.book.notePieces(find(roomOnly), true);
+  assert.equal(s.writes - writes, 1);
+  assert.deepEqual(s.file.pieces[id], roomOnly);
+  const lookup = find({ ...old, ...route, title: '改了名字', root: 'do-not-store' });
+  await s.book.notePieces(lookup, true);
+  await s.book.notePieces(lookup, true);
+  assert.equal(s.writes - writes, 2);
+  assert.deepEqual(s.kv.requirements, times);
+  assert.deepEqual(s.file.pieces[id], { ...old, ...route });
+});
+
 test('text, hand-outs and report of one: kept as they should be, read back by the next run; the pages are told no ids of Cindy\'s', async () => {
   const s = openBook({ kv: { requirements: [] } });
   await s.book.change(add('aaaa1111'));

@@ -212,13 +212,14 @@ export class Robot {
     if (this.floor) return this.floor;
     const L = this.office.layout;
     const { grid } = L;
-    const rooms = [L.me, L.meet, (L.corners || []).find((c) => c.name === 'garden')].filter(Boolean);
+    const rooms = [L.me, L.meet, ...(L.sportsRooms || []), (L.corners || []).find((c) => c.name === 'garden')].filter(Boolean);
+    const indoorBottom = L.indoorBottom != null ? L.indoorBottom : grid.h - 1;
     const line = (L.me && L.me.queue) || [];
     this.not = new Set(line.map((q) => q.y * grid.w + q.x));
     const free = new Uint8Array(grid.w * grid.h);
     for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) {
       const i = y * grid.w + x;
-      if (rooms.some((z) => within(z, x, y))) this.not.add(i);
+      if (y >= indoorBottom || rooms.some((z) => within(z, x, y))) this.not.add(i);
       else if (grid.isFree(x, y) && !this.not.has(i)) free[i] = 1;
     }
     const { w } = grid; // the outer walls keep the four neighbours of a free tile inside

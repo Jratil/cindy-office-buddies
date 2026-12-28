@@ -54,7 +54,7 @@ const BOAT = AREA('project:/code/boat');
 
 test('who belongs: an area with its helpers; a buddy with their area, what they sent and their helpers; a requirement or a group as requirementView has it', () => {
   assert.deepEqual(ids(KITE), ['session:w1', 'task:k1', 'task:k2', 'task:k3', 'task:k4'], 'the empty desk and the helper too');
-  assert.deepEqual(ids(AREA('standalone')), ['session:s2']);
+  assert.deepEqual(ids(AREA('standalone')), ['session:s1', 'session:s2'], 'the shared desks, whoever sent somebody there');
   assert.deepEqual(ids(AREA('remote:dev')), ['session:dev::r1']);
   assert.deepEqual(ids({ kind: 'buddy', id: 'companion:b1' }), ['companion:b1', 'session:s1', 'session:w2', 'task:o1']);
   assert.deepEqual(ids({ kind: 'req', id: 'reqa0001' }), ['session:dev::r1', 'session:w1', 'task:k1', 'task:o2']);
@@ -68,6 +68,18 @@ test('who belongs: an area with its helpers; a buddy with their area, what they 
   assert.deepEqual(ids(BOAT, w), ['task:o1', 'task:o2', 'task:o3'], 'an area is only its own');
 });
 
+test('a team at work together: its area alone has all of it, by the area\'s name; the buddy whose conversation leads it has that with them', () => {
+  const s = snapshot();
+  const mate = (id, orcaRole, more = {}) => ({ id, kind: 'orca', orcaRole, title: id, phase: 'running', lastActivityAt: NOW - MIN, ...more });
+  s.sessions.items.push(mate('lead', 'lead', { companionId: 'b2' }), mate('m1', 'worker'), mate('m2', 'worker'));
+  const w = world(s);
+  assert.deepEqual(ids(AREA('orca'), w), ['session:lead', 'session:m1', 'session:m2']);
+  assert.deepEqual(ids({ kind: 'buddy', id: 'companion:b2' }, w), ['companion:b2', 'session:lead']);
+  const of = (id) => onlyChoices(id, w.model, w.view).map((x) => onlyName(x, w.model, w.view, zh));
+  assert.deepEqual([of('session:m1'), of('session:lead')], [['协同作战岛'], ['协同作战岛', '石头']]);
+  assert.equal(onlyThis(AREA('orca'), w.model, w.view, NOW).counts.busy, 3);
+});
+
 test('nothing of it left: null; so for one that is gone or finished', () => {
   const w = world();
   for (const what of [null, AREA('project:/gone'), { kind: 'buddy', id: 'companion:none' }, { kind: 'req', id: 'nope0000' }]) assert.equal(onlyThis(what, w.model, w.view, NOW), null);
@@ -77,7 +89,7 @@ test('nothing of it left: null; so for one that is gone or finished', () => {
 test('the counters count those alone, by the rules for all: of everybody they give the office\'s own numbers', () => {
   const { model, view } = world();
   assert.deepEqual(onlyThis(KITE, model, view, NOW).counts, { teams: 1, companions: 0, busy: 1, waiting: 1, errors: 0, done: 1 });
-  assert.deepEqual(onlyThis({ kind: 'buddy', id: 'companion:b1' }, model, view, NOW).counts, { teams: 1, companions: 1, busy: 2, waiting: 0, errors: 0, done: 1 });
+  assert.deepEqual(onlyThis({ kind: 'buddy', id: 'companion:b1' }, model, view, NOW).counts, { teams: 2, companions: 1, busy: 2, waiting: 0, errors: 0, done: 1 }, 'what they sent into a project and to the shared desks');
   // A wait counted at the task it came from counts at the buddy when that task is not looked at, and can be gone to.
   assert.deepEqual(model.entities.get('companion:b3').coveredBy, ['task:o3']);
   view.members.set('grp-gone1', ['companion:b3']);
@@ -100,10 +112,10 @@ test('what someone can be looked at with: their area or the buddy whose area it 
   assert.deepEqual(of('task:k1'), ['kite', '放风筝']);
   assert.deepEqual(of('session:w1'), ['kite', '放风筝'], 'as whom they help');
   assert.deepEqual(of('task:o1'), ['boat', '小葵']);
-  assert.deepEqual(of('session:s1'), ['小葵']);
+  assert.deepEqual(of('session:s1'), ['零散会话', '小葵']);
   assert.deepEqual(of('companion:b1'), ['小葵', '春游群']);
   assert.deepEqual(of('companion:b3'), ['木木']);
-  assert.deepEqual([model.entities.get('session:s2').sentBy, of('session:s2')], ['task:k1', ['独立对话']], 'a task that sent something is not one');
+  assert.deepEqual([model.entities.get('session:s2').sentBy, of('session:s2')], ['task:k1', ['零散会话']], 'a task that sent something is not one');
   assert.deepEqual(of('session:dev::r1'), ['画室', '放风筝']);
   assert.deepEqual(onlyChoices('gone', model, view), []);
   assert.equal(onlyName(AREA('project:/gone'), model, view, zh), '');
@@ -111,7 +123,7 @@ test('what someone can be looked at with: their area or the buddy whose area it 
   assert.ok(!sameOnly(KITE, BOAT) && !sameOnly(KITE, { ...KITE, kind: 'req' }) && !sameOnly(null, KITE));
 });
 
-const layoutOf = (model, style = 'open') => buildLayout(model.teams, 46, new Map(), { entities: model.entities, style, me: true });
+const layoutOf = (model, style = 'future') => buildLayout(model.teams, 46, new Map(), { entities: model.entities, style, me: true });
 
 test('what fades with the rest: desks, chairs and things of other areas; a desk for several stays when one of them is looked at; the lounge and the owner never', () => {
   const { model, view } = world();
@@ -148,7 +160,7 @@ class Canvas extends TestCanvas {
 drawOn(Canvas);
 
 /** The office a few seconds in, drawn with `only`: { r, and by whom or what it is, how strong it was drawn }. */
-function drawn({ style = 'open', what = null, hoverId = null, selectedId = null, bubbles = new Map(), camera = false } = {}) {
+function drawn({ style = 'future', what = null, hoverId = null, selectedId = null, bubbles = new Map(), camera = false } = {}) {
   const { model, view } = world();
   const layout = layoutOf(model, style);
   const helpers = planHelpers(model.entities, layout.desks);

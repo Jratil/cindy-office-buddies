@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLayout, layoutSignature, OUTER_WALL } from '../../src/office/layout.js';
+import { buildLayout as build, layoutSignature, OUTER_WALL } from '../../src/office/layout.js';
 import { assignSeats } from '../../src/office/benches.js';
 import { loungeSplit, loungeStations, LOUNGE_H, LOUNGE_MAX_W } from '../../src/office/lounge.js';
 import { WALL_FACE } from '../../src/office/roomsplan.js';
@@ -9,6 +9,8 @@ import { THEMES } from '../../src/office/palette.js';
 import { hasString } from '../../src/shared/i18n.js';
 import { TILE_BLOCKED, findPath, within } from '../../src/office/path.js';
 
+/** The rooms style, where no other is given. */
+const buildLayout = (teams, width, seats, opts = {}) => build(teams, width, seats, { style: 'rooms', ...opts });
 const team = (id, kind, members, extra = {}) => ({ id, kind, title: id, members, seed: id.length * 7, ...extra });
 
 function sampleTeams() {
@@ -131,7 +133,7 @@ test('the building reaches the bottom of the window: shorter, it is stretched wi
     { id: 'companion:b', kind: 'companion', title: 'B', companionId: 'b', seed: 2, members: ['companion:b'], overflow: 0 },
     { id: 'project:/p', kind: 'project', title: 'p', seed: 3, members: ['task:1'], overflow: 0 },
   ];
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['classic', 'rooms']) {
     for (const width of [16, 18, 26, 30, 45, 60]) {
       const what = `${style}, width ${width}`;
       const plain = buildLayout(teams, width, new Map(), { style });

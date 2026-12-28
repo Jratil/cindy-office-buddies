@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { App } from '../../src/app.js';
-import { MORE_GROUPS, chipTip } from '../../src/ui/tips.js';
+import { MORE_SECTIONS, chipTip } from '../../src/ui/tips.js';
 import { PRESETS } from '../../src/looks/lookpresets.js';
 import { THEMES } from '../../src/office/palette.js';
 import { makeT } from '../../src/shared/i18n.js';
@@ -90,24 +90,29 @@ test('nothing in the page\'s code or stylesheet points at an element that is not
   assert.deepEqual(styled.filter((id) => !made.has(id) && !$(id)), []);
 });
 
-test('the menu in groups, a thin line between two: none where a group has nothing to show today', () => {
+test('the menu in groups, each under its name, a thin line between two: none where a group has nothing to show today, nor what the classic layout has no use for', () => {
   const groups = ($) => {
     const out = [[]];
     for (const el of $('moreMenu').querySelector('.menu-page').children) {
       if (el.getAttribute('role') === 'separator') out.push([]);
-      else out.at(-1).push(el.dataset.item);
+      else out.at(-1).push(el.classList.contains('menu-cat') ? `# ${el.textContent}` : el.dataset.item);
     }
     return out;
   };
+  const [work, layout, sessions, , prefs] = MORE_SECTIONS.map((s) => [`# ${zh(s.key)}`, ...s.items]);
   const noon = (m, d) => new Date(2026, m - 1, d, 12).getTime();
   try {
-    // A day in December, one between the years, one in July without any decorations.
-    for (const [at, decor] of [[noon(12, 10), ['xmasToggle']], [noon(12, 28), ['xmasToggle', 'newYearToggle']], [noon(7, 1), null]]) {
+    // Before Christmas, the last day of its decorations, the first without them, and a day in July without any.
+    for (const [at, decor] of [[noon(12, 10), ['xmasToggle']], [noon(12, 27), ['xmasToggle', 'newYearToggle']], [noon(12, 28), ['newYearToggle']], [noon(7, 1), null]]) {
       setDemoClock(at);
       const page = openPage();
-      office(page);
+      const app = office(page);
       page.click(page.$('moreToggle'));
-      assert.deepEqual(groups(page.$), [MORE_GROUPS[0], MORE_GROUPS[1], MORE_GROUPS[2], ...(decor ? [decor] : []), MORE_GROUPS[4], MORE_GROUPS[5]], new Date(at).toDateString());
+      const season = decor ? [['# 节日装扮', ...decor]] : [];
+      assert.deepEqual(groups(page.$), [work, layout, sessions, ...season, prefs], new Date(at).toDateString());
+      // Its corners stand where there is room: no place to pick for the sports rooms. And it has the one floor.
+      app._toggleStyle();
+      assert.deepEqual(groups(page.$), [work, layout.filter((id) => id !== 'sportsAt' && id !== 'floors'), sessions, ...season, prefs], 'classic');
     }
   } finally {
     setDemoClock(null);
@@ -231,7 +236,7 @@ test('every item is reached with the arrows, Home and End, and says what it does
 });
 
 /** The items with choices behind them, and what the list of each is called in the page. */
-const LISTS = [['officeSize', 'size'], ['officeParts', 'parts'], ['loungeAt', 'lounge'], ['keepStandalone', 'keep'], ['standaloneAt', 'at'], ['demoTime', 'time']];
+const LISTS = [['officeSize', 'size'], ['officeParts', 'parts'], ['loungeAt', 'lounge'], ['sportsAt', 'sports'], ['floors', 'floor'], ['deskStay', 'stay'], ['keepStandalone', 'keep'], ['standaloneAt', 'at'], ['demoTime', 'time']];
 
 test('what has choices behind it says so; they come in under a head with its name and the way back: by a click, Enter or the right arrow, and back by a click, Escape or the left one', () => {
   const page = openPage();
@@ -287,7 +292,7 @@ test('what has choices behind it says so; they come in under a head with its nam
 test('the "?" beside the head of a list says what the choices are about: over it, by a tap, or with the focus on its row; one tip, gone with the list', () => {
   const page = openPage();
   const { $, press, click, fire } = page;
-  office(page, { lang: 'en' });
+  const app = office(page, { lang: 'en' });
   const tip = $('menuTip');
   for (const [id] of LISTS) {
     click($('moreToggle'));
@@ -297,7 +302,8 @@ test('the "?" beside the head of a list says what the choices are about: over it
     assert.deepEqual([tip.hidden, back.getAttribute('aria-describedby')], [true, 'menuTip'], id);
     fire(help, 'pointerover');
     const said = [tip.querySelector('.tip-title').textContent, tip.querySelector('.tip-body').textContent];
-    assert.deepEqual([tip.hidden, said], [false, [chipTip(id, {}, en).title, chipTip(id, {}, en).body]], id);
+    const { title, body } = chipTip(id, app._tipState(), en);
+    assert.deepEqual([tip.hidden, said], [false, [title, body]], id);
     fire(help, 'pointerout');
     assert.equal(tip.hidden, true);
     click(help);
@@ -324,14 +330,13 @@ test('the open menu is made again only when something in it changed, and keeps t
   const { $, press, doc } = page;
   const app = office(page);
   $('moreToggle').focus();
-  press('ArrowDown');
-  press('ArrowDown');
+  for (let i = 0; i < 3; i++) press('ArrowDown');
   const was = doc.activeElement;
-  assert.equal(was.dataset.item, 'quietToggle');
+  assert.equal(was.dataset.item, 'arrangeToggle');
   app._renderChrome();
   assert.equal(doc.activeElement, was, 'nothing changed: the same element');
   // A look kept from a chat meanwhile: the library's count follows, the focus stays on the same item.
   await app._useLooks({}, { mine: { k: 'three' } });
   assert.equal(state($, 'libraryToggle'), zh('menu_looks', { n: PRESETS.length + 1 }));
-  assert.equal(doc.activeElement.dataset.item, 'quietToggle', 'made again: the focus on the same item');
+  assert.equal(doc.activeElement.dataset.item, 'arrangeToggle', 'made again: the focus on the same item');
 });

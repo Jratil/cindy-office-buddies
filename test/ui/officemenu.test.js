@@ -126,13 +126,16 @@ test('a person, their desk or name: what can be done with them now, the likelies
   assert.deepEqual(o.menu(), ['在 Cindy 里打开', '—', '换个需求 ›', '只看 ›', '叫来开会：kite', '换形象…', '—', '复制标题', '复制链接']);
   o.right(AT.fold);
   assert.equal(o.$('officeMenu').getAttribute('aria-label'), '画风筝', 'the "+2" at a desk is whose it is');
-  // A buddy has no requirement, title or link; a helper goes with the desk they help; a buddy's conversation is the buddy's.
+  // A buddy has no requirement, title or link; a helper goes with the desk they help; a conversation a buddy sent can be looked at with its area or
+  // the buddy.
   o.right(AT.b1);
   assert.deepEqual(o.menu(), ['在 Cindy 里打开', '看详情', '—', '只看 小葵', '叫来开会：小葵小队', '换形象…']);
   o.right(AT.w1);
   assert.deepEqual(o.menu(), ['在 Cindy 里打开', '看详情', '—', '只看 ›', '换形象…']);
   o.right(AT.s1);
-  assert.deepEqual(o.menu(), ['在 Cindy 里打开', '看详情', '—', '归到需求 ›', '只看 小葵', '叫来开会：小葵小队', '换形象…', '—', '复制标题', '复制链接']);
+  assert.deepEqual(o.menu(), ['在 Cindy 里打开', '看详情', '—', '归到需求 ›', '只看 ›', '叫来开会：小葵小队', '换形象…', '—', '复制标题', '复制链接']);
+  o.pick('只看');
+  assert.deepEqual(o.menu(), ['‹ 只看', '零散会话', '小葵和派出的任务']);
   o.right(AT.name);
   assert.equal(o.$('officeMenu').getAttribute('aria-label'), '石头', 'the name on a buddy\'s desk is the buddy');
 });
@@ -145,7 +148,8 @@ test('an area by its name or its floor, the whiteboard, the owner\'s office, the
   o.right(AT.boat);
   assert.deepEqual(o.menu(), ['只看这个项目', '整理布局', '换整个区域的形象…'], 'the first one is in front already');
   o.right(...o.floorOf((z) => z.kind === 'standalone'));
-  assert.deepEqual(o.menu(), ['只看 独立对话', '整理布局', '换整个区域的形象…'], 'their row has its own setting');
+  assert.deepEqual(o.menu(), ['只看 零散会话', '整理布局', '换整个区域的形象…'], 'their row has its own setting');
+  assert.equal(o.$('officeMenu').getAttribute('aria-label'), '零散会话');
   o.right(...o.floorOf((z) => z.kind === 'remote'));
   assert.deepEqual(o.menu().slice(0, 2), ['只看 画室', '移到最前面']);
   o.right(...o.floorOf((z) => z.kind === 'me'));
@@ -161,6 +165,15 @@ test('an area by its name or its floor, the whiteboard, the owner\'s office, the
   o.app.renderer.plaques = [{ key: o.app.layout.zones.find((z) => z.kind === 'room').key, x: 200, y: 290, w: 20, h: 20 }, { x: 300, y: 290, w: 20, h: 20 }];
   o.right(205);
   assert.equal(o.$('officeMenu').getAttribute('aria-label'), '小葵');
+  // A team at work together: an area like the others, by its name.
+  const mate = (id, orcaRole) => ({ id, kind: 'orca', orcaRole, title: id, phase: 'running', lastActivityAt: o.now });
+  const snap = snapshot(o.now);
+  snap.sessions.items.push(mate('lead', 'lead'), mate('w9', 'worker'));
+  o.app._ingest(snap);
+  o.right(...o.floorOf((z) => z.kind === 'orca'));
+  assert.deepEqual([o.menu(), o.$('officeMenu').getAttribute('aria-label')], [['只看 协同作战岛', '整理布局', '换整个区域的形象…'], '协同作战岛']);
+  o.pick('只看');
+  assert.deepEqual([...o.app.only.ids].sort(), ['session:lead', 'session:w9']);
   // The demo's looks are the demo's: none to change.
   const d = office({ demo: true });
   d.right(...d.floorOf((z) => z.kind === 'standalone'));
@@ -189,7 +202,7 @@ test('the meeting room: a crew that could come is called at once, by one click; 
   o.press('ContextMenu');
   assert.deepEqual([o.menu(), $('officeMenu').getAttribute('aria-label')], [['叫来开会：kite'], '会议室'], 'by key too');
   o.pick('叫来开会');
-  assert.deepEqual([crew(), $('spSub').textContent], ['kite', 'kite']);
+  assert.deepEqual([crew(), $('spSub').textContent], ['kite', '开会中 kite']);
   app.office.meetings.wouldCome = () => ['task:k1'];
   o.right(AT.meet);
   assert.equal(o.menu(), null, 'nothing to do: no menu');
@@ -253,6 +266,31 @@ test('one more entry is one more line in its list; seven at most, and a thin lin
     assert.equal(menuFor(o.app, { kind: 'floor' }).filter(Boolean).length, MENU_MAX);
   } finally {
     floor.splice(0, floor.length, ...own);
+  }
+});
+
+test('somebody of a team at work together: by the area\'s name on their card and in their details, as in the lists of what can go in a requirement; a worker opens the conversation of its lead', async () => {
+  const o = office();
+  const { app, $ } = o;
+  const mate = (id, orcaRole, more) => ({ id, kind: 'orca', orcaRole, title: `队里的 ${id}`, phase: 'running', lastActivityAt: o.now, ...more });
+  const snap = snapshot(o.now);
+  snap.projects.items[1].tasks[0].orcaRole = 'lead';
+  snap.sessions.items.push(mate('lead', 'lead', { companionId: 'b1' }), mate('w8', 'worker', { parentId: 'k1' }), mate('w9', 'worker', { parentId: 'lead' }));
+  app._ingest(snap);
+  const card = (id) => { app._setHover(null); app._setHover(id); return $('hovercard').querySelector('.hc-meta').textContent.split(' · ').slice(0, -1); };
+  assert.deepEqual([card('session:w9'), card('session:lead'), card('task:k1')], [['协同作战岛'], ['小葵派的', '协同作战岛'], ['kite']], 'a project\'s task by its project');
+  app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
+  app._select('session:w9');
+  assert.equal($('spSub').textContent, '对话 · 协同作战岛');
+  const groups = app.bench.reqs.rows();
+  assert.deepEqual(groups.map((g) => g.label), ['协同作战岛', 'boat', 'kite', '零散会话', '画室（其他电脑）']);
+  assert.equal(new Set(groups[0].rows.map((r) => r.where)).size, 1);
+  const opened = () => { const { target } = o.asked.at(-1)[1]; return [target.kind, target.taskId || target.sessionId, target.fallbackCompanionId]; };
+  for (const [id, to] of [['w8', ['task', 'k1', undefined]], ['w9', ['session', 'lead', 'b1']]]) {
+    app._select(`session:${id}`);
+    o.click($('spOpen'));
+    await settle();
+    assert.deepEqual(opened(), to, id);
   }
 });
 

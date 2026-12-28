@@ -8,29 +8,31 @@ See your [Cindy](https://github.com/makecindy/cindy) buddies and tasks in a pixe
 
 ![Office overview with demo data](docs/screenshots/demo-wide-light.png)
 
+> **0.3.1 is a big update!!!** The office has a new floor plan and a click on someone opens a new card. Not for you? The card that shows up after the update switches back on the spot, and so does the **More** menu. [See what changed](https://github.com/Jratil/cindy-office-buddies/releases)
+
 ## Features
 
 | No. | Feature | Description |
 | :---: | --- | --- |
 | 1 | Task status | **?** needs your input, **!** marks an error and **✓** means done. |
-| 2 | Open a chat | Click a buddy or desk to see details and open the conversation in Cindy. |
+| 2 | Open a chat | Click someone to see what matters right now and the rest of their work, then open the conversation in Cindy. |
 | 3 | Reply in place | Click a buddy with a question mark to answer a question or approve an action. |
 | 4 | Project areas | Each project has its own area. Hide quiet projects to free up space. |
-| 5 | Team seating | Teammates sit near their lead and subagents sit beside the desk they help. |
+| 5 | Team seating | Teams working together share the collab island. Subagents sit beside the desk they help. |
 | 6 | Task origins | Hover over a task to see who sent it and highlight desks with the same origin. |
 | 7 | Requirements | Track related conversations across projects on one card. |
 | 8 | Assign and review | Send work to a buddy or chat, then accept the result or ask for changes. |
-| 9 | Group chats | See who’s involved, follow and accept each task by itself, and find the original request. |
+| 9 | Group chats | Browse tasks by group and thread, accept one task or a whole thread, and find the original request. |
 | 10 | Focus mode | Right-click to focus on a project, buddy, requirement or group chat. |
 | 11 | Full-text search | Press `/` to find buddies, chats and summaries, or search messages across devices. |
 | 12 | AI summaries | Summarize local chats from the past 3, 7 or 30 days. Off by default. |
 | 13 | Notifications | Hear status changes and catch up on what happened while you were away. |
 | 14 | Whiteboard | Check today’s progress, leave notes and tick them off. |
 | 15 | Multica | Find issues, edit fields, post comments and jump between issues and linked chats. |
-| 16 | Office layout | Switch between an open floor and private rooms, reorder areas or zoom in. |
+| 16 | Office layout | Switch between the new and the old layout, reorder areas, zoom and pick the floors. |
 | 17 | Custom looks | Give yourself, a buddy or an entire project a new pixel character. |
-| 18 | Office life | Watch the team meet, go to lunch or take afternoon tea. Pet the cat, too. |
-| 19 | Seasons and holidays | Watch the view change with the seasons and see fireworks on New Year’s Eve. |
+| 18 | Office life | Watch the team meet, have lunch or tea, work out and play table tennis. Pet the cat, too. |
+| 19 | Seasons and holidays | The view and the garden change with the seasons. There are holiday decorations and New Year’s Eve fireworks. |
 | 20 | Photos and reports | Take a team photo and look back on your year in a nine-page pixel report. |
 
 ## Install
@@ -41,13 +43,13 @@ See your [Cindy](https://github.com/makecindy/cindy) buddies and tasks in a pixe
 ## More screenshots
 
 <details>
-<summary>Sidebar, task details and private rooms</summary>
+<summary>Sidebar, buddy card, Christmas and the dark wide view</summary>
 
-| Light sidebar | Dark sidebar | Christmas | Task error |
+| Light sidebar | Dark sidebar | Buddy card | Christmas |
 | --- | --- | --- | --- |
-| ![Light](docs/screenshots/demo-narrow-light.png) | ![Dark](docs/screenshots/demo-narrow-dark.png) | ![Christmas decorations](docs/screenshots/demo-narrow-xmas.png) | ![Task details](docs/screenshots/demo-click-error.png) |
+| ![Light sidebar](docs/screenshots/demo-narrow-light.png) | ![Dark sidebar](docs/screenshots/demo-narrow-dark.png) | ![Buddy card](docs/screenshots/demo-card.png) | ![Christmas decorations](docs/screenshots/demo-narrow-xmas.png) |
 
-![Private rooms](docs/screenshots/demo-rooms-light.png)
+![Dark wide view with a failed task open](docs/screenshots/demo-click-error.png)
 
 </details>
 
@@ -80,7 +82,7 @@ The office reads buddy and session status. Search reads matching messages. If yo
 
 - Desktop only. The office infers up to 60 projects from sessions active in the past 7 days.
 - Each area shows up to 12 desks. Open **+N** to see additional tasks. Hidden, archived and remote SSH tasks are unavailable.
-- Group membership may be inferred from chat titles. Search results open the conversation in the full view or jump to the message in the sidebar.
+- Older conversations without a thread ID appear under their group. Search results open the conversation in the full view or jump to the message in the sidebar.
 
 ## Build locally
 

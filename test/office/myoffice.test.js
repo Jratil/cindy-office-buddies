@@ -33,7 +33,7 @@ const zoneOf = (L, kind) => L.zones.find((z) => z.kind === kind);
 
 test('the office stands in the top row, right under the windows (open plan) or as a room at the right-hand end (rooms style), at every width', () => {
   const m = demo();
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['classic', 'rooms']) {
     for (const w of WIDTHS) {
       const L = buildLayout(m.teams, w, new Map(), { style, me: true });
       const me = L.me;
@@ -48,9 +48,9 @@ test('the office stands in the top row, right under the windows (open plan) or a
       else assert.ok(me.x >= 1 && right <= L.w - 1, `${style} ${w}: inside the walls`);
       const top = Math.min(...L.zones.filter((q) => q.kind !== 'lounge').map((q) => q.y));
       assert.equal(me.y, top, `${style} ${w}: in the top row`);
-      if (style === 'open') assert.equal(me.y, L.northWall, 'right under the windows');
+      if (style === 'classic') assert.equal(me.y, L.northWall, 'right under the windows');
       // In the rooms style two tiles roomier than the buddies' rooms beside it when they are roomy.
-      if (style === 'open') {
+      if (style === 'classic') {
         assert.deepEqual([me.w, me.h], [ME_W, 5]);
         assert.equal(ME_W, 8);
         assert.ok(L.furniture.some((f) => f.type === 'rug' && f.x <= me.desk.x && f.x + f.w >= me.desk.x + 2 && f.y === me.desk.y && f.y + f.h < me.y + me.h), `${w}: a rug under the desk, clear of the glass front`);
@@ -87,8 +87,8 @@ test('wide enough, the buddies\' desks, a walk, the board and the office stand t
   const board = (L) => L.furniture.find((f) => f.type === 'summaryBoard');
   const rooms = (L) => L.zones.filter((z) => z.kind === 'room');
   for (const w of [36, 40, 50, 60, 70, 80, 90]) {
-    const a = buildLayout(m.teams, w, new Map(), { style: 'open' });
-    const b = buildLayout(m.teams, w, new Map(), { style: 'open', me: true });
+    const a = buildLayout(m.teams, w, new Map(), { style: 'classic' });
+    const b = buildLayout(m.teams, w, new Map(), { style: 'classic', me: true });
     const top = rooms(b).filter((z) => z.y === b.me.y);
     assert.equal(top.length, rooms(a).filter((z) => z.y === rooms(a)[0].y).length, `open ${w}: the buddies' row keeps them all`);
     // The board a tile left of the glass, a row under the windows; the buddies' desks a walk left of it.
@@ -104,16 +104,18 @@ test('wide enough, the buddies\' desks, a walk, the board and the office stand t
     const left = Math.min(...bench.map((f) => f.x)) - 1;
     const right = b.w - 1 - (b.me.x + b.me.w);
     assert.ok(Math.abs(left - right) <= 2, `open ${w}: centred (${left} | ${right})`);
-    const rest = (L) => L.zones.filter((z) => z.kind !== 'room' && z.kind !== 'me').map((z) => `${z.kind}:${z.key}:${z.x},${z.y}`);
-    assert.deepEqual(rest(b), rest(a), `open ${w}: everything else where it was`);
-    assert.equal(b.h, a.h, `open ${w}: as tall`);
+    // The office is a row taller than the buddies' desks: everything else that much further down, else where it was.
+    const more = b.h - a.h;
+    assert.ok(more === 0 || more === 1, `open ${w}: ${more} rows more`);
+    const rest = (L, down = 0) => L.zones.filter((z) => z.kind !== 'room' && z.kind !== 'me').map((z) => `${z.kind}:${z.key}:${z.x},${z.y - down}`);
+    assert.deepEqual(rest(b, more), rest(a), `open ${w}: everything else where it was`);
     const dx = top[0].x - rooms(a)[0].x;
     rooms(a).filter((z) => z.y === rooms(a)[0].y).forEach((z, i) => assert.deepEqual([top[i].x, top[i].y], [z.x + dx, z.y]));
     assert.equal(b.furniture.filter((f) => f.type === 'summaryBoard').length, 1);
   }
   for (const w of [16, 18, 20, 24, 28]) {
-    const a = buildLayout(m.teams, w, new Map(), { style: 'open' });
-    const b = buildLayout(m.teams, w, new Map(), { style: 'open', me: true });
+    const a = buildLayout(m.teams, w, new Map(), { style: 'classic' });
+    const b = buildLayout(m.teams, w, new Map(), { style: 'classic', me: true });
     assert.ok(rooms(b)[0].y > b.me.y + b.me.h, `open ${w}: the buddies below the office's row`);
     const bd = board(b);
     assert.ok(bd && bd.me && bd.x + bd.w + 1 === b.me.x && bd.y === b.me.y + 1, `open ${w}: the board beside the office`);
@@ -134,7 +136,7 @@ test('wide enough, the buddies\' desks, a walk, the board and the office stand t
   // In between, the office shares the buddies' row and the board stays in the lounge, rather than the
   // office leaving the row and taking everyone else down with it.
   for (const w of [30, 31, 32, 33]) {
-    const b = buildLayout(m.teams, w, new Map(), { style: 'open', me: true });
+    const b = buildLayout(m.teams, w, new Map(), { style: 'classic', me: true });
     assert.equal(rooms(b)[0].y, b.me.y, `open ${w}: in the buddies' row`);
     const bd = board(b);
     assert.ok(bd && !bd.me && b.zones.some((z) => z.kind === 'lounge' && bd.x >= z.x && bd.x < z.x + z.w), `open ${w}: the board in the lounge`);
@@ -154,7 +156,7 @@ test('wide enough, the buddies\' desks, a walk, the board and the office stand t
 test('the open plan never gets narrower than before, and the buddies keep a tile of floor on the left', () => {
   const m = demo();
   for (const w of WIDTHS) {
-    const L = buildLayout(m.teams, w, new Map(), { style: 'open', me: true });
+    const L = buildLayout(m.teams, w, new Map(), { style: 'classic', me: true });
     assert.ok(L.w >= Math.min(w - (w % 2), OPEN_MIN_W) || L.w >= 16);
     for (const z of L.zones.filter((q) => q.kind === 'room')) assert.ok(z.x >= 2, `${w}: a buddy at ${z.x}`);
   }
@@ -162,7 +164,7 @@ test('the open plan never gets narrower than before, and the buddies keep a tile
 
 test('without opts.me nothing changes: no office, no line, the same floor plan', () => {
   const m = demo();
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['classic', 'rooms']) {
     const L = buildLayout(m.teams, 60, new Map(), { style });
     assert.equal(L.me, null);
     assert.ok(!L.zones.some((z) => z.kind === 'me'));
@@ -175,7 +177,7 @@ test('without opts.me nothing changes: no office, no line, the same floor plan',
 
 test('the line: from the tile in front of the door, leftwards along the row in front, on free floor, every place reachable', () => {
   const m = demo();
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['classic', 'rooms']) {
     for (const w of WIDTHS) {
       const L = buildLayout(m.teams, w, new Map(), { style, me: true });
       const q = L.me.queue;
@@ -233,7 +235,7 @@ test('who lines up: everyone the "waiting for you" count counts, who waited long
   assert.ok(m.counts.waiting >= 3, 'a few people in the line in the preview');
 });
 
-function officeWith(m, w = 60, style = 'open', now = NOW) {
+function officeWith(m, w = 60, style = 'classic', now = NOW) {
   const layout = buildLayout(m.teams, w, new Map(), { style, me: true });
   const office = new Office(layout, { now, seed: 7 });
   office.reduced = false;
@@ -255,7 +257,7 @@ function runUntilStill(office, from, ms = 60000) {
 
 test('on first load the people waiting already stand in the line, in order; the others where they were', () => {
   const m = demo();
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['classic', 'rooms']) {
     const { layout, office } = officeWith(m, 60, style);
     const ids = ownerQueue(m);
     ids.forEach((id, i) => {
@@ -307,7 +309,7 @@ test('someone who starts waiting gets up and walks to the end of the line; when 
 
 test('more people waiting than the line has places: the rest wait at their own desks', () => {
   const m0 = demo();
-  const L0 = buildLayout(m0.teams, 60, new Map(), { style: 'open', me: true });
+  const L0 = buildLayout(m0.teams, 60, new Map(), { style: 'classic', me: true });
   const running = [...m0.entities.values()].filter((e) => e.status === 'running' && e.kind === 'task');
   const entities = new Map(m0.entities);
   running.forEach((e, i) => entities.set(e.id, { ...e, status: 'awaiting', lastActivityAt: NOW - (i + 1) * 1000 }));
@@ -506,7 +508,7 @@ test('several who start waiting at once share one bubble over the longest wait (
 test('in a sidebar a row of buddies is right under the line: whoever has waited longest still has their name, on the free floor beside them', () => {
   drawOn(TestCanvas);
   const m = demo();
-  const layout = buildLayout(m.teams, 18, new Map(), { style: 'open', me: true, meet: true, corners: true });
+  const layout = buildLayout(m.teams, 18, new Map(), { style: 'classic', me: true, meet: true, corners: true });
   const office = new Office(layout, { now: NOW, seed: 7 });
   const line = ownerQueue(m);
   assert.ok(line.length >= 2);

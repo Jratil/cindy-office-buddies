@@ -81,8 +81,9 @@ test('a row counts unless deleted or hidden; archived ones count; worktrees fold
   assert.equal(Array.from(long.title).length, 80);
   // A buddy's own: its conversations, and the tasks in its own workspace.
   assert.equal(historyRecord(row({ buddy: 'bot_1', role: 'channel' })).buddy, 'bot_1');
-  // And which of its conversations it is.
-  assert.deepEqual(['canonical', 'group', 'channel', 'thread', 'collab'].map((role) => historyRecord(row({ buddy: 'bot_1', role })).chat), ['main', 'group', 'side', 'side', 'side']);
+  // And which of its conversations it is; one in a team is the buddy's, but none of its chats: it sits with the team.
+  assert.deepEqual(['canonical', 'group', 'channel', 'thread', 'collab'].map((role) => historyRecord(row({ buddy: 'bot_1', role })).chat), ['main', 'group', 'side', 'side', '']);
+  assert.equal(historyRecord(row({ buddy: 'bot_1', role: 'collab' })).buddy, 'bot_1');
   assert.equal(r.chat, '');
   assert.equal(historyRecord(row({ project: '/Users/demo/.cindy/bots/bot_7/workspace' })).buddy, 'bot_7');
   // Opened by a schedule or a routine: nobody started it.

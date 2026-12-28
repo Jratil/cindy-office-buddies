@@ -141,7 +141,7 @@ test('what a group chat\'s pieces are called is noted while the office has them,
   const told = async () => (await s.ask('req-info')).pieces;
   assert.deepEqual(await told(), {
     [piece('task:t1')]: { entity: 'task:t1', title: '会话 t1', group: '春游', where: 'app' },
-    [piece('session:lane-a')]: { entity: 'session:lane-a', title: '集合时间', group: '春游', where: '阿杏', companionId: 'bot-a' },
+    [piece('session:lane-a')]: { entity: 'session:lane-a', title: '集合时间', group: '春游', roomKey: TRIP, where: '阿杏', companionId: 'bot-a' },
   });
   assert.ok(s.p.snapshot().reqs.info > 0, 'the pages hear that there is something new');
   // They leave the office: still there, and in the next run too. One more is found at the next look.
@@ -301,6 +301,25 @@ test('given something to do for it later on, a task that was there goes in; not 
   s.cindy.say('t3', byOwner(NOW + 5 * MIN, `和这个有关吗？${reqMark(ID)}`));
   for (let min = 5; min < 10; min++) await s.poll(min);
   assert.deepEqual(s.req().members, [reqMemberKey('task:t1')]);
+});
+
+test('what was opened for it and leads a team by now goes in all the same, a conversation as well as a project\'s task, under the id the office has them by; none of their workers', async () => {
+  const s = await office({ start: false });
+  const project = { workspaceKind: 'project', workingDir: '/p/app' };
+  s.sessions.push(s.row('t3', { ...project, orcaRole: 'lead' }), s.row('c3', { orcaRole: 'lead' }), s.row('w3', { ...project, orcaRole: 'worker' }), ...['t3', 'c3'].map((lead) => s.row(`w-${lead}`, { orcaRole: 'worker', parentSessionId: lead })), s.chat('team', 'bot-b', 'collab', '比价小组'));
+  s.tasks.push({ id: 't3', title: '会话 t3', status: 'running', lastActivityAt: NOW });
+  for (const id of ['t3', 'c3', 'w3']) {
+    s.phases[id] = 'running';
+    s.cindy.say(id, bySession(NOW, `导出英文版\n${reqMark(ID)}`, 'main-a', 'bot-a'));
+  }
+  for (let min = 0; min < 4; min++) await s.poll(min);
+  assert.deepEqual(s.req().members.toSorted(), ['task:t3', 'session:c3'].map(reqMemberKey).toSorted());
+  const { teams, entities } = buildModel(s.p.snapshot(), { now: s.clock.now });
+  assert.deepEqual(teams.find((t) => t.kind === 'orca').members.toSorted(), ['session:c3', 'session:team', 'session:w-c3', 'session:w-t3', 'session:w3', 'task:t3'], 'where they sit together');
+  assert.equal(requirementView(validateRequirements(s.kv.requirements), entities, null, s.clock.now).counts.get(ID).running, 2);
+  // What a buddy opened for a team goes in when it is asked for there (requirements/reqtools.js); a worker cannot.
+  const { who } = s.p.reqDeps();
+  assert.deepEqual([(await who('team')).entity, (await who('w3')).entity], ['session:team', '']);
 });
 
 test('opened for a requirement that was done by then, it goes in once that goes on; not when it was put away meanwhile', async () => {

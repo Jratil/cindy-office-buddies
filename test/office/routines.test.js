@@ -32,7 +32,7 @@ function run(office, now, ticks, each) {
   return now;
 }
 /** The demo office as the page has it (routines on), opened at `open` and settled by `start`. */
-function setup({ open = at(11, 59, 30), start = at(11, 59, 50), style = 'open', width = 60, reduced = false, routines = true } = {}) {
+function setup({ open = at(11, 59, 30), start = at(11, 59, 50), style = 'future', width = 60, reduced = false, routines = true } = {}) {
   const model = buildModel(demoSnapshot(0, open), { now: open });
   const layout = buildLayout(model.teams, width, new Map(), { style, me: true, bowl: true });
   const office = new Office(layout, { now: open, seed: 7 });
@@ -131,6 +131,24 @@ test('back from one o\'clock a group at a time, in through the front door; work 
   assert.ok(out.every((a) => !a.lunch && a.lunchDay), 'one lunch a day');
   now = run(office, now, 50);
   assert.ok(!free(office).some((a) => a.lunch));
+});
+
+test('whoever has just stopped sits at their desk first: no lunch, and no cup of tea, before that is over', () => {
+  for (const [open, start, took] of [[at(11, 59, 30), at(11, 59, 50), (a) => a.lunch], [at(14, 59, 30), at(14, 59, 50), (a) => a.teaRun || a.cup]]) {
+    const { office, model } = setup({ open, start });
+    office.stayMs = 5 * 60000;
+    const stopped = Object.fromEntries(busy(office).filter((a) => a.entity.kind === 'task' && a.entity.status === 'running').map((a) => [a.id, { status: 'done', lastActivityAt: start }]));
+    const ids = Object.keys(stopped);
+    assert.ok(ids.length > 3);
+    office.sync(present(edit(model.entities, stopped)), start);
+    const seen = new Set();
+    const look = () => { for (const id of ids) if (took(office.actors.get(id))) seen.add(id); };
+    let now = run(office, start, Math.round(4.9 * 60000 / TICK_MS), look);
+    assert.equal(seen.size, 0, 'nobody yet');
+    assert.ok(ids.every((id) => office.actors.get(id).mode === 'sitting'));
+    now = run(office, now, Math.round(8 * 60000 / TICK_MS), look);
+    assert.ok(seen.size > 1, `then as anybody else (${seen.size} of ${ids.length})`);
+  }
 });
 
 test('opened during lunch: whoever is free is out already (nobody walks for it); opened after, everyone is in', () => {
@@ -298,7 +316,7 @@ test('a taller window during lunch and tea: nobody is stuck; out, on the way out
   const leaving = free(office).filter((a) => a.lunch && a.mode !== 'out');
   const outside = free(office).filter((a) => a.mode === 'out');
   assert.ok(leaving.length && outside.length, `some out (${outside.length}), some on their way (${leaving.length})`);
-  const tall = buildLayout(model.teams, 60, new Map(), { style: 'open', me: true, bowl: true, minHeight: layout.h + 8 });
+  const tall = buildLayout(model.teams, 60, new Map(), { style: 'future', me: true, bowl: true, minHeight: layout.h + 8 });
   assert.ok(sameSeats(layout, tall) && tall.entrance.y > layout.entrance.y, 'the same office, its door lower');
   office.extendFloor(tall);
   for (const a of outside) assert.deepEqual(tileOf(a), tall.entrance, 'out: by the new door');
@@ -321,7 +339,7 @@ test('a taller window during lunch and tea: nobody is stuck; out, on the way out
   const t = setup({ open: at(14, 59, 30), start: at(14, 59, 50) });
   now = run(t.office, at(14, 59, 50), Math.round(14000 / TICK_MS));
   assert.equal(t.office.courier && t.office.courier.phase, 'in');
-  t.office.extendFloor(buildLayout(t.model.teams, 60, new Map(), { style: 'open', me: true, bowl: true, minHeight: t.layout.h + 8 }));
+  t.office.extendFloor(buildLayout(t.model.teams, 60, new Map(), { style: 'future', me: true, bowl: true, minHeight: t.layout.h + 8 }));
   now = run(t.office, now, 1200, () => t.office.courier != null);
   assert.equal(t.office.courier, null, 'it got there and out again');
   assert.ok(t.office.tea);
@@ -330,7 +348,7 @@ test('a taller window during lunch and tea: nobody is stuck; out, on the way out
 test('a new floor plan: whoever is out stays out (by the new door); the bag goes on the new plan\'s table', () => {
   const { office, model } = setup();
   run(office, at(11, 59, 50), Math.round(4 * 60000 / TICK_MS));
-  const wide = buildLayout(model.teams, 90, new Map(), { style: 'open', me: true, bowl: true });
+  const wide = buildLayout(model.teams, 90, new Map(), { style: 'future', me: true, bowl: true });
   office.setLayout(wide);
   for (const a of free(office)) {
     assert.equal(a.mode, 'out');
@@ -387,7 +405,7 @@ test('said: out for lunch on the hover card and the side panel, both languages; 
   const a = free(office).find((x) => x.entity.kind === 'task');
   const e = model.entities.get(a.id);
   for (const [lang, line] of [['zh-CN', '出去吃午饭了，1 点左右回来'], ['en', 'Out for lunch, back around 1 pm']]) {
-    const ctx = { t: makeT(lang), model, office, prefs: { style: 'open' }, _l: () => (lang === 'en' ? 'en' : 'zh'), _breakActivity: () => null, _teamTitle: App.prototype._teamTitle };
+    const ctx = { t: makeT(lang), model, office, prefs: { style: 'future' }, _l: () => (lang === 'en' ? 'en' : 'zh'), _breakActivity: () => null, _teamTitle: App.prototype._teamTitle };
     assert.ok(App.prototype._cardHtml.call(ctx, e).includes(line), `${lang}: card`);
   }
   const app = new App({ mode: 'standalone' });
@@ -401,14 +419,14 @@ test('a taller window just as the courier sets off, or as it leaves: it still ge
   let now = at(15, 0);
   t.office.tick(now);
   assert.equal(t.office.courier && t.office.courier.phase, 'plan', 'its way being searched for');
-  const tall = buildLayout(t.model.teams, 60, new Map(), { style: 'open', me: true, bowl: true, minHeight: t.layout.h + 8 });
+  const tall = buildLayout(t.model.teams, 60, new Map(), { style: 'future', me: true, bowl: true, minHeight: t.layout.h + 8 });
   t.office.extendFloor(tall);
   now = run(t.office, now, 1200, () => !t.office.tea);
   assert.ok(t.office.tea, 'the bag is down');
   now = run(t.office, now, 400, () => !(t.office.courier && t.office.courier.phase === 'out'));
   const c = t.office.courier;
   assert.equal(c && c.phase, 'out');
-  t.office.extendFloor(buildLayout(t.model.teams, 60, new Map(), { style: 'open', me: true, bowl: true, minHeight: tall.h + 6 }));
+  t.office.extendFloor(buildLayout(t.model.teams, 60, new Map(), { style: 'future', me: true, bowl: true, minHeight: tall.h + 6 }));
   const door = t.office.layout.entrance;
   let last = null;
   run(t.office, now, 1200, () => {

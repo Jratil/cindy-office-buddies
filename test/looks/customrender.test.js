@@ -445,8 +445,11 @@ function atFixedTime(fn) {
   }
 }
 
+/** Whether a marker is clear of the head it belongs to: `air` px above it, or beside it at the buddies' desks of the new layout. */
+const clears = (r, a, xmas, air) => (r.atBench(a) ? a.iconRect.x >= a.screenX + (xmas ? 11 : 10) && a.iconRect.y >= a.headY : a.iconRect.y + a.iconRect.h <= a.headY - air);
+
 test('markers, tags and the hit box go over a custom head (taller than the code-drawn people)', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = office(style);
     const id = 'companion:demo-buddy-apricot';
     const a = o.office.actors.get(id);
@@ -459,7 +462,7 @@ test('markers, tags and the hit box go over a custom head (taller than the code-
       const hit = r.hits.find((h) => h.id === id);
       assert.equal(hit.y, sy + (xmas ? 3 : 1), 'from the top of the head (under a hat: as for everyone)');
       assert.equal(hit.y + hit.h, sy + CHAR_H - 2, 'the bottom of the hit box stays');
-      if (a.iconRect && !(a.target && a.target.facing === 'up')) assert.ok(a.iconRect.y + a.iconRect.h <= a.headY - (xmas ? 4 : 1), `${style}: the marker clears the head`);
+      if (a.iconRect && !(a.target && a.target.facing === 'up')) assert.ok(clears(r, a, xmas, xmas ? 4 : 1), `${style}: the marker clears the head`);
       // Someone code-drawn keeps theirs.
       const other = o.office.actors.get('companion:demo-buddy-xiaoman');
       assert.equal(other.headY, other.screenY);
@@ -501,33 +504,34 @@ test('an area look is worn by everyone sitting in the area, of every kind and in
   const r = renderer(light, new Map([...byArea].map(([teamId, look]) => [areaKey(teamId), look])));
   const seen = new Set();
   for (const e of model.entities.values()) {
-    const look = e.kind !== 'companion' && byArea.get(e.teamId);
+    const look = e.kind !== 'companion' && byArea.get(e.lookTeam || e.teamId);
     if (look) seen.add(`${e.kind} in ${e.teamId.split(':')[0]}`);
     assert.ok(look ? wears(r, e, look) : drawnAsBefore(r, e), `${e.id}: ${look ? 'the look' : 'as before'}`);
   }
   for (const k of ['task in project', 'worker in project', 'session in standalone', 'session in remote']) assert.ok(seen.has(k), `${k}: ${[...seen]}`);
 });
 
-test("a buddy's look stays on the buddy; the look of the buddy's area goes on their conversations and helpers only", () => {
-  const { areaKey, get } = demoModel();
+test("a buddy's look stays on the buddy; the look of the buddy's area goes on their helpers, the tasks of their own workspace and the conversations they started, though those sit at the shared desks", () => {
+  const { areaKey, get } = demoModel((snap) => ({ ...snap, projects: { ...snap.projects, items: [...snap.projects.items, { path: '/bots/demo-buddy-apricot/workspace', name: 'workspace', tasks: [{ id: 'test-room', title: '给书架排序', status: 'running', lastActivityAt: NOW }] }] } }));
   const me = get('companion:demo-buddy-apricot');
-  const chat = get('session:demo-s3'); // a conversation the buddy started, in the buddy's area
+  const own = get('task:test-room');
   const helper = get('session:demo-w4'); // a specialist helping the buddy, on a stool by them
-  assert.equal(chat.teamId, me.teamId);
-  assert.equal(helper.kind, 'worker');
-  assert.equal(helper.parentId, me.id);
+  const sent = get('session:demo-s3'); // a conversation the buddy started
+  assert.deepEqual([own.teamId === me.teamId, helper.kind, helper.parentId === me.id, sent.delegatedById, sent.teamId], [true, 'worker', true, 'demo-buddy-apricot', 'standalone']);
   const mine = { rev: '1', ...full() };
   const area = { rev: '1', ...three({ dx: 2 }) };
   const areaOfMine = areaKey(me.teamId); // 'area:c:…'
   let r = renderer(light, new Map([[me.lookKey, mine]]));
   assert.ok(wears(r, me, mine));
-  for (const e of [chat, helper]) assert.ok(drawnAsBefore(r, e), `${e.id}: not the buddy's own look`);
+  for (const e of [own, helper, sent]) assert.ok(drawnAsBefore(r, e), `${e.id}: not the buddy's own look`);
   r = renderer(light, new Map([[areaOfMine, area]]));
   assert.ok(drawnAsBefore(r, me), "the buddy's area's look is not the buddy's");
-  for (const e of [chat, helper]) assert.ok(wears(r, e, area), e.id);
-  r = renderer(light, new Map([[me.lookKey, mine], [areaOfMine, area]]));
+  for (const e of [own, helper, sent]) assert.ok(wears(r, e, area), e.id);
+  const shared = { rev: '1', ...three({ dy: 3 }) };
+  r = renderer(light, new Map([[me.lookKey, mine], [areaOfMine, area], [areaKey('standalone'), shared]]));
   assert.ok(wears(r, me, mine));
-  for (const e of [chat, helper]) assert.ok(wears(r, e, area), e.id);
+  for (const e of [own, helper, sent]) assert.ok(wears(r, e, area), `${e.id}: not the look of the shared desks`);
+  assert.ok(wears(r, get('session:demo-s1'), shared));
 });
 
 test("a task a buddy sent into a project wears the project's look, not the buddy's, and so do the specialists helping it", () => {
@@ -574,7 +578,7 @@ test('an area look: a new picture (another rev) shows at once, each area its own
 });
 
 test('markers, tags, the hit box and the portrait go over a custom head on everyone wearing an area look', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = office(style);
     // Every area has a look (a buddy's own conversations' too); the buddies have none.
     const looks = new Map(o.model.teams.map((t) => [AREA_LOOK + blockKey(t), { rev: '1', ...three() }]));
@@ -597,7 +601,7 @@ test('markers, tags, the hit box and the portrait go over a custom head on every
         assert.equal(hit.y, sy + Math.min(3, (xmas ? 5 : 1) + fold), where); // the hit box reaches up to row 3 at most
         assert.equal(hit.y + hit.h, sy + CHAR_H - 2, where);
         const deskUp = a.target && a.target.kind === 'desk' && a.target.facing === 'up'; // marker over the monitor
-        if (a.iconRect && !deskUp) assert.ok(a.iconRect.y + a.iconRect.h <= a.headY - (xmas ? 3 : 0), `${where}: the marker clears the head`);
+        if (a.iconRect && !deskUp) assert.ok(clears(r, a, xmas, xmas ? 3 : 0), `${where}: the marker clears the head`);
         seen.add(a.mode === 'sitting' ? `${a.entity.kind} at a ${a.target.kind}` : a.entity.kind);
       }
       if (!xmas) for (const id of ['task:demo-t1', 'session:demo-s1', 'session:demo-dev2::s5', 'session:demo-w1']) assert.deepEqual(portraitCrop(r, o.model.entities.get(id)), [2, 0], `${style} ${id}: the portrait`);
@@ -701,8 +705,8 @@ test('code-drawn people: every sprite byte for byte as before custom looks', { s
   }
 });
 
-test('the whole office draws exactly as before custom looks when nobody has one, open plan and rooms', { skip: base ? false : baseWhy }, () => {
-  for (const style of ['open', 'rooms']) {
+test('the whole office draws exactly as before custom looks when nobody has one, the open plan of then and rooms', { skip: base ? false : baseWhy }, () => {
+  for (const style of ['classic', 'rooms']) {
     // Nothing earned yet: test/office/desks.test.js.
     const o = office(style, 40, { earned: false });
     // Not there then: the cleaning robot and its dock (test/office/robot.test.js).
@@ -710,6 +714,8 @@ test('the whole office draws exactly as before custom looks when nobody has one,
     o.office.robot.dock = null;
     // Nor a tag on what a group chat itself gave out (test/office/sentwork.test.js).
     o.model.entities.get('task:demo-t9').sentIn = null;
+    // Nor one at the shared desks and in a team, of who a buddy sent there (test/office/model.test.js).
+    for (const e of o.model.entities.values()) if (['standalone', 'orca'].includes(e.teamId)) e.delegatedById = null;
     const ids = [...o.office.actors.keys()];
     const seated = [...o.office.actors.values()].find((a) => a.mode === 'sitting');
     const bubbles = new Map([['companion:demo-buddy-xiaoman', { text: '调研结论写好了', until: o.now + 5000, kind: 'say' }]]);

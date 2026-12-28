@@ -116,7 +116,7 @@ test('the tools are look_template, check_look and set_look; the language follows
   assert.equal(toolLang({ target: '豆豆', language: 'en' }), 'en');
 });
 
-test('who the owner meant: buddies, their conversations, projects, standalone, other computers', () => {
+test('who the owner meant: buddies, their conversations, projects, standalone, a team at work together, other computers', () => {
   const m = model();
   const targets = lookTargets(m, zh);
   const teams = new Map(m.teams.map((t) => [t.id, t]));
@@ -131,13 +131,14 @@ test('who the owner meant: buddies, their conversations, projects, standalone, o
   const project = m.teams.find((t) => t.kind === 'project');
   assert.equal(at(project.title).target.key, AREA_LOOK + blockKey(project));
   assert.equal(at(`「${project.title}」项目`).target.key, AREA_LOOK + blockKey(project));
-  assert.equal(at('独立对话').target.key, 'area:standalone');
-  assert.equal(at('standalone conversations').target.key, 'area:standalone');
+  // The conversations of no project, by the name they have in the office and by the ones they had before.
+  for (const name of ['零散会话', '独立对话', '独立会话', 'other conversations', 'the other conversations', 'standalone conversations']) assert.equal(at(name).target.key, 'area:standalone', name);
+  assert.deepEqual([at('协同作战岛').target.key, resolveTarget('the collab island', lookTargets(m, makeT('en'))).target.key], ['area:orca', 'area:orca']);
   const remote = m.teams.find((t) => t.kind === 'remote');
   assert.equal(at(remote.title).target.scope, 'remote');
   // With no standalone conversation in the office, its area can still be dressed for the next one.
   const noStandalone = lookTargets({ teams: m.teams.filter((x) => x.kind !== 'standalone') }, zh);
-  assert.equal(resolveTarget('独立对话', noStandalone).target.key, 'area:standalone');
+  assert.equal(resolveTarget('零散会话', noStandalone).target.key, 'area:standalone');
   assert.equal(lookTargets({ teams: m.teams }, zh).filter((x) => x.scope === 'standalone').length, 1);
   const none = at('不存在的人');
   assert.equal(none.error, 'TARGET_NOT_FOUND');
@@ -271,7 +272,7 @@ test('set_look puts on a saved look by name (built in or from the library), no p
   // The built-in one, by its Chinese or English name.
   const { deps, seen } = fakeDeps({ library: { L1: { ...s0.saved[0][1].look, n: '我的小橘', t: 20000 } } });
   for (const look of ['雨衣女孩', 'Raincoat girl', 'raincoat']) {
-    const r = await runLookTool('set_look', { target: '独立对话', look }, deps);
+    const r = await runLookTool('set_look', { target: '零散会话', look }, deps);
     assert.ok(r.ok, JSON.stringify(r));
     assert.equal(r.result.look, '雨衣女孩'); // named in the conversation's language (the target was Chinese)
     assert.equal(r.result.kind, 'full');
@@ -279,12 +280,12 @@ test('set_look puts on a saved look by name (built in or from the library), no p
   }
   assert.deepEqual(seen.saved.map(([, input]) => input), [{ ref: 'preset:raincoat' }, { ref: 'preset:raincoat' }, { ref: 'preset:raincoat' }]);
   // One from the owner's library, by name.
-  const mine = await runLookTool('set_look', { target: '独立对话', look: '小橘' }, deps);
+  const mine = await runLookTool('set_look', { target: '零散会话', look: '小橘' }, deps);
   assert.ok(mine.ok, JSON.stringify(mine));
   assert.deepEqual(seen.saved.at(-1)[1], { ref: 'u:L1' });
   assert.equal(seen.notified, 4);
   // Not there: the list of what is.
-  const none = await runLookTool('set_look', { target: '独立对话', look: '不存在的形象' }, deps);
+  const none = await runLookTool('set_look', { target: '零散会话', look: '不存在的形象' }, deps);
   assert.equal(none.errorCode, 'LOOK_NOT_FOUND');
   assert.ok(none.message.includes(PRESETS.map((p) => `${p.names['zh-CN']}（自带）`).join('、') + '、我的小橘（三视图）'), none.message);
   // The list itself: built-in first, then the library newest first.
@@ -400,7 +401,7 @@ test('a preview shown for two buddies or areas (the same drawing) is not release
   const project = m.teams.find((t) => t.kind === 'project');
   seen.previews['area:standalone'] = 'same';
   seen.previews[AREA_LOOK + blockKey(project)] = 'same';
-  const r = await runLookTool('set_look', { target: '独立对话', restore: true }, deps);
+  const r = await runLookTool('set_look', { target: '零散会话', restore: true }, deps);
   assert.ok(r.ok);
   assert.deepEqual(seen.released, []);
   assert.equal(seen.previews['area:standalone'], undefined);
@@ -414,7 +415,7 @@ test('set_look with restore: the look goes, its preview is released, the office 
   const team = model().teams.find((t) => t.kind === 'standalone');
   const key = AREA_LOOK + blockKey(team);
   seen.previews[key] = 'p9';
-  const r = await runLookTool('set_look', { target: '独立对话', restore: true }, deps);
+  const r = await runLookTool('set_look', { target: '零散会话', restore: true }, deps);
   assert.ok(r.ok, JSON.stringify(r));
   assert.equal(r.result.restored, true);
   assert.deepEqual(seen.saved, [[key, null]]);

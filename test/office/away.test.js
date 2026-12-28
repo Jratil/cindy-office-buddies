@@ -94,7 +94,7 @@ test('the card in words: how long, the rows with someone in them, one person nam
 
 test('back: whoever stands in the line at the door waves for a moment (not with reduced motion)', () => {
   const m = demoModel();
-  const layout = buildLayout(m.teams, 60, new Map(), { style: 'open', me: true });
+  const layout = buildLayout(m.teams, 60, new Map(), { style: 'future', me: true });
   const office = new Office(layout, { now: NOW, seed: 7 });
   office.reduced = false;
   const line = ownerQueue(m);

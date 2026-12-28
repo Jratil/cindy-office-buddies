@@ -49,6 +49,7 @@ function office(page, { lang = 'zh-CN', demo = false, snap = null } = {}) {
   app._savePrefs = async () => {};
   app.sounds = { play() {}, unlock() {} };
   app.prefs.demo = demo;
+  app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
   app.ops = [];
   const op = app._reqOp.bind(app);
   app._reqOp = (o, applied) => {
@@ -265,7 +266,7 @@ test('the details panel: a chat that goes with its group chat shows the two litt
   assert.equal(reqButton($, 'session:demo-s7').textContent, 'Add to a requirement…');
 });
 
-test('the details panel: a chat that could be in either of its buddy\'s two group chats names the first and how many', () => {
+test('the details panel: a chat that could be in either of its buddy\'s two group chats shows neither as confirmed', () => {
   const page = openPage();
   const { $ } = page;
   const now = Date.now();
@@ -273,12 +274,11 @@ test('the details panel: a chat that could be in either of its buddy\'s two grou
   const snap = snapshot(now, { lanes: [lane('l1', 'b1', '核对名额'), lane('l2', 'b1', '风筝群：放飞时间', 'idle')], groups: { state: 'ok', items } });
   const app = office(page, { snap });
   app._select('companion:b1');
-  const first = app.reqView.groups[0].name;
-  assert.deepEqual(app.reqView.laneGroups.get('session:l1').map((q) => q.key).sort(), ['ga', 'gb'], 'no telling which: both');
-  assert.equal(chatRow($, 'session:l1').querySelector('.sp-req-name').textContent, `群聊「${first}」等 2 个群`, 'the first in the window\'s order');
+  assert.equal(app.reqView.laneGroups.has('session:l1'), false);
+  assert.equal(chatRow($, 'session:l1').querySelector('.sp-req-name'), null);
   assert.equal(chatRow($, 'session:l2').querySelector('.sp-req-name').textContent, '群聊「风筝群」', 'its title names one');
   app._switchLang('en');
-  assert.equal(chatRow($, 'session:l1').querySelector('.sp-req-name').textContent, `2 group chats, including “${first}”`);
+  assert.equal(chatRow($, 'session:l1').querySelector('.sp-req-name'), null);
   // An IM chat is no group's.
   const page2 = openPage();
   const app2 = office(page2, { snap: snapshot(now, { lanes: [{ ...lane('l3', 'b1', '私聊'), groupLane: undefined }], groups: { state: 'ok', items } }) });

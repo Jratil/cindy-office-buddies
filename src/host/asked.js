@@ -52,6 +52,10 @@ export async function askedOf(id, { read, sender, lane, now }) {
   const [m] = await read(id, from.handed ? { roles: ['user'], order: 'desc', limit: 1, to: from.at + 1 } : { roles: ['user'], order: 'asc', limit: 1 });
   if (!m) return null;
   const mark = groupMark(m);
-  if (mark) return { by: mark.by, text: cut(wordsGiven(m)), at: timeOf(m), group: messageSender(m).group, id, message: keyOf(m), itself: true };
+  if (mark) {
+    const room = messageSender(m).group;
+    const group = room && { key: room.key, name: room.name };
+    return { by: mark.by, text: cut(wordsGiven(m)), at: timeOf(m), group, id, message: keyOf(m), itself: true };
+  }
   return from.chat === 'group' ? inLane(from.id, timeOf(m) + LATER_MS, read) : null;
 }

@@ -13,6 +13,7 @@ export const MOTION = Object.freeze({
   expand: preset(170), collapse: preset(120, shift),
   tab: preset(140, shift), tabPage: preset(90), swap: preset(60, 'linear'), move: preset(160, shift),
   row: preset(140), rowOut: preset(100, exit), tip: preset(100), tipOut: preset(70, exit),
+  fly: preset(300, 'cubic-bezier(.4,0,.2,1)'),
   fade: preset(100, 'linear'), fadeOut: preset(70, 'linear'), preview: preset(110),
   menuPage: preset(240, 'cubic-bezier(.32,.72,.12,1)'), settingsPage: preset(120), panelPage: preset(80, 'linear'),
   undo: Object.freeze({ ...preset(105), delay: 25, fill: 'backwards' }),
@@ -251,15 +252,31 @@ export function popOut(el, reduced, dx = 0, dy = -4) {
   disappear(el, `translate(${dx}px, ${dy}px) scale(.98)`, MOTION.popoverOut, reduced);
 }
 
-export function edgeIn(el, { reduced = false } = {}) {
+export function edgeIn(el, { reduced = false, right = false } = {}) {
   if (!canMove(el, reduced)) return null;
   const last = take(el);
-  const start = last ? relative(last, el.getBoundingClientRect()) : { transform: 'translateX(-100%)' };
+  const start = last ? relative(last, el.getBoundingClientRect()) : { transform: `translateX(${right ? '' : '-'}100%)` };
   return playMotion(el, [start, { transform: 'none' }], MOTION.edge);
 }
 
-export function edgeOut(el, reduced) {
-  depart(snapshot(el, { reduced }), { transform: 'translateX(-100%)', opacity: 1 }, MOTION.edgeOut);
+export function edgeOut(el, reduced, right = false) {
+  depart(snapshot(el, { reduced }), { transform: `translateX(${right ? '' : '-'}100%)`, opacity: 1 }, MOTION.edgeOut);
+}
+
+/** What closes goes into `to`, a button elsewhere: its picture gets smaller on the way there. */
+export function flyInto(el, to, reduced) {
+  const ghost = snapshot(el, { reduced });
+  if (!ghost) return;
+  const [a, b] = [ghost.sample.rect, to.getBoundingClientRect()];
+  const [x, y] = [b.left + b.width / 2 - a.left - a.width / 2, b.top + b.height / 2 - a.top - a.height / 2];
+  depart(ghost, { opacity: 0.2, transform: `translate(${Math.round(x)}px, ${Math.round(y)}px) scale(.08)` }, MOTION.fly);
+}
+
+/** `el` is in another place now: it glides there from `was`, its box before. */
+export function glide(el, was, reduced) {
+  const now = el.getBoundingClientRect();
+  const [x, y] = [was.left - now.left, was.top - now.top];
+  if (x || y) playMotion(el, [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], MOTION.move, { reduced });
 }
 
 export function expandIn(el, { reduced = false, from = 0 } = {}) {

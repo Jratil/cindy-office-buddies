@@ -7,7 +7,7 @@ import {
   fireworksLevel, fireworksAt, fireworksStill, paintDigits, FW_RISE, FW_BLOOM, PARTY_FROM_HOUR, COUNTDOWN_S, YEAR_FLASH_MS,
   fireworksNoteKey,
 } from '../../../src/office/seasons/newyear.js';
-import { SPRING_FESTIVAL, isSpringFestival, isDecember } from '../../../src/shared/util.js';
+import { SPRING_FESTIVAL, isSpringFestival, isXmasDays } from '../../../src/shared/util.js';
 import { paintCharacter, paintPartyHat, PARTY_HAT_COUNT, greyLook } from '../../../src/office/sprites.js';
 import { THEMES, lookFor, HAIR_STYLES, companionLook } from '../../../src/office/palette.js';
 import { Renderer, paintCustomLook } from '../../../src/office/render.js';
@@ -120,7 +120,7 @@ test('the banner on the 1st and the Spring Festival gate never on the same day: 
     for (let d = 1; d <= 6; d++) assert.equal(isSpringFestival(at(y, 1, d)), false, `${y}-01-0${d}`);
   }
   assert.equal(isSpringFestival(at(2042, 1, 7)), true, 'the earliest: 2042');
-  assert.equal(isDecember(at(2027, 1, 1)), false, "and December's decorations are down by then");
+  assert.deepEqual([at(2026, 12, 27, 23, 59), at(2026, 12, 28), at(2027, 1, 1)].map(isXmasDays), [true, false, false], 'and the Christmas ones are down by then');
 });
 
 test('the big digits: 5 × 7 each, gold with a lighter top and a darker foot, a drop shadow, one outline round them', () => {
@@ -232,7 +232,7 @@ const clipRects = (ops) => {
 
 test('fireworks outside the north windows: in the panes of the glass, in front of nothing, behind the snow; standing still with reduced motion; none in the rooms style', () => {
   const MID = at(2027, 1, 1, 0, 0, 30).getTime();
-  const o = officeOf('open', MID);
+  const o = officeOf('future', MID);
   const plain = draw(o, {}, MID);
   const fw = draw(o, { fireworks: 2, snow: true }, MID);
   assert.ok(fw.canvas.ops.length > plain.canvas.ops.length + 50, 'bursts drawn');
@@ -249,7 +249,7 @@ test('fireworks outside the north windows: in the panes of the glass, in front o
 });
 
 test('the banner over the front door on the 1st, the year in gold digits, in both styles; the board counting down on the 31st', () => {
-  for (const style of ['open', 'rooms']) {
+  for (const style of ['future', 'classic', 'rooms']) {
     const o = officeOf(style, EVE);
     const { r, canvas } = draw(o, { banner: 2027 });
     assert.ok(r.cache.map.has('nyYear|2027'), `${style}: the year painted`);
@@ -266,7 +266,7 @@ test('the banner over the front door on the 1st, the year in gold digits, in bot
 });
 
 test('the people in the office wear party hats when the page says so, December hats otherwise; the markers sit above either', () => {
-  const o = officeOf('open', EVE);
+  const o = officeOf('future', EVE);
   const a = [...o.office.actors.values()].find((x) => x.mode === 'sitting' && x.target && x.target.facing !== 'up');
   const plain = draw(o, {});
   const party = draw(o, { party: true });
@@ -279,7 +279,7 @@ test('the people in the office wear party hats when the page says so, December h
 });
 
 test('the owner walking over to someone they answered wears the party hat too', () => {
-  const o = officeOf('open', EVE);
+  const o = officeOf('future', EVE);
   const canvas = new FakeCanvas();
   const r = new Renderer(canvas);
   r.setTheme(THEMES.dark);
@@ -291,7 +291,7 @@ test('the owner walking over to someone they answered wears the party hat too', 
 });
 
 test('the group photo has the party hats and the banner, as the office was last drawn', () => {
-  const o = officeOf('open', EVE);
+  const o = officeOf('future', EVE);
   const { r } = draw(o, { party: true, banner: 2027 });
   const photo = new FakeCanvas();
   renderPhoto(photo, { layout: o.layout, from: r, state: r.lastState, date: new Date(2027, 0, 1) });
@@ -306,7 +306,7 @@ test('the group photo has the party hats and the banner, as the office was last 
 // ── The page ──────────────────────────────────────────────────────────────────────────────
 
 test('the page: the switch (saved, on by default, in More from 25 December to 1 January), the board counting down in words, hats, fireworks and the banner by the clock', () => {
-  const defaults = { xmas: true, spring: true, newYear: true, demo: false, hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false, seen: [] };
+  const defaults = { xmas: true, spring: true, newYear: true, demo: false, hideQuiet: false, order: [], lang: null, style: 'future', styleChosen: false, seen: [] };
   assert.equal(prefsFromStore({}, defaults).newYear, true);
   assert.equal(prefsToStore(prefsFromStore({ newYear: false }, defaults)).newYear, false);
   assert.equal(prefsFromStore({ newYear: 'no' }, defaults).newYear, true);

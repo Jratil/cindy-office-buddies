@@ -15,10 +15,10 @@ import { TestCanvas, drawOn } from './stage.js';
 const at = (h, m, s = 0) => new Date(2026, 6, 8, h, m, s).getTime();
 const tileOf = (o) => ({ x: Math.floor(o.x / TILE), y: Math.floor(o.y / TILE) });
 
-function setup({ start = at(10, 0), corners = true, coolers = true, routines = true, reduced = false } = {}) {
+function setup({ start = at(10, 0), corners = true, coolers = true, routines = true, reduced = false, style = 'classic', season = 'summer' } = {}) {
   const model = buildModel(demoSnapshot(0, start), { now: start });
   const mem = new Map();
-  const opts = { style: 'open', me: true, meet: true, corners, bowl: true };
+  const opts = { style, season, me: true, meet: true, corners, bowl: true };
   const base = buildLayout(model.teams, 60, mem, opts);
   const plan = (more) => {
     const L = more ? buildLayout(model.teams, 60, mem, { ...opts, minHeight: base.h + more }) : buildLayout(model.teams, 60, mem, opts);
@@ -120,6 +120,26 @@ test('no room for plants at the ends of the rows: the ones by the front door and
     }));
   }
   assert.ok(seen.size >= 1, [...seen].join());
+});
+
+test('with the garden in front of the door its can is out there, in winter just inside; the plants at the windows and by the door are watered', () => {
+  for (const season of ['summer', 'winter']) {
+    const t = setup({ style: 'future', season });
+    const { can } = t.layout.corners.find((c) => c.name === 'garden');
+    assert.equal(can.y > t.layout.indoorBottom, season === 'summer', season);
+    assert.equal(t.layout.restSpots.some((s) => s.activity === 'water'), season === 'summer', `${season}: beds to water`);
+    const a = begin(t);
+    let watered = 0;
+    assert.ok(run(t, 8 * 120, () => {
+      if (watering(a) && a.carry === 'can') {
+        const here = tileOf(a);
+        assert.ok(t.layout.furniture.some((f) => /^plant/.test(f.type) && !f.lounge && !f.me && !f.meet && f.y === here.y && f.x === here.x + (a.facing === 'left' ? -1 : 1)), `${season}: ${here.x},${here.y}`);
+        watered++;
+      }
+      return Boolean(a.chore);
+    }), 'it ends');
+    assert.ok(watered > 0, season);
+  }
 });
 
 test('at most one at a time, and only on a break; off without the office\'s day and with reduced motion', () => {

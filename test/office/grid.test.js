@@ -1,9 +1,9 @@
 // The open plan's project areas in columns whose desk rows line up, and the conversations' own row below or above them (office/layout.js
-// gridPlaces, gridPlan, opts.standaloneAt). Its other rules: open.test.js.
+// gridPlaces, gridPlan, opts.standaloneAt); the new layout's grid (lowGrid). Their other rules: open.test.js, openplan.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLayout } from '../../src/office/layout.js';
-import { UNIT_H, gridPlaces, gridPlan } from '../../src/office/grid.js';
+import { UNIT_H, gridPlaces, gridPlan, lowGrid } from '../../src/office/grid.js';
 import { buildModel } from '../../src/office/model.js';
 import { demoSnapshot } from '../../src/demo/demo.js';
 import { findPath } from '../../src/office/path.js';
@@ -14,7 +14,7 @@ const team = (id, kind, members, extra = {}) => ({ id, kind, title: id, members,
 const tasks = (key, n) => Array.from({ length: n }, (_, i) => `task:${key}${i}`);
 const project = (key, n) => team(`project:/demo/${key}`, 'project', tasks(key, n), { path: `/demo/${key}` });
 const chats = (n) => team('standalone', 'standalone', Array.from({ length: n }, (_, i) => `session:c${i}`));
-const open = (teams, width, extra = {}) => buildLayout(teams, width, new Map(), { style: 'open', ...extra });
+const open = (teams, width, extra = {}) => buildLayout(teams, width, new Map(), { style: 'classic', ...extra });
 const zoneOf = (L, teamId) => L.zones.find((z) => z.teamId === teamId);
 const CLOSE = UNIT_H - 2; // desk rows with no name between them
 const desksOf = (L, teamId) => L.furniture.filter((f) => f.type === 'sharedDesk' && f.teamId === teamId).sort((p, q) => p.y - q.y || p.x - q.x);
@@ -200,17 +200,17 @@ test('many conversations take as many columns as fit, then another row; their se
     for (const x of xs) assert.equal((x - x0) % pitch, 0, `${L.w} tiles: a desk off the columns at ${x}`);
   }
   const memory = new Map();
-  const first = buildLayout([twelve], 40, memory, { style: 'open' });
+  const first = buildLayout([twelve], 40, memory, { style: 'classic' });
   const seat = (L, id) => L.desks.get(id).seat;
-  const kept = buildLayout([{ ...twelve, members: twelve.members.filter((id) => id !== 'session:c3') }], 40, memory, { style: 'open' });
+  const kept = buildLayout([{ ...twelve, members: twelve.members.filter((id) => id !== 'session:c3') }], 40, memory, { style: 'classic' });
   for (const id of ['session:c0', 'session:c7', 'session:c11']) assert.deepEqual(seat(kept, id), seat(first, id), id);
 });
 
 test('rooms style: the conversations alone in a row too, under the project areas or above them', () => {
   const teams = [team('companion:a', 'companion', ['companion:a']), project('kite', 2), project('tide', 1), chats(2), project('loom', 1)];
   for (const width of [24, 40, 64]) {
-    const below = buildLayout(teams, width, new Map());
-    const above = buildLayout(teams, width, new Map(), { standaloneAt: 'above' });
+    const below = buildLayout(teams, width, new Map(), { style: 'rooms' });
+    const above = buildLayout(teams, width, new Map(), { style: 'rooms', standaloneAt: 'above' });
     const areas = (L) => L.zones.filter((z) => z.tier === 'teams' && z.teamId !== 'standalone');
     const b = zoneOf(below, 'standalone');
     const a = zoneOf(above, 'standalone');
@@ -225,7 +225,7 @@ test('on the demo office, at every width and either way round: people reach thei
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
   for (const standaloneAt of ['below', 'above']) {
     for (const width of [16, 18, 26, 34, 40, 60, 84]) {
-      for (const style of ['open', 'rooms']) {
+      for (const style of ['classic', 'rooms']) {
         const L = buildLayout(model.teams, width, new Map(), { style, standaloneAt, me: true, bowl: true });
         for (const [id, d] of L.desks) {
           assert.ok(findPath(L.grid, L.entrance.x, L.entrance.y, d.seat.x, d.seat.y), `${style} ${width} ${standaloneAt}: ${id}`);
@@ -242,4 +242,32 @@ test('on the demo office, at every width and either way round: people reach thei
       }
     }
   }
+});
+
+test('the new layout\'s grid: areas spread over the columns beside them wherever that makes the floor lower, whichever of them it is', () => {
+  const shapes = (desks, cols) => lowGrid(desks, cols).shapes.map((s) => `${s.cols}x${s.rows}`).join(' ');
+  assert.equal(shapes([1, 1, 3], 2), '1x1 1x1 2x2', 'nine conversations under two small areas: six and three');
+  assert.equal(shapes([1, 1, 1, 3, 1, 1, 3], 2), '1x1 1x1 1x1 1x3 1x1 1x1 2x2', 'only the last one, not the one like it');
+  assert.equal(shapes([3, 3], 2), '1x3 1x3', 'side by side: nothing gained by width');
+  assert.deepEqual([shapes([4], 3), shapes([2, 1], 4), shapes([1, 1, 1, 1, 1], 4)], ['2x2', '2x1 1x1', '1x1 1x1 1x1 1x1 1x1']);
+  assert.deepEqual(lowGrid([1, 1, 1, 1, 1], 4).places.map((p) => [p.col, p.unit]), [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1]], 'to the right first');
+  assert.deepEqual([lowGrid([], 3).places, lowGrid([], 3).tall], [[], 0]);
+  // Against the lowest there is: every way to widen any of them.
+  const lowest = (desks, cols, at = 0, list = []) => {
+    if (at === desks.length) return gridPlaces(list, cols).tall;
+    return Math.min(...Array.from({ length: Math.min(cols, desks[at]) }, (_, i) => lowest(desks, cols, at + 1, [...list, { cols: i + 1, rows: Math.ceil(desks[at] / (i + 1)) }])));
+  };
+  const rng = makeRng(5);
+  let over = 0;
+  for (let k = 0; k < 150; k++) {
+    const desks = Array.from({ length: 2 + Math.floor(rng() * 5) }, () => 1 + Math.floor(rng() * 4));
+    const cols = 2 + (k % 3);
+    const plan = lowGrid(desks, cols);
+    assert.deepEqual(plan.shapes.map((s, i) => s.cols * s.rows >= desks[i] && s.cols * (s.rows - 1) < desks[i]), desks.map(() => true), desks.join());
+    assert.ok(plan.tall <= gridPlan(desks, cols).tall, `${desks} in ${cols}: no taller than the classic one's`);
+    const more = plan.tall - lowest(desks, cols);
+    assert.ok(more >= 0 && more <= 2, `${desks} in ${cols}: ${more}`);
+    if (more) over++;
+  }
+  assert.ok(over <= 5, `${over} of 150 a little taller`);
 });

@@ -6,7 +6,7 @@
 import { originKey } from './origins.js';
 import { STANDALONE_KINDS, chatOf, isLocal } from './sessions.js';
 import { groupMessage } from './handed.js';
-import { groupsFromChats } from '../requirements/groups.js';
+import { groupsFromChats, threadKey } from '../requirements/groups.js';
 
 /** Of the buddies' conversations in group chats, the latest that are looked at, active this lately. */
 export const ROOMS_MAX = 60;
@@ -46,7 +46,8 @@ export class Senders {
   find(key) {
     const s = key ? this.listed(key) : null;
     const group = s && this.roomOf(s.id);
-    return group ? { ...s, group } : s;
+    if (group) return { ...s, group };
+    return s?.chat === 'group' && this.roomPending(s.id) ? { ...s, pending: true } : s;
   }
 
   listed(key) {
@@ -93,7 +94,7 @@ export class Senders {
     if (!given && !group) return chat;
     return {
       ...(chat || { id: '', title: '', chat: '', companionId: '' }),
-      ...(group ? { group } : {}),
+      ...(group ? { group: chat?.group?.key === group.key && !group.thread ? chat.group : group } : {}),
       ...(given ? { handed: true, at: given.at, companionId: given.companionId || (chat && chat.companionId) || '' } : {}),
     };
   }
@@ -107,7 +108,7 @@ export class Senders {
    * Where a team's worker belongs, for its item: by its lead, a task or conversation (`parentId`) or a buddy in one of their
    * chats (`parentCompanionId`, `helps`). Where it is in case the lead is not in the office: among the conversations (`alone`), or
    * at a desk of the `project` it works in; there at once when nobody started it, or nobody can tell so far. undefined: not to
-   * be drawn, in the moment before it was asked about.
+   * be drawn, in the moment before it was asked about. Of one that sits with its team anyway only the lead counts (host/sessions.js).
    */
   workerPlace(id, e) {
     const named = typeof e.row.parentSessionId === 'string' ? e.row.parentSessionId : '';
@@ -149,6 +150,12 @@ export class Senders {
     return this.rooms.get(id);
   }
 
+  // A failed lookup, scheduler message or task receipt is not evidence
+  // that the conversation title was a legacy group name.
+  roomPending(id) {
+    return !this.rooms.has(id) || this.roomFails.has(id);
+  }
+
   /** The conversations to read a message of, each once, at most `budget`: this computer's, or those of the others that answer. */
   unread(budget, remote = false) {
     if (budget < 1) return [];
@@ -156,18 +163,23 @@ export class Senders {
     return this.lanes().filter(due).slice(0, budget).map((c) => c.id);
   }
 
-  /** What the latest messages of one say (get_chat_history's rows; null when they could not be read). */
+  /** What the opening messages of one say (get_chat_history's rows; null when they could not be read). */
   noteRoom(id, messages) {
     if (messages && !messages.length) {
       this.tracker.originUnsaid(id, this.now()); // nothing said there yet: read once something is
       return;
     }
     const said = (messages || []).map(groupMessage).find((g) => g && g.group);
-    if (said) this.rooms.set(id, said.group);
+    if (said) {
+      this.roomFails.delete(id);
+      const thread = said.root && threadKey(said.group.key, said.root);
+      this.rooms.set(id, thread ? { ...said.group, thread } : said.group);
+    }
     if (this.rooms.has(id)) return;
     const fails = (this.roomFails.get(id) || 0) + 1;
     if (messages || fails >= ROOM_TRIES) this.rooms.set(id, null);
-    else this.roomFails.set(id, fails);
+    if (!messages || messages.some(m => m?.agentMeta?.origin || m?.clientId?.startsWith?.('bot-group:'))) this.roomFails.set(id, fails);
+    else this.roomFails.delete(id);
   }
 
   /**
@@ -175,6 +187,6 @@ export class Senders {
    * says, or else its title. One that none was read of yet is left out.
    */
   groups() {
-    return groupsFromChats(this.lanes().filter((c) => this.rooms.has(c.id)).map((c) => ({ ...c, group: this.rooms.get(c.id) })));
+    return groupsFromChats(this.lanes().filter(c => !this.roomPending(c.id)).map((c) => ({ ...c, group: this.rooms.get(c.id) })));
   }
 }

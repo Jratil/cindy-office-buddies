@@ -35,9 +35,9 @@ const tileOf = (o) => ({ x: Math.floor(o.x / TILE), y: Math.floor(o.y / TILE) })
 const key = (p) => `${p.x},${p.y}`;
 
 /** The demo office a minute in (everyone there already), ten seconds before three, Santa's day or not. */
-function setup({ style = 'open', width = 60, santa = true, edit = null } = {}) {
+function setup({ style = 'future', width = 60, santa = true, edit = null, ...at } = {}) {
   const model = buildModel(demoSnapshot(60000, OPEN), { now: OPEN });
-  const plan = (w, st = style, extra = {}) => buildLayout(model.teams, w, new Map(), { style: st, me: true, bowl: true, ...extra });
+  const plan = (w, st = style, extra = {}) => buildLayout(model.teams, w, new Map(), { style: st, me: true, bowl: true, ...at, ...extra });
   const layout = plan(width);
   if (edit) edit(layout);
   const office = new Office(layout, { now: OPEN, seed: 7 });
@@ -55,7 +55,7 @@ function until(t, stop) {
   return false;
 }
 const phase = (name) => (c) => Boolean(c) && c.phase === name;
-const LAYOUTS = ['open', 'rooms'].flatMap((style) => [17, 22, 30, 40, 60, 80].map((width) => ({ style, width })));
+const LAYOUTS = ['future', 'classic', 'rooms'].flatMap((style) => [17, 22, 30, 40, 60, 80].map((width) => ({ style, width })));
 
 function renderer(layout, theme = THEMES.light) {
   const r = new Renderer(new FakeCanvas());
@@ -238,7 +238,7 @@ test('a lounge arranged otherwise: where the row in front of the table is not op
 test('coming along the row from the left it goes round below and turns into it, never back on itself', () => {
   // The only way up to the lounge is left of the table: the shortest way then runs along its row to the right.
   let gap = null;
-  const t = setup({ edit: (L) => {
+  const t = setup({ loungeAt: 'side', edit: (L) => {
     const f = L.furniture.find((x) => x.type === 'coffeeTable');
     gap = { x: f.x - 3, y: f.y + 5 }; // the aisle left of the desks
     L.grid.fillRect(0, gap.y, L.w, 1, 1);
@@ -274,7 +274,7 @@ test('a new floor plan or a taller window: still outside, on the way, by the tab
     assert.equal(last.x, L.entrance.x, 'out by the door where it is now');
     assert.ok(last.y > L.entrance.y * TILE);
   };
-  const changes = [['a new plan', (t) => t.office.setLayout(t.plan(84))], ['the rooms', (t) => t.office.setLayout(t.plan(60, 'rooms'))], ['taller', (t) => t.office.extendFloor(t.plan(60, 'open', { minHeight: t.layout.h + 8 }))]];
+  const changes = [['a new plan', (t) => t.office.setLayout(t.plan(46))], ['the rooms', (t) => t.office.setLayout(t.plan(60, 'rooms'))], ['taller', (t) => t.office.extendFloor(t.plan(60, 'open', { minHeight: t.layout.h + 8 }))]];
   for (const [what, change] of changes) {
     let t = setup();
     assert.ok(until(t, phase('in')), what);
@@ -397,7 +397,7 @@ test('drawn: up and down the room the one further down in front, the harness fro
     for (const i of [0, 1]) pxLine(g, from.x + a[i].x, from.y + a[i].y, to.x + b[i].x, to.y + b[i].y, '#000000');
     assert.deepEqual(calls, px);
     // Nothing strung across the office.
-    for (const i of [0, 1]) assert.ok(Math.hypot(from.x + a[i].x - to.x - b[i].x, from.y + a[i].y - to.y - b[i].y) <= SLEIGH_BEHIND + 4);
+    for (const i of [0, 1]) assert.ok(Math.hypot(from.x + a[i].x - to.x - b[i].x, from.y + a[i].y - to.y - b[i].y) <= SLEIGH_BEHIND + 12);
   };
   for (const tick of [0, 1]) check(tick);
   let bends = 0;

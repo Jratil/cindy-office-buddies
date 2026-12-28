@@ -7,6 +7,7 @@ import { mixHex } from './palette.js';
 import { makeRng } from '../shared/util.js';
 import { CORNER_PAD_TOP } from './corners.js';
 import { paintDock } from './robot.js';
+import { paintSeasonTree, paintParasol, paintBikes, paintSnowman } from './openart.js';
 
 const TILE_PX = 24;
 /** A mat reaches this far (px) under its last row, so that what stands in that row stands on it. */
@@ -137,10 +138,10 @@ const SHIFT = {
 const shiftOf = (f) => (f.type === 'treadmill' && f.variant === 1 ? [11, 0] : SHIFT[f.type] || [0, 0]);
 
 /** Where a piece stands on the floor, from the left of its picture (px): [x, width]. */
-const FEET = { treadmill: [4, 40], weightRack: [2, 44], gymBall: [6, 12], gardenTree: [18, 20], gardenBench: [2, 44], gardenPots: [2, 40], wateringCan: [8, 11], courtScreen: [2, 92], tennisTable: [8, 80], ballBasket: [5, 14], sportsBag: [1, 20], parcelShelf: [6, 64], copier: [2, 44], parcelCart: [2, 20], packTable: [4, 65], robotDock: [2, 20] };
+const FEET = { treadmill: [4, 40], weightRack: [2, 44], gymBall: [6, 12], gardenTree: [18, 20], gardenBench: [2, 44], gardenPots: [2, 40], wateringCan: [8, 11], courtScreen: [2, 92], tennisTable: [8, 80], ballBasket: [5, 14], sportsBag: [1, 20], parcelShelf: [6, 64], copier: [2, 44], parcelCart: [2, 20], packTable: [4, 65], robotDock: [2, 20], parasol: [6, 62], bikes: [4, 66], snowman: [11, 26] };
 /** The same on the floor plan (world px): { x, y (where it touches the floor), w }. */
 export function feetOf(f) {
-  const [x, w] = f.type === 'gardenBed' ? [f.variant === 1 ? 2 : 9, 61] : FEET[f.type];
+  const [x, w] = f.type === 'gardenBed' ? [f.variant === 1 ? 2 : 9, 61] : f.type === 'seasonTree' ? [24 - Math.round(18 * f.size), Math.round(36 * f.size)] : FEET[f.type];
   const [dx, dy] = shiftOf(f);
   return { x: (f.x + (f.dx || 0)) * TILE_PX + dx + x, y: (f.y + 1) * TILE_PX + dy, w };
 }
@@ -148,6 +149,7 @@ export function feetOf(f) {
 /** The mats, on the office's floor before anything that stands on it (office/render.js renderBackground), and the shadows on them. */
 export function drawCornerMats(g, corners, furniture, th) {
   for (const c of corners) {
+    if (c.yard) continue; // the garden in front of the door has its lawn
     const top = Math.round(CORNER_PAD_TOP * TILE_PX);
     const mat = paintCornerMat(c.name, c.w * TILE_PX - 4, c.h * TILE_PX - top + MAT_UNDER, th);
     const left = (tx) => (tx + (c.dx || 0)) * TILE_PX;
@@ -248,7 +250,32 @@ function gymBall(th) {
 // ── The garden ──────────────────────────────────────────────────────────────────────────
 
 /** A raised bed: vegetables (variant 0) or flowers (1) in a box of boards, clear of the edge of the mat it stands at. */
-function gardenBed(th, variant) {
+const snowOf = (th) => (th.night ? '#b9c8d8' : '#f4f9fb');
+/** A little evergreen for the winter, its foot at (`cx`, `base`), with snow on its boughs. */
+function evergreen(b, cx, base, tall, half, th) {
+  const [dark, mid, light] = th.night ? ['#123d2a', '#1a5036', '#256646'] : ['#1f6242', '#2a7a50', '#3b9463'];
+  for (let y = 0; y < tall; y++) {
+    const w = Math.max(0, Math.round(half * (0.2 + (0.8 * y) / tall) * (0.68 + 0.32 * ((y % 6) / 5))));
+    b.rect(cx - w, base - tall + y, 2 * w + 1, 1, mid);
+    b.rect(cx - w, base - tall + y, Math.ceil(w * 0.7), 1, light);
+    if (w > 1) b.rect(cx + w - 1, base - tall + y, 2, 1, dark);
+    if (y % 6 === 4 && w > 1) b.rect(cx - w + ((y / 6) | 0) % 3, base - tall + y - 1, Math.max(2, w), 2, snowOf(th));
+  }
+  b.rect(cx, base - tall, 1, 2, snowOf(th));
+}
+/** A bush of holly: red berries, and snow on top. */
+function holly(b, cx, cy, r, th) {
+  const [dark, mid] = th.night ? ['#123d2a', '#1f5a3c'] : ['#22623f', '#317f52'];
+  disc(b, cx, cy, r, dark);
+  disc(b, cx - 1, cy - 1, r - 1, mid);
+  b.rect(cx - r + 1, cy - r, 2 * r - 2, 2, snowOf(th));
+  b.rect(cx - r + 3, cy - r + 2, r - 2, 1, snowOf(th));
+  const red = dusk('#d8403c', th, 0.12);
+  for (const [x, y] of [[-3, 0], [2, 1], [-1, 3], [4, -1], [-5, 2]]) if (x * x + y * y < r * r) b.rect(cx + x, cy + y, 2, 2, red);
+}
+
+/** A bed: tomatoes and lettuce, or tulips and daisies. With `snow` evergreens, holly and roses of snow. */
+function gardenBed(th, variant, snow) {
   const b = new PixelBuffer(72, 48);
   const x0 = variant === 1 ? 2 : 9;
   const W = 61;
@@ -273,7 +300,27 @@ function gardenBed(th, variant) {
     b.rect(x0 + x, 31, 4, 1, li(wood, 0.3));
     b.rect(x0 + x, 32, 1, 13, li(wood, 0.12));
   }
-  if (variant === 1) {
+  if (snow) {
+    const white = snowOf(th);
+    b.rect(x0 + 2, 27, W - 4, 6, white);
+    if (variant === 1) {
+      for (const [x, y, r] of [[10, 22, 7], [30, 20, 8], [51, 22, 7]]) holly(b, x0 + x, y, r, th);
+      // Roses of snow between them.
+      for (const [x, y] of [[19, 25], [40, 25], [22, 29], [43, 29], [5, 29], [57, 29]]) {
+        b.rect(x0 + x - 1, y, 4, 2, dusk('#fbeef2', th));
+        b.rect(x0 + x, y - 1, 2, 4, dusk('#fbeef2', th));
+        b.rect(x0 + x, y, 2, 1, dusk('#e7b84a', th));
+        b.rect(x0 + x, y + 3, 2, 1, dark);
+      }
+    } else {
+      for (const [x, tall, half] of [[10, 25, 7], [31, 30, 8], [51, 23, 7]]) evergreen(b, x0 + x, 31, tall, half, th);
+      for (const [x, y] of [[19, 27], [23, 29], [39, 28], [43, 27]]) b.rect(x0 + x, y, 4, 3, dusk('#b85a86', th)); // heather
+    }
+    // On the rim and the posts.
+    b.rect(x0 + 1, 31, W - 2, 3, white);
+    for (let x = 3; x < W - 5; x += 9) b.rect(x0 + x, 34, 4 + (x % 3), 1, white);
+    for (const x of [0, 28, W - 4]) b.rect(x0 + x, 30, 4, 2, white);
+  } else if (variant === 1) {
     // Tulips and daisies, no two neighbours alike.
     const heads = ['#d95f6c', '#f0c14b', '#f6f1e6', '#b07cc9', '#e88f5a', '#d95f6c', '#f0c14b', '#b07cc9', '#f6f1e6'].map((c) => dusk(c, th, 0.14));
     heads.forEach((c, i) => {
@@ -367,7 +414,7 @@ function gardenTree(th) {
   return { buf: b, ox: 4, oy: 24 - 62, lights: [[21, 9], [28, 13], [16, 17], [9, 20], [23, 20], [33, 18], [39, 22], [13, 25], [30, 26], [21, 30]] };
 }
 
-function gardenBench(th) {
+function gardenBench(th, snow) {
   const b = new PixelBuffer(48, 32);
   const wood = th.woodLight;
   const iron = th.night ? '#3f4650' : '#4e5662';
@@ -387,12 +434,18 @@ function gardenBench(th) {
     b.rect(1, y, 46, 1, li(wood, 0.4));
   }
   b.rect(1, 21, 46, 2, sh(wood, 0.25));
+  if (snow) {
+    // Along the back; the seat is swept but for its ends.
+    b.rect(1, 1, 46, 2, snowOf(th));
+    for (const [x, w] of [[4, 6], [17, 9], [33, 5]]) b.rect(x, 3, w, 1, snowOf(th));
+    for (const x of [1, 41]) b.rect(x, 13, 6, 2, snowOf(th));
+  }
   b.outline(th.outline);
   return { buf: b, ox: 0, oy: 24 - 32 };
 }
 
-/** Pots of different heights: a sunflower, lavender, a round cactus. */
-function gardenPots(th) {
+/** Pots of different heights: a sunflower, lavender, a round cactus. With `snow` a fir, heather, holly. */
+function gardenPots(th, snow) {
   const b = new PixelBuffer(48, 54);
   const leaf = th.plant;
   const dark = th.plantDark;
@@ -403,6 +456,23 @@ function gardenPots(th) {
     b.rect(x + w - 2, y + 3, 1, h - 4, sh(c, 0.16));
     b.rect(x + 1, y + h - 1, w - 2, 1, sh(c, 0.28));
   };
+  if (snow) {
+    evergreen(b, 9, 43, 34, 8, th);
+    pot(2, 41, 14, 12, th.pot);
+    const pink = dusk('#c9628f', th);
+    for (const [x, y] of [[19, 34], [22, 31], [25, 33], [28, 32]]) {
+      b.rect(x, y, 3, 43 - y, pink);
+      b.rect(x, y, 1, 43 - y, li(pink, 0.3));
+      b.rect(x, y - 1, 3, 1, snowOf(th));
+    }
+    b.rect(19, 39, 12, 4, leaf);
+    pot(19, 43, 12, 10, '#e8e2d6');
+    holly(b, 39, 38, 6, th);
+    pot(34, 45, 11, 8, th.pot);
+    for (const [x, y, w] of [[2, 41, 5], [24, 43, 6], [36, 45, 6]]) b.rect(x, y, w, 2, snowOf(th));
+    b.outline(th.outline);
+    return { buf: b, ox: -1, oy: 24 - 54 };
+  }
   // The sunflower.
   const gold = dusk('#f0b93a', th, 0.12);
   b.rect(8, 15, 2, 26, dark);
@@ -747,13 +817,21 @@ function paintPiece(f, th) {
     case 'gymBall':
       return gymBall(th);
     case 'gardenBed':
-      return gardenBed(th, f.variant);
+      return gardenBed(th, f.variant, f.snow);
     case 'gardenTree':
       return gardenTree(th);
+    case 'seasonTree':
+      return paintSeasonTree(f.season, f.size, th);
+    case 'parasol':
+      return paintParasol(th);
+    case 'bikes':
+      return paintBikes(th);
+    case 'snowman':
+      return paintSnowman(th);
     case 'gardenBench':
-      return gardenBench(th);
+      return gardenBench(th, f.snow);
     case 'gardenPots':
-      return gardenPots(th);
+      return gardenPots(th, f.snow);
     case 'wateringCan':
       return wateringCan(th);
     case 'tennisTable':
@@ -791,6 +869,10 @@ const PLACE = {
   'rest:corner:garden:0': { x: 0, y: -6, z: 13 },
   'rest:corner:garden:1': { x: 12, y: -5, z: 10 },
   'rest:corner:garden:2': { x: -12, y: -5, z: 10 },
+  // In the garden in front of the door: on its other bench, by its can.
+  'rest:corner:garden:3': { x: 12, y: -5, z: 10 },
+  'rest:corner:garden:4': { x: -12, y: -5, z: 10 },
+  'rest:corner:garden:5': { x: 0, y: -6, z: 13 },
   // Close to the table.
   'rest:corner:tennis:0': { x: 14, y: 6, z: 13 },
   'rest:corner:tennis:1': { x: -14, y: 6, z: 13 },
@@ -940,9 +1022,9 @@ export function drawCornerBits(r, f, meta, x, y, tick) {
     ctx.globalAlpha = 1;
     return;
   }
-  if (f.type === 'gardenTree') {
+  if (f.type === 'gardenTree' || f.type === 'seasonTree') {
     // December: small lights in it, a few of them dimmer by turns.
-    if (r.xmas) meta.lights.forEach(([lx, ly], i) => {
+    if (r.xmas) (meta.lights || []).forEach(([lx, ly], i) => {
       ctx.globalAlpha = (i + (tick >> 3)) % 3 ? 1 : 0.45;
       ctx.fillStyle = LIGHTS[i % LIGHTS.length];
       ctx.fillRect(x + lx, y + ly, 2, 2);

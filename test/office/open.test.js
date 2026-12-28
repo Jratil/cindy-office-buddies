@@ -30,20 +30,18 @@ function sampleTeams() {
   ];
 }
 
-const open = (teams, width, extra = {}) => buildLayout(teams, width, new Map(), { style: 'open', ...extra });
+const open = (teams, width, extra = {}) => buildLayout(teams, width, new Map(), { style: 'classic', ...extra });
 const MACHINES = new Set(['vending', 'coffeeBar', 'arcade']);
 
-test('the rooms style stays exactly as it was (what buildLayout draws when no style is given)', () => {
+test('the rooms style has its walls and single desks; what buildLayout draws when no style is given is the open plan', () => {
   for (const width of [18, 40, 64]) {
     const plain = buildLayout(sampleTeams(), width, new Map());
     const rooms = buildLayout(sampleTeams(), width, new Map(), { style: 'rooms' });
-    assert.equal(plain.style, 'rooms');
-    assert.deepEqual(rooms.zones, plain.zones);
-    assert.deepEqual(rooms.walls, plain.walls);
-    assert.deepEqual(rooms.furniture, plain.furniture);
-    assert.ok(plain.walls.length > 4, `width ${width}: rooms have their walls`);
-    assert.ok(!plain.furniture.some((f) => f.type === 'sharedDesk' || f.type === 'sharedPlace'), `width ${width}: single desks in the rooms style`);
-    assert.notEqual(open(sampleTeams(), width).signature, plain.signature, 'another style, another floor plan');
+    assert.deepEqual([rooms.style, plain.style, plain.future, open(sampleTeams(), width).future], ['rooms', 'open', true, false]);
+    assert.equal(plain.signature, buildLayout(sampleTeams(), width, new Map(), { style: 'future' }).signature);
+    assert.ok(rooms.walls.length > 4, `width ${width}: rooms have their walls`);
+    assert.ok(!rooms.furniture.some((f) => f.type === 'sharedDesk' || f.type === 'sharedPlace'), `width ${width}: single desks in the rooms style`);
+    assert.equal(new Set([plain, rooms, open(sampleTeams(), width)].map((L) => L.signature)).size, 3, 'another style, another floor plan');
   }
 });
 
@@ -144,7 +142,7 @@ test('open plan, at every width: the desks keep a tile of floor from the side wa
   ];
   for (const teams of [model.teams, sampleTeams(), many]) {
     for (let width = 16; width <= 84; width += 2) {
-      const L = buildLayout(teams, width, new Map(), { style: 'open' });
+      const L = buildLayout(teams, width, new Map(), { style: 'classic' });
       for (const f of L.furniture.filter((x) => x.type === 'sharedDesk' || x.type === 'buddyBench')) {
         assert.ok(f.x >= 2, `width ${width}: ${f.type} at x ${f.x}, a tile from the left wall`);
         assert.ok(f.x + f.w <= L.w - 2, `width ${width}: ${f.type} ends at ${f.x + f.w}, a tile from the right wall (${L.w - 1})`);
@@ -152,7 +150,7 @@ test('open plan, at every width: the desks keep a tile of floor from the side wa
       for (const z of L.zones.filter((x) => x.kind === 'team')) assert.ok(z.x >= 2 && z.x + z.w <= L.w - 1, `width ${width}: area ${z.teamId} inside`);
     }
   }
-  const L = buildLayout(many, 20, new Map(), { style: 'open' });
+  const L = buildLayout(many, 20, new Map(), { style: 'classic' });
   const firstRow = L.zones.filter((z) => z.kind === 'team' && z.y === Math.min(...L.zones.filter((q) => q.kind === 'team').map((q) => q.y)));
   assert.equal(firstRow.length, 2);
 });
@@ -341,7 +339,7 @@ test('open plan: never fewer than two project areas side by side; a narrower pan
   assert.equal(open(few(3, 1), 10).w, 16);
   assert.equal(open(few(4, 0), 10).w, OPEN_MIN_W);
   assert.equal(open(few(4, 1), 10).w, OPEN_MIN_W);
-  assert.equal(buildLayout(withAreas(5), 10, new Map()).w, 16, 'rooms style: unchanged');
+  assert.equal(buildLayout(withAreas(5), 10, new Map(), { style: 'rooms' }).w, 16, 'rooms style: unchanged');
 });
 
 test("open plan: four buddies or more keep two desks side by side; the desks close up before a buddy wraps, then wrap; a narrower pane scrolls", () => {
@@ -428,7 +426,7 @@ test('open plan on the demo office, every width: builds, and people can reach th
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
   // At 18, 26, 28, 34 and 36 the project areas are packed tight.
   for (const width of [16, 18, 26, 28, 30, 34, 36, 60, 84]) {
-    const L = buildLayout(model.teams, width, new Map(), { style: 'open' });
+    const L = buildLayout(model.teams, width, new Map(), { style: 'classic' });
     for (const [id, d] of L.desks) {
       assert.ok(findPath(L.grid, L.entrance.x, L.entrance.y, d.seat.x, d.seat.y), `width ${width}: ${id}`);
       for (const s of d.stools) assert.ok(findPath(L.grid, L.entrance.x, L.entrance.y, s.x, s.y), `width ${width}: ${id}'s stool`);
@@ -440,61 +438,60 @@ test('the open-plan switch (in the More menu) has its tip, in both languages, sa
   assert.ok(MORE_ITEMS.includes('styleToggle'));
   for (const lang of ['zh-CN', 'en']) {
     const t = makeT(lang);
-    const on = chipTip('styleToggle', { open: true }, t);
-    const off = chipTip('styleToggle', { open: false }, t);
+    const on = chipTip('styleToggle', { future: true }, t);
+    const off = chipTip('styleToggle', { future: false }, t);
     for (const tip of [on, off]) for (const part of ['title', 'body', 'now', 'click']) assert.ok(tip[part] && !tip[part].startsWith('tip_'), `${lang} ${part}`);
     assert.notEqual(on.now, off.now);
     assert.notEqual(on.click, off.click);
-    const item = menuItem('styleToggle', { open: true }, t);
-    assert.deepEqual([item.role, item.checked, item.state], ['menuitemcheckbox', true, t('menu_on')]);
-    assert.equal(menuItem('styleToggle', { open: false }, t).state, t('menu_off'));
+    const item = menuItem('styleToggle', { future: true }, t);
+    assert.deepEqual([item.role, item.checked, item.state], ['menuitemcheckbox', true, t('version_future')]);
+    assert.equal(menuItem('styleToggle', { future: false }, t).state, t('version_classic'));
     assert.ok(item.title.includes(on.body) && item.title.includes(on.click));
   }
 });
 
-test('the open plan is the default; a style picked with the switch is remembered with the other switches', async () => {
+test('the new layout is the default; the one picked with the switch is remembered with the other switches', async () => {
   // The logic page writes to the same /kv object.
   let store = { xmas: true, demo: false, hideQuiet: false, order: ['lounge'], origins: { v: 1 } };
   const fetchFn = async (url, init = {}) => {
     if (init.method === 'PUT') { store = JSON.parse(init.body); return { ok: true, status: 204, json: async () => ({}) }; }
     return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(store)) };
   };
-  assert.equal(officeStyle((await readKv(fetchFn)).style), 'open', 'nothing saved yet: the open plan');
-  await updateKv({ xmas: true, demo: false, hideQuiet: false, order: ['lounge'], style: officeStyle('rooms') }, { fetchFn });
-  assert.equal(officeStyle((await readKv(fetchFn)).style), 'rooms', 'rooms picked: read back after the page opens again');
+  assert.equal(officeStyle((await readKv(fetchFn)).style), 'future', 'nothing saved yet');
+  await updateKv({ xmas: true, demo: false, hideQuiet: false, order: ['lounge'], style: officeStyle('classic') }, { fetchFn });
+  assert.equal(officeStyle((await readKv(fetchFn)).style), 'classic', 'picked: read back after the page opens again');
   assert.deepEqual(store.origins, { v: 1 }, "the logic page's results are kept");
   await updateKv({ origins: { v: 2 } }, { fetchFn });
-  assert.equal(store.style, 'rooms', 'and the logic page saving its results keeps the style');
-  for (const odd of [undefined, null, '', 'OPEN', 'rooms ', 1, true, {}, ['rooms']]) assert.equal(officeStyle(odd), 'open', String(odd));
-  assert.equal(officeStyle('rooms'), 'rooms');
-  assert.equal(officeStyle('open'), 'open');
+  assert.equal(store.style, 'classic', 'and the logic page saving its results keeps the style');
+  // The names of older versions among them: whoever had picked one of those starts with the new layout.
+  for (const odd of [undefined, null, '', 'open', 'rooms', 'CLASSIC', 1, true, {}, ['classic']]) assert.equal(officeStyle(odd), 'future', String(odd));
 });
 
 test('the office style is saved only once the owner picks one with the switch, so a new default reaches everyone else', () => {
-  const defaults = { xmas: true, demo: false, hideQuiet: false, order: [], lang: null, style: 'open', styleChosen: false };
+  const defaults = { xmas: true, demo: false, hideQuiet: false, order: [], lang: null, style: 'future', styleChosen: false };
   const fresh = prefsFromStore({}, defaults);
-  assert.equal(fresh.style, 'open');
+  assert.equal(fresh.style, 'future');
   assert.equal(fresh.styleChosen, false);
   const other = prefsToStore({ ...fresh, xmas: false, lang: 'en' });
   assert.equal(other.xmas, false);
   assert.equal(other.lang, 'en');
   assert.ok(!('style' in other), 'never picked: not saved');
-  const saved = prefsToStore({ ...fresh, style: 'rooms', styleChosen: true });
-  assert.equal(saved.style, 'rooms');
+  const saved = prefsToStore({ ...fresh, style: 'classic', styleChosen: true });
+  assert.equal(saved.style, 'classic');
   const back = prefsFromStore(JSON.parse(JSON.stringify(saved)), defaults);
-  assert.equal(back.style, 'rooms');
+  assert.equal(back.style, 'classic');
   assert.equal(back.styleChosen, true);
-  assert.equal(prefsToStore({ ...back, hideQuiet: true }).style, 'rooms');
-  const open2 = prefsFromStore(prefsToStore({ ...fresh, styleChosen: true }), defaults);
-  assert.equal(open2.style, 'open');
-  assert.equal(open2.styleChosen, true);
-  for (const odd of [undefined, null, '', 'OPEN', 'rooms ', 1, true, {}, ['rooms']]) {
+  assert.equal(prefsToStore({ ...back, hideQuiet: true }).style, 'classic');
+  const again = prefsFromStore(prefsToStore({ ...fresh, styleChosen: true }), defaults);
+  assert.equal(again.style, 'future');
+  assert.equal(again.styleChosen, true);
+  for (const odd of [undefined, null, '', 'open', 'rooms', 'CLASSIC', 1, true, {}, ['classic']]) {
     const p = prefsFromStore({ style: odd, xmas: false }, defaults);
-    assert.equal(p.style, 'open', String(odd));
+    assert.equal(p.style, 'future', String(odd));
     assert.equal(p.styleChosen, false, String(odd));
     assert.equal(p.xmas, false);
   }
-  for (const junk of [null, undefined, 'x', 7]) assert.deepEqual(prefsFromStore(junk, defaults), { ...defaults, order: [], version: null, news: false, arranged: false, keepStandalone: null, standaloneAt: null, loungeAt: null, size: null, areaNames: true, cornersOff: [], reqHandle: true, reqFold: [], summaries: null, summaryRules: { text: '', since: 0 }, summaryExcept: [] });
+  for (const junk of [null, undefined, 'x', 7]) assert.deepEqual(prefsFromStore(junk, defaults), { ...defaults, order: [], version: null, news: false, arranged: false, keepStandalone: null, deskStay: null, standaloneAt: null, loungeAt: null, size: null, areaNames: true, cornersOff: [], details: null, tries: 0, future: { loungeNarrow: null, loungeWide: null, sportsNarrow: null, sportsWide: null, floor: null, deskFloor: null, cornersOff: [] }, reqHandle: true, reqHandleAt: null, reqFold: [], summaries: null, summaryRules: { text: '', since: 0 }, summaryExcept: [] });
 });
 
 test('open plan: the taller north wall is glass from one side wall to the other, in even bays; the rooms style keeps its thin wall and no windows', () => {
@@ -517,7 +514,7 @@ test('open plan: the taller north wall is glass from one side wall to the other,
     for (let x = 0; x < L.w; x++) for (let y = 0; y < NORTH_WALL_OPEN; y++) assert.notEqual(L.grid.get(x, y), 0, `${x},${y} is wall`);
   }
   for (let i = 1; i < counts.length; i++) assert.ok([0, 1].includes(counts[i] - counts[i - 1]), `${counts}`);
-  const rooms = buildLayout(sampleTeams(), 60, new Map());
+  const rooms = buildLayout(sampleTeams(), 60, new Map(), { style: 'rooms' });
   assert.equal(rooms.windows.length, 0);
   assert.equal(rooms.walls.find((w) => w.face && w.y === 0).h, OUTER_WALL);
 });

@@ -1,26 +1,40 @@
-// Where everything stands in the open plan (office/openplan.js) and among the desks (office/grid.js workFloor): the owner's office with the
-// meeting room, the buddies, the lounges, the corners, the projects, at every width and for offices of every size.
+// Where everything stands in the open plan (office/openplan.js) and what it is made of (office/openart.js): all work on one side, the breaks
+// on the other or under it, glass between the parts, the garden in front of the door.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLayout } from '../../src/office/layout.js';
-import { workFloor, gridPlan, CORNER_STEP, UNIT_H } from '../../src/office/grid.js';
-import { MEET_W, MEET_W_BIG, ME_W } from '../../src/office/openplan.js';
-import { CORNER_NAMES, CORNER_W, CORNER_H } from '../../src/office/corners.js';
-import { TILE_BLOCKED, TILE_FREE } from '../../src/office/path.js';
-import { makeRng } from '../../src/shared/util.js';
+import { sameSeats } from '../../src/office/behavior.js';
+import { hasSide, OFFICE_FLOORS, MEET_W, MEET_W_BIG, ME_W, OPEN_MIN_W } from '../../src/office/openplan.js';
+import { livingRoom, BANK_H, BAND_H } from '../../src/office/lounge.js';
+import { GARDEN_YARD_H, FUTURE_CORNER_NAMES } from '../../src/office/corners.js';
+import { cornerStand } from '../../src/office/cornerart.js';
+import { TILE } from '../../src/office/behavior.js';
+import { TILE_BLOCKED, TILE_FREE, within } from '../../src/office/path.js';
 
 const team = (id, kind, members) => ({ id, kind, title: id, members, seed: id.length * 7, ...(kind === 'companion' ? { companionId: id } : {}) });
 const list = (n, name) => Array.from({ length: n }, (_, i) => name(i));
-/** An office: `own` the conversations each buddy started, `sizes` the tasks of each project, `chats` the owner's own conversations. */
-const office = ({ own = [], sizes = [], chats = 0 }) => [
-  ...own.map((n, b) => team(`companion:${b}`, 'companion', [`companion:${b}`, ...list(n, (i) => `session:${b}-${i}`)])),
+/** An office: `buddies` of them, `sizes` the tasks of each project, how many work together (`orca`) and at the shared desks (`chats`). */
+const office = ({ buddies = 0, sizes = [], orca = 0, chats = 0 }) => [
+  ...list(buddies, (i) => team(`companion:${i}`, 'companion', [`companion:${i}`])),
   ...sizes.map((n, p) => team(`project:/p${p}`, 'project', list(n, (i) => `task:${p}-${i}`))),
+  ...(orca ? [team('orca', 'orca', list(orca, (i) => `session:o${i}`))] : []),
   ...(chats ? [team('standalone', 'standalone', list(chats, (i) => `session:c${i}`))] : []),
 ];
-const plan = (teams, width, extra = {}) => buildLayout(teams, width, new Map(), { style: 'open', me: true, meet: true, corners: true, bowl: true, ...extra });
+const OFFICES = {
+  usual: { buddies: 4, sizes: [5, 6, 5, 2, 3], orca: 4, chats: 4 },
+  many: { buddies: 7, sizes: [2, 14, 1, 5, 3, 9, 4], orca: 5, chats: 7 },
+  huge: { buddies: 3, sizes: [12, 9, 7, 6, 5, 4, 4, 3, 3, 2, 2, 1, 1, 8], orca: 9, chats: 14 },
+  alone: { buddies: 1, sizes: [2] },
+  nobody: { sizes: [3, 3, 3] },
+  chats: { chats: 4 },
+  empty: {},
+};
+const plan = (what, width, extra = {}) => buildLayout(office(OFFICES[what] || what), width, new Map(), { style: 'future', me: true, meet: true, corners: true, bowl: true, ...extra });
 const apart = (p, q) => p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y;
+const zonesOf = (L, ...kinds) => L.zones.filter((z) => kinds.includes(z.kind));
+const desksOf = (L) => L.furniture.filter((f) => f.type === 'sharedDesk');
 
-/** The tiles somebody gets to from the front door: free ones, and seats and places beside those. */
+/** Whether somebody gets to a tile from the garden's gate: over free ones, to a seat or a place beside one of those. */
 function reached({ grid, entrance }) {
   const seen = new Uint8Array(grid.w * grid.h);
   const next = [[entrance.x, entrance.y]];
@@ -29,232 +43,333 @@ function reached({ grid, entrance }) {
     const [x, y] = next.pop();
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const i = (y + dy) * grid.w + x + dx;
-      if (seen[i] || grid.get(x + dx, y + dy) === TILE_BLOCKED) continue;
+      if (!grid.inBounds(x + dx, y + dy) || seen[i] || grid.get(x + dx, y + dy) === TILE_BLOCKED) continue;
       seen[i] = 1;
       if (grid.get(x + dx, y + dy) === TILE_FREE) next.push([x + dx, y + dy]);
     }
   }
   return (p) => seen[p.y * grid.w + p.x] === 1;
 }
-
-const OFFICES = {
-  sidebar: { own: [3, 0, 1, 0], sizes: [6, 11] },
-  many: { own: [1, 0, 2, 0, 0, 0, 1], sizes: [2, 14, 1, 5, 3, 9, 4], chats: 7 },
-  alone: { own: [0], sizes: [2] },
-  two: { own: [0, 5], sizes: [], chats: 2 },
-  nobody: { sizes: [3, 3, 3] },
-  chats: { chats: 4 },
-  empty: {},
-  uneven: { own: [6, 0, 1, 0], sizes: [6] },
-  crowd: { own: [0, 0, 7, 1, 0, 0, 2, 5], sizes: [4, 1] },
-};
-
-test('at every width, whatever is in the office: everything is there once, nothing stands on anything else, and all of it can be reached', () => {
-  for (const [name, what] of Object.entries(OFFICES)) {
-    const teams = office(what);
-    for (const setting of [{}, { loungeAt: 'bottom' }, { standaloneAt: 'above' }]) {
-      for (let width = 16; width <= 100; width += setting.loungeAt || setting.standaloneAt ? 14 : 2) {
-        const at = `${name} ${width} ${JSON.stringify(setting)}`;
-        const L = plan(teams, width, setting);
-        assert.ok(L.w >= 18 && L.w % 2 === 0 && L.w >= Math.min(width, 18), at);
-        assert.deepEqual(L.corners.map((c) => c.name).sort(), [...CORNER_NAMES].sort(), `${at}: the four corners`);
-        const blocks = [...L.zones, ...L.corners];
-        for (const b of blocks) assert.ok(b.x >= 1 && b.x + b.w <= L.w - 1 && b.y >= L.northWall && b.y + b.h <= L.h - 1, `${at}: ${b.kind || b.name} inside the walls`);
-        blocks.forEach((p, i) => blocks.slice(i + 1).forEach((q) => assert.ok(apart(p, q), `${at}: ${p.kind || p.name} ${p.key || ''} over ${q.kind || q.name} ${q.key || ''}`)));
-        // A free row under every corner, and a tile of floor between it and whatever is beside it, but for the areas' own free tiles.
-        for (const c of L.corners) for (const z of L.zones) assert.ok(apart({ ...c, h: c.h + 1 }, z), `${at}: ${z.kind} ${z.key || ''} right under ${c.name}`);
-        for (const c of L.corners) for (const z of L.zones.filter((q) => q.tier !== 'teams')) assert.ok(apart({ x: c.x - 1, y: c.y, w: c.w + 2, h: c.h }, z), `${at}: ${c.name} right beside ${z.kind}`);
-        const there = reached(L);
-        for (const p of [...L.restSpots, ...L.meet.seats, ...L.me.queue, ...[...L.desks.values()].flatMap((d) => [d.seat, ...d.stools])]) assert.ok(there(p), `${at}: nobody gets to ${p.x},${p.y} ${p.id || ''}`);
-      }
+/** What is wrong with a floor plan, in words; '' when nothing is. */
+function wrong(L) {
+  const there = reached(L);
+  for (const p of [...L.restSpots, ...(L.meet ? L.meet.seats : []), ...L.me.queue, L.robotDock, L.catBowl, ...[...L.desks.values()].flatMap((d) => [d.seat, ...d.stools])]) if (!there(p)) return `nobody gets to ${p.x},${p.y} ${p.id || ''}`;
+  const { catHome: c, grid } = L;
+  if (![[1, 0], [-1, 0], [0, 1]].some(([dx, dy]) => grid.get(c.x + dx, c.y + dy) === TILE_FREE && there({ x: c.x + dx, y: c.y + dy }))) return 'the cat is shut in';
+  const blocks = [...L.zones, ...L.sportsRooms];
+  for (const b of blocks) if (b.x < 1 || b.x + b.w > L.w - 1 || b.y < L.northWall || b.y + b.h > L.indoorBottom) return `${b.kind || b.name} through a wall`;
+  for (const [i, p] of blocks.entries()) for (const q of blocks.slice(i + 1)) if (!apart(p, q)) return `${p.kind || p.name} over ${q.kind || q.name}`;
+  const taken = new Set();
+  for (const f of L.furniture) {
+    if (f.walkable || ['chair', 'sharedPlace', 'buddyPlace'].includes(f.type)) continue;
+    for (let x = f.x; x < f.x + f.w; x++) for (let y = f.y; y < f.y + f.h; y++) {
+      if (taken.has(`${x},${y}`)) return `${f.type} over something at ${x},${y}`;
+      taken.add(`${x},${y}`);
+      if (L.glass.some((g) => (g.y !== undefined ? y === g.y && x >= g.x0 && x < g.x1 : x === g.x && y >= g.y0 && y < g.y1))) return `${f.type} in the glass at ${x},${y}`;
     }
   }
-});
-
-test('with any of the corners switched off the others are there, nothing stands on anything else, everything is reached, and the floor is no longer for it', () => {
-  const sets = Array.from({ length: 16 }, (_, bits) => CORNER_NAMES.filter((_, i) => bits & (1 << i)));
-  for (const [name, what] of Object.entries(OFFICES)) {
-    const teams = office(what);
-    for (const width of [18, 20, 28, 40, 58, 72, 100]) {
-      const height = new Map();
-      for (const corners of sets) {
-        const at = `${name} ${width} ${corners}`;
-        const L = plan(teams, width, { corners });
-        assert.deepEqual(L.corners.map((c) => c.name).sort(), corners.slice().sort(), at);
-        const blocks = [...L.zones, ...L.corners];
-        for (const b of blocks) assert.ok(b.x >= 1 && b.x + b.w <= L.w - 1 && b.y >= L.northWall && b.y + b.h <= L.h - 1, `${at}: inside the walls`);
-        blocks.forEach((p, i) => blocks.slice(i + 1).forEach((q) => assert.ok(apart(p, q), `${at}: ${p.kind || p.name} over ${q.kind || q.name}`)));
-        const there = reached(L);
-        for (const p of [...L.restSpots, ...L.meet.seats, ...[...L.desks.values()].map((d) => d.seat)]) assert.ok(there(p), `${at}: nobody gets to ${p.x},${p.y}`);
-        height.set(corners.length, Math.max(height.get(corners.length) || 0, L.h));
-      }
-      assert.ok(height.get(0) <= height.get(4), `${name} ${width}: ${[...height]}`);
-      assert.deepEqual(plan(teams, width, { corners: CORNER_NAMES }).signature, plan(teams, width).signature, 'all of them by name are all of them');
-      assert.deepEqual(plan(teams, width, { corners: [] }).signature, plan(teams, width, { corners: false }).signature);
-    }
-  }
-});
-
-test('the meeting room is right beside the owner\'s office under the windows, their glass wall shared; it never takes a row of its own', () => {
-  for (const what of Object.values(OFFICES)) {
-    for (let width = 16; width <= 100; width += 6) {
-      const L = plan(office(what), width);
-      assert.equal(L.me.y, L.northWall, 'right under the windows');
-      assert.deepEqual([L.meet.x, L.meet.y, L.meet.h], [L.me.x + ME_W - 1, L.me.y, L.me.h], `width ${width}`);
-      assert.ok([MEET_W, MEET_W_BIG].includes(L.meet.w));
-      assert.ok(L.lounges.every((z) => z.y >= L.meet.y + L.meet.h + 1), 'the line at the owner\'s door between them and the lounge');
-    }
-  }
-  // The buddies beside them where they fit, else right after the line in front of the door.
-  const buddies = (L) => L.zones.filter((z) => z.kind === 'room');
-  assert.ok(buddies(plan(office({ own: [0, 0, 0, 0] }), 40)).every((z) => z.y === 4));
-  assert.ok(buddies(plan(office({ own: [0, 0, 0, 0] }), 30)).every((z) => z.y === 10));
-  assert.equal(plan(office({ own: [0, 0, 0, 0] }), 60).meet.w, MEET_W_BIG, 'the bigger one where there is room');
-  assert.equal(plan(office({ own: [0, 0, 0, 0] }), 18).meet.w, MEET_W);
-});
-
-test('the lounge stands between the buddies and the projects at every width; set to the bottom, after the projects', () => {
-  for (const name of ['sidebar', 'many']) {
-    for (let width = 18; width <= 90; width += 4) {
-      const parts = (L) => [L.zones.filter((z) => z.kind === 'room'), L.lounges, L.zones.filter((z) => z.tier === 'teams')].map((zs) => [Math.min(...zs.map((z) => z.y)), Math.max(...zs.map((z) => z.y + z.h))]);
-      const [buddies, lounge, desks] = parts(plan(office(OFFICES[name]), width));
-      assert.ok(buddies[1] <= lounge[0] && lounge[1] <= desks[0], `${name} ${width}: in the middle`);
-      const [, last, first] = parts(plan(office(OFFICES[name]), width, { loungeAt: 'bottom' }));
-      assert.ok(first[1] <= last[0], `${name} ${width}: at the bottom`);
-    }
-  }
-});
-
-test('a sidebar shows a bit of everything: beside the first project desks the corners, one under the other from the top', () => {
-  for (const what of [{ own: [0, 0, 0, 0], sizes: [6, 11] }, { own: [0, 0, 0], sizes: [4, 3, 8], chats: 2 }, { own: [0, 0, 0, 0], sizes: [12] }]) {
-    for (const width of [18, 20]) {
-      const L = plan(office(what), width);
-      const areas = L.zones.filter((z) => z.tier === 'teams');
-      const top = Math.min(...areas.map((z) => z.y));
-      const [first, second] = [...L.corners].sort((p, q) => p.y - q.y || p.x - q.x);
-      assert.deepEqual([first.y, second.y, first.x], [top, top + CORNER_STEP, second.x], `width ${width}: ${JSON.stringify(what)}`);
-      assert.ok(areas.every((z) => z.y > second.y + CORNER_H || z.x + z.w <= first.x), 'right of the desks');
-      // In a sidebar about 900 px high: 38 rows.
-      assert.ok(second.y + second.h <= 38 && L.lounges[0].y + L.lounges[0].h <= 25, `width ${width}: two corners and the lounge in the first view`);
-    }
-  }
-});
-
-test('the floor in front of the buddies fills up too: under the desk with less in front of it, and under the glass rooms', () => {
-  // In a sidebar two desks of two, side by side: many conversations in front of one of them.
-  const beside = (own) => {
-    const L = plan(office({ own, sizes: [6, 11] }), 18);
-    return L.corners.filter((c) => c.y < L.lounges[0].y).map((c) => [c.name, c.x, c.y]);
-  };
-  assert.deepEqual(beside([5, 2, 0, 0]), [['gym', 10, 14], ['tennis', 10, 20]], 'two under the right one, a free row under its front');
-  assert.deepEqual(beside([5, 2, 0, 1]), [['gym', 10, 18]], 'one where a conversation sits in front of it as well');
-  assert.deepEqual(beside([0, 0, 5, 2]).map(([, x]) => x), [2, 2], 'or under the left one');
-  assert.deepEqual(beside([3, 0, 0, 0]), [], 'not where it would make the row longer');
-  // With tags under the last chairs a row stays free before the next buddies; without, they sit right under the chairs.
-  const next = (own) => {
-    const L = plan(office({ own }), 18);
-    const rows = [...new Set(L.zones.filter((z) => z.kind === 'room').map((z) => z.y))];
-    return rows[1] - Math.max(...[...L.desks.values()].filter((d) => d.facing === 'up' && d.seat.y < rows[1]).map((d) => d.seat.y));
-  };
-  assert.deepEqual([next([3, 0, 0, 0, 0, 0]), next([1, 1, 0, 0, 0, 0])], [2, 1]);
-  // Beside the owner's office the row goes on under that.
-  const L = plan(office({ own: [6, 2, 0, 0], sizes: [6] }), 40);
-  const under = L.corners.filter((c) => c.y === L.me.y + L.me.h + 1);
-  assert.equal(under.length, 2);
-  assert.ok(under.every((c) => c.x >= L.me.x && c.x + c.w <= L.meet.x + L.meet.w));
-});
-
-test('a wide window has the corners beside the lounge, the owner\'s office and the buddies, and all of a small office in one view', () => {
-  const L = plan(office({ own: [1, 0, 1, 0], sizes: [6, 11] }), 52);
-  const at = Object.fromEntries(L.corners.map((c) => [c.name, c]));
-  assert.equal(at.garden.y, L.northWall, 'the garden by the windows');
-  for (const name of ['gym', 'tennis']) assert.equal(at[name].y, L.lounges[0].y + 1, `${name} beside the lounge`);
-  assert.ok(at.gym.x < L.lounges[0].x && at.tennis.x > L.lounges.at(-1).x, 'one at either end');
-  assert.ok(L.baseH <= 34, `${L.baseH} rows`);
-  // More of them beside the lounges the wider it gets.
-  const beside = (width) => {
-    const M = plan(office(OFFICES.sidebar), width);
-    return M.corners.filter((c) => c.y === M.lounges[0].y + 1).length;
-  };
-  assert.deepEqual([18, 24, 26, 34, 52, 60, 68, 90].map(beside), [0, 1, 1, 2, 2, 3, 4, 4]);
-});
-
-test('where things stand depends on the width and the teams, never on the height of the window', () => {
-  for (const width of [18, 30, 52, 80]) {
-    const [low, high] = [0, 120].map((minHeight) => plan(office(OFFICES.sidebar), width, { minHeight }));
-    assert.ok(high.h === 120 && low.h < 90);
-    const places = (L) => JSON.stringify([L.corners, L.me, L.meet, L.zones.filter((z) => z.kind !== 'lounge').map((z) => [z.kind, z.x, z.y, z.w, z.h]), L.lounges[0].x, L.lounges[0].y]);
-    assert.ok(places(low) === places(high), `width ${width}`);
-  }
-});
-
-// ── The work floor ─────────────────────────────────────────────────────────────────────────────
-
-/** What takes which cells of a floor: the areas, the conversations and the corners, in tiles (a column is one wide here). */
-function blocksOf(floor) {
-  const bottom = (unit, rows) => floor.tops[unit + rows - 1] + UNIT_H - 1;
-  return [
-    ...floor.places.map((p, i) => ({ what: `area ${i}`, x: p.col, y: floor.tops[p.unit], w: floor.shapes[i].cols, h: bottom(p.unit, floor.shapes[i].rows) - floor.tops[p.unit] })),
-    ...(floor.row ? [{ what: 'conversations', x: 0, y: floor.tops[floor.row.unit], w: floor.row.cols, h: bottom(floor.row.unit, floor.row.rows) - floor.tops[floor.row.unit] }] : []),
-    ...floor.corners.map((c, i) => ({ what: `corner ${i}`, x: c.col, y: c.y, w: 1, h: CORNER_H })),
-  ];
+  return new Set(L.restSpots.map((s) => s.id)).size === L.restSpots.length ? '' : 'two places with one id';
 }
 
-test('the work floor without corners: the grid of the areas, the conversations under it in as many columns as fit', () => {
-  const floor = workFloor({ desks: [2, 4], loose: 5 }, 3);
-  const grid = gridPlan([2, 4], 3);
-  assert.deepEqual([floor.shapes, floor.places], [grid.shapes, grid.places]);
-  assert.deepEqual(floor.row, { unit: 2, cols: 3, rows: 2 });
-  assert.deepEqual([floor.cols, floor.corners.length], [3, 0]);
-  assert.deepEqual(workFloor({ desks: [2, 4], loose: 1, above: true }, 3).row, { unit: 0, cols: 1, rows: 1 });
-});
-
-test('the work floor with corners, two columns: they stand beside the desks from the top, and more desks go on under them', () => {
-  const floor = workFloor({ desks: [2, 4], corners: 4 }, 2);
-  assert.deepEqual(floor.corners, [0, 1, 2, 3].map((k) => ({ col: 1, y: k * CORNER_STEP })));
-  assert.deepEqual(floor.places, [{ col: 0, unit: 0 }, { col: 0, unit: 2 }]);
-  const long = workFloor({ desks: [2, 4, 3, 3, 5], corners: 4 }, 2);
-  assert.deepEqual(long.corners.slice(0, 2), [{ col: 1, y: 0 }, { col: 1, y: CORNER_STEP }]);
-  assert.ok(blocksOf(long).some((b) => b.what.startsWith('area') && b.x + b.w === 2 && b.y >= 2 * CORNER_STEP), 'an area under them');
-  // Little work: they do not make the floor taller than it has to be.
-  assert.equal(workFloor({ desks: [1], corners: 4 }, 2).tall, 3 * CORNER_STEP - 1, 'five things in two columns: three rows');
-  assert.deepEqual(workFloor({ desks: [], corners: 1 }, 5), { ...workFloor({ desks: [], corners: 1 }, 5), cols: 1, corners: [{ col: 0, y: 0 }], tall: CORNER_H });
-});
-
-test('three columns and more: a corner does not push desks down where it can stand under them just as well', () => {
-  const floor = workFloor({ desks: [2, 4], corners: 1 }, 3);
-  assert.deepEqual([floor.places, floor.corners], [[{ col: 0, unit: 0 }, { col: 1, unit: 0 }], [{ col: 0, y: 10 }]]);
-  // With a column to spare it is beside the first desks.
-  assert.deepEqual(workFloor({ desks: [2, 4], corners: 1 }, 4).corners, [{ col: 3, y: 0 }]);
-});
-
-test('any work floor: all corners, nothing over anything else, a free row under each, no taller than corners in rows of their own would make it', () => {
-  const random = makeRng(11);
-  for (let k = 0; k < 400; k++) {
-    const some = { desks: Array.from({ length: Math.floor(random() * 8) }, () => 1 + Math.floor(random() ** 2 * 7)), loose: random() < 0.5 ? 0 : 1 + Math.floor(random() * 5), above: random() < 0.5, corners: 1 + Math.floor(random() * 4) };
-    for (const fit of [1, 2, 3, 5]) {
-      const floor = workFloor(some, fit);
-      const at = `${JSON.stringify(some)} in ${fit}`;
-      assert.equal(floor.corners.length, some.corners, at);
-      const blocks = blocksOf(floor);
-      blocks.forEach((p, i) => blocks.slice(i + 1).forEach((q) => assert.ok(apart({ ...p, h: p.h + 1 }, { ...q, h: q.h + 1 }), `${at}: ${p.what} over ${q.what}`)));
-      assert.ok(blocks.every((b) => b.x >= 0 && b.x + b.w <= floor.cols && floor.cols <= fit), at);
-      assert.equal(floor.tall, Math.max(...blocks.map((b) => b.y + b.h)), `${at}: as tall as what is on it`);
-      // Two columns wide, the first two beside the first desks come before that.
-      const bare = workFloor({ ...some, corners: 0 }, fit).tall;
-      if (fit !== 2) assert.ok(floor.tall <= bare + 1 + Math.ceil(some.corners / fit) * CORNER_STEP, `${at}: ${floor.tall} rows, ${bare} without them`);
-      else assert.deepEqual(floor.corners.slice(0, 2).map((c) => [c.col, c.y]), [[1, 0], [1, CORNER_STEP]].slice(0, some.corners), at);
+test('at every width, whatever is in the office and wherever the breaks are: nothing stands on anything else or in the glass, and all of it can be reached', () => {
+  for (const name of Object.keys(OFFICES)) {
+    for (const loungeAt of ['side', 'middle', 'bottom']) for (const sportsAt of ['side', 'middle', 'bottom']) for (const corners of [true, ['gym', 'garden'], []]) {
+      const step = corners === true && loungeAt === sportsAt ? 2 : 14;
+      for (let width = 16; width <= 130; width += step) assert.equal(wrong(plan(name, width, { loungeAt, sportsAt, corners })), '', `${name} ${width} ${loungeAt} ${sportsAt} ${corners}`);
     }
   }
 });
 
-test('corners stay clear of the project desks: the mat is one column wide, the desks beside it keep their free tiles', () => {
-  for (const width of [18, 24, 30, 52]) {
-    const L = plan(office(OFFICES.many), width);
-    for (const c of L.corners) {
-      assert.deepEqual([c.w, c.h], [CORNER_W, CORNER_H]);
-      const desks = L.furniture.filter((f) => f.type === 'sharedDesk' || f.type === 'buddyBench');
-      for (const d of desks) assert.ok(apart({ x: c.x - 1, y: c.y, w: c.w + 1, h: c.h }, { x: d.x, y: d.y, w: d.w, h: 2 }), `width ${width}: ${c.name} by a desk at ${d.x},${d.y}`);
+test('wide, the lounge at the side: the buddies, the owner\'s office, the meeting room and every desk are on one side, the lounge and the sports rooms on the other, which is much narrower', () => {
+  for (const name of ['usual', 'many', 'huge']) {
+    for (let width = 40; width <= 110; width += 2) {
+      const L = plan(name, width, { loungeAt: 'side' });
+      const at = `${name} ${width}`;
+      const line = L.glass.find((g) => g.x !== undefined);
+      const work = [...zonesOf(L, 'room', 'me', 'meet', 'team', 'orca', 'standalone'), ...desksOf(L)];
+      assert.ok(work.every((z) => z.x + z.w <= line.x - 2), `${at}: the work, then an aisle`);
+      const breaks = [...L.lounges, ...L.sportsRooms];
+      assert.ok(breaks.length >= 3 && breaks.every((z) => z.x === line.x + 1 || z.x > line.x + 1), at);
+      assert.ok((L.w - 1 - line.x) / L.w <= 0.3, `${at}: ${L.w - 1 - line.x} of ${L.w} tiles`);
+      assert.deepEqual([L.door.x, L.door.w], [line.x - 2, 2], `${at}: the front door at the aisle`);
+    }
+  }
+});
+
+test('narrow, the lounge at the bottom: under the windows the glass rooms and the buddies, then the desks, then the lounge, and the sports rooms either side of the way to the front door', () => {
+  for (let width = 16; width < 40; width += 2) {
+    const L = plan('usual', width, { loungeAt: 'bottom' });
+    const ends = (zs) => [Math.min(...zs.map((z) => z.y)), Math.max(...zs.map((z) => z.y + z.h))];
+    const [me, buddies, desks, lounge, rooms] = [zonesOf(L, 'me', 'meet'), zonesOf(L, 'room'), zonesOf(L, 'team', 'orca', 'standalone'), L.lounges, L.sportsRooms].map(ends);
+    assert.ok(L.w >= OPEN_MIN_W && me[1] <= buddies[0] && buddies[1] < desks[0] && desks[1] < lounge[0], `${width}`);
+    const [gym, tennis] = L.sportsRooms;
+    if (width >= 36) {
+      assert.ok(gym.x > L.lounges[0].x + L.lounges[0].w - 1 && tennis.x === gym.x + gym.w, `${width}: wide enough for the rooms beside the lounge`);
+      continue;
+    }
+    assert.ok(lounge[1] <= rooms[0], `${width}`);
+    assert.ok(gym.x + gym.w <= L.door.x && tennis.x >= L.door.x + L.door.w, `${width}: the way between them`);
+    assert.equal(gym.x - 1, L.w - 1 - tennis.x - tennis.w, `${width}: the same on both sides`);
+  }
+});
+
+test('the row along the windows and the desks each have one floor, the one that was picked for them, else a carpet and stone; the lounge keeps its own; between them a line of glass with ways through it', () => {
+  const kinds = [...OFFICE_FLOORS.floor];
+  assert.deepEqual([...OFFICE_FLOORS.deskFloor].sort(), [...kinds].sort(), 'the same to choose from');
+  const picks = [[undefined, undefined], ['lava', 7], ...kinds.map((f, i) => [f, kinds[(i + 2) % kinds.length]]), ...kinds.map((f) => [f, f])];
+  for (const width of [18, 30, 46, 60, 90]) {
+    for (const loungeAt of ['side', 'middle', 'bottom']) for (const [floor, deskFloor] of picks) {
+      const L = plan('usual', width, { loungeAt, floor, deskFloor });
+      const on = (z) => L.floors.findLast((f) => within({ ...f, h: Math.ceil(f.h) }, z.x + 1, z.y + z.h - 1)).kind;
+      const at = `${width} ${loungeAt} ${floor} ${deskFloor}`;
+      const kind = (picked, without) => (kinds.includes(picked) ? picked : without).replace('lounge', 'oak');
+      for (const z of zonesOf(L, 'room', 'me', 'meet')) assert.equal(on(z), kind(floor, 'carpet'), `${at} ${z.kind}`);
+      for (const z of zonesOf(L, 'lounge')) assert.equal(on(z), 'oak', at);
+      for (const z of zonesOf(L, 'team', 'orca', 'standalone')) assert.equal(on(z), kind(deskFloor, 'stone'), at);
+      assert.equal(L.floors[0].kind, kind(deskFloor, 'stone'), `${at}: that of the desks first`);
+      assert.ok(sameSeats(L, plan('usual', width, { loungeAt })), `${at}: nobody moves for it`);
+    }
+    const L = plan('usual', width, { loungeAt: 'side' });
+    const glass = L.glass.filter((g) => g.y !== undefined).sort((p, q) => p.y - q.y)[0];
+    const above = Math.max(...zonesOf(L, 'room', 'me', 'meet').map((z) => z.y + z.h));
+    const below = Math.min(...zonesOf(L, 'team', 'orca', 'standalone').map((z) => z.y));
+    assert.ok(glass.y >= above && glass.y < below, `${width}: between them`);
+    assert.ok(glass.gaps.length >= 1 && glass.gaps.every(([a, b]) => b - a === 4 && a >= glass.x0 && b <= glass.x1), `${width}`);
+    for (let x = glass.x0; x < glass.x1; x++) assert.equal(L.grid.get(x, glass.y) === TILE_FREE, glass.gaps.some(([a, b]) => x >= a && x < b), `${width}: ${x}`);
+  }
+});
+
+test('the buddies sit two to a desk, the desks on the columns of those further down: the edges at the walk in the middle in line', () => {
+  for (const what of ['usual', 'many', { buddies: 11, sizes: [9, 5] }]) for (let width = 18; width <= 120; width += 2) {
+    const L = plan(what, width);
+    const at = `${what.buddies || what} ${width}`;
+    const desks = [...new Set(desksOf(L).map((f) => f.x))].sort((p, q) => p - q);
+    const step = desks[1] - desks[0];
+    const board = L.furniture.find((f) => f.type === 'summaryBoard');
+    const benches = L.furniture.filter((f) => f.type === 'buddyBench');
+    assert.equal(benches.reduce((n, b) => n + b.places.length, 0), L.zones.filter((z) => z.kind === 'room').length, at);
+    for (const y of new Set(benches.map((b) => b.y))) {
+      const row = benches.filter((b) => b.y === y).sort((p, q) => p.x - q.x);
+      assert.ok(row.slice(0, -1).every((b) => b.places.length === 2) && row.at(-1).places.length <= 2, at);
+    }
+    for (const b of benches) {
+      const col = Math.round((b.x - desks[0]) / step) * step + desks[0];
+      if (b.x < board.x) assert.ok(b.x === col - 1 && (b.places.length < 2 || col + 6 - (b.x + b.w) === (step < 10 && b.x + b.w > board.x - 3 ? 1 : 0)), `${at}: left of the board ${b.x} ${b.w}`);
+      else assert.ok(b.x - col === (step < 10 && b.x < board.x + 5 ? 1 : 0) && (b.places.length < 2 || b.x + b.w === col + 7), `${at}: right of it ${b.x} ${b.w}`);
+    }
+  }
+});
+
+test('the glass rooms side by side at the windows, the buddies beside them where that takes no more floor; the bigger meeting room where there is room', () => {
+  for (let width = 16; width <= 100; width += 2) {
+    const { me, meet, northWall } = plan('usual', width);
+    assert.deepEqual([me.y, meet.y, meet.x, me.w], [northWall, northWall, me.x + ME_W - 1, ME_W], `${width}`);
+    assert.ok([MEET_W, MEET_W_BIG].includes(meet.w), `${width}`);
+  }
+  // Close to each other: side by side a walk between them, the first desks right at the windows, in line with the owner's; else the row in
+  // front of the glass, where the line is, is the free one behind the buddies' chairs. Of the rows of desks each is right under the one before.
+  for (let width = 16; width <= 130; width += 2) for (const what of ['usual', 'many', 'alone', { buddies: 11, sizes: [3] }]) {
+    const L = plan(what, width);
+    const at = `${what.buddies || what} ${width}`;
+    const rooms = zonesOf(L, 'room');
+    const ys = [...new Set(rooms.map((z) => z.y))].sort((p, q) => p - q);
+    const benches = L.furniture.filter((f) => f.type === 'buddyBench');
+    const front = L.me.y + L.me.h;
+    const beside = benches.filter((b) => b.y <= front);
+    if (ys[0] < front) {
+      assert.ok(beside.some((b) => b.y === L.me.y + 2) && L.desks.get('companion:0').desk.y === L.furniture.find((f) => f.me && f.type === 'bigDesk').y, `${at}: in line with the owner's desk`);
+      const gap = L.me.x - Math.max(...beside.map((b) => b.x + b.w));
+      const alone = new Set(beside.map((b) => b.x)).size === 1; // the board has its place between that one and the glass
+      assert.equal(gap, alone ? (rooms.length === 1 ? 7 : 4) : 2, `${at}: ${gap}`);
+    } else assert.equal(ys[0], front, at);
+    for (let i = 1; i < ys.length; i++) assert.equal(ys[i] - ys[i - 1], 3, at);
+  }
+  const beside = (what, width) => { const L = plan(what, width); return zonesOf(L, 'room').every((z) => z.y < L.me.y + L.me.h); };
+  assert.deepEqual([beside('usual', 60), beside('usual', 46), beside('usual', 18), beside('alone', 46)], [true, false, false, true]);
+  assert.deepEqual([plan('usual', 60).meet.w, plan('usual', 18).meet.w, beside('usual', 54), plan('usual', 54).meet.w], [MEET_W_BIG, MEET_W, true, MEET_W], 'the smaller one when that lets the buddies sit beside it');
+  const L = plan('usual', 60, { me: false, meet: false });
+  assert.deepEqual([L.me, L.meet, zonesOf(L, 'room').length], [null, null, 4]);
+});
+
+test('the day\'s summary stands in the walk in the middle of the buddies\' last row, in front of everybody, and one walks past it on both sides', () => {
+  for (const what of [...Object.keys(OFFICES), { buddies: 2, sizes: [3] }, { buddies: 5, sizes: [3, 4] }, { buddies: 11, sizes: [3] }]) for (let width = 16; width <= 130; width += 2) {
+    const L = plan(what, width);
+    const at = `${what.buddies || what} ${width}`;
+    const board = L.furniture.find((f) => f.type === 'summaryBoard');
+    const rows = zonesOf(L, 'room').map((z) => z.y + 2);
+    const glass = L.glass.filter((g) => g.y !== undefined).sort((p, q) => p.y - q.y)[0];
+    const front = L.me.y + L.me.h; // beside the glass rooms no further back than their front; with nobody there right behind the line at the door
+    assert.equal(board.y, rows.length ? Math.max(...rows, front - 1) : front + 1, `${at}: ${rows}`);
+    if (glass) assert.ok(board.y < glass.y, `${at}: before the glass`);
+    for (const x of [board.x - 1, board.x + board.w]) assert.equal(L.grid.get(x, board.y), TILE_FREE, `${at}: beside it at ${x}`);
+    assert.ok(L.me.queue.length >= 3, `${at}: ${L.me.queue.length} in the line`);
+  }
+  const between = (what, width) => { const L = plan(what, width); const b = L.furniture.find((f) => f.type === 'summaryBoard'); const row = L.furniture.filter((f) => f.type === 'buddyBench' && f.y === b.y); return [row.filter((f) => f.x < b.x).length, row.filter((f) => f.x > b.x).length]; };
+  assert.deepEqual([between({ buddies: 4 }, 20), between({ buddies: 8 }, 20), between({ buddies: 5 }, 20), between({ buddies: 8 }, 60)], [[1, 1], [1, 1], [1, 0], [1, 1]]);
+  assert.ok(!plan('usual', 60, { me: false }).furniture.some((f) => f.type === 'summaryBoard'), 'the owner\'s: not there without the office');
+});
+
+test('the desks stand on one grid of columns, filled from the left, which is as wide as the floor', () => {
+  for (const name of ['usual', 'many', 'huge']) {
+    for (let width = 18; width <= 110; width += 2) {
+      const L = plan(name, width);
+      const at = `${name} ${width}`;
+      const xs = [...new Set(desksOf(L).map((f) => f.x))].sort((a, b) => a - b);
+      const step = xs[1] - xs[0];
+      assert.ok(step >= 8 && step <= 10 && xs.every((x) => (x - xs[0]) % step === 0), `${at}: ${xs}`);
+      const right = (L.glass.find((g) => g.x !== undefined)?.x ?? L.w + 1) - 2;
+      // Room for one more column at most, unless there are not enough desks for that.
+      const across = Math.floor((right - xs[0] + step - 6) / step);
+      assert.ok(xs.length >= Math.min(across - 1, 4), `${at}: ${xs.length} of ${across}`);
+      assert.ok(xs[0] >= 2 && xs.at(-1) + 6 <= right, `${at}: a tile of floor at the sides`);
+      if (width < 40) assert.ok(Math.abs(xs[0] - 1 - (L.w - 1 - (xs[0] + (Math.floor((L.w - 4 + 2) / 8) - 1) * step + 6))) <= 1, `${at}: as much on the left as on the right`);
+    }
+  }
+});
+
+test('the team at work together and the other conversations stand among the projects like two more of them, after the others or before them, so that no place is left free for a row of their own', () => {
+  const rects = (L, ...kinds) => zonesOf(L, ...kinds).map((z) => [z.x, z.y, z.w, z.h].join()).sort();
+  for (const name of ['usual', 'many', 'huge']) for (let width = 18; width <= 110; width += 4) {
+    const { sizes, orca, chats, ...rest } = OFFICES[name];
+    const all = ['team', 'orca', 'standalone'];
+    assert.deepEqual(rects(plan(name, width), ...all), rects(plan({ ...rest, sizes: [...sizes, orca, chats] }, width), 'team'), `${name} ${width}: after them`);
+    assert.deepEqual(rects(plan(name, width, { standaloneAt: 'above' }), ...all), rects(plan({ ...rest, sizes: [orca, chats, ...sizes] }, width), 'team'), `${name} ${width}: before them`);
+  }
+  const [first, second] = ['orca', 'standalone'].map((kind) => zonesOf(plan('usual', 60, { standaloneAt: 'above' }), kind)[0]);
+  const desks = zonesOf(plan('usual', 60, { standaloneAt: 'above' }), 'team', 'orca', 'standalone');
+  assert.deepEqual([first.y, second.y].map((y) => y === Math.min(...desks.map((z) => z.y))), [true, true]);
+  assert.equal(first.x, Math.min(...desks.map((z) => z.x)));
+});
+
+test('the lounge and the sports rooms go where their settings put them, each by itself, at any width', () => {
+  const where = (L, zs) => {
+    const desks = zonesOf(L, 'team', 'orca', 'standalone');
+    const [top, bottom] = [Math.min(...desks.map((z) => z.y)), Math.max(...desks.map((z) => z.y + z.h))];
+    const line = L.glass.find((g) => g.x !== undefined);
+    if (line && zs.every((z) => z.x > line.x)) return 'side';
+    return zs.every((z) => z.y + z.h <= top) ? 'middle' : zs.every((z) => z.y >= bottom) ? 'bottom' : '?';
+  };
+  for (const width of [18, 34, 46, 60, 90]) {
+    for (const loungeAt of ['side', 'middle', 'bottom']) for (const sportsAt of ['side', 'middle', 'bottom']) {
+      const L = plan('usual', width, { loungeAt, sportsAt });
+      // A narrow window has no side: there they are where they would be without a choice.
+      const set = (at, else_) => (at === 'side' && width < 40 ? else_ : at);
+      assert.deepEqual([where(L, [L.lounges[0]]), where(L, L.sportsRooms)], [set(loungeAt, 'middle'), set(sportsAt, 'bottom')], `${width} ${loungeAt} ${sportsAt}`);
+    }
+    const L = plan('usual', width);
+    assert.deepEqual([where(L, [L.lounges[0]]), where(L, L.sportsRooms)], width < 40 ? ['middle', 'bottom'] : ['side', 'side'], `${width}: nothing picked`);
+    assert.equal(hasSide(width), width >= 40);
+  }
+  assert.equal(new Set(['side', 'middle', 'bottom'].map((loungeAt) => plan('usual', 60, { loungeAt }).signature)).size, 3);
+});
+
+test('what is switched off is not there: a sports room, both, the garden', () => {
+  for (const width of [18, 46, 60]) {
+    for (const corners of [['gym'], ['tennis'], ['garden'], ['gym', 'tennis'], []]) {
+      const L = plan('usual', width, { corners });
+      assert.deepEqual(L.corners.map((c) => c.name).sort(), corners.slice().sort(), `${width}`);
+      assert.equal(L.sportsRooms.length, corners.filter((n) => n !== 'garden').length);
+      assert.equal(Boolean(L.frontGarden), corners.includes('garden'), `${width}: nothing in front of the door`);
+    }
+    assert.deepEqual(plan('usual', width, { corners: ['post', 'garden'] }).corners.map((c) => c.name), ['garden'], 'the parcel desk is only in the classic layout');
+  }
+  assert.equal(plan('usual', 60, { corners: FUTURE_CORNER_NAMES }).signature, plan('usual', 60).signature);
+});
+
+test('the height of the window moves nobody: what it has over is garden, planted further down as well', () => {
+  for (const width of [18, 46, 60, 90]) for (const corners of [true, []]) {
+    const L = plan('usual', width, { corners });
+    assert.equal(L.h, L.indoorBottom + 1 + (corners === true ? GARDEN_YARD_H : 0));
+    for (const more of [1, 5, 14]) {
+      const tall = plan('usual', width, { corners, minHeight: L.h + more });
+      assert.deepEqual([tall.h, tall.baseH, tall.indoorBottom], [L.h + more, L.h, L.indoorBottom], `${width} +${more}`);
+      assert.ok(sameSeats(L, tall), `${width} +${more}`);
+      assert.equal(tall.signature.replace(/\|h\d+$/, ''), L.signature, `${width} +${more}: the same office, stretched`);
+      assert.equal(tall.entrance.y, tall.h - 2, 'people come in by the gate');
+    }
+    assert.equal(plan('usual', width, { corners, minHeight: L.h - 3 }).h, L.h, 'never shorter than what is in it');
+  }
+  const planted = (L) => L.furniture.filter((f) => f.type === 'seasonTree').length;
+  const h = plan('usual', 60).h;
+  assert.ok(planted(plan('usual', 60, { minHeight: h + 10 })) > planted(plan('usual', 60)));
+});
+
+test('the garden is full at every width and in every season: a tree, a bench and a bed on either side of the path; in winter there is snow on them, and somebody made of it', () => {
+  const garden = (width, season) => plan('usual', width, { season }).furniture.filter((f) => f.nook === 'garden');
+  for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+    for (let width = 18; width <= 100; width += 2) {
+      const L = plan('usual', width, { season });
+      const { path } = L.frontGarden;
+      const all = L.furniture.filter((f) => f.nook === 'garden');
+      for (const side of [all.filter((f) => f.x + f.w <= path.x), all.filter((f) => f.x >= path.x + path.w)]) {
+        for (const type of ['seasonTree', 'gardenBench', 'gardenBed']) assert.ok(side.some((f) => f.type === type), `${season} ${width} ${type}`);
+      }
+      assert.equal(all.some((f) => f.type === 'snowman'), season === 'winter', `${season} ${width}`);
+      for (const f of all) if (['gardenBench', 'gardenBed', 'gardenPots'].includes(f.type)) assert.equal(Boolean(f.snow), season === 'winter', `${season} ${width} ${f.type}`);
+      assert.ok(all.every((f) => f.type !== 'seasonTree' || f.season === season));
+    }
+    assert.equal(garden(60, season).some((f) => f.type === 'parasol'), season !== 'winter');
+  }
+  assert.equal(new Set(['spring', 'summer', 'autumn', 'winter'].map((season) => plan('usual', 60, { season }).signature)).size, 4, 'another season, another picture');
+});
+
+test('whoever sits in the garden sits on a bench, one at each end of it', () => {
+  for (const width of [18, 24, 60]) {
+    const L = plan('usual', width);
+    const seats = L.restSpots.filter((s) => s.id.startsWith('rest:corner:garden:') && s.sit);
+    assert.equal(seats.length, 4, `${width}`);
+    for (const bench of L.furniture.filter((f) => f.type === 'gardenBench').slice(0, 2)) {
+      const on = seats.filter((s) => s.y === bench.y && s.x >= bench.x && s.x < bench.x + bench.w).map((s) => (s.x + 0.5) * TILE + cornerStand(s.id).x);
+      // The bench is two tiles wide, in the middle of its three.
+      assert.deepEqual(on.sort((a, b) => a - b), [bench.x * TILE + 24, bench.x * TILE + 48], `${width}`);
+    }
+  }
+});
+
+test('the sports rooms are of glass: the line above them is their back, or they have one of their own; the wall and the line along the breaks are their sides', () => {
+  for (let width = 16; width <= 130; width += 6) for (const loungeAt of ['side', 'middle', 'bottom']) for (const sportsAt of ['side', 'middle', 'bottom']) {
+    const L = plan('usual', width, { loungeAt, sportsAt });
+    const at = `${width} ${loungeAt} ${sportsAt}`;
+    const down = L.glass.find((g) => g.x !== undefined);
+    for (const r of L.sportsRooms) {
+      const line = L.glass.find((g) => g.y === r.y && g.x0 <= r.x && g.x1 >= r.x + r.w);
+      assert.equal(r.back, !line, `${at}: ${r.name}`);
+      if (line) assert.ok(line.gaps.every(([a, b]) => b <= r.x || a >= r.x + r.w), `${at}: ${r.name} closed at its back`);
+      const [left, right] = r.sides;
+      assert.deepEqual([left === 'outer', left === 'line'], [r.x === 1, Boolean(down) && r.x === down.x + 1 && r.y < down.y1], `${at}: ${r.name}`);
+      assert.equal(right === 'outer', r.x + r.w === L.w - 1, `${at}: ${r.name}`);
+      // Nobody gets in but by the door.
+      for (let x = r.x; x < r.x + r.w; x++) {
+        assert.equal(L.grid.get(x, r.y), TILE_BLOCKED, at);
+        assert.equal(L.grid.get(x, r.y + r.h - 1) === TILE_FREE, x === r.door.x || x === r.door.x + 1, at);
+      }
+    }
+  }
+});
+
+test('the windows are as high as in the classic layout, at every width', () => {
+  for (const width of [18, 24, 40, 60, 100]) {
+    const L = plan('usual', width);
+    const { northWall } = buildLayout(office(OFFICES.usual), width, new Map(), { style: 'classic', me: true, meet: true });
+    assert.deepEqual([L.northWall, L.me.y, L.grid.get(3, northWall - 1)], [northWall, northWall, TILE_BLOCKED], `${width}`);
+  }
+});
+
+test('a lounge of any size: nothing over anything else, inside it, the first two rows under the sofas free for the sleigh', () => {
+  const boxes = (r) => r.parts.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
+  for (const how of [{ tall: true }, { tall: true, cafe: true }, { tall: true, more: true }, { tall: false }]) {
+    for (let w = how.tall ? 11 : 14; w <= (how.tall ? 24 : 110); w++) for (const h of how.tall ? [8, BANK_H, BANK_H + 6, BANK_H + 7, 60] : [BAND_H]) {
+      if (how.tall && !how.more && !how.cafe && h < BANK_H) continue;
+      const r = livingRoom({ w, h, ...how });
+      const at = `${JSON.stringify(how)} ${w}x${h}`;
+      const all = boxes(r);
+      all.forEach((p, i) => all.slice(i + 1).forEach((q) => assert.ok(apart(p, q), `${at}: ${JSON.stringify([p, q])}`)));
+      assert.ok(all.every((p) => p.x >= 0 && p.x + p.w <= w && p.y >= 0 && p.y + p.h <= h), `${at}: inside`);
+      const main = how.tall ? !how.more && !how.cafe : true;
+      assert.equal(Boolean(r.cat && r.bowl), main, at);
+      if (!main || w < 16) continue;
+      const table = r.parts.find((p) => p.type === 'coffeeTable');
+      for (const dy of [2, 3]) for (let x = table.x - 1; x <= table.x + 3; x++) assert.ok(!all.some((p) => within(p, x, table.y + dy)) || (dy === 3 && x !== table.x + 3), `${at}: ${x},${table.y + dy}`);
     }
   }
 });

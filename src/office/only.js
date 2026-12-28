@@ -5,7 +5,7 @@
 import { countPeople } from './model.js';
 import { reqById } from '../requirements/requirements.js';
 
-export const sameOnly = (a, b) => Boolean(a && b && a.kind === b.kind && a.id === b.id);
+export const sameOnly = (a, b) => Boolean(a && b && a.kind === b.kind && a.id === b.id && a.thread === b.thread);
 
 /**
  * What someone can be looked at with, the nearest first: their area, the buddy whose area it is or who sent them, then their
@@ -22,9 +22,20 @@ export function onlyChoices(id, model, view) {
   return out;
 }
 
-function membersOf({ kind, id }, { entities }, view) {
+function membersOf({ kind, id, thread }, { entities }, view) {
   const all = [...entities.values()];
   const ids = new Set(kind === 'req' ? (view && view.members.get(id)) || [] : all.filter((e) => (kind === 'area' ? e.teamId : e.id) === id).map((e) => e.id));
+  if (kind === 'req' && thread) {
+    ids.clear();
+    const inThread = new Set((view?.pieces.get(id) || []).filter(p => p.thread === thread && p.entity).map(p => p.entity));
+    for (const e of all) {
+      if (inThread.has(e.id)) {
+        ids.add(e.id);
+        if (e.sentBy && entities.has(e.sentBy)) ids.add(e.sentBy);
+      }
+      if (e.sideChats?.some(c => inThread.has(c?.id))) ids.add(e.id);
+    }
+  }
   // With a buddy goes their area and what they sent, and what that sent on; with anybody whoever helps them.
   const goesAlong = (e) => ids.has(e.parentId) || (kind === 'buddy' && ids.size > 0 && (e.teamId === id || ids.has(e.sentBy)));
   for (let n = -1; n !== ids.size;) {
@@ -52,11 +63,12 @@ export function onlyThis(what, model, view, now = Date.now()) {
 }
 
 /** What it is called ('' when it is gone). */
-export function onlyName({ kind, id }, model, view, t) {
+export function onlyName({ kind, id, thread, name }, model, view, t) {
+  if (kind === 'req' && thread && name) return name;
   if (kind === 'req') return reqById(view, id)?.name || '';
   if (kind === 'buddy') return model.entities.get(id)?.name || '';
   const team = model.teams.find((x) => x.id === id);
-  return team ? (team.kind === 'standalone' ? t('team_standalone') : team.title) : '';
+  return team ? (team.kind === 'standalone' ? t('team_standalone') : team.kind === 'orca' ? t('team_orca') : team.title) : '';
 }
 
 /**

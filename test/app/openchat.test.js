@@ -57,6 +57,7 @@ function office({ full = false, link = true, demo = false, ...snap } = {}) {
   const page = openPage(), app = new App({ mode: full ? 'plugin' : 'app' }), v = cindy({ link: full ? null : link });
   Object.assign(app, { lang: 'zh-CN', t: zh, canvas: page.$('office'), renderer: Object.assign(stubRenderer(), { drawBrand() {} }), theme: THEMES.light, kvFetch: null, _savePrefs: async () => {}, sounds: { play() {}, unlock() {} } });
   app.prefs.demo = demo;
+  app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
   app._bindUi();
   app.bridge = demo ? null : v.bridge;
   app.liveSnapshot = snapshot(Date.now(), snap);

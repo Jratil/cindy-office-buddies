@@ -28,11 +28,11 @@ const plan = (sizes, chats, width, extra = {}) => buildLayout([
   ...list(4, (b) => team(`companion:${b}`, 'companion', [`companion:${b}`], { companionId: String(b) })),
   ...sizes.map((n, p) => team(`project:/p${p}`, 'project', list(n, (i) => `task:${p}-${i}`))),
   ...(chats ? [team('standalone', 'standalone', list(chats, (i) => `session:c${i}`))] : []),
-], width, new Map(), { style: 'open', me: true, meet: true, corners: true, bowl: true, ...extra });
+], width, new Map(), { style: 'classic', me: true, meet: true, corners: true, bowl: true, ...extra });
 const over = (p, q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
 
 /** The demo's office drawn; `draw(extra)`: a frame, what was written in it, and the renderer. */
-function office(style = 'open', { width = 60, scale = 1, model = buildModel(demoSnapshot(0, NOW), { now: NOW }) } = {}) {
+function office(style = 'classic', { width = 60, scale = 1, model = buildModel(demoSnapshot(0, NOW), { now: NOW }) } = {}) {
   const layout = buildLayout(model.teams, width, new Map(), { entities: model.entities, style, me: true, meet: true, corners: true });
   const o = new Office(layout, { now: NOW, seed: 7 });
   o.sync(new Map([...model.entities].filter(([, e]) => !e.quiet && e.kind !== 'worker')), NOW);
@@ -51,6 +51,15 @@ function office(style = 'open', { width = 60, scale = 1, model = buildModel(demo
   return { layout, model, o, r, draw, areas: layout.zones.filter((z) => z.tier === 'teams') };
 }
 const names = (r) => r.areaNames.map((n) => n.full);
+
+/** The demo with nothing going on in its projects for two days: every desk of theirs is empty, with a long name over it where there is room. */
+function quietDemo() {
+  const snap = demoSnapshot(0, NOW);
+  const long = ['复查标签误判的几条规则', '复核', '首页图片的核对与替换', '绘制核心流程图和说明', 'Reviewer', '整理会议纪要和后续安排'];
+  let n = 0;
+  for (const p of snap.projects.items) for (const t of p.tasks) Object.assign(t, { status: 'idle', title: long[n % long.length], lastActivityAt: NOW - (2 * 24 * 60 + n++) * 60000, detail: undefined });
+  return buildModel(snap, { now: NOW });
+}
 
 /** Offices of a few sizes at every width: calls `look` with the floor plan, the mats of its areas and corners (world px) and what it is. */
 function everyOffice(look) {
@@ -123,7 +132,7 @@ test('the edges are in line: every mat begins and ends where a column of desks d
 });
 
 test('the names stand on the floor, under whoever walks there, each at the head of its own mat or above its carpet; the area\'s outline is the edge of its mat', () => {
-  for (const [style, scale] of [['open', 1], ['open', 0.75], ['open', 1.5], ['open', 0.5], ['rooms', 1]]) {
+  for (const [style, scale] of [['classic', 1], ['classic', 0.75], ['classic', 1.5], ['classic', 0.5], ['future', 1], ['future', 0.5], ['rooms', 1]]) {
     const { r, draw, areas, o } = office(style, { scale });
     const order = [];
     for (const name of ['drawAreaNames', 'drawActor']) {
@@ -138,9 +147,11 @@ test('the names stand on the floor, under whoever walks there, each at the head 
       const n = own[i];
       const at = `${style} ${scale} ${n.full}`;
       const box = r.blockRect(z);
-      assert.ok(n.x + 4 >= box.x && n.y + 2 >= box.y - 1 && n.y + n.h / 2 < (z.y + 1) * TILE * scale, `${at}: at its head ${JSON.stringify([n, box])}`);
       const mat = r.mats.get(z.key);
-      assert.equal(Boolean(mat), style === 'open');
+      assert.equal(Boolean(mat), style !== 'rooms');
+      assert.ok(n.x + 4 >= box.x && n.y + n.h / 2 < (z.y + 1) * TILE * scale, `${at}: at its head ${JSON.stringify([n, box])}`);
+      if (style === 'future') assert.equal(n.y + n.h / 2, mat.y * scale, `${at}: on the line of its frame`);
+      else assert.ok(n.y + 2 >= box.y - 1, `${at}: inside`);
       if (!mat) return;
       assert.deepEqual([box.x + 1, box.y + 1, box.w - 2, box.h - 2], [mat.x, mat.y, mat.w, mat.h].map((v) => v * scale), at);
       assert.equal(n.x + 4, (mat.x + 10) * scale, `${at}: over the first desk`);
@@ -157,7 +168,7 @@ test('a name too long for its mat is cut and says all of it when pointed at; how
   const long = model.teams.find((t) => t.kind === 'project');
   long.title = 'a-project-with-a-name-longer-than-its-desk-is-wide';
   long.overflow = 3;
-  const { r, draw, areas } = office('open', { width: 20, model });
+  const { r, draw, areas } = office('classic', { width: 20, model });
   const written = draw().map((w) => w[0]);
   const key = areas.find((z) => z.teamId === long.id).key;
   const n = r.areaNames.find((x) => x.key === key);
@@ -175,7 +186,7 @@ test('a name too long for its mat is cut and says all of it when pointed at; how
 });
 
 test('the plate can be pressed in every kind of area, at any size: nothing else is there, a finger may be a little beside it; it is lit when asked to be', () => {
-  for (const [style, scale] of [['open', 1], ['open', 1.5], ['open', 0.5], ['rooms', 1], ['rooms', 2]]) {
+  for (const [style, scale] of [['classic', 1], ['classic', 1.5], ['classic', 0.5], ['future', 1], ['future', 0.5], ['rooms', 1], ['rooms', 2]]) {
     const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
     const kinds = ['companion', 'project', 'standalone', 'remote'];
     const some = kinds.map((kind) => model.teams.find((t) => t.kind === kind));
@@ -210,7 +221,7 @@ test('the plate can be pressed in every kind of area, at any size: nothing else 
 test('a buddy\'s name in the open plan is not cut for the number: that is on the corner of its plate', () => {
   const model = buildModel(demoSnapshot(0, NOW), { now: NOW });
   const t = model.teams.find((x) => x.kind === 'companion');
-  const plate = () => { const { r, draw } = office('open', { model, width: 40 }); draw(); return [r.labelRects.find((l) => l.key === `companion:${t.companionId}` || l.full === t.title), r.restRects[0]]; };
+  const plate = () => { const { r, draw } = office('classic', { model, width: 40 }); draw(); return [r.labelRects.find((l) => l.key === `companion:${t.companionId}` || l.full === t.title), r.restRects[0]]; };
   const [before] = plate();
   t.overflow = 4;
   const [after, number] = plate();
@@ -243,8 +254,28 @@ test('looked at alone, the names of the other areas fade with them', () => {
   const only = onlyThis({ kind: 'area', id: areas[0].teamId }, model, null, NOW);
   const ink = THEMES.light.areaInk;
   const written = draw({ only }).filter((w) => w[3] === ink);
-  assert.equal(written.length, r.areaNames.length);
-  assert.deepEqual(written.map((w) => w[4]), r.areaNames.map((n) => (n.key === areas[0].key ? 1 : 0.25)));
+  const called = written.filter((w) => w[0] !== '?');
+  assert.equal(called.length, r.areaNames.length);
+  assert.deepEqual(called.map((w) => w[4]), r.areaNames.map((n) => (n.key === areas[0].key ? 1 : 0.25)));
+  assert.deepEqual(written.filter((w) => w[0] === '?').map((w) => w[4]), r.helpRects.map((h) => (h.key === areas[0].key ? 1 : 0.25)));
+});
+
+test('behind the names that do not say who sits there is a "?": for the team at work and the shared desks, on the name\'s own line, not in the group photo', () => {
+  for (const [style, scale] of [['future', 1], ['future', 0.5], ['classic', 1]]) for (const width of [18, 30, 60]) {
+    const { r, draw, areas } = office(style, { scale, width });
+    assert.equal(draw().filter((w) => w[0] === '?').length, 2, `${style} ${scale} ${width}`);
+    assert.deepEqual(r.helpRects.map((h) => areas.find((z) => z.key === h.key).kind).sort(), ['orca', 'standalone']);
+    for (const h of r.helpRects) {
+      const name = r.areaNames.find((n) => n.key === h.key);
+      assert.ok(h.x > name.x && h.x + h.w <= name.x + name.w && h.y >= name.y && h.y + h.h <= name.y + name.h, 'a part of what the name is pointed at by');
+      const z = areas.find((q) => q.key === h.key);
+      assert.ok(h.x + h.w <= (z.x + z.w + (scale < 1 ? 1 : 0)) * TILE * scale, `${style} ${scale} ${width}: inside its area`);
+      const [x, y] = [h.x + h.w / 2, h.y + h.h / 2];
+      assert.deepEqual([r.helpAt(x, y), r.helpAt(h.x + h.w + 8, y), r.helpAt(h.x + h.w + 8, y, 12)], [h, null, h], 'near it: only for a finger');
+    }
+    draw({ camera: true });
+    assert.deepEqual(r.helpRects, []);
+  }
 });
 
 test('somebody with a marker in the first row has their tag on the mat: after the area\'s name, beside the marker or under the chair, never over the name', () => {
@@ -255,7 +286,7 @@ test('somebody with a marker in the first row has their tag on the mat: after th
     for (const e of model.entities.values()) if (e.kind === 'task' && !e.quiet) Object.assign(e, { status: 'error', errorText: 'x' });
     for (const short of [false, true]) {
       if (short) for (const t of model.teams) if (t.kind === 'project') t.title = 'ab';
-      const { r, draw, areas, o } = office('open', { width, model });
+      const { r, draw, areas, o } = office('classic', { width, model });
       draw();
       for (const z of areas) {
         const name = r.areaNames.find((n) => n.key === z.key);
@@ -275,4 +306,27 @@ test('somebody with a marker in the first row has their tag on the mat: after th
     }
   }
   assert.deepEqual([...places].sort(), ['above', 'after', 'beside', 'under']);
+});
+
+test('the new layout: a name over an empty desk stays in the frame of its area, and a long one is cut short for another name at that desk', () => {
+  let shorter = 0, seen = 0;
+  for (const width of [18, 20, 46, 60]) {
+    const { r, draw, layout } = office('future', { width, model: quietDemo() });
+    const words = draw().map(([text]) => text);
+    const rows = new Map();
+    for (const [id, q] of r.quietTagRects) {
+      const d = layout.desks.get(id);
+      const m = r.mats.get(layout.zones.find((z) => z.teamId === d.teamId).key);
+      assert.ok(q.x >= m.x && q.x + q.w <= m.x + m.w, `${width} ${id}: ${q.x} to ${q.x + q.w} in ${m.x} to ${m.x + m.w}`);
+      const row = `${d.teamId} ${d.desk.y}`;
+      rows.set(row, [...(rows.get(row) || []), { id, q }]);
+      seen++;
+    }
+    for (const at of rows.values()) {
+      for (const [i, p] of at.entries()) for (const q of at.slice(i + 1)) assert.ok(!over(p.q, q.q), `${width}: ${p.id} over ${q.id}`);
+      if (at.length > 1) shorter++;
+    }
+    assert.ok(words.some((w) => w.endsWith('…')), `${width}`);
+  }
+  assert.ok(seen > 20 && shorter >= 4, `${seen} names, ${shorter} desks with two of them`);
 });

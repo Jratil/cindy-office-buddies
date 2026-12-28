@@ -1,6 +1,6 @@
 // The requirements' page of the workbench, in three parts that fold: what waits for the owner to accept it, what is in progress, and what is done.
 // In each the owner's come first, then what goes on in the group chats, which the office finds by itself (requirements.js requirementView): every
-// conversation there is accepted, finished and taken up again by itself, and stands in a card with the others of its group that are in the same
+// conversation there is accepted, finished and taken up again by itself, and stands in a card with the others of its thread that are in the same
 // part. What is changed goes through the office: the list by host.change, what is to be done and whom it is handed to by the logic page
 // (host.write, host.send).
 import { formatAgo, formatDuration, truncateText } from '../shared/util.js';
@@ -120,7 +120,7 @@ export class RequirementsPage {
     const inReq = (id) => (view && view.byEntity.get(id)) || null;
     const groups = [];
     for (const team of model.teams) {
-      const where = team.kind === 'standalone' ? t('team_standalone') : team.title;
+      const where = { standalone: t('team_standalone'), orca: t('team_orca') }[team.kind] || team.title;
       const label = team.kind === 'remote' ? t('team_remote', { name: team.title }) : where;
       const rows = [];
       for (const id of team.members) {
@@ -150,7 +150,7 @@ export class RequirementsPage {
   /** The row of a group chat's piece, with the `piece`: its conversation as the office has it, or by what was noted of it once it left. */
   rowOf(p, rows) {
     const { t, info } = this.host;
-    const known = info.pieces?.get(p.id);
+    const known = info.pieces?.get(p.noteId || p.id);
     const here = rows.find((r) => r.id === (p.entity || known?.entity));
     if (here || !known) return here ? { ...here, piece: p } : null;
     return { id: known.entity, title: known.title, where: known.where || '', by: known.by ? t('via', { name: known.by }) : '', status: 'quiet', at: 0, here: false, req: null, gone: true, piece: p };
@@ -165,11 +165,41 @@ export class RequirementsPage {
     const mine = openReqs(reqs);
     const waits = (q) => view?.state.get(q.id) === 'review';
     const groups = [...(view?.groups || []), ...(view?.past || [])];
-    const cards = (part) => groups.map((g) => {
-      const pieces = view.pieces.get(g.id).filter((p) => p.state === part && (p.entity || info.pieces?.has(p.id)));
+    // A room is still the destination. The thread determines which rows
+    // share a card and an acceptance button, independent of the lane titles.
+    const buckets = [];
+    for (const g of groups) {
+      const threads = new Map();
+      for (const p of view.pieces.get(g.id)) {
+        if (!p.entity && !info.pieces?.has(p.noteId || p.id)) continue;
+        const thread = p.thread || '';
+        if (!threads.has(thread)) threads.set(thread, { g, thread, topic: '', rows: [] });
+        const bucket = threads.get(thread);
+        bucket.rows.push(p);
+        if (p.topic && p.topic !== g.name && (!bucket.topic || p.topic.length < bucket.topic.length ||
+            (p.topic.length === bucket.topic.length && p.topic < bucket.topic))) bucket.topic = p.topic;
+      }
+      const names = new Map();
+      for (const bucket of threads.values()) {
+        if (bucket.thread) names.set(bucket.topic, (names.get(bucket.topic) || 0) + 1);
+      }
+      for (const bucket of threads.values()) {
+        if (bucket.thread && (!bucket.topic || names.get(bucket.topic) > 1)) {
+          const first = bucket.rows[0];
+          const title = this.host.model?.entities.get(first.entity)?.title || info.pieces?.get(first.noteId || first.id)?.title;
+          if (title && title !== bucket.topic) bucket.topic = truncateText(title, 48);
+        }
+        buckets.push(bucket);
+      }
+    }
+    const cards = (part) => buckets.flatMap(({ g, thread, topic, rows }) => {
+      const pieces = rows.filter(p => p.state === part);
+      if (!pieces.length) return [];
       if (part === 'done') pieces.sort((a, b) => b.doneAt - a.doneAt);
-      return { ...g, id: `${g.id}:${part}`, chat: g.id, pieces, doneAt: part === 'done' && pieces.length ? pieces[0].doneAt : 0 };
-    }).filter((q) => q.pieces.length);
+      const scope = thread ? g.id + ':' + thread : g.id;
+      const name = thread && topic ? g.name + ' · ' + topic : g.name;
+      return [{ ...g, name, room: g.name, topic, id: scope + ':' + part, chat: g.id, thread, pieces, doneAt: part === 'done' ? pieces[0].doneAt : 0 }];
+    });
     return {
       review: [...mine.filter(waits), ...cards('review')],
       open: [...mine.filter((q) => !waits(q)), ...cards('open')],
@@ -414,7 +444,8 @@ export class RequirementsPage {
     // In a group chat's card every row has its own; with several of them they can be accepted in one go as well.
     const accept = part !== 'review' || (n === 1 || (n && this.ui.q.trim())) ? '' : n ? button('accept', 'wb-more', this.w('reqs_acceptThese', { n }), t('reqs_acceptTheseLabel', { n, name: q.name }), of(q)) :
       button('accept', 'primary is-small', this.w('reqs_accept'), t('reqs_acceptLabel', q), of(q));
-    return `${reqSwatch(q)}<h3 class="req-name">${escHtml(q.name)}</h3>${this.issue(q)}<span class="wb-grow"></span>${q.auto ? `<small class="req-from">${this.w('reqs_from')}</small>` : ''}${accept}${this.dots(q)}`;
+    const title = q.thread && q.topic ? `<small class="req-room">${escHtml(q.room)}</small>${escHtml(q.topic)}` : escHtml(q.name);
+    return `${reqSwatch(q)}<h3 class="req-name">${title}</h3>${this.issue(q)}<span class="wb-grow"></span>${q.auto && !q.thread ? `<small class="req-from">${this.w('reqs_from')}</small>` : ''}${accept}${this.dots(q)}`;
   }
 
   dots(q) {
@@ -581,7 +612,7 @@ export class RequirementsPage {
   askedCame(member) {
     const cards = [...this.ui.inside].map((key) => {
       const p = pieceOf(key) && this.piece(key);
-      return p ? p.row.id === member && `${pieceOf(key).card}:${p.state}` : key.endsWith(':' + member) && key.slice(0, -member.length - 1);
+      return p ? p.row.id === member && this.lists()[p.state].find(q => q.pieces?.some(x => x.id === key))?.id : key.endsWith(':' + member) && key.slice(0, -member.length - 1);
     }).filter(Boolean);
     if (!cards.length) return;
     for (const id of cards) this.turned.set(id, '');
@@ -635,7 +666,7 @@ export class RequirementsPage {
     const item = (role, words, attrs = '') => button(role, 'wb-qr', this.w(words), '', of(q) + (q.auto ? '' : ' role="menuitem"') + attrs);
     const only = this.onlyHtml(q);
     if (q.auto) {
-      const names = joinNames((view.members.get(q.chat) || []).map((id) => host.model.entities.get(id)).filter((e) => e && e.kind === 'companion').map((e) => e.name), host.lang);
+      const names = joinNames((q.thread ? this.atThese(q) : view.members.get(q.chat) || []).map((id) => host.model.entities.get(id)).filter((e) => e && e.kind === 'companion').map((e) => e.name), host.lang);
       return (only && only + '<hr>') + (names ? note(q.colleagues > 0 ? counted(t, 'reqs_grpMeta', q.colleagues, { names }) : names) : '') + note(t('reqs_grpHint'));
     }
     const full = openReqs(host.reqs).length >= REQ_MAX;
@@ -654,8 +685,9 @@ export class RequirementsPage {
   onlyHtml(q) {
     const { view, only } = this.host;
     const id = q.chat || q.id;
-    const on = only?.kind === 'req' && only.id === id;
-    return !q.doneAt && view?.members.get(id)?.length ? button('only', 'wb-qr', this.w(on ? 'only_all' : 'only_req'), '', of(q) + (q.auto ? '' : ' role="menuitem"')) : '';
+    const on = only?.kind === 'req' && only.id === id && (only.thread || '') === (q.thread || '');
+    const present = q.thread ? this.atThese(q).length : view?.members.get(id)?.length;
+    return !q.doneAt && present ? button('only', 'wb-qr', this.w(on ? 'only_all' : 'only_req'), '', of(q) + (q.auto ? '' : ' role="menuitem"')) : '';
   }
 
   /** Whether every conversation of a buddy in a group chat is in a requirement. */
@@ -819,13 +851,19 @@ export class RequirementsPage {
         this.turned.set(b.closest('.req-card, .req-done-row').dataset.req, on ? member : '');
         return this.draw('member');
       }
-      case 'open': return bench.openInCindy(member, host.info.pieces?.get(id)?.companionId);
+      case 'open': {
+        const piece = pieceOf(id);
+        const noteId = piece && host.view?.pieces.get(piece.card)?.find(p => p.id === id)?.noteId;
+        return bench.openInCindy(member, host.info.pieces?.get(noteId || id)?.companionId);
+      }
       case 'menu': return this.openMenu(id);
       case 'who': return this.ask(id ? R.send : R.adding, id);
       case 'only': {
-        const what = this.find(id)?.chat || id;
+        const card = this.find(id);
+        const what = card?.chat || id;
+        const on = host.only?.id === what && (host.only.thread || '') === (card?.thread || '');
         bench.toOffice();
-        host.lookAt(host.only?.id === what ? null : { kind: 'req', id: what });
+        host.lookAt(on ? null : { kind: 'req', id: what, ...(card?.thread ? { thread: card.thread, name: card.name } : {}) });
         return void this.focus(id, ['menu']);
       }
       case 'all':
@@ -897,7 +935,7 @@ export class RequirementsPage {
     if (!all.length) return;
     const lists = this.lists();
     const asked = all.every((q) => this.partOf(q.id, lists) === 'review');
-    const ids = all.flatMap((q) => this.idsOf(q));
+    const ids = all.map(q => q.id);
     const was = ids.map((id) => ({ id, reviewAt: this.waitsSince(id) }));
     const said = all.length > 1 ? t('reqs_acceptedMany', { n: all.length }) : t(asked ? 'reqs_accepted' : 'reqs_finished', { name: all[0].name });
     const undo = { ids, was, said, name: all.map((q) => q.name).join(host.lang === 'en' ? ', ' : '、') };
@@ -914,12 +952,6 @@ export class RequirementsPage {
     }, UNDO_MS);
     $('reqUndo').querySelector('[data-role="undo"]')?.focus({ preventScroll: true });
     this.note(said);
-  }
-
-  /** What one is known by in the list. Work that goes with several group chats, there being no telling with which, is one piece in all of them. */
-  idsOf(q) {
-    const { key } = pieceOf(q.id) || {};
-    return key ? [...new Set([q.id, ...(this.host.view.laneGroups.get(q.row.id) || []).map((g) => `${g.id}/${key}`)])] : [q.id];
   }
 
   /** Since when it waits as far as the list says, 0 when that says nothing. */
@@ -944,7 +976,7 @@ export class RequirementsPage {
     const done = this.lists().done.flatMap((x) => (x.pieces ? x.pieces : [x])).map((x) => x.id);
     const at = done.indexOf(q.id);
     const next = done[at + 1] || done[at - 1];
-    const ids = this.idsOf(q);
+    const ids = [q.id];
     const now = host.pieceNow(ids);
     this.bench.menu.close(false);
     R.inside.delete(q.id);
@@ -1144,7 +1176,7 @@ export class RequirementsPage {
   toOfPiece(r) {
     const { host } = this;
     const { who, chat } = this.bench.whose(r.id);
-    const buddy = chat ? who.open.companionId : r.gone ? host.info.pieces.get(r.piece.id).companionId : '';
+    const buddy = chat ? who.open.companionId : r.gone ? host.info.pieces.get(r.piece.noteId || r.piece.id)?.companionId : '';
     if (!buddy && (r.here || (r.gone && !r.id.includes('::')))) return { kind: 'chat', entity: r.id, title: r.title };
     const { card } = pieceOf(r.piece.id);
     const { key, name, bots } = [...host.view.groups, ...host.view.past].find((g) => g.id === card);

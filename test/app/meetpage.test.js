@@ -23,6 +23,7 @@ function office(page) {
   app._savePrefs = async () => {};
   app.sounds = { play() {}, unlock() {} };
   app.prefs.demo = true;
+  app.prefs.details = 'list'; // as a card: test/app/detailscard.test.js
   app._useDemo();
   let now = Date.now();
   const step = (ms) => {

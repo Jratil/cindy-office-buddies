@@ -9,7 +9,7 @@
 // { reviewAt } or, asked to go on, { since } } }; with a `doneAt` of its own whatever else was over by then is done as well.
 
 import { hashStr, isObj } from '../shared/util.js';
-import { GROUPS_MAX, laneGroupKeys, nameLine, sentGroupKeys } from './groups.js';
+import { GROUPS_MAX, laneGroupKeys, nameLine, sentGroupKeys, titleGroupKey } from './groups.js';
 
 export const REQ_MAX = 20; // requirements not done: in progress, or waiting to be accepted
 export const REQ_DONE_MAX = 50; // done ones kept: the most recently accepted
@@ -349,6 +349,43 @@ export function linkedRequirements(stored, data, now) {
 
 export const reqAssignable = (e) => Boolean(e && REQ_KINDS.includes(e.kind));
 
+// One saved conversation can occur under several former guesses. Project
+// those records onto its verified room without rewriting any acceptance times
+// or losing the note used to open a conversation that has left the office.
+function groupRecords(list, work, items, notes) {
+  const live = new Map();
+  for (const [id, rows] of work) for (const row of rows) {
+    if (row.verified) live.set(row.key, id);
+  }
+  const records = new Map(), saved = new Map(), routes = new Map();
+  const names = new Map(items.map(g => [GROUP_ID + g.key, g.name]));
+  for (const q of list || []) {
+    if (!isGroupId(q.id)) continue;
+    if (q.doneAt) records.set(q.id, { doneAt: q.doneAt, pieces: {} });
+    for (const [key, times] of Object.entries(q.pieces || {})) {
+      const id = q.id + '/' + key;
+      const note = notes?.get(id);
+      if (!saved.has(key)) saved.set(key, []);
+      saved.get(key).push({ card: q.id, id, times, note });
+    }
+  }
+  for (const [key, copies] of saved) {
+    const verified = copies.find(x => x.note?.thread) || copies.find(x => x.note?.roomKey);
+    const original = copies.find(x => names.has(x.card) && x.card !== GROUP_ID + titleGroupKey(names.get(x.card)));
+    const card = live.get(key) || (verified && GROUP_ID + verified.note.roomKey) || (original || copies[0]).card;
+    const local = copies.find(x => x.card === card);
+    // Explicit acceptance/continuation beats an automatic review from a
+    // guessed group. Newer activity is checked separately by accepted().
+    const chosen = copies.filter(x => x === local || x.times.doneAt || x.times.since)
+      .sort((a, b) => saidLast(b.times) - saidLast(a.times))[0] || copies[0];
+    if (!records.has(card)) records.set(card, { pieces: {} });
+    records.get(card).pieces[key] = chosen.times;
+    const source = local?.note?.thread ? local : verified || (local?.note && local) || copies.find(x => x.note);
+    if (source) routes.set(card + '/' + key, source);
+  }
+  return { records, routes };
+}
+
 /**
  * The requirements that are not done over the office as it is now: which task or conversation is in which, how each stands, and who
  * to light for each. A buddy's chat in a group that is in none goes with its group (`groups`: validateGroups), which is then shown as
@@ -377,10 +414,16 @@ export const reqAssignable = (e) => Boolean(e && REQ_KINDS.includes(e.kind));
  *  counts       a requirement or group → { running, awaiting, error, done, idle, total } of what is in it here
  *  next         when the next one begins to wait if nothing happens until then (ms; Infinity for none)
  */
-export function requirementView(list, entities, groups = null, now = Date.now(), handouts = null) {
+export function requirementView(list, entities, groups = null, now = Date.now(), handouts = null, notes = null) {
   const reqs = openReqs(list);
   const items = groups && Array.isArray(groups.items) ? groups.items : [];
-  const records = new Map((list || []).filter((q) => isGroupId(q.id)).map((q) => [q.id, q]));
+  // Reuse a verified origin while the host is still resolving the lane. A
+  // freshly identified sender always takes precedence over a previous one.
+  const savedRooms = new Map();
+  for (const note of notes?.values() || []) {
+    if (note.roomKey && (note.thread || !savedRooms.has(note.entity))) savedRooms.set(note.entity, { key: note.roomKey });
+  }
+  const roomFor = (entity, from) => from?.key ? from : savedRooms.get(entity) || from;
   const byKey = new Map();
   for (const q of reqs) for (const k of q.members) byKey.set(k, q);
   // What the conversations of a requirement had done when that was accepted was accepted with it, also where a group chat sent them out.
@@ -423,11 +466,13 @@ export function requirementView(list, entities, groups = null, now = Date.now(),
       const key = reqMemberKey(e.id);
       const q = byKey.get(key);
       const status = e.quiet ? 'idle' : e.status;
-      const it = { entity: e.id, key, status, at: e.lastActivityAt || 0, lane: false };
+      const room = e.sentIn?.group && roomFor(e.id, e.sentIn);
+      const it = { entity: e.id, key, status, at: e.lastActivityAt || 0, lane: false,
+        verified: Boolean(room?.key), thread: room?.thread, topic: e.sentIn?.id?.startsWith('session:') ? e.sentIn.title : e.title };
       if (e.sentIn && e.sentIn.group) sentOut.set(e.sentIn.id, (sentOut.get(e.sentIn.id) || []).concat(it));
       if (!q && e.sentIn && e.sentIn.group) {
         const by = entities.get(e.sentBy);
-        const qs = sentGroupKeys(e.sentIn, (by && by.open && by.open.companionId) || e.delegatedById, items).map(groupOf).filter(Boolean);
+        const qs = sentGroupKeys(room, (by && by.open && by.open.companionId) || e.delegatedById, items).map(groupOf).filter(Boolean);
         if (qs.length) sent.push([e, qs]);
         for (const x of qs) {
           count(x, status, e.lastActivityAt);
@@ -445,7 +490,8 @@ export function requirementView(list, entities, groups = null, now = Date.now(),
         if (!c) continue;
         const key = reqMemberKey(c.id);
         const q = byKey.get(key);
-        const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title, cid, items, c.inGroup).map(groupOf).filter(Boolean) : [];
+        const room = roomFor(c.id, c.inGroup);
+        const qs = q ? [q] : c.group && cid ? laneGroupKeys(c.title, cid, items, room).map(groupOf).filter(Boolean) : [];
         if (!qs.length) continue;
         if (q) byEntity.set(c.id, q);
         else laneGroups.set(c.id, qs);
@@ -453,7 +499,7 @@ export function requirementView(list, entities, groups = null, now = Date.now(),
         buddyReqs.set(e.id, mine.concat(qs.filter((x) => !mine.includes(x))));
         for (const x of qs) {
           if (q && !members.get(x.id).includes(e.id)) members.get(x.id).push(e.id);
-          if (!q) work.get(x.id).push({ entity: c.id, key, status: c.status, at: c.lastActivityAt || 0, lane: true });
+          if (!q) work.get(x.id).push({ entity: c.id, key, status: c.status, at: c.lastActivityAt || 0, lane: true, verified: Boolean(room?.key), thread: room?.thread, topic: c.title });
           count(x, c.status, c.lastActivityAt);
         }
       }
@@ -475,6 +521,7 @@ export function requirementView(list, entities, groups = null, now = Date.now(),
     }
   }
   // One of which something is kept is there as well once its conversations left the office.
+  const { records, routes } = groupRecords(list, work, items, notes);
   for (const id of records.keys()) groupOf(id.slice(GROUP_ID.length));
   const state = new Map();
   const turned = { review: [], resume: [] };
@@ -519,12 +566,18 @@ export function requirementView(list, entities, groups = null, now = Date.now(),
       const { reviewAt = 0, since = 0 } = kept[p.key] || {};
       const id = `${q.id}/${p.key}`;
       const doneAt = accepted(p);
-      return { id, entity: p.entity, at: p.at, doneAt, state: doneAt ? 'done' : stands(id, { busy: BUSY.includes(p.status), when: p.at, at: reviewAt >= p.at ? reviewAt : 0, since, piece: true, keep: !p.lane }) };
+      const prior = routes.get(id)?.note;
+      const thread = p.thread || (prior?.roomKey === q.key && prior.thread);
+      const topic = nameLine(p.thread ? p.topic : prior?.topic, 48);
+      return { id, entity: p.entity, at: p.at, ...(thread ? { thread, topic, status: p.status } : {}), doneAt, state: doneAt ? 'done' : stands(id, { busy: BUSY.includes(p.status), when: p.at, at: reviewAt >= p.at ? reviewAt : 0, since, piece: true, keep: !p.lane }) };
     });
     for (const [key, x] of Object.entries(kept)) {
       if (its.some((p) => p.key === key) || byKey.has(key) || doneWith.get(key) >= saidLast(x)) continue;
       const id = `${q.id}/${key}`;
-      list.push({ id, entity: '', at: 0, doneAt: x.doneAt || 0, state: x.doneAt ? 'done' : stands(id, { busy: false, when: 0, at: x.reviewAt, since: x.since, piece: true }) });
+      const source = routes.get(id);
+      const { thread, topic } = source?.note || {};
+      list.push({ id, entity: '', at: 0, ...(source && source.id !== id ? { noteId: source.id } : {}),
+        ...(thread ? { thread, topic } : {}), doneAt: x.doneAt || 0, state: x.doneAt ? 'done' : stands(id, { busy: false, when: 0, at: x.reviewAt, since: x.since, piece: true }) });
     }
     pieces.set(q.id, list);
     if (list.some((p) => p.state !== 'done')) state.set(q.id, list.some((p) => p.state === 'open') ? 'open' : 'review');
